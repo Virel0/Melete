@@ -10,7 +10,7 @@
 // conversion held to the cap.
 
 import { SignedOut, announce, api, h, show } from "/web/lib.js";
-import { HLS_MODULE, choose } from "/web/player-choice.js";
+import { HLS_MODULE, canFallBack, choose, conversionDecoders } from "/web/player-choice.js";
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { guestStage } from "/web/guest-player.js";
 import { blocked, sayChange, sayParty, stateButton } from "/web/player-state.js";
@@ -30,6 +30,9 @@ const g = {
   source: null,
   file: null,
   audio: null,
+  // How the file plays (player-choice.js), and whether HEVC or AV1 failed to play here.
+  mode: null,
+  onlyH264: false,
   following: 0,
   sendTimer: null,
   waitTimer: null,
@@ -124,12 +127,14 @@ function enter(answer) {
   g.audio = null;
   g.file = null;
   g.quality = keptQuality();
+  g.onlyH264 = false;
   watchPlayer(g.video);
   took(answer);
   for (const e of ["play", "pause", "seeked"]) g.video.addEventListener(e, () => local(e));
   g.video.addEventListener("waiting", stalled);
   g.video.addEventListener("canplay", ready);
   g.video.addEventListener("playing", ready);
+  g.video.addEventListener("error", toH264);
   show("Watch party", g.ui.stage, g.note);
   g.loop = setInterval(keepInStep, 1000);
   load().then(async () => {
@@ -147,7 +152,10 @@ async function load() {
     const tracks = await api("/party/subtitles").catch(() => []);
     stalled();
     // The path only tells WebM from Matroska, which guests play converted alike.
-    const mode = choose({ ...g.file, path: "" }, { audio: g.audio, quality: g.quality });
+    // HEVC or AV1 only where it gains, as for the household's player, under the party's cap.
+    const decoders = await conversionDecoders(g.file);
+    const mode = choose({ ...g.file, path: "" }, { audio: g.audio, quality: g.quality, decoders, onlyH264: g.onlyH264, cap: p?.max_bitrate });
+    g.mode = mode;
     let base;
     if (mode.direct) {
       base = (await api("/party/play", { method: "POST" })).stream_url;
@@ -191,8 +199,17 @@ async function playHls(url) {
   }
   const { default: Hls } = await import(HLS_MODULE);
   g.hls = new Hls({ enableWorker: false, startPosition: expected(g.party, clock) });
+  g.hls.on(Hls.Events.ERROR, (_, data) => data.fatal && toH264());
   g.hls.loadSource(url);
   g.hls.attachMedia(g.video);
+}
+
+// An HEVC or AV1 conversion that fails to play: H.264 instead, once, as the household's player.
+function toH264() {
+  if (!canFallBack(g.mode, g)) return;
+  g.onlyH264 = true;
+  g.mode = null;
+  load();
 }
 
 function defaultAudio(file) {
