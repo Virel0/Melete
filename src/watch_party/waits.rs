@@ -50,6 +50,7 @@ pub async fn set(
         .await?;
         sqlx::query(
             "UPDATE watch_parties SET position_ms = position_ms + max(0, ?1 - position_at),
+                 up_next_at = up_next_at - max(0, position_at - ?1),
                  position_at = ?1, playing = 0, held = 1, version = version + 1, updated_at = ?1
              WHERE id = ?2 AND playing = 1",
         )
@@ -69,7 +70,7 @@ pub async fn set(
 }
 
 /// Lets go of waits over [`MOST_MS`] and of anyone no longer in the party; a party held with
-/// nobody left waiting plays on from where it paused.
+/// nobody left waiting plays on from where it paused, its next file as much later.
 pub async fn settle(pool: &SqlitePool, party: i64) -> sqlx::Result<()> {
     let now = now_ms();
     let mut tx = crate::db::write(pool).await?;
@@ -86,6 +87,7 @@ pub async fn settle(pool: &SqlitePool, party: i64) -> sqlx::Result<()> {
     .await?;
     sqlx::query(
         "UPDATE watch_parties SET playing = 1, held = 0, position_at = ?3,
+             up_next_at = up_next_at + max(0, ?3 - position_at),
              version = version + 1, updated_at = ?1
          WHERE id = ?2 AND held = 1
            AND NOT EXISTS (SELECT 1 FROM watch_party_waits WHERE party_id = ?2)",

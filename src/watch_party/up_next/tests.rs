@@ -148,3 +148,104 @@ async fn why_a_guest_went_is_kept_for_their_last_word() {
         Some("ended")
     );
 }
+
+#[tokio::test]
+async fn a_pause_holds_the_countdown_to_whats_next_and_playing_again_goes_on_with_it() {
+    let (pool, alice, bob, party, guest) = setup().await;
+    // How long from where the party is (its position_at) to when what's next starts.
+    let left = |pool: SqlitePool| async move {
+        let (at, next): (i64, i64) =
+            sqlx::query_as("SELECT position_at, up_next_at FROM watch_parties")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        next - at
+    };
+    let version = |pool: SqlitePool| async move {
+        sqlx::query_scalar::<_, i64>("SELECT version FROM watch_parties")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    // Five seconds ago, as if waited through.
+    let earlier = |pool: SqlitePool| async move {
+        sqlx::query(
+            "UPDATE watch_parties SET position_at = position_at - 5000,
+                 up_next_at = up_next_at - 5000",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+    };
+    let next = UpNext {
+        file_id: 2,
+        starts_at: crate::db::now_ms() + 10_000,
+    };
+    set(&pool, alice, party, Some(next)).await.unwrap().unwrap();
+
+    // Bob pauses for five seconds and plays again: still ten seconds to go from the start.
+    let paused = State {
+        playing: false,
+        ..FILM
+    };
+    let v = version(pool.clone()).await;
+    watch_party::set(&pool, bob, party, v, &paused)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!((9_500..=10_000).contains(&left(pool.clone()).await));
+    earlier(pool.clone()).await;
+    let v = version(pool.clone()).await;
+    watch_party::set(&pool, bob, party, v, &FILM)
+        .await
+        .unwrap()
+        .unwrap();
+    let after = left(pool.clone()).await;
+    assert!((9_500..=10_000).contains(&after), "{after}");
+
+    // The same for a guest's pause, and for a party held for someone loading. Paused before
+    // the play's start came (it's set ahead), none of that wait counts as played.
+    let v = version(pool.clone()).await;
+    guests::set(&pool, &guest, v, (60_000, false))
+        .await
+        .unwrap()
+        .unwrap();
+    let held = left(pool.clone()).await;
+    assert!((9_500..=10_000).contains(&held), "{held}");
+    earlier(pool.clone()).await;
+    let v = version(pool.clone()).await;
+    guests::set(&pool, &guest, v, (60_000, true))
+        .await
+        .unwrap()
+        .unwrap();
+    let after = left(pool.clone()).await;
+    assert!((9_500..=10_000).contains(&after), "{after}");
+    let loading = (watch_party::waits::Waiter::Guest(guest.id), "Sam");
+    watch_party::waits::set(&pool, party, loading, true)
+        .await
+        .unwrap();
+    earlier(pool.clone()).await;
+    watch_party::waits::set(&pool, party, loading, false)
+        .await
+        .unwrap();
+    let after = left(pool.clone()).await;
+    assert!((9_500..=10_000).contains(&after), "{after}");
+    // While it plays, a jump holds nothing: the next file starts when it said.
+    let starts = |pool: SqlitePool| async move {
+        sqlx::query_scalar::<_, i64>("SELECT up_next_at FROM watch_parties")
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+    };
+    let before = starts(pool.clone()).await;
+    let v = version(pool.clone()).await;
+    let jump = State {
+        position_ms: 120_000,
+        ..FILM
+    };
+    watch_party::set(&pool, bob, party, v, &jump)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(starts(pool.clone()).await, before);
+}
