@@ -20,8 +20,11 @@ pub(crate) const USAGE: &str = "usage:
                                           enter them again
   melete seedbox host-key <host> [port]   show the key a seedbox presents, to pin it (sends nothing; through
                                           the proxy when the seedbox's SFTP is set to go through it)
-  melete import aoide <aoide-sync.db> [--user <jellyfin-id>=<name>]... [--skip-user <jellyfin-id>]... [--apply]
-                                          import the Jellyfin aoide-sidecar's sync data (a dry run without --apply)";
+  melete import aoide <aoide-sync.db> [--user <jellyfin-id>=<name>]... [--skip-user <jellyfin-id>]...
+                     [--jellyfin <address> [--jellyfin-key-file <path>]] [--apply]
+                                          import the Jellyfin aoide-sidecar's sync data (a dry run without --apply);
+                                          with --jellyfin, playlists' chosen artwork is fetched from the old server,
+                                          its API key read from the file or MELETE_IMPORT_JELLYFIN_KEY";
 
 /// Prints the usage, plainly, when the command line asks for it alone (`--help`, `-h` or
 /// `help`), saying whether it did.

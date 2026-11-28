@@ -394,6 +394,7 @@ with what leaves the server.
 | slskd (Soulseek) | Music searches and downloads | Search words (artist and album, or a song), sent by slskd to the Soulseek network under its account. Melete never connects to peers |
 | Import lists (TMDB, IMDb, Rotten Tomatoes) | Adding titles to the wanted list | Which chart or list to read |
 | Radarr, Sonarr, Lidarr, Prowlarr imports | Bringing over lists, profiles and indexers | Run by an admin; the API key given is used for that import (Prowlarr's is kept for its feeds) |
+| The old Jellyfin server, during `melete import aoide --jellyfin` | Playlists' artwork chosen from Jellyfin items | Run by an admin; each artwork item's id, with the API key given for that run in Jellyfin's `Authorization` header. Direct, never through the proxy; nothing is kept |
 
 Peer-to-peer traffic happens only on the seedbox or in slskd. The web UI loads nothing from
 outside Melete.

@@ -77,6 +77,8 @@ pub struct Plan {
     pub tracks: Tracks,
     /// Playlists' Jellyfin artwork and source ids made null.
     pub cleared: usize,
+    /// Playlists' Jellyfin artwork fetched from the old server, or why not.
+    pub artwork: Artwork,
     pub(super) owners: Vec<(String, i64, i64)>,
     pub(super) shares: Vec<(String, i64, i64, i64)>,
     pub(super) images: Vec<(i64, ImageRow)>,
@@ -84,11 +86,23 @@ pub struct Plan {
     pub bad_images: Vec<String>,
 }
 
-/// Reads the sidecar's copy, maps users and tracks, and says what would be written.
+/// [`plan_with_artwork`] with no old server, as a run without `--jellyfin` plans.
+#[cfg(test)]
 pub async fn plan(
     sidecar: &SqlitePool,
     melete: &SqlitePool,
     request: &Request,
+) -> anyhow::Result<Plan> {
+    plan_with_artwork(sidecar, melete, request, None).await
+}
+
+/// Reads the sidecar's copy, maps users and tracks, and says what would be written; with
+/// `old_server`, playlists' chosen Jellyfin artwork is fetched from it to keep.
+pub async fn plan_with_artwork(
+    sidecar: &SqlitePool,
+    melete: &SqlitePool,
+    request: &Request,
+    old_server: Option<&crate::jellyfin::Client>,
 ) -> anyhow::Result<Plan> {
     let users = sidecar_users(sidecar, melete, request).await?;
     let melete_id = |jellyfin: &str| {
@@ -111,6 +125,7 @@ pub async fn plan(
     let mut queue_states = 0;
     let mut tracks = Tracks::default();
     let mut cleared = 0;
+    let mut fetcher = old_server.map(Fetcher::new);
     for mut row in rows {
         if row.entity == "queue_state" {
             queue_states += 1;
@@ -127,7 +142,11 @@ pub async fn plan(
         }
         // A playlist's chosen artwork and its source playlist were Jellyfin items, which
         // name nothing here; the apps would ask Melete for their pictures and get none.
+        // With the old server given, the artwork is fetched and kept as the playlist's image.
         if row.entity == "playlists" {
+            if let Some(fetcher) = &mut fetcher {
+                fetcher.fill(&mut row, user).await?;
+            }
             cleared += clear_jellyfin_ids(&mut row)?;
         }
         *by_entity.entry(row.entity.clone()).or_default() += 1;
@@ -135,7 +154,21 @@ pub async fn plan(
     }
 
     let (owners, shares) = owners_and_shares(sidecar, &melete_id).await?;
-    let (images, bad_images) = images(sidecar, &melete_id).await?;
+    let (mut images, bad_images) = images(sidecar, &melete_id).await?;
+    let artwork = match fetcher {
+        Some(fetcher) => {
+            for (user, image) in fetcher.images {
+                let held = images
+                    .iter()
+                    .any(|(u, i)| *u == user && i.image_hash == image.image_hash);
+                if !held {
+                    images.push((user, image));
+                }
+            }
+            fetcher.artwork
+        }
+        None => Artwork::default(),
+    };
     Ok(Plan {
         users,
         ops,
@@ -143,6 +176,7 @@ pub async fn plan(
         queue_states,
         tracks,
         cleared,
+        artwork,
         owners,
         shares,
         images,

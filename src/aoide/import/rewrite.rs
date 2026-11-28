@@ -28,14 +28,73 @@ pub(super) fn replace(
     literal: &str,
     value: Value,
 ) -> Option<String> {
+    swap(raw, key, &format!("\"{old}\""), literal, value)
+}
+
+/// `raw` with the one `key` holding null written as `literal` (whose value is `value`), as
+/// [`replace`] writes.
+pub(super) fn fill(raw: &str, key: &str, literal: &str, value: Value) -> Option<String> {
+    swap(raw, key, "null", literal, value)
+}
+
+/// `raw` with `key` added to the top-level object, first, as `literal` (whose value is
+/// `value`), every other byte as it was. None when the object has the key already, or the
+/// result isn't exactly that.
+pub(super) fn add(raw: &str, key: &str, literal: &str, value: Value) -> Option<String> {
+    let mut expected: Value = serde_json::from_str(raw).ok()?;
+    let fields = expected.as_object_mut()?;
+    if fields.contains_key(key) {
+        return None;
+    }
+    fields.insert(key.to_owned(), value);
+    let open = raw.len() - raw.trim_start().len();
+    insert_first(raw, open, key, literal)
+        .filter(|added| serde_json::from_str::<Value>(added).ok().as_ref() == Some(&expected))
+}
+
+/// `raw` with `key` added first to the object the top-level `parent` holds, as [`add`] adds.
+pub(super) fn add_within(
+    raw: &str,
+    parent: &str,
+    key: &str,
+    literal: &str,
+    value: Value,
+) -> Option<String> {
+    let mut expected: Value = serde_json::from_str(raw).ok()?;
+    let fields = expected.get_mut(parent)?.as_object_mut()?;
+    if fields.contains_key(key) {
+        return None;
+    }
+    fields.insert(key.to_owned(), value);
+    insert_first(raw, top_level_value(raw, parent)?, key, literal)
+        .filter(|added| serde_json::from_str::<Value>(added).ok().as_ref() == Some(&expected))
+}
+
+/// `raw` with `"key":literal` written just inside the object opening at `open`.
+fn insert_first(raw: &str, open: usize, key: &str, literal: &str) -> Option<String> {
+    if raw.as_bytes().get(open) != Some(&b'{') {
+        return None;
+    }
+    let after = &raw[open + 1..];
+    let comma = if after.trim_start().starts_with('}') {
+        ""
+    } else {
+        ","
+    };
+    let name = serde_json::to_string(key).ok()?;
+    Some(format!("{}{name}:{literal}{comma}{after}", &raw[..=open]))
+}
+
+/// `raw` with the one `key` whose value is written `original` written as `literal` instead.
+fn swap(raw: &str, key: &str, original: &str, literal: &str, value: Value) -> Option<String> {
     let mut expected: Value = serde_json::from_str(raw).ok()?;
     if named_below(&expected, key) {
         return None;
     }
     let rest = &raw[top_level_value(raw, key)?..];
     let value_at = raw.len() - rest.len();
-    let (original, replacement) = (format!("\"{old}\""), literal);
-    if !rest.starts_with(&original) {
+    let replacement = literal;
+    if !rest.starts_with(original) {
         return None;
     }
     let rewritten = format!(
@@ -138,5 +197,45 @@ mod tests {
         assert_eq!(clear(r#"{"x":{"k":"a"}}"#, "k", "a"), None);
         assert_eq!(clear(r#"{"k":"a","x":[{"k":1}]}"#, "k", "a"), None);
         assert_eq!(top_level_value("[1]", "k"), None);
+    }
+
+    #[test]
+    fn a_field_is_added_or_filled_only_where_it_is_missing_or_null() {
+        let v = || Value::String("h".into());
+        assert_eq!(
+            add("{}", "k", "\"h\"", v()).as_deref(),
+            Some(r#"{"k":"h"}"#)
+        );
+        assert_eq!(
+            add(r#" { "a" : 1.50 }"#, "k", "\"h\"", v()).as_deref(),
+            Some(r#" {"k":"h", "a" : 1.50 }"#)
+        );
+        assert_eq!(
+            add(r#"{"k":null}"#, "k", "\"h\"", v()),
+            None,
+            "there already"
+        );
+        assert_eq!(add("[1]", "k", "\"h\"", v()), None);
+        assert_eq!(
+            fill(r#"{"k":null,"a":1}"#, "k", "\"h\"", v()).as_deref(),
+            Some(r#"{"k":"h","a":1}"#)
+        );
+        assert_eq!(fill(r#"{"k":"x"}"#, "k", "\"h\"", v()), None);
+        assert_eq!(
+            add_within(r#"{"s":{},"x":1}"#, "s", "k", "5", Value::from(5)).as_deref(),
+            Some(r#"{"s":{"k":5},"x":1}"#)
+        );
+        assert_eq!(
+            add_within(r#"{"s":{"k":1}}"#, "s", "k", "5", Value::from(5)),
+            None
+        );
+        assert_eq!(
+            add_within(r#"{"s":3}"#, "s", "k", "5", Value::from(5)),
+            None
+        );
+        assert_eq!(
+            add_within(r#"{"x":1}"#, "s", "k", "5", Value::from(5)),
+            None
+        );
     }
 }

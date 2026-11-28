@@ -43,8 +43,9 @@ up:
   MusicBrainz and the Cover Art Archive, LRCLIB, LibreTranslate, OpenSubtitles, OpenRouter, an
   OpenID Connect provider, indexers (Prowlarr feeds, Torznab and built-in public-tracker
   presets), FlareSolverr, import lists (TMDB, IMDb, Rotten Tomatoes), Deluge, the seedbox over
-  SFTP, slskd, and Radarr, Sonarr, Lidarr and Prowlarr when an admin imports from them. The
-  README's privacy section says what each one is sent.
+  SFTP, slskd, Radarr, Sonarr, Lidarr and Prowlarr when an admin imports from them, and the old
+  Jellyfin server when an admin fetches playlists' artwork from it while importing Aoide's
+  data. The README's privacy section says what each one is sent.
 - On the seedbox, SFTP signs in only to the pinned host key, and reaches only the folder
   mapped in `MELETE_SEEDBOX_PATHS`. Melete deletes data there only when an admin removes a
   download and asks for its data to be deleted too.
