@@ -2,6 +2,7 @@
 // and audio converted, or converted whole. And how audio and subtitle tracks are named.
 
 import { languageName } from "/web/lib.js";
+import { conversionCodec, findDecoders } from "/web/conversion-codec.js";
 
 // ---------- What this browser plays ----------
 
@@ -73,8 +74,57 @@ function heldTo(info, quality) {
   return overLimit(info, quality) ? Math.max(quality - AUDIO_ALLOWANCE, 100_000) : null;
 }
 
-// How to play the file with these choices: { direct: true } or a transcode request.
+// What this browser decodes of the HEVC and AV1 a conversion of the file could be, and whether
+// the display shows HDR (conversion-codec.js); null when no conversion of it gains from them.
+// Asked once per file; `choice.decoders` carries the answer to choose().
+export async function conversionDecoders(info) {
+  try {
+    return await findDecoders(info.media?.video[0], {
+      mediaCapabilities: navigator.mediaCapabilities,
+      // A browser without Media Source plays conversions through its own HLS.
+      isTypeSupported: (type) => (mse ? mse.isTypeSupported(type) : probe.canPlayType(type) !== ""),
+      type: mse ? "media-source" : "file",
+      hdrDisplay: matchMedia("(dynamic-range: high)").matches,
+    });
+  } catch {
+    return null;
+  }
+}
+
+// How to play the file with these choices: { direct: true } or a transcode request. Whether it
+// plays as it is or copied is decided as ever; only a conversion's codec can be HEVC or AV1.
 export function choose(info, choice) {
+  return chooseWithWhy(info, choice).mode;
+}
+
+// choose(), with why a conversion has the codec it has (for the playback report); why is null
+// when it isn't a conversion.
+export function chooseWithWhy(info, choice) {
+  const mode = playWay(info, choice);
+  if (mode.video_codec !== "h264") return { mode, why: null };
+  // A conversion asked for because the browser refused the file stays H.264, which plays
+  // everywhere.
+  if (choice.fallback || !info.media) return { mode, why: "the browser refused the file as it is" };
+  const { codec, why } = conversionCodec(info.media.video[0], { ...choice, wayIn: info.max_bitrate }, choice.decoders);
+  return { mode: codec === "h264" ? mode : { ...mode, video_codec: codec }, why };
+}
+
+// Whether a conversion playing is HEVC or AV1, which falls back to H.264 when it fails to play.
+export const canFallBack = (mode, choice) => (mode?.video_codec === "hevc" || mode?.video_codec === "av1") && !choice.onlyH264;
+
+// The player's HEVC or AV1 conversion `s.mode` failed to play (the browser can't decode it after
+// all, or its Media Source refuses it): noted, and `reload` asks for it again in H.264, for the
+// rest of the session. False, and nothing done, when the conversion isn't one that falls back.
+export function fellBack(s, error, reload) {
+  if (!canFallBack(s.mode, s.choice)) return false;
+  s.log.note("codec_fallback", { from: s.mode.video_codec, error: error ?? null });
+  s.choice.onlyH264 = true;
+  reload();
+  return true;
+}
+
+// Direct, copied or converted (as H.264), as the choices call for.
+function playWay(info, choice) {
   const media = info.media;
   // ffprobe couldn't read it; the browser may still manage, and a conversion is the fallback.
   if (!media) return choice.fallback ? { video_codec: "h264" } : { direct: true };
@@ -119,6 +169,7 @@ export function describe(mode) {
   if (mode.renders_ass === false) return `Converting for this browser, so styled subtitles can be drawn in.${said}`;
   if (within) return `Converting to stay within ${within}.${sound ? ` Sound: ${sound.label.toLowerCase()}.` : ""}`;
   if (mode.video_codec === "copy") return `Playing the original video; the server converts the container and audio.${said}`;
+  if (mode.video_codec === "hevc" || mode.video_codec === "av1") return `Converting to ${mode.video_codec === "av1" ? "AV1" : "HEVC"} for this browser.${said}`;
   return `Converting for this browser.${said}`;
 }
 

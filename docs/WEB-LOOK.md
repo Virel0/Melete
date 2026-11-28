@@ -340,7 +340,8 @@ the player's own issue; this is only its look.
   seconds, Mute with an 88 px volume bar on the left; Next episode, Subtitles and audio,
   Settings, Watch together and Full screen on the right. Each keeps its name as a tooltip.
 - Skip intro is the one filled button, above the controls on the right, in `--text` with
-  `--bg` ink.
+  `--bg` ink. In a watch party it reads Skip intro for everyone, on a guest's player too, and
+  nothing is skipped without a press.
 - Subtitles and audio opens as a dialog panel down the right side, 400 px wide and 16 px
   from the edges, on `--surface` at 97%, with `--radius-xl`. Choices are radio rows with a
   note under each name.
@@ -368,7 +369,7 @@ the player's own issue; this is only its look.
 - The next episode's card shows its still (16:9, `--radius-m`), what it is, Play now and Watch
   credits. In a party the host's buttons say "for everyone", and the host's countdown is told
   to the server (`up_next`); the others see it count down, read only, with no countdown of
-  their own.
+  their own. It stops while the party is paused and goes on as it plays again.
 - On phones, the picture sits at the top at full width. Over it: back and forward 10
   seconds either side of a 64 px Pause on black at 50%, Full screen, the time and the
   progress. Under it: the series and episode, Subtitles, Together and Settings as three
@@ -381,7 +382,7 @@ Each page follows the rules above. This table says which shape each page takes.
 | Page | Shape |
 |------|-------|
 | Watch home | A featured hero (540 px) with Play, More info and an icon button for My List, and step dots at the bottom right; then rows: Continue watching as landscape tiles, then poster rows |
-| Movies, Shows, Anime, My List | The page heading with a find field and a sort select (both pills) on its right; filter chips and a Watched toggle under it; a grid of posters |
+| Movies, Shows, Anime, My List | The page heading with a find field and a sort select (both pills) on its right; filter chips and a Watched toggle under it; a grid of posters. One heading shows: the page's own over the grid alone, or "All movies" under the hero and rows |
 | A series, a movie | Title page with tabs; episodes under the Episodes tab |
 | A person, a collection | A round 168 px picture next to the name at 44 px, metadata and a short biography; then In the library as a poster grid, and Not in the library with Ask for it on each |
 | Watch together | Page heading; a notice on an accent tint when you are already in a party, with Go back to it as the primary button; Join a party (a code typed into separate boxes) and Start one as two cards side by side |
@@ -412,6 +413,3 @@ Each page follows the rules above. This table says which shape each page takes.
 | Ask for something | Page heading with a link to your requests; the kind as chips; a 56 px search; results as posters with Ask for it, In the library or Asked for |
 | Your requests | Rows: poster, title and kind, the state as shape and words, the admin's note if any, then Watch or Take back |
 | A guest joining a party | A 440 px panel over the title's art, dimmed: who invited them and to what, a name field and Join the party |
-
-## Still open
-

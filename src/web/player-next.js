@@ -52,7 +52,11 @@ async function neighbour(where, later) {
 // once a play: going back into one plays it, with its button. An opening or ending new to the
 // user (`new`) is never passed over by itself: it plays, with its button, and once it has played
 // through the server is told, so it's passed over from then on.
-export function skipButtons(video, segments, fileId) {
+// In a watch party (`together()`) nothing is passed over by itself, as that would move everyone
+// unasked: each button says "for everyone", and a press moves the party, the others told who
+// jumped. A guest's player is always in one, and has no `fileId`: no preferences are asked (a
+// guest's file never has a part `new` to them, so nothing is told the server either).
+export function skipButtons(video, segments, fileId, { together = () => partyRole() !== null } = {}) {
   const skip = h("div", { class: "skip-parts" });
   const skippable = [
     ["Skip recap", segments?.recap, "recap"],
@@ -61,7 +65,7 @@ export function skipButtons(video, segments, fileId) {
     ["Skip preview", segments?.preview, "preview"],
   ].filter(([, part]) => part);
   let auto = false;
-  if (skippable.length) preferences(video).then((prefs) => (auto = Boolean(prefs.auto_skip)));
+  if (skippable.length && fileId) preferences(video).then((prefs) => (auto = Boolean(prefs.auto_skip)));
   for (const [label, part, passedOver] of skippable) {
     let skipped = !passedOver;
     // New to this user: heard in full the first time, unless they press Skip.
@@ -79,12 +83,17 @@ export function skipButtons(video, segments, fileId) {
       const at = video.currentTime;
       heard?.(at);
       const within = at >= part.start_seconds && at < part.end_seconds - 1;
+      const party = within && together();
+      // In a party nothing is passed over by itself: that would move everyone unasked.
+      if (party) skipped = true;
       if (within && auto && !skipped) {
         skipped = true;
         video.currentTime = part.end_seconds;
         announce(`Skipped the ${passedOver}.`);
         return;
       }
+      const words = party ? `${label} for everyone` : label;
+      if (within && button.textContent !== words) button.textContent = words;
       button.hidden = !within;
     });
     skip.append(button);
@@ -197,8 +206,8 @@ function nextHead(next, label) {
 // while the video plays (or at once when it has ended). `ended` moves focus to Play now: the
 // picture has stopped, so nothing is taken from someone watching. With auto-play off, the card
 // offers the next episode and counts nothing. In a watch party only the host starts it, for
-// everyone; the others are told so, with no countdown of their own (the host's comes with the
-// party's own data, still to come from the server).
+// everyone; the others are told so, with no countdown of their own (they see the host's, from
+// the party's `up_next`).
 function offer(card, s, hide, ended) {
   const role = partyRole();
   if (role === "member") return offerToMember(card, s, hide);
@@ -235,7 +244,8 @@ function offer(card, s, hide, ended) {
 }
 
 // For someone in a party who isn't its host: what's next, that the host starts it for everyone,
-// and a way to close the card; nothing that takes them there alone.
+// and a way to close the card; nothing that takes them there alone. The host's count stops
+// while the party is paused, and goes on with it.
 function offerToMember(card, s, hide) {
   const close = h("button", { type: "button", class: "quiet" }, "Watch credits");
   close.addEventListener("click", () => {
@@ -246,7 +256,8 @@ function offerToMember(card, s, hide) {
   const note = h("p", { class: "up-next-note" });
   const count = () => {
     const said = partyUpNext();
-    note.textContent = said ? `The host starts it for everyone in ${said.left} s.` : "The host starts it for everyone.";
+    const words = !said ? "The host starts it for everyone." : said.held ? `Paused. The host starts it for everyone ${said.left} s after the party plays again.` : `The host starts it for everyone in ${said.left} s.`;
+    if (note.textContent !== words) note.textContent = words;
   };
   count();
   s.timer = setInterval(count, 1000);
