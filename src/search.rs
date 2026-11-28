@@ -301,8 +301,6 @@ async fn ask(
     first: Vec<(&'static str, String)>,
     packs: Vec<Vec<(&'static str, String)>>,
 ) -> Result<Vec<torznab::Item>, String> {
-    let pairs =
-        |query: &[(&'static str, String)]| -> Vec<(&'static str, String)> { query.to_vec() };
     let send = |query: Vec<(&'static str, String)>| async move {
         let borrowed: Vec<(&str, &str)> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
         client
@@ -310,7 +308,7 @@ async fn ask(
             .await
             .map_err(|err| err.to_string())
     };
-    let mut items = send(pairs(&first)).await?;
+    let mut items = send(first).await?;
     for pack in packs {
         match send(pack).await {
             Ok(more) => join_items(&mut items, more),

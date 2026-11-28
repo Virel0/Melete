@@ -310,20 +310,20 @@ mod film_tests {
 
     #[test]
     fn a_series_packs_films_are_told_from_its_episodes() {
-        let naruto = ["Naruto".to_owned()];
+        let series = ["Some Anime".to_owned()];
         for film in [
-            "Naruto the Movie 1 - Ninja Clash in the Land of Snow [1080p].mkv",
-            "[Group] Naruto Movie - 02 [BD 1080p].mkv",
-            "Naruto.Movies.S01E03.1080p.mkv",
-            "Naruto Film 3.mkv",
+            "Some Anime the Movie 1 - The Lost Island [1080p].mkv",
+            "[Group] Some Anime Movie - 02 [BD 1080p].mkv",
+            "Some.Anime.Movies.S01E03.1080p.mkv",
+            "Some Anime Film 3.mkv",
         ] {
-            assert!(a_film(film, &naruto), "{film}");
+            assert!(a_film(film, &series), "{film}");
         }
         for episode in [
-            "[Group] Naruto - 121 [BD 1080p].mkv",
-            "Naruto.S03E05.Moving.On.1080p.mkv",
+            "[Group] Some Anime - 121 [BD 1080p].mkv",
+            "Some.Anime.S03E05.Moving.On.1080p.mkv",
         ] {
-            assert!(!a_film(episode, &naruto), "{episode}");
+            assert!(!a_film(episode, &series), "{episode}");
         }
         // A series named for films keeps its episodes.
         let named = ["The Movie Show".to_owned()];
