@@ -13,11 +13,18 @@ pub(super) const HLS: &str = include_str!("../../web/vendor/hls.js-LICENSE");
 /// JASSUB's licence and those of everything bundled with it, one `==== name version licence`
 /// heading each.
 pub(super) const JASSUB: &str = include_str!("../../web/vendor/jassub-2.5.21/LICENSES.txt");
+/// Bricolage Grotesque's licence (SIL Open Font License 1.1), as its release ships it.
+pub(super) const BRICOLAGE: &str =
+    include_str!("../../web/vendor/bricolage-grotesque-1.001/OFL.txt");
 
 pub(super) fn routes() -> Router {
     Router::new()
         .route("/web/licences/hls.js.txt", get(|| async { text(HLS) }))
         .route("/web/licences/jassub.txt", get(|| async { text(JASSUB) }))
+        .route(
+            "/web/licences/bricolage-grotesque.txt",
+            get(|| async { text(BRICOLAGE) }),
+        )
 }
 
 fn text(body: &'static str) -> impl IntoResponse {

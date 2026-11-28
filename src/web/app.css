@@ -1,8 +1,9 @@
 /* Melete's web UI. Tokens first; components below, and in library.css and tools.css (loaded
    after this file, in that order), use only these. Dark first, since it's mostly used to pick
    something to watch in a dim room; light when chosen, or by the system's setting (theme.js
-   sets `data-theme` before the page is drawn, from Your account's choice). System fonts: the page
-   makes no outside requests. */
+   sets `data-theme` before the page is drawn, from Your account's choice). The body is in the
+   system's font; headings in one font file Melete serves itself. The page makes no outside
+   requests. */
 :root {
   --bg: #121417;
   /* Under the surface: sidebars, rows in a long list, the loading, empty and failed panels. */
@@ -88,8 +89,8 @@
   /* contrast: --stage-line on --stage ui (borders only) */
 
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  /* Headings and the wordmark: the body's face for now, set apart by size and weight. */
-  --font-display: var(--font-body);
+  /* Headings and the wordmark: Bricolage Grotesque, served by Melete itself (below). */
+  --font-display: "Bricolage Grotesque", var(--font-body);
   /* The type steps (docs/WEB-LOOK.md), each with its job. */
   --step-hero: 3.25rem;        /* a title's name over its art: 52 px */
   --step-hero-phone: 2.375rem; /* the same on a phone: 38 px */
@@ -163,6 +164,15 @@
   --tint-amount: 10%;
   --fade-amount: 14%;
   color-scheme: light;
+}
+
+/* The headings' typeface, one variable file (weights 200 to 800, sized optically), cut to Latin
+   letters; anything else falls back to the body's face. */
+@font-face {
+  font-family: "Bricolage Grotesque";
+  src: url("/web/fonts/bricolage-grotesque-1.001.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
 }
 
 * { box-sizing: border-box; }

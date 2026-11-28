@@ -25,6 +25,11 @@ const MORE_STYLES: [(&str, &str); 8] = [
 ];
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
+/// The headings' typeface: Bricolage Grotesque 1.001 (OFL-1.1) from its release, its width fixed
+/// and cut to Latin letters. Its licence is served beside the others (licences.rs).
+const HEADING_FONT: &[u8] =
+    include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
+const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
 const MODULES: [(&str, &str); 182] = [
     ("app.js", include_str!("../web/app.js")),
@@ -380,8 +385,8 @@ const HLS: &str = include_str!("../web/vendor/hls-1.7.3.mjs");
 /// can't run as script even if it reached the page as markup. Media may also come from `blob:`
 /// URLs, which is how hls.js hands converted video to the player.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
-     media-src 'self' blob:; connect-src 'self'; form-action 'self'; base-uri 'none'; \
-     frame-ancestors 'none'";
+     font-src 'self'; media-src 'self' blob:; connect-src 'self'; form-action 'self'; \
+     base-uri 'none'; frame-ancestors 'none'";
 
 const JS: &str = "text/javascript; charset=utf-8";
 /// Small files on a home network: always ask, so an upgrade shows at once.
@@ -407,7 +412,8 @@ pub fn routes() -> Router {
         .route(
             "/web/hls-1.7.3.mjs",
             get(|| async { file(JS, FOREVER, HLS) }),
-        );
+        )
+        .route(HEADING_FONT_PATH, get(|| async { font() }));
     for (name, body) in MODULES {
         router = router.route(
             &format!("/web/{name}"),
@@ -421,6 +427,19 @@ pub fn routes() -> Router {
         );
     }
     router.merge(jassub::routes()).merge(licences::routes())
+}
+
+/// The headings' font: its name carries its version, so it's kept for good.
+fn font() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "font/woff2"),
+            (header::CONTENT_SECURITY_POLICY, POLICY),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, FOREVER),
+        ],
+        HEADING_FONT,
+    )
 }
 
 fn file(content_type: &'static str, cache: &'static str, body: &'static str) -> impl IntoResponse {
@@ -473,6 +492,25 @@ mod tests {
         );
         let body = response.into_body().collect().await.unwrap().to_bytes();
         assert!(String::from_utf8_lossy(&body).contains("/diagnostics?limit="));
+    }
+
+    /// The headings' font comes from Melete itself, kept for good (its name carries its
+    /// version), and the page's policy lets fonts in from Melete only.
+    #[tokio::test]
+    async fn serves_the_heading_font_and_lets_in_no_other() {
+        let request = Request::get(HEADING_FONT_PATH).body(Body::empty()).unwrap();
+        let response = routes().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers().clone();
+        assert_eq!(headers[header::CONTENT_TYPE], "font/woff2");
+        assert_eq!(headers[header::CACHE_CONTROL], FOREVER);
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert!(body.starts_with(b"wOF2") && body == HEADING_FONT);
+        assert!(STYLES.contains(&format!(
+            "src: url(\"{HEADING_FONT_PATH}\") format(\"woff2\");"
+        )));
+        assert!(POLICY.contains(" font-src 'self';"));
     }
 
     #[tokio::test]

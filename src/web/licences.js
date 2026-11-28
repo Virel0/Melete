@@ -9,6 +9,7 @@ import { api, h } from "/web/lib.js";
 const TEXTS = {
   hls: { path: "/web/licences/hls.js.txt", name: "hls.js's licence" },
   jassub: { path: "/web/licences/jassub.txt", name: "JASSUB's licences" },
+  bricolage: { path: "/web/licences/bricolage-grotesque.txt", name: "Bricolage Grotesque's licence" },
 };
 
 // Each vendored library: name, version, SPDX licence, what it does here, where it came from.
@@ -60,6 +61,14 @@ const LIBRARIES = [
     use: "The font for subtitle text whose own font isn't available.",
     source: "npm package jassub 2.5.21 (default.woff2)",
     text: "jassub",
+  },
+  {
+    name: "bricolage-grotesque",
+    version: "1.001",
+    licence: "OFL-1.1",
+    use: "The typeface of headings and the wordmark: Bricolage Grotesque, its width fixed and cut to Latin letters.",
+    source: "Google Fonts repository (ofl/bricolagegrotesque), the variable font, cut with fontTools",
+    text: "bricolage",
   },
 ];
 

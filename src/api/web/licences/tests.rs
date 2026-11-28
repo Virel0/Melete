@@ -108,7 +108,7 @@ fn every_vendored_library_is_on_the_page() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 2);
+    assert_eq!(seen, 3);
 }
 
 /// Each licence on the page is one a vendored file gives; none is made up.
@@ -123,8 +123,29 @@ fn every_licence_on_the_page_comes_from_a_vendored_file() {
         .skip(1)
         .map(|rest| rest.split('"').next().unwrap())
         .collect();
-    assert_eq!(given.len(), 6);
+    assert_eq!(given.len(), 7);
     for licence in given {
         assert!(known.iter().any(|k| k == licence), "{licence}");
     }
+}
+
+/// The headings' font's licence is served as it ships, and the page names the font under it.
+#[tokio::test]
+async fn the_heading_fonts_licence_is_served_and_named() {
+    assert!(BRICOLAGE.contains("SIL Open Font License, Version 1.1"));
+    let request = Request::get("/web/licences/bricolage-grotesque.txt")
+        .body(Body::empty())
+        .unwrap();
+    let response = routes().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; charset=utf-8"
+    );
+    let served = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(served, BRICOLAGE.as_bytes());
+    assert!(page().contains("path: \"/web/licences/bricolage-grotesque.txt\""));
+    assert!(page().contains(
+        "name: \"bricolage-grotesque\",\n    version: \"1.001\",\n    licence: \"OFL-1.1\","
+    ));
 }

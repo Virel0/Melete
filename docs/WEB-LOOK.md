@@ -73,8 +73,10 @@ chosen.
 
 ## Type
 
-Headings use the body font, set apart by size and weight. Whether headings get a font file of
-their own is still open.
+Headings and the wordmark use Bricolage Grotesque, one variable font file (OFL-1.1, weights
+200 to 800, sized optically, its width fixed, cut to Latin letters, 88 KB as woff2), served
+by Melete itself from `src/web/vendor/` with its licence on the Licences page; nothing is
+fetched from anywhere else. Body text stays in the system's font.
 
 | Step | Size | Weight | Used for |
 |------|------|--------|----------|
@@ -89,8 +91,7 @@ their own is still open.
 
 In `app.css` they are `--step-hero` (and `--step-hero-phone`), `--step-page`, `--step-section`,
 `--step-card`, `--step-item`, `--step-0`, `--step-small` and `--step--1`; they replaced
-`--step-1` to `--step-4`. Headings and the wordmark take `--font-display`, the body's face
-until the headings' own font file is decided. Weights: 750 for
+`--step-1` to `--step-4`. Headings and the wordmark take `--font-display`. Weights: 750 for
 hero and page headings, 700 for section headings and primary buttons, 650 or 600 for names
 and secondary buttons, 400 for everything else.
 
@@ -390,4 +391,3 @@ Each page follows the rules above. This table says which shape each page takes.
 ## Still open
 
 - The light theme's values for the new tokens.
-- One font file for headings, served by Melete itself, or the system font throughout.
