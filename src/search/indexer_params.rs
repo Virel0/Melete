@@ -58,6 +58,48 @@ pub(crate) async fn enabled_indexers(pool: &SqlitePool) -> anyhow::Result<Vec<In
         .collect()
 }
 
+/// The plain-text searches a season search also makes, on every indexer, for packs whose names
+/// don't number the season: "Title complete" for a complete-series pack, and for anime "Title
+/// batch", as batches numbered from the first episode ("Title 001-220") are named. Their results
+/// are judged with the season search's own, as packs holding the season or not. None for a
+/// movie or an episode, or when the indexer isn't asked at all.
+pub(super) fn pack_queries(
+    indexer: &IndexerRow,
+    wanted: &Wanted,
+    target: Target,
+) -> Vec<Vec<(&'static str, String)>> {
+    let Target::Series { episode: None, .. } = target else {
+        return Vec::new();
+    };
+    let Ok(first) = params(indexer, wanted, target) else {
+        return Vec::new();
+    };
+    let Some((_, categories)) = first.into_iter().find(|(k, _)| *k == "cat") else {
+        return Vec::new();
+    };
+    let title = without_year(
+        wanted
+            .titles
+            .first()
+            .map(String::as_str)
+            .unwrap_or_default(),
+    );
+    let mut words = vec!["complete"];
+    if wanted.anime {
+        words.push("batch");
+    }
+    words
+        .into_iter()
+        .map(|word| {
+            vec![
+                ("cat", categories.clone()),
+                ("t", "search".into()),
+                ("q", format!("{title} {word}")),
+            ]
+        })
+        .collect()
+}
+
 /// The Torznab query for one indexer: by id where it takes one, else by title.
 pub(super) fn params(
     indexer: &IndexerRow,

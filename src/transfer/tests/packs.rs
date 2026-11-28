@@ -142,6 +142,32 @@ async fn a_pack_of_several_seasons_brings_home_only_the_season_it_was_taken_for(
 }
 
 #[tokio::test]
+async fn a_complete_series_with_films_brings_home_the_seasons_episodes_alone() {
+    let r = rig().await;
+    let dir = "Show.Complete.Series.+.Movies.1080p.BluRay.x264-GRP";
+    let id = pack(
+        &r,
+        &[
+            (&format!("{dir}/Season 1/Show.S01E01.mkv"), data(100, 1)),
+            (&format!("{dir}/Season 2/Show.S02E01.mkv"), data(100, 2)),
+            (&format!("{dir}/Season 2/Show.S02E02.mkv"), data(100, 3)),
+            // A film whose name carries an episode's numbers stays behind.
+            (
+                &format!("{dir}/Movies/Show.the.Movie.S02E03.mkv"),
+                data(100, 4),
+            ),
+        ],
+        None,
+    )
+    .await;
+    titled(&r, id, dir).await;
+    transfer(&r.pool, &r.seedbox, None, id).await.unwrap();
+    let (state, ..) = r.state(id).await;
+    assert_eq!(state, "imported");
+    assert_eq!(season_folder(&r), ["Show.S02E01.mkv", "Show.S02E02.mkv"]);
+}
+
+#[tokio::test]
 async fn a_pack_of_several_seasons_without_the_season_brings_nothing_home() {
     let r = rig().await;
     let dir = "Show.Complete.Series.1080p.BluRay.x264-GRP";

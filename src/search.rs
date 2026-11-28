@@ -99,6 +99,8 @@ pub(crate) struct Wanted {
     /// The adopted folder, for the file already on disk.
     pub(crate) movie_id: Option<i64>,
     pub(crate) series_id: Option<i64>,
+    /// An anime series, whose packs are named as batches.
+    pub(crate) anime: bool,
 }
 
 pub(crate) struct IndexerRow {
@@ -215,22 +217,16 @@ async fn search_with(
     let mut tasks = tokio::task::JoinSet::new();
     for (position, indexer) in indexers.iter().enumerate() {
         let params = params(indexer, &wanted, target);
+        let packs = pack_queries(indexer, &wanted, target);
         let client = client.through(indexer.proxy);
         let (url, api_key, kind) = (indexer.url.clone(), indexer.api_key.clone(), indexer.kind);
         tasks.spawn(async move {
+            let endpoint = torznab::Endpoint {
+                url: &url,
+                api_key: &api_key,
+            };
             let result = match params {
-                Ok(params) => {
-                    let pairs: Vec<(&str, &str)> =
-                        params.iter().map(|(k, v)| (*k, v.as_str())).collect();
-                    let endpoint = torznab::Endpoint {
-                        url: &url,
-                        api_key: &api_key,
-                    };
-                    client
-                        .search_as(kind, &endpoint, &pairs)
-                        .await
-                        .map_err(|err| err.to_string())
-                }
+                Ok(first) => ask(&client, kind, &endpoint, first, packs).await,
                 Err(why) => Err(why),
             };
             (position, result)
@@ -293,6 +289,49 @@ async fn search_with(
     )
     .await?;
     Ok(Ok(search_id))
+}
+
+/// One indexer's answer to a search: its results for `first`, the search itself, with those for
+/// `packs` after it, one at a time so an indexer isn't asked several things at once. A search for
+/// packs that fails leaves the answer as it was.
+async fn ask(
+    client: &torznab::Client,
+    kind: torznab::Kind,
+    endpoint: &torznab::Endpoint<'_>,
+    first: Vec<(&'static str, String)>,
+    packs: Vec<Vec<(&'static str, String)>>,
+) -> Result<Vec<torznab::Item>, String> {
+    let pairs =
+        |query: &[(&'static str, String)]| -> Vec<(&'static str, String)> { query.to_vec() };
+    let send = |query: Vec<(&'static str, String)>| async move {
+        let borrowed: Vec<(&str, &str)> = query.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        client
+            .search_as(kind, endpoint, &borrowed)
+            .await
+            .map_err(|err| err.to_string())
+    };
+    let mut items = send(pairs(&first)).await?;
+    for pack in packs {
+        match send(pack).await {
+            Ok(more) => join_items(&mut items, more),
+            Err(error) => tracing::debug!(%error, "a search for packs failed"),
+        }
+    }
+    Ok(items)
+}
+
+/// `more` added to `items`, leaving out any already there: the same torrent (its info hash), or
+/// the same name and size.
+fn join_items(items: &mut Vec<torznab::Item>, more: Vec<torznab::Item>) {
+    for item in more {
+        let same = |known: &torznab::Item| match (&known.infohash, &item.infohash) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => known.title == item.title && known.size == item.size,
+        };
+        if !items.iter().any(same) {
+            items.push(item);
+        }
+    }
 }
 
 /// Why a release is turned down when it's by `group`, the group being avoided.

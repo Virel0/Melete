@@ -17,6 +17,9 @@ pub(super) struct WantedRow {
     pub(super) series_id: Option<i64>,
     /// TMDB's original title, when the title is in its cache.
     pub(super) original_title: Option<String>,
+    /// A series Sonarr or the admin calls anime; read only where a search needs it.
+    #[sqlx(default)]
+    pub(super) anime: bool,
 }
 
 pub(crate) async fn load_wanted(
@@ -33,7 +36,8 @@ pub(crate) async fn load_wanted(
         ),
         Target::Series { id, .. } => (
             "SELECT w.title, w.year, NULL AS imdb_id, w.tmdb_id, w.tvdb_id, w.original_language,
-                    w.quality_profile, w.profile_id, NULL AS movie_id, w.series_id, t.original_name AS original_title
+                    w.quality_profile, w.profile_id, NULL AS movie_id, w.series_id, t.original_name AS original_title,
+                    w.series_type = 'anime' AS anime
              FROM wanted_series w LEFT JOIN tmdb_series t ON t.tmdb_id = w.tmdb_id
              WHERE w.id = ?",
             id,
@@ -57,6 +61,7 @@ pub(super) fn wanted_from(row: WantedRow) -> Wanted {
         profile_id: row.profile_id,
         movie_id: row.movie_id,
         series_id: row.series_id,
+        anime: row.anime,
     }
 }
 
