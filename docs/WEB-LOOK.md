@@ -354,6 +354,15 @@ the player's own issue; this is only its look.
   getting the video ready, still loading (offering Settings for a lower quality after 5 s),
   can't play (Try again), Press Play to start, waiting for someone in the party or for you,
   and the party ended.
+- A guest gets the same player: the picture filling the screen with the party's title on it,
+  the same controls and menus (Subtitles and audio, Settings with their quality, Watch together
+  with who's in it and Leave), and the same cards. Their seek bar has no marks or previews
+  until the server gives guests those.
+- Watch together lists each person as a row: their initial in a 32 px circle, their name, and
+  what they are in `--muted` (host, you, guest, catching up); Send away is tertiary.
+- The next episode's card shows its still (16:9, `--radius-m`), what it is, Play now and Watch
+  credits. In a party the host's buttons say "for everyone"; the others see that the host
+  starts it, with no countdown of their own.
 - On phones, the picture sits at the top at full width. Over it: back and forward 10
   seconds either side of a 64 px Pause on black at 50%, Full screen, the time and the
   progress. Under it: the series and episode, Subtitles, Together and Settings as three

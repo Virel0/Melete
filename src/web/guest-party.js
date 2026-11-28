@@ -12,6 +12,8 @@
 import { SignedOut, announce, api, h, show } from "/web/lib.js";
 import { HLS_MODULE, choose } from "/web/player-choice.js";
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
+import { guestStage } from "/web/guest-player.js";
+import { blocked, sayParty, stateButton } from "/web/player-state.js";
 
 const SEND_AFTER_MS = 300;
 const SETTLE_MS = 800;
@@ -35,6 +37,8 @@ const g = {
   sought: false,
   note: null,
   side: null,
+  // The player's stage, state card and menus (guest-player.js).
+  ui: null,
 };
 
 const ENDED = "This watch party has ended, or your place in it has. Ask whoever invited you for a new link.";
@@ -107,9 +111,10 @@ function took(answer) {
 // The party's page: what plays, who's waited for, the player, the choices, who's in it.
 function enter(answer) {
   stopAll();
-  g.video = h("video", { controls: true, playsinline: true, preload: "auto", class: "guest-video" });
-  g.note = h("p", { class: "status", role: "status" });
-  g.side = h("div", { class: "guest-side" });
+  g.video = h("video", { playsinline: true, preload: "auto", class: "guest-video" });
+  g.note = h("p", { class: "status visually-hidden", role: "status" });
+  g.ui = guestStage(g.video, answer.party.title);
+  g.side = g.ui.bodies.together;
   g.audio = null;
   g.file = null;
   g.quality = keptQuality();
@@ -119,7 +124,7 @@ function enter(answer) {
   g.video.addEventListener("waiting", stalled);
   g.video.addEventListener("canplay", ready);
   g.video.addEventListener("playing", ready);
-  show("Watch party", h("h1", { class: "guest-title" }, g.party.title), h("div", { class: "stage guest-stage" }, g.video), g.note, g.side);
+  show("Watch party", g.ui.stage, g.note);
   g.loop = setInterval(keepInStep, 1000);
   load().then(async () => {
     listen();
@@ -162,6 +167,7 @@ async function load() {
   } catch (err) {
     if (err instanceof SignedOut) return over(ENDED);
     g.note.textContent = `Couldn't play it: ${err.message}`;
+    g.ui?.card.show("failed", { heading: "This video can't play", text: err.message, actions: [stateButton("Try again", load, true)], tone: "fail" });
   }
 }
 
@@ -207,7 +213,10 @@ function follow(p) {
       // A start set a moment ahead: played when it comes, with everyone.
       g.startTimer = setTimeout(() => g.party && follow(g.party), startsIn(p, clock));
     } else if (p.playing && g.video.paused) {
-      g.video.play().catch(() => (g.note.textContent = "Press play to join in."));
+      g.video.play().catch(() => {
+        g.note.textContent = "Press play to join in.";
+        blocked(g.ui?.card, g.video);
+      });
     }
     if (!p.playing && !g.video.paused) g.video.pause();
   } finally {
@@ -309,6 +318,8 @@ function stopAll() {
   clearTimeout(g.sendTimer);
   clearTimeout(g.waitTimer);
   g.waitingSaid = false;
+  g.ui?.stop();
+  g.ui = null;
 }
 
 // The guest's own quality: lower than the party allows, for a slow connection. Kept in this
@@ -345,11 +356,12 @@ function qualityPick() {
   return h("div", { class: "field" }, h("label", { for: pick.id }, "Your quality"), pick);
 }
 
-// Who's waited for, the choices, who's in it, and Leave.
+// Who's waited for (on the picture), and the menus: the guest's choices, who's in it, and Leave.
 function draw() {
   if (!g.side || !g.party) return;
   const p = g.party;
   g.note.textContent = p.waiting?.length ? `Waiting for ${p.waiting.join(", ")}…` : "";
+  sayParty(g.ui?.card, p, { username: p.guests.find((x) => x.you)?.name });
   const audio = g.file?.media?.audio ?? [];
   const pick = audio.length > 1 ? h("select", { id: "guest-audio" }, audio.map((a) => h("option", { value: String(a.index), selected: a.index === (g.audio ?? defaultAudio(g.file)) }, [a.title, a.language, a.channels ? `${a.channels} ch` : null].filter(Boolean).join(" · ") || `Track ${a.index}`))) : null;
   pick?.addEventListener("change", () => {
@@ -365,14 +377,12 @@ function draw() {
     over("You left the watch party.");
     announce("You left the watch party.");
   });
+  // The household's first names come once the server sends them; until then, how many.
   const people = [`${p.household} from the household`, ...p.guests.map((x) => (x.you ? `${x.name} (you)` : x.name))];
-  const parts = [
-    pick ? h("div", { class: "field" }, h("label", { for: pick.id }, "Audio"), pick) : null,
-    sub ? h("div", { class: "field" }, h("label", { for: sub.id }, "Subtitles"), sub) : null,
-    qualityPick(),
-    p.max_bitrate ? h("p", { class: "note" }, `Your stream is held to ${Math.round(p.max_bitrate / 1_000_000)} Mbps by whoever started the party.`) : null,
-    h("p", { class: "note" }, "In the party: ", people.join(", ")),
-    leave,
-  ];
-  g.side.replaceChildren(...parts.filter(Boolean));
+  const listen = [sub ? h("div", { class: "field" }, h("label", { for: sub.id }, "Subtitles"), sub) : null, pick ? h("div", { class: "field" }, h("label", { for: pick.id }, "Audio"), pick) : null];
+  g.ui?.bodies.listen.replaceChildren(...(listen.some(Boolean) ? listen.filter(Boolean) : [h("p", { class: "note" }, "This video has no other audio or subtitles to choose.")]));
+  g.ui?.bodies.settings.replaceChildren(
+    ...[qualityPick(), p.max_bitrate ? h("p", { class: "note" }, `Your stream is held to ${Math.round(p.max_bitrate / 1_000_000)} Mbps by whoever started the party.`) : null].filter(Boolean),
+  );
+  g.side.replaceChildren(h("h3", {}, "In the party"), h("ul", { class: "party-people" }, people.map((name) => h("li", {}, name))), leave);
 }

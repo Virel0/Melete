@@ -53,6 +53,13 @@ export function partyHref(p) {
 }
 
 const hostHere = () => Boolean(party && me && party.host === me.username);
+
+// This viewer's part in a party playing the open player's file: "host", "member", or null when
+// not in one (for the next episode's card, player-next.js).
+export function partyRole() {
+  if (!onParty()) return null;
+  return hostHere() ? "host" : "member";
+}
 const onParty = () => Boolean(party && player && Number(player.fileId) === party.file_id);
 
 // An answer with a party and the server's clock.
@@ -315,7 +322,11 @@ function panelBody(ctx) {
       joinForm(ctx),
     ];
   }
-  const members = party.members.map((m) => h("li", {}, m.username, m.you ? " (you)" : "", m.username === party.host ? " · host" : ""));
+  // Each person with what they are and how they are: host, you, catching up.
+  const waits = party.waiting ?? [];
+  const person = (name, notes, ...rest) =>
+    h("li", {}, h("span", { class: "party-initial", "aria-hidden": "true" }, name.slice(0, 1).toUpperCase()), h("span", { class: "who" }, name, notes.length ? h("small", {}, notes.join(", ")) : null), ...rest);
+  const members = party.members.map((m) => person(m.username, [m.username === party.host ? "host" : null, m.you ? "you" : null, waits.includes(m.username) ? "catching up" : null].filter(Boolean)));
   const leave = h("button", { type: "button", class: "quiet" }, "Leave");
   leave.addEventListener("click", async () => {
     await api(`/watch-parties/${party.id}/leave`, { method: "POST" }).catch(() => {});
@@ -326,13 +337,12 @@ function panelBody(ctx) {
     await api(`/watch-parties/${party.id}`, { method: "DELETE" }).catch(() => {});
     ended("You ended the watch party for everyone.");
   });
-  const held = party.waiting?.length ? h("p", { class: "status", role: "status" }, `Waiting for ${party.waiting.join(", ")}…`) : null;
   return [
-    held,
-    h("p", {}, "Code: ", h("strong", { class: "party-code" }, party.code)),
-    guestsPart(ctx),
+    h("p", { class: "party-code-line" }, "Code ", h("strong", { class: "party-code" }, party.code)),
     h("p", { class: "note" }, onParty() ? "Others join with this code under Watch together." : h("a", { href: partyHref(party) }, "Back to what the party is watching")),
-    h("ul", { class: "plain" }, members),
+    h("h3", {}, "In the party"),
+    h("ul", { class: "party-people" }, members),
+    guestsPart(ctx, person),
     h("div", { class: "form-actions" }, leave, end),
   ];
 }
@@ -340,8 +350,9 @@ function panelBody(ctx) {
 // The invite link made last, kept while the panel is drawn again for the party's changes.
 let invited = null;
 
-// Guests with no account: who's in, Send away for each, and a link to let one more in.
-function guestsPart(ctx) {
+// Guests with no account: who's in (as `person` draws them), Send away for each, and a link to
+// let one more in.
+function guestsPart(ctx, person) {
   const said = h("p", { class: "note", role: "status" });
   const link = h("div", { class: "invite-link" });
   const showLink = () => {
@@ -381,7 +392,7 @@ function guestsPart(ctx) {
     }
   });
   const guests = (party.guests ?? []).map((g) => {
-    const away = h("button", { type: "button", class: "quiet", "aria-label": `Send ${g.name} away` }, "Send away");
+    const away = h("button", { type: "button", class: "tertiary", "aria-label": `Send ${g.name} away` }, "Send away");
     away.addEventListener("click", async () => {
       away.disabled = true;
       try {
@@ -394,7 +405,7 @@ function guestsPart(ctx) {
         away.disabled = false;
       }
     });
-    return h("li", {}, `${g.name} (guest) `, away);
+    return person(g.name, ["guest", (party.waiting ?? []).includes(g.name) ? "catching up" : null].filter(Boolean), away);
   });
   showLink();
   // What a guest sees: an invite of its own, opened in a new tab as a guest would (a guest's
@@ -414,7 +425,7 @@ function guestsPart(ctx) {
     }
   });
   const tunnel = tunnelInvite(party, ctx, said);
-  return h("div", { class: "party-guests" }, guests.length ? h("ul", { class: "plain" }, guests) : null, h("div", { class: "form-actions" }, invite, tunnel.button, preview), link, tunnel.box, said);
+  return h("div", { class: "party-guests" }, guests.length ? h("ul", { class: "party-people" }, guests) : null, h("div", { class: "form-actions" }, invite, tunnel.button, preview), link, tunnel.box, said);
 }
 
 // Joining with a code: the party's file opens and plays where the party is.
