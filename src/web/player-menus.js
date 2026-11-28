@@ -60,8 +60,10 @@ export function panelButtons(panels, onChange = () => {}) {
 // The speeds a video can play at, as the Settings panel offers them.
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
-// Playback speed, for the Settings panel.
-export function speedPicker(video) {
+// Playback speed, for the Settings panel. While the player keeps to a watch party
+// (`party.following()`), it's held at Normal and can't be changed: the party keeps everyone in
+// step by nudging the speed itself (party-clock.js), and would undo any other within a second.
+export function speedPicker(video, party) {
   const select = h(
     "select",
     { id: "playback-speed" },
@@ -71,7 +73,20 @@ export function speedPicker(video) {
     video.playbackRate = Number(select.value);
     announce(`Speed: ${select.selectedOptions[0].textContent}`);
   });
-  return h("div", {}, h("label", { for: "playback-speed" }, "Speed"), select);
+  const note = h("p", { class: "note", id: "playback-speed-note", hidden: true }, "Speed stays at Normal in a watch party, so everyone keeps in step.");
+  const follow = () => {
+    const held = Boolean(party?.following());
+    if (held === select.disabled) return;
+    select.disabled = held;
+    note.hidden = !held;
+    if (held) {
+      select.value = "1";
+      select.setAttribute("aria-describedby", note.id);
+    } else select.removeAttribute("aria-describedby");
+  };
+  party?.onChange(follow);
+  follow();
+  return h("div", {}, h("label", { for: "playback-speed" }, "Speed"), select, note);
 }
 
 // The quality limits a viewer can choose, in bits a second: Original (none), or up to one of

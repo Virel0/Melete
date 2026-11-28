@@ -301,9 +301,17 @@ export function attachParty(s, ctx) {
     },
     { once: true },
   );
+  // Others that follow whether this player keeps to a party (the Speed setting), until it stops.
+  const followers = new Set();
   return {
     body,
+    following: onParty,
+    onChange(fn) {
+      followers.add(fn);
+      watchers.add(fn);
+    },
     stop() {
+      followers.forEach((fn) => watchers.delete(fn));
       events.forEach((e) => video.removeEventListener(e, local));
       video.removeEventListener("waiting", stalled);
       video.removeEventListener("canplay", ready);
