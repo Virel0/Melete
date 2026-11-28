@@ -5,8 +5,8 @@
 //! is about to make, restarts it there. It is paused when far ahead, segments the viewer has
 //! passed are deleted, and an idle session's ffmpeg is stopped.
 //!
-//! Output is H.264 in MPEG-TS, HEVC in fragmented MP4 (keeping HDR10 and HLG), or the file's own
-//! video copied unchanged with only the audio converted. Copied video can only be cut at its own
+//! Output is H.264 in MPEG-TS, HEVC or AV1 in fragmented MP4 (keeping HDR10 and HLG), or the
+//! file's own video copied unchanged with only the audio converted. Copied video can only be cut at its own
 //! keyframes, so its playlist lists keyframes found through the file's index (see
 //! [`keyframes`]); ffmpeg writes a chunk per keyframe and a segment is put together from the
 //! chunks between two of them.

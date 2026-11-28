@@ -1,0 +1,5 @@
+Decision: Adds to decision 23: a conversion can be asked for as AV1 (`video_codec` `av1`), made by av1_nvenc (preset p4) on the GPU and SVT-AV1 (preset 10) on the CPU, with the same choice of GPU or CPU and the same fallback to the CPU as H.264 and HEVC. It is AV1's Main profile in fragmented MP4 segments, HDR10 and HLG kept in 10 bits with their colour tags and mastering display and light level data carried from the source, and tone-mapped to SDR in the same cases as HEVC (Dolby Vision profile 5, burned-in subtitles). Held to a bitrate, AV1 keeps the source's size above the ladder's top rung, as HEVC does. On the CPU it is held to an average bit rate only, without a peak rate.
+
+Why: AV1 takes fewer bits than HEVC for the same picture, which matters most on a slow way in, and players that decode it keep HDR. SVT-AV1 refuses a peak rate unless it encodes at constant quality, and preset 10 favours speed, which a conversion someone is watching needs; a run that still falls behind is logged by the speed watchdog.
+
+Date: 2026-11-28

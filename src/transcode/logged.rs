@@ -50,6 +50,7 @@ impl About {
         if why.is_empty() {
             why.push(match codec {
                 VideoCodec::Hevc => "the player asked for HEVC",
+                VideoCodec::Av1 => "the player asked for AV1",
                 _ => "the player asked for H.264",
             });
         }
@@ -122,6 +123,7 @@ pub(super) fn started(plan: &Plan, hw: Hardware, run: u64, at_seconds: f64) {
     let output_codec = match plan.codec {
         VideoCodec::Copy => "copied",
         VideoCodec::Hevc => "hevc",
+        VideoCodec::Av1 => "av1",
         VideoCodec::H264 => "h264",
     };
     let output_bitrate = match plan.codec {

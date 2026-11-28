@@ -115,7 +115,8 @@ pub(super) fn video_filters(plan: &Plan, hw: Hardware, abilities: Abilities) -> 
     match hw {
         Hardware::Nvenc => {
             if !plan.gpu_decode {
-                // tonemap_cuda and hevc_nvenc won't take 10-bit frames uploaded as yuv420p10le.
+                // tonemap_cuda, hevc_nvenc and av1_nvenc won't take 10-bit frames uploaded as
+                // yuv420p10le.
                 if plan.tonemap || plan.ten_bit {
                     filters.push("format=p010le".into());
                 }
@@ -183,16 +184,17 @@ pub(super) fn video_encoder_args(plan: &Plan, hw: Hardware, args: &mut Vec<OsStr
     let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
     let bitrate = plan.bitrate.to_string();
     let bufsize = (plan.bitrate * 2).to_string();
-    let hevc = plan.codec == VideoCodec::Hevc;
-    match (hw, hevc) {
-        (Hardware::Nvenc, false) => {
-            push(&["-c:v", "h264_nvenc", "-preset", "p4", "-forced-idr", "1"])
-        }
-        (Hardware::Nvenc, true) => {
+    match (hw, plan.codec) {
+        (Hardware::Nvenc, VideoCodec::Hevc) => {
             push(&["-c:v", "hevc_nvenc", "-preset", "p4", "-forced-idr", "1"])
         }
-        (Hardware::Software, false) => push(&["-c:v", "libx264", "-preset", "veryfast"]),
-        (Hardware::Software, true) => push(&[
+        (Hardware::Nvenc, VideoCodec::Av1) => {
+            push(&["-c:v", "av1_nvenc", "-preset", "p4", "-forced-idr", "1"])
+        }
+        (Hardware::Nvenc, VideoCodec::H264 | VideoCodec::Copy) => {
+            push(&["-c:v", "h264_nvenc", "-preset", "p4", "-forced-idr", "1"])
+        }
+        (Hardware::Software, VideoCodec::Hevc) => push(&[
             "-c:v",
             "libx265",
             "-preset",
@@ -205,26 +207,39 @@ pub(super) fn video_encoder_args(plan: &Plan, hw: Hardware, args: &mut Vec<OsStr
             "-x265-params",
             "log-level=error",
         ]),
+        (Hardware::Software, VideoCodec::Av1) => push(&[
+            "-c:v",
+            "libsvtav1",
+            "-preset",
+            "10",
+            // As libx265: plain HDR10, without Dolby Vision metadata.
+            "-dolbyvision",
+            "0",
+        ]),
+        (Hardware::Software, VideoCodec::H264 | VideoCodec::Copy) => {
+            push(&["-c:v", "libx264", "-preset", "veryfast"])
+        }
     }
-    if hevc {
+    if plan.codec == VideoCodec::Hevc {
         // Apple players want the parameter sets in the sample entry, tagged hvc1.
         push(&["-tag:v", "hvc1"]);
     }
-    let profile = match (hevc, plan.ten_bit) {
-        (false, _) => "high",
-        (true, false) => "main",
-        (true, true) => "main10",
+    // AV1's Main profile, the encoders' own, has 8 and 10 bits alike.
+    let profile = match (plan.codec, plan.ten_bit) {
+        (VideoCodec::Av1, _) => None,
+        (VideoCodec::Hevc, false) => Some("main"),
+        (VideoCodec::Hevc, true) => Some("main10"),
+        (VideoCodec::H264 | VideoCodec::Copy, _) => Some("high"),
     };
-    push(&[
-        "-profile:v",
-        profile,
-        "-b:v",
-        &bitrate,
-        "-maxrate",
-        &bitrate,
-        "-bufsize",
-        &bufsize,
-    ]);
+    if let Some(profile) = profile {
+        push(&["-profile:v", profile]);
+    }
+    if plan.codec == VideoCodec::Av1 && hw == Hardware::Software {
+        // SVT-AV1 takes a peak rate only with constant quality, and refuses it with a bit rate.
+        push(&["-b:v", &bitrate]);
+    } else {
+        push(&["-b:v", &bitrate, "-maxrate", &bitrate, "-bufsize", &bufsize]);
+    }
     // Keyframes on segment boundaries, so every segment starts cleanly and a restart at any
     // segment lines up with the playlist.
     let keyframes = format!("expr:gte(t,n_forced*{})", SEGMENT_SECONDS as i64);
