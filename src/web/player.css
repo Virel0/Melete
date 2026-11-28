@@ -303,21 +303,19 @@ video.motion-cover.shown { opacity: 1; }
 .together-code-row input { flex: 1; min-width: 0; text-transform: uppercase; letter-spacing: 0.1em; }
 .together-ask { display: grid; gap: var(--space-2); }
 
-/* A watch party guest's player: the picture across its column, the choices beneath. */
-.guest-stage video {
-  display: block;
-  width: 100%;
-  max-height: 75vh;
-  background: var(--bg);
-}
-
-.guest-side {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-  align-items: end;
-  margin-top: 0.75rem;
-}
+/* A watch party guest's menus (guest-player.js): their choices, and who's in the party. */
+.guest-menu { display: grid; gap: var(--space-3); }
+.guest-menu .field { margin: 0; }
+.party-people { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.party-people li { display: flex; align-items: center; gap: var(--space-3); min-height: 3rem; padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface-raised); }
+.party-people .who { flex: 1; display: grid; min-width: 0; overflow-wrap: anywhere; }
+.party-people .who small { color: var(--muted); font-size: var(--step--1); }
+.party-initial { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--surface); color: var(--text); font-size: var(--step--1); font-weight: 700; }
+.party-code-line { margin: 0; font-size: var(--step-small); color: var(--muted); }
+.party-code-line .party-code { color: var(--text); font-size: var(--step-section); letter-spacing: 0.12em; }
+/* The next episode's card: its still, what it is, and its buttons. */
+.up-next-still { width: 100%; aspect-ratio: 16 / 9; margin-block-end: var(--space-3); border-radius: var(--radius-m); object-fit: cover; }
+.up-next-card .up-next-note { margin-block-end: var(--space-3); color: var(--text-soft); font-size: var(--step-small); }
 
 .invite-link {
   display: flex;
