@@ -24,6 +24,7 @@ use crate::torznab;
 mod availability;
 pub(crate) mod frame_rate;
 mod indexer_params;
+mod numbering;
 mod on_disk;
 mod shrink;
 mod storing;
@@ -33,6 +34,7 @@ mod wanted;
 
 pub(crate) use availability::*;
 pub(crate) use indexer_params::*;
+pub(crate) use numbering::*;
 #[cfg(test)]
 use on_disk::*;
 pub(crate) use on_disk::{OnDisk, Read, best_read, cutoff_unmet, file_name, judge_file, on_disk};
