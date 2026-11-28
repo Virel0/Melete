@@ -409,5 +409,4 @@ Each page follows the rules above. This table says which shape each page takes.
 
 ## Still open
 
-- The light theme's values for the new tokens.
 - One font file for headings, served by Melete itself, or the system font throughout.
