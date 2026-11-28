@@ -1,0 +1,131 @@
+//! A party's own history: where it got to in each file it watched together, and its "next up"
+//! from there, read as each member's own are (`/me/continue`, `/me/next-up`) but from
+//! `party_progress`.
+
+use sqlx::SqlitePool;
+
+use crate::access::Access;
+
+/// A film or episode in a party's history or "next up", with its title.
+#[derive(Debug, sqlx::FromRow)]
+pub struct Entry {
+    pub file_id: i64,
+    /// "resume" for a file the party is partway through, "next" for the episode after the
+    /// furthest one it watched of a series; "watched" or "started" in its history.
+    pub kind: String,
+    /// How far in the party got, in seconds; 0 once watched or not started.
+    pub position_seconds: f64,
+    pub duration_seconds: Option<f64>,
+    /// When the party last watched it, or for "next" the series, in Unix seconds.
+    pub at: i64,
+    pub movie_id: Option<i64>,
+    pub series_id: Option<i64>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    /// The film's or series' title.
+    pub title: String,
+    pub year: Option<i64>,
+    pub episode_name: Option<String>,
+    pub poster_path: Option<String>,
+    pub still_path: Option<String>,
+    pub backdrop_path: Option<String>,
+}
+
+/// The title's columns for the file `f` (with `p` its party progress, if any).
+const TITLE_COLUMNS: &str = "f.movie_id, f.series_id, f.season, f.episode,
+     COALESCE(tm.title, m.parsed_title, ts.name, s.parsed_title, f.rel_path) AS title,
+     COALESCE(tm.year, m.parsed_year, ts.year, s.parsed_year) AS year,
+     (SELECT te.name FROM episodes_in_order te WHERE te.series_tmdb_id = ts.tmdb_id
+          AND te.season = f.season AND te.episode = f.episode) AS episode_name,
+     COALESCE(m.local_poster_key, tm.poster_path, s.local_poster_key, ts.poster_path)
+         AS poster_path,
+     (SELECT te.still_path FROM episodes_in_order te WHERE te.series_tmdb_id = ts.tmdb_id
+          AND te.season = f.season AND te.episode = f.episode) AS still_path,
+     COALESCE(m.local_backdrop_key, tm.backdrop_path, s.local_backdrop_key, ts.backdrop_path)
+         AS backdrop_path";
+
+const TITLE_JOINS: &str = "LEFT JOIN movies m ON m.id = f.movie_id
+     LEFT JOIN tmdb_movies tm ON tm.tmdb_id = m.match_tmdb_id
+     LEFT JOIN series s ON s.id = f.series_id
+     LEFT JOIN tmdb_series ts ON ts.tmdb_id = s.match_tmdb_id";
+
+/// What party `party_id` would watch next, of what `access` sees, most recent first: files it's
+/// partway through, and for each series it has watched the first episode on disk after the
+/// furthest it watched that it hasn't started. The first is where reopening the party picks up.
+pub async fn up_next(
+    pool: &SqlitePool,
+    party_id: i64,
+    access: &Access,
+    limit: i64,
+) -> sqlx::Result<Vec<Entry>> {
+    let sees = access.file_sql("f");
+    // Episode numbers stay far below the multiplier, so season * it + episode orders episodes.
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "WITH furthest AS (
+             SELECT f.series_id,
+                 max(f.season * 1000000 + COALESCE(f.episode_end, f.episode)) AS mark,
+                 max(p.updated_at) AS at
+             FROM party_progress p JOIN media_files f ON f.id = p.file_id
+             WHERE p.party_id = ?1 AND p.watched = 1 AND f.series_id IS NOT NULL
+               AND f.season > 0 AND f.episode IS NOT NULL
+             GROUP BY f.series_id
+         ),
+         following AS (
+             SELECT f.id, w.at, p.file_id AS seen,
+                 row_number() OVER (PARTITION BY f.series_id
+                                    ORDER BY f.season, f.episode, f.id) AS n
+             FROM media_files f
+             JOIN furthest w ON w.series_id = f.series_id
+             LEFT JOIN party_progress p ON p.file_id = f.id AND p.party_id = ?1
+             WHERE f.missing_since IS NULL AND f.season > 0 AND f.episode IS NOT NULL
+               AND f.season * 1000000 + f.episode > w.mark
+               AND COALESCE(p.watched, 0) = 0
+               AND {sees}
+         ),
+         picks AS (
+             SELECT id AS file_id, 'next' AS kind, at FROM following
+             WHERE n = 1 AND seen IS NULL
+             UNION ALL
+             SELECT p.file_id, 'resume', p.updated_at
+             FROM party_progress p
+             JOIN media_files f ON f.id = p.file_id
+             WHERE p.party_id = ?1 AND p.watched = 0 AND f.missing_since IS NULL AND {sees}
+         )
+         SELECT k.file_id, k.kind, COALESCE(p.position_seconds, 0.0) AS position_seconds,
+             p.duration_seconds, k.at, {TITLE_COLUMNS}
+         FROM picks k
+         JOIN media_files f ON f.id = k.file_id
+         {TITLE_JOINS}
+         LEFT JOIN party_progress p ON p.party_id = ?1 AND p.file_id = k.file_id
+         ORDER BY k.at DESC, k.file_id DESC
+         LIMIT ?2"
+    )))
+    .bind(party_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}
+
+/// What party `party_id` has watched together, of what `access` sees, most recent first.
+pub async fn watched(
+    pool: &SqlitePool,
+    party_id: i64,
+    access: &Access,
+    limit: i64,
+) -> sqlx::Result<Vec<Entry>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT p.file_id, CASE WHEN p.watched = 1 THEN 'watched' ELSE 'started' END AS kind,
+             p.position_seconds, p.duration_seconds, p.updated_at AS at, {TITLE_COLUMNS}
+         FROM party_progress p
+         JOIN media_files f ON f.id = p.file_id
+         {TITLE_JOINS}
+         WHERE p.party_id = ? AND f.missing_since IS NULL AND {}
+         ORDER BY p.updated_at DESC, p.file_id DESC
+         LIMIT ?",
+        access.file_sql("f"),
+    )))
+    .bind(party_id)
+    .bind(limit)
+    .fetch_all(pool)
+    .await
+}

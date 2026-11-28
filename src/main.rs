@@ -75,6 +75,7 @@ mod offline;
 mod oidc;
 mod opensubtitles;
 mod own_service;
+mod party;
 mod picture_listings;
 mod playlist_import;
 mod plays;

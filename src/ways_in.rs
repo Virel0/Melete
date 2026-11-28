@@ -108,7 +108,7 @@ pub fn part(path: &str) -> Part {
         "files" if api.ends_with("/wrong") => Part::Admin,
         "movies" | "series" | "artwork" | "calendar" | "files" | "stream" | "hls" | "browse"
         | "discover" | "items" | "people" | "collections" | "offline" | "home"
-        | "watch-parties" => Part::Video,
+        | "watch-parties" | "parties" => Part::Video,
         "music"
             if api.starts_with("music/profiles")
                 || api.starts_with("music/transitions/summary") =>
@@ -612,6 +612,7 @@ mod tests {
         // A household device's link has no 'g': its hex never does.
         assert_eq!(part("/api/v1/stream/mls_0a1b"), Part::Video);
         assert_eq!(part("/api/v1/watch-parties"), Part::Video);
+        assert_eq!(part("/api/v1/parties/1"), Part::Video);
         let ways = WaysIn {
             ways: Some(parse_ways("home 192.168.0.0/24 all; vps 10.20.0.1 party").unwrap()),
             proxies: Vec::new(),
