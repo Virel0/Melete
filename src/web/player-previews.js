@@ -9,8 +9,9 @@ import { api, clock, h } from "/web/lib.js";
 const SHOWN_WIDTH = 240;
 
 // The bar for `video`; sheets come from `streamBase`, the stream link. `chapters` are the
-// file's, `credits` its credits part ({ start_seconds, end_seconds }) or null.
-export function previewBar(video, fileId, streamBase, { trickplay, chapters = [], credits = null }) {
+// file's, `credits` its credits part ({ start_seconds, end_seconds }) or null. `indexPath` is where
+// the sheets' index is asked for, a guest's being their party's (`/party/trickplay`).
+export function previewBar(video, fileId, streamBase, { trickplay, chapters = [], credits = null, indexPath = `/files/${fileId}/trickplay` }) {
   const picture = h("div", { class: "scrub-picture", hidden: true });
   const time = h("span", { class: "scrub-time" });
   const tip = h("div", { class: "scrub-preview", hidden: true, "aria-hidden": "true" }, picture, time);
@@ -20,7 +21,7 @@ export function previewBar(video, fileId, streamBase, { trickplay, chapters = []
   const p = { video, streamBase, index: null, wrap, bar, tip, picture, time, marks, chapters, credits };
   attach(p);
   if (trickplay) {
-    api(`/files/${fileId}/trickplay`)
+    api(indexPath)
       .then((index) => (p.index = index))
       .catch(() => {});
   }
@@ -76,6 +77,8 @@ function attach(p) {
       drawMarks(p, end);
     }
     if (!dragging) bar.value = String(Math.floor(video.currentTime));
+    // How much has played, for the track's accent part (watch.css).
+    bar.style.setProperty("--played", `${Math.min(100, (100 * Number(bar.value)) / end)}%`);
     const chapter = chapterAt(p.chapters, video.currentTime);
     bar.setAttribute("aria-valuetext", `${clock(video.currentTime)} of ${clock(end)}${chapter ? `, ${chapter}` : ""}`);
   };
@@ -99,6 +102,7 @@ function attach(p) {
   // Keys move the bar: show where it's at, and go there.
   bar.addEventListener("input", () => {
     const t = Number(bar.value);
+    bar.style.setProperty("--played", `${Math.min(100, (100 * t) / Number(bar.max))}%`);
     show(p, t, (t / Number(bar.max)) * bar.clientWidth);
     video.currentTime = t;
   });

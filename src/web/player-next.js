@@ -10,6 +10,7 @@
 
 import { announce, api, episodeLabel, h } from "/web/lib.js";
 import { episodeCode } from "/web/watch-play.js";
+import { partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
 
 // What the server's playback preferences say when they can't be read.
 const DEFAULT_PLAYBACK = { autoplay_next: true, countdown_seconds: 10, auto_skip: false };
@@ -124,22 +125,11 @@ export function episodeHref(seriesId, n) {
   return `#/play/${n.episode.files[0].id}?series=${seriesId}&season=${n.season}&episode=${n.episode.episode}`;
 }
 
-// Previous and next episode, as links beside the options (filled in once looked up). Returns
-// the links and `after`, a promise of the next episode (null when there's none).
-export function episodeLinks(where, ctx) {
-  const nav = h("nav", { class: "episode-nav", "aria-label": "Episodes" });
-  const quiet = (later) => neighbour(where, later).catch(() => null);
-  const [before, after] = where.seriesId && where.episode ? [quiet(false), quiet(true)] : [Promise.resolve(null), Promise.resolve(null)];
-  Promise.all([before, after]).then(([b, a]) => {
-    if (!ctx.current()) return;
-    // The DOM's replaceChildren writes a null as the text "null": the missing ones are left out.
-    const links = [
-      b && h("a", { class: "button quiet", href: episodeHref(where.seriesId, b), rel: "prev" }, `Previous: ${episodeLabel(b.season, b.episode.episode)}`),
-      a && h("a", { class: "button quiet", href: episodeHref(where.seriesId, a), rel: "next" }, `Next: ${episodeLabel(a.season, a.episode.episode)}`),
-    ];
-    nav.replaceChildren(...links.filter(Boolean));
-  });
-  return { nav, after };
+// The next episode, for the control bar's Next, the N key and Up next: `after`, a promise of
+// it (null when there's none).
+export function episodeLinks(where) {
+  const after = where.seriesId && where.episode ? neighbour(where, true).catch(() => null) : Promise.resolve(null);
+  return { after };
 }
 
 // The card over the picture offering the next episode, and the panel under it that says
@@ -193,29 +183,42 @@ export function upNextPanel(video, where, after, { ctx, report, backHref, headin
   return { card, panel, cancel: stop };
 }
 
-// Fills the card with the next episode, Play now and Cancel, says so, and counts down while the
-// video plays (or at once when it has ended). `ended` moves focus to Play now: the picture has
-// stopped, so nothing is taken from someone watching. With auto-play off, the card offers the
-// next episode and counts nothing.
+// The next episode's still and name, at the top of its card.
+function nextHead(next, label) {
+  const code = episodeCode(next.season, next.episode.episode);
+  return [
+    next.episode.still ? h("img", { class: "up-next-still", src: next.episode.still, alt: "", loading: "lazy" }) : null,
+    h("p", { class: "up-next-label" }, ...label),
+    h("p", { class: "up-next-title" }, [code, next.episode.name].filter(Boolean).join(" · ")),
+  ].filter(Boolean);
+}
+
+// Fills the card with the next episode, Play now and Watch credits, says so, and counts down
+// while the video plays (or at once when it has ended). `ended` moves focus to Play now: the
+// picture has stopped, so nothing is taken from someone watching. With auto-play off, the card
+// offers the next episode and counts nothing. In a watch party only the host starts it, for
+// everyone; the others are told so, with no countdown of their own (the host's comes with the
+// party's own data, still to come from the server).
 function offer(card, s, hide, ended) {
+  const role = partyRole();
+  if (role === "member") return offerToMember(card, s, hide);
   if (!s.prefs.autoplay_next) return offerWithoutCountdown(card, s, hide, ended);
   const { next } = s;
-  const code = episodeCode(next.season, next.episode.episode);
+  const everyone = role === "host" ? " for everyone" : "";
   const seconds = h("span", {}, String(s.left));
-  const playNow = h("a", { class: "button", href: s.href }, "Play now");
-  const cancel = h("button", { type: "button", class: "quiet" }, "Cancel");
+  const playNow = h("a", { class: "button", href: s.href }, `Play now${everyone}`);
+  const cancel = h("button", { type: "button", class: "quiet" }, "Watch credits");
   cancel.addEventListener("click", () => {
     s.dismissed = true;
     hide();
+    if (role === "host") sayUpNext(null);
     announce("The next episode won't start by itself.");
   });
-  card.replaceChildren(
-    h("p", { class: "up-next-label" }, h("span", { class: "visually-hidden" }, "Up next. "), "Next episode in ", seconds),
-    h("p", { class: "up-next-title" }, [code, next.episode.name].filter(Boolean).join(" · ")),
-    h("p", { class: "actions" }, playNow, cancel),
-  );
+  card.replaceChildren(...nextHead(next, [h("span", { class: "visually-hidden" }, "Up next. "), `Next episode${everyone} in `, seconds]), h("p", { class: "actions" }, playNow, cancel));
   card.hidden = false;
   if (ended) playNow.focus();
+  // Everyone in the party counts down with the host.
+  if (role === "host") sayUpNext(next.episode.files[0].id, s.left);
   announce(`Up next: ${episodeLabel(next.season, next.episode.episode, next.episode.name)}. It starts in ${s.left} seconds.`);
   const video = card.closest(".stage")?.querySelector("video");
   s.timer = setInterval(() => {
@@ -231,21 +234,37 @@ function offer(card, s, hide, ended) {
   }, 1000);
 }
 
+// For someone in a party who isn't its host: what's next, that the host starts it for everyone,
+// and a way to close the card; nothing that takes them there alone.
+function offerToMember(card, s, hide) {
+  const close = h("button", { type: "button", class: "quiet" }, "Watch credits");
+  close.addEventListener("click", () => {
+    s.dismissed = true;
+    hide();
+  });
+  // The host's countdown, once their player has said it; read only, as only the host moves on.
+  const note = h("p", { class: "up-next-note" });
+  const count = () => {
+    const said = partyUpNext();
+    note.textContent = said ? `The host starts it for everyone in ${said.left} s.` : "The host starts it for everyone.";
+  };
+  count();
+  s.timer = setInterval(count, 1000);
+  card.replaceChildren(...nextHead(s.next, ["Up next"]), note, h("p", { class: "actions" }, close));
+  card.hidden = false;
+  announce(`Up next: ${episodeLabel(s.next.season, s.next.episode.episode, s.next.episode.name)}. The host starts it for everyone.`);
+}
+
 // The card with the next episode and a way to close it, and no countdown.
 function offerWithoutCountdown(card, s, hide, ended) {
   const { next } = s;
-  const code = episodeCode(next.season, next.episode.episode);
-  const play = h("a", { class: "button", href: s.href }, "Next episode");
+  const play = h("a", { class: "button", href: s.href }, partyRole() === "host" ? "Next episode for everyone" : "Next episode");
   const close = h("button", { type: "button", class: "quiet" }, "Close");
   close.addEventListener("click", () => {
     s.dismissed = true;
     hide();
   });
-  card.replaceChildren(
-    h("p", { class: "up-next-label" }, "Up next"),
-    h("p", { class: "up-next-title" }, [code, next.episode.name].filter(Boolean).join(" · ")),
-    h("p", { class: "actions" }, play, close),
-  );
+  card.replaceChildren(...nextHead(next, ["Up next"]), h("p", { class: "actions" }, play, close));
   card.hidden = false;
   if (ended) play.focus();
   announce(`Up next: ${episodeLabel(next.season, next.episode.episode, next.episode.name)}.`);

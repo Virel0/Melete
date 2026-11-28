@@ -344,6 +344,30 @@ the player's own issue; this is only its look.
 - Subtitles and audio opens as a dialog panel down the right side, 400 px wide and 16 px
   from the edges, on `--surface` at 97%, with `--radius-xl`. Choices are radio rows with a
   note under each name.
+- The header and the phone's bar step aside on the player. Finding subtitles online and
+  offline copies, rarely used, wait under the picture; the keyboard's shortcuts are in
+  Settings. A failure to play shows over the picture with Try again; what the player says
+  about how it plays is read out, not shown.
+- Why the picture is black or still is said on it: a card in its middle (440 px, 28 px
+  padding, `--radius-xl`, the stage's surface at 94%) over the picture dimmed to 45%, with a
+  56 px round icon (a failure's in the danger colours), a 22 px heading, one sentence in the
+  soft text and at most two buttons, the main one filled. It's a live region. Kinds so far:
+  getting the video ready, still loading (offering Settings for a lower quality after 5 s),
+  can't play (Try again), Press Play to start, waiting for someone in the party or for you
+  (counted down to when the party plays on, from the server's `waits`), paused by someone
+  (until it plays again), someone jumped or started the next episode (for 4 s, from
+  `last_change`), and the party ended. What this viewer did isn't said back to them. A guest
+  is told why their party ended: it ended, they were sent away, or they left.
+- A guest gets the same player: the picture filling the screen with the party's title on it,
+  the same controls and menus (Subtitles and audio, Settings with their quality, Watch together
+  with who's in it and Leave), the same cards, and the seek bar's chapters, credits and
+  previews from their party's file.
+- Watch together lists each person as a row: their initial in a 32 px circle, their name, and
+  what they are in `--muted` (host, you, guest, catching up); Send away is tertiary.
+- The next episode's card shows its still (16:9, `--radius-m`), what it is, Play now and Watch
+  credits. In a party the host's buttons say "for everyone", and the host's countdown is told
+  to the server (`up_next`); the others see it count down, read only, with no countdown of
+  their own.
 - On phones, the picture sits at the top at full width. Over it: back and forward 10
   seconds either side of a 64 px Pause on black at 50%, Full screen, the time and the
   progress. Under it: the series and episode, Subtitles, Together and Settings as three
@@ -390,4 +414,3 @@ Each page follows the rules above. This table says which shape each page takes.
 
 ## Still open
 
-- The light theme's values for the new tokens.

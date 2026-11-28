@@ -10,7 +10,7 @@ let made = 0;
 
 // The buttons for `panels` ({ name, label, body }) and the host their panels show in. `onChange`
 // hears whether any is open, so the bar stays up meanwhile. Returns { buttons, host, close,
-// isOpen, stop }.
+// isOpen, stop }; `open(name)` opens the panel of that name.
 export function panelButtons(panels, onChange = () => {}) {
   const host = h("div", { class: "control-panels" });
   let open = null;
@@ -30,11 +30,12 @@ export function panelButtons(panels, onChange = () => {}) {
     }
     onChange(Boolean(open));
   };
-  const entries = panels.map(({ name, label, body }) => {
+  const entries = panels.map(({ name, label, short = label, body }) => {
     const id = `control-panel-${++made}`;
     const panel = h("div", { class: "control-panel", id, role: "group", "aria-label": label, hidden: true }, h("h2", { class: "control-panel-title" }, label), body);
-    const button = h("button", { type: "button", class: "icon control", "aria-label": label, title: label, "aria-expanded": "false", "aria-controls": id }, icon(name));
-    const entry = { button, panel };
+    // `short` is the name a phone shows beside the icon, under the picture (watch.css).
+    const button = h("button", { type: "button", class: "icon control", "aria-label": label, title: label, "data-short": short, "aria-expanded": "false", "aria-controls": id }, icon(name));
+    const entry = { name, button, panel };
     button.addEventListener("click", () => set(open === entry ? null : entry));
     panel.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
@@ -52,7 +53,8 @@ export function panelButtons(panels, onChange = () => {}) {
   };
   document.addEventListener("pointerdown", outside);
   const stop = () => document.removeEventListener("pointerdown", outside);
-  return { buttons: entries.map((e) => e.button), host, close: () => set(null), isOpen: () => Boolean(open), stop };
+  const openNamed = (name) => set(entries.find((e) => e.name === name) ?? null);
+  return { buttons: entries.map((e) => e.button), host, open: openNamed, close: () => set(null), isOpen: () => Boolean(open), stop };
 }
 
 // The speeds a video can play at, as the Settings panel offers them.

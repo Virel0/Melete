@@ -1,6 +1,7 @@
-// The player's own controls over the picture, in full screen too: the seek bar, then play,
-// back and forward ten seconds, the sound, the time, and the panels (Subtitles, Audio,
-// Settings), picture in picture and full screen. They fade out after a few seconds of nothing
+// The player's own controls over the picture, in full screen too: the seek bar the width of the
+// picture, then Pause (or Play), back and forward ten seconds, the sound and the time on the
+// left; the next episode, the panels (Subtitles and audio, Settings, Watch together), picture in
+// picture and full screen on the right. They fade out after a few seconds of nothing
 // while the video plays, and come back on any movement, touch or key; they stay while paused,
 // while a panel is open or while focus is on them. A click on the picture plays or pauses; on a
 // touch screen the first tap only brings them back. Waiting for the video shows a spinner, and
@@ -16,12 +17,22 @@ const STEP = 10;
 const HIDE_AFTER_MS = 3000;
 
 // The controls for `video` on `stage`. `seek` is the seek bar, `panels` what panelButtons gave,
-// `fullscreen()` goes in or out. Returns { el, stop }: the overlay for the stage, and what
-// takes its page-wide listeners away on leaving.
+// `fullscreen()` goes in or out. Returns { el, stop, wake, offerNext }: the overlay for the
+// stage, what takes its page-wide listeners away on leaving, what brings the controls back, and
+// what shows Next episode once it's known, given a promise of what plays it (null for none).
 export function controlBar(video, stage, { seek, panels, fullscreen }) {
   const control = (name, label, onclick, extra = "") =>
     h("button", { type: "button", class: `icon control ${extra}`.trim(), "aria-label": label, title: label, onclick }, icon(name));
-  const play = control("play", "Play", () => toggle(video));
+  const play = control("play", "Play", () => toggle(video), "control-play");
+  const nextEpisode = control("next", "Next episode", null, "control-next");
+  nextEpisode.hidden = true;
+  nextEpisode.dataset.short = "Next";
+  const offerNext = (next) =>
+    next.then((go) => {
+      if (!go) return;
+      nextEpisode.addEventListener("click", go);
+      nextEpisode.hidden = false;
+    });
   // Not on a phone's narrow screen, where the row has room for the rest only.
   const back = control("back", `Back ${STEP} seconds`, () => jump(video, -STEP), "control-wide");
   const ahead = control("forward", `Forward ${STEP} seconds`, () => jump(video, STEP), "control-wide");
@@ -32,6 +43,7 @@ export function controlBar(video, stage, { seek, panels, fullscreen }) {
     video.muted = video.volume === 0;
   });
   const time = h("span", { class: "control-time" });
+  const total = h("span", { class: "control-total" });
   const pip = document.pictureInPictureEnabled ? control("pip", "Picture in picture", () => pictureInPicture(video), "control-wide") : null;
   const screen = control("fullscreen", "Full screen", () => fullscreen()?.catch?.(() => {}));
   const big = h("button", { type: "button", class: "stage-play", "aria-label": "Play", onclick: () => toggle(video) }, icon("play"));
@@ -43,12 +55,26 @@ export function controlBar(video, stage, { seek, panels, fullscreen }) {
     big,
     spinner,
     flash.el,
+    panels.host,
     h(
       "div",
       { class: "control-bar" },
-      panels.host,
       seek,
-      h("div", { class: "control-row" }, play, back, ahead, mute, volume, time, h("span", { class: "control-gap" }), ...panels.buttons, pip, screen),
+      h(
+        "div",
+        { class: "control-row" },
+        play,
+        back,
+        ahead,
+        mute,
+        volume,
+        h("span", { class: "control-clock" }, time, total),
+        h("span", { class: "control-gap" }),
+        // On a phone these sit under the picture, with their names (watch.css).
+        h("span", { class: "control-more" }, nextEpisode, ...panels.buttons),
+        pip,
+        screen,
+      ),
     ),
   );
 
@@ -69,7 +95,8 @@ export function controlBar(video, stage, { seek, panels, fullscreen }) {
   };
   const drawTime = () => {
     const end = Number.isFinite(video.duration) ? video.duration : null;
-    time.textContent = end ? `${clock(video.currentTime)} / ${clock(end)}` : clock(video.currentTime);
+    time.textContent = clock(video.currentTime);
+    total.textContent = end ? ` / ${clock(end)}` : "";
   };
   const drawScreen = () => {
     const full = document.fullscreenElement === stage;
@@ -117,7 +144,7 @@ export function controlBar(video, stage, { seek, panels, fullscreen }) {
     document.removeEventListener("fullscreenchange", drawScreen);
     document.removeEventListener("keydown", wake);
   };
-  return { el, stop, wake };
+  return { el, stop, wake, offerNext };
 }
 
 function toggle(video) {

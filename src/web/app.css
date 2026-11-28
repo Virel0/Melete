@@ -76,6 +76,10 @@
   --stage-muted: #b4b1a9;
   --stage-accent: #e3a857;
   --stage-accent-ink: #121417;
+  /* The player's running text and its failures, on the stage in both themes. */
+  --stage-soft: #d6d3cc;
+  --stage-danger: #f09484;
+  --stage-danger-tint: #2a1f1e;
   /* Secondary and icon buttons over art, and the empty part of a progress bar on it: a veil of
      the stage's text, so the art shows through. */
   --on-art-fill: rgb(236 233 226 / 0.14);
@@ -86,6 +90,9 @@
   /* contrast: --stage-accent on --stage */
   /* contrast: --stage-accent-ink on --stage-accent */
   /* contrast: --stage-text on --stage-raised */
+  /* contrast: --stage-soft on --stage */
+  /* contrast: --stage-soft on --stage-raised */
+  /* contrast: --stage-danger on --stage-danger-tint */
   /* contrast: --stage-line on --stage ui (borders only) */
 
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
@@ -374,17 +381,7 @@ main:focus { outline: none; }
 .episodes .play-actions .button,
 .episodes .play-actions button { min-height: 2rem; padding: var(--space-1) var(--space-3); }
 
-/* Player */
-.back { margin: 0 0 var(--space-3); }
-.player-title { font-size: var(--step-section); }
-.player-episode { margin: var(--space-1) 0 0; color: var(--muted); }
-.stage {
-  margin-block: var(--space-4);
-  background: #000; /* check-ui: ignore video letterboxing is black in every theme */
-  border-radius: var(--radius-m);
-  overflow: hidden;
-}
-.stage video { display: block; width: 100%; max-height: calc(100vh - 18rem); aspect-ratio: 16 / 9; }
+/* Player: the stage and its controls are in watch.css. */
 /* How far a jump went, over the picture on the side it went: right for forward, left for back. */
 .jump-flash {
   position: absolute;
@@ -400,22 +397,6 @@ main:focus { outline: none; }
   pointer-events: none;
 }
 .jump-flash.back { inset: 50% auto auto 12%; }
-/* Seek-bar previews: a bar under the video, its picture above the place pointed at. */
-.scrub-wrap { position: relative; margin-block: var(--space-2) 0; }
-.scrub { display: block; width: 100%; margin: 0; accent-color: var(--accent); }
-.scrub-preview {
-  position: absolute;
-  bottom: calc(100% + var(--space-1));
-  transform: translateX(-50%);
-  padding: var(--space-1);
-  background: var(--surface-raised);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow-float);
-  pointer-events: none;
-  text-align: center;
-}
-.scrub-picture { background-repeat: no-repeat; border-radius: var(--radius-s); }
-.scrub-time { display: block; margin-block-start: var(--space-1); font-size: var(--step--1); }
 /* Finding subtitles online and offline copies, under the player's choices. */
 .subtitle-search, .offline-copy { margin-block: 0 var(--space-3); }
 .subtitle-search summary, .offline-copy summary { cursor: pointer; }
@@ -425,34 +406,6 @@ main:focus { outline: none; }
 .subtitle-results li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .subtitle-results span { overflow-wrap: anywhere; }
 .subtitle-results small { color: var(--muted); }
-.skip-parts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-2); min-height: 2.75rem; }
-/* Under the video: the episodes either side of this one. */
-.player-end { margin-block: var(--space-3); }
-.episode-nav { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.episode-nav:empty { display: none; }
-.resumed { margin-block: 0 var(--space-3); color: var(--muted); }
-.resumed button.link { color: var(--text); }
-.shortcuts { margin-block-start: var(--space-4); color: var(--muted); }
-.shortcuts summary { cursor: pointer; }
-.shortcuts summary:hover { color: var(--text); }
-.shortcuts dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: var(--space-3) 0 0; }
-.shortcuts dl > div { display: contents; }
-.shortcuts dd { margin: 0; }
-@media (max-width: 40rem) {
-  /* The picture edge to edge, as phone players have it. */
-  .stage { margin-inline: calc(-1 * var(--space-4)); border-radius: 0; }
-}
-/* No keyboard to speak of. */
-@media (hover: none) and (pointer: coarse) {
-  .shortcuts { display: none; }
-}
-.up-next {
-  margin-block-start: var(--space-4);
-  max-width: 40rem;
-}
-.up-next:empty { display: none; }
-.up-next h2 { font-size: var(--step-card); }
-.up-next p { margin-block: var(--space-2); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
 button.danger, .button.danger { background: var(--danger); color: var(--danger-ink); }
