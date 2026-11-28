@@ -76,6 +76,8 @@ function attach(p) {
       drawMarks(p, end);
     }
     if (!dragging) bar.value = String(Math.floor(video.currentTime));
+    // How much has played, for the track's accent part (watch.css).
+    bar.style.setProperty("--played", `${Math.min(100, (100 * Number(bar.value)) / end)}%`);
     const chapter = chapterAt(p.chapters, video.currentTime);
     bar.setAttribute("aria-valuetext", `${clock(video.currentTime)} of ${clock(end)}${chapter ? `, ${chapter}` : ""}`);
   };
@@ -99,6 +101,7 @@ function attach(p) {
   // Keys move the bar: show where it's at, and go there.
   bar.addEventListener("input", () => {
     const t = Number(bar.value);
+    bar.style.setProperty("--played", `${Math.min(100, (100 * t) / Number(bar.max))}%`);
     show(p, t, (t / Number(bar.max)) * bar.clientWidth);
     video.currentTime = t;
   });

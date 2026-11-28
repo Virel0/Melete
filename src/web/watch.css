@@ -227,84 +227,110 @@
 
 /* ---------- The player ---------- */
 
-/* What floats over the picture, in full screen too: Skip at the lower right, above the
-   controls, and the next episode's card beside it. Only the buttons take clicks. */
-.stage { position: relative; overflow: hidden; background: var(--stage); }
-.stage video { display: block; }
-.stage:fullscreen { display: grid; place-items: center; border-radius: 0; }
+/* The picture fills the screen, dark whatever the theme: inside the stage the page's tokens
+   take the stage's values. The header and the phone's bar step aside; finding subtitles and
+   offline copies wait under the picture. */
+main:has(> .player-stage) { padding: 0; max-width: none; }
+body:has(.player-stage) :is(#bar, #tab-bar) { display: none; }
+.player-below { padding: var(--space-5); }
+.stage {
+  --text: var(--stage-text);
+  --text-soft: var(--stage-soft);
+  --danger: var(--stage-danger);
+  --danger-tint: var(--stage-danger-tint);
+  --muted: var(--stage-muted);
+  --line-strong: var(--stage-line);
+  --surface: var(--stage-raised);
+  --surface-raised: var(--stage-raised);
+  --accent: var(--stage-accent);
+  --accent-ink: var(--stage-accent-ink);
+  color-scheme: dark;
+  position: relative;
+  overflow: hidden;
+  color: var(--text);
+  background: #000; /* check-ui: ignore video letterboxing is black in every theme */
+}
+.player-stage { height: 100vh; height: 100dvh; }
+.stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.stage:fullscreen { display: grid; place-items: center; }
 .stage:fullscreen video { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; }
 /* Text subtitles at the size chosen in the Subtitles panel, against the browser's own (Medium);
    styled ones are scaled as they're drawn. */
 .stage video[data-subtitle-size="small"]::cue { font-size: 75%; }
 .stage video[data-subtitle-size="large"]::cue { font-size: 130%; }
 .stage video[data-subtitle-size="extra-large"]::cue { font-size: 160%; }
+
+/* Two scrims, so what sits on the picture reads over any of it: black at 70% from the top,
+   85% from the foot. They fade with the controls. */
+.player-chrome::before, .player-chrome::after { content: ""; position: absolute; inset-inline: 0; pointer-events: none; transition: opacity 0.2s ease; }
+.player-chrome::before { inset-block-start: 0; height: 10rem; background: linear-gradient(to bottom, rgb(0 0 0 / 0.7), transparent); } /* check-ui: ignore a scrim for the title over the picture */
+.player-chrome::after { inset-block-end: 0; height: 16.25rem; background: linear-gradient(to top, rgb(0 0 0 / 0.85), transparent); } /* check-ui: ignore a scrim for the controls over the picture */
+.player-chrome { position: absolute; inset: 0; color: var(--stage-text); pointer-events: none; }
+.player-chrome > * { pointer-events: auto; }
+.player-chrome .stage-play, .player-chrome .stage-waiting, .player-chrome .jump-flash { pointer-events: none; }
+.player-chrome .stage-play { pointer-events: auto; }
+
+/* At the top: Back, round, then the title and the episode. */
+.stage-top { position: absolute; inset: var(--space-5) var(--space-5) auto; z-index: 1; display: flex; align-items: flex-start; gap: var(--space-4); transition: opacity 0.2s ease; }
+.stage-back { flex: none; display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: color-mix(in srgb, var(--stage) 55%, transparent); color: var(--stage-text); }
+.stage-back:hover { background: var(--stage); }
+.stage-back svg { width: 1.5rem; height: 1.5rem; fill: none; stroke: currentColor; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+.player-head { min-width: 0; line-height: 1.25; text-shadow: 0 1px 2px rgb(0 0 0 / 0.5); } /* check-ui: ignore a shadow so the title reads over a light picture */
+.player-title { font-size: var(--step-section); font-weight: 700; overflow-wrap: anywhere; }
+.player-episode { margin: var(--space-1) 0 0; color: var(--text-soft); font-size: 0.9375rem; }
+.resumed { margin: var(--space-2) 0 0; color: var(--text-soft); font-size: var(--step-small); }
+.resumed button.link { color: var(--stage-text); }
+
+/* Over the picture's foot, right: Skip, the next episode and what the player says, above the
+   controls. Only what's in them takes clicks. */
 .stage-over {
   position: absolute;
-  inset: auto var(--space-4) 7rem auto;
+  inset: auto var(--space-5) 9.5rem auto;
+  z-index: 1;
   transition: bottom 0.2s ease;
   display: grid;
   justify-items: end;
   gap: var(--space-3);
-  max-width: calc(100% - 2 * var(--space-4));
+  max-width: calc(100% - 2 * var(--space-5));
   pointer-events: none;
 }
 .stage-over > * { pointer-events: auto; }
-.stage .skip-parts { margin: 0; min-height: 0; }
-.skip-parts button {
-  background: var(--stage-text);
-  color: var(--stage);
-  border-color: var(--stage-text);
-  box-shadow: var(--shadow);
-}
-.up-next-card {
-  --text: var(--stage-text);
-  --muted: var(--stage-muted);
-  --line-strong: var(--stage-line);
-  --surface-raised: var(--stage-raised);
-  --accent: var(--stage-accent);
-  --accent-ink: var(--stage-accent-ink);
+.stage-over .status:empty, .stage-over .up-next:empty { display: none; }
+/* What the player says about how it plays is read out but not shown; a failure shows, with Try
+   again. */
+.stage-over .status:not(:has(.error)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.stage-over .status { margin: 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-l); background: color-mix(in srgb, var(--stage) 85%, transparent); color: var(--stage-text); }
+/* Skip intro: the one filled button over the picture, in the text's colour. */
+.skip-parts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
+.skip-parts button { min-height: 3rem; padding-inline: var(--space-5); background: var(--stage-text); color: var(--stage); }
+.skip-parts button:hover { background: var(--text-soft); }
+.up-next-card, .stage-over .up-next {
   width: min(22rem, 100%);
-  padding: var(--space-3) var(--space-4);
+  padding: var(--space-4) var(--space-5);
   color: var(--text);
-  background: var(--stage);
-  border: 1px solid var(--stage-line);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow);
+  background: color-mix(in srgb, var(--stage-raised) 97%, transparent);
+  border-radius: var(--radius-l);
 }
-.up-next-card p { margin: 0; }
+.up-next-card p, .stage-over .up-next p { margin: 0; }
 .up-next-label { color: var(--muted); font-size: var(--step--1); }
 .up-next-card .up-next-title { font-weight: 600; margin-block: var(--space-1) var(--space-3); overflow-wrap: anywhere; }
 .up-next-card .actions { gap: var(--space-2); }
 
-/* Melete's own controls over the picture: a scrim along the bottom with the seek bar and a row
-   of buttons, a play button in the middle while paused, and a spinner while waiting. They fade
-   while the video plays and nothing happens (.idle), and Skip comes down with them. */
-.player-chrome { --text: var(--stage-text); --muted: var(--stage-muted); color: var(--stage-text); }
-.control-bar {
-  position: absolute;
-  inset: auto 0 0 0;
-  padding: var(--space-7) var(--space-3) var(--space-2);
-  background: linear-gradient(to top, color-mix(in srgb, var(--stage) 88%, transparent), transparent); /* check-ui: ignore a scrim so the controls read over any picture */
-  transition: opacity 0.2s ease;
-}
-.control-bar .scrub-wrap { margin: 0 var(--space-1) var(--space-1); }
+/* The controls along the foot: the seek bar the picture's width, then a row of icon buttons
+   with no fill (Pause a little larger). They fade with the title while the video plays and
+   nothing happens (.idle), and Skip comes down with them. */
+.control-bar { position: absolute; inset: auto 0 0 0; z-index: 1; padding: 0 var(--space-4) var(--space-4); transition: opacity 0.2s ease; }
+.control-bar .scrub-wrap { margin: 0 var(--space-2) var(--space-3); }
 .control-row { display: flex; align-items: center; gap: var(--space-1); }
 .control-gap { flex: 1; }
-button.control {
-  min-width: 2.75rem;
-  min-height: 2.75rem;
-  padding: 0;
-  display: inline-grid;
-  place-items: center;
-  background: transparent;
-  color: var(--stage-text);
-  border: 0;
-  border-radius: var(--radius-s);
-}
-button.control:hover, button.control[aria-expanded="true"] { background: var(--stage-raised); }
+button.control { width: 3rem; height: 3rem; padding: 0; display: inline-grid; place-items: center; background: transparent; color: var(--stage-text); border: 0; border-radius: 50%; }
+button.control.control-play { width: 3.25rem; height: 3.25rem; }
+button.control:hover, button.control[aria-expanded="true"] { background: rgb(255 255 255 / 0.12); } /* check-ui: ignore a light veil on the picture, as the stage has no lighter token */
 button.control svg { width: 1.5rem; height: 1.5rem; }
-.volume { width: 6rem; accent-color: var(--stage-accent); }
-.control-time { padding-inline: var(--space-2); font-size: var(--step--1); font-variant-numeric: tabular-nums; white-space: nowrap; }
+button.control.control-play svg { width: 1.75rem; height: 1.75rem; }
+.volume { width: 5.5rem; min-height: 1.5rem; padding: 0; border: 0; background: none; accent-color: var(--stage-text); }
+.control-clock { padding-inline: var(--space-4) var(--space-2); font-size: 0.9375rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.control-total { color: var(--stage-muted); }
 .stage-play {
   position: absolute;
   inset: 50% auto auto 50%;
@@ -315,8 +341,8 @@ button.control svg { width: 1.5rem; height: 1.5rem; }
   display: grid;
   place-items: center;
   color: var(--stage-text);
-  background: color-mix(in srgb, var(--stage) 70%, transparent);
-  border: 1px solid var(--stage-line);
+  background: color-mix(in srgb, var(--stage) 60%, transparent);
+  border: 0;
   border-radius: 50%;
 }
 .stage-play svg { width: 2.25rem; height: 2.25rem; fill: currentColor; }
@@ -337,91 +363,94 @@ button.control svg { width: 1.5rem; height: 1.5rem; }
 @keyframes spin { to { rotate: 1turn; } }
 .stage.idle { cursor: none; }
 .stage.idle .control-bar { opacity: 0; pointer-events: none; }
+.stage.idle :is(.stage-top, .player-chrome)::before, .stage.idle .stage-top, .stage.idle .player-chrome::after { opacity: 0; }
+.stage.idle .stage-top { pointer-events: none; }
 .stage.idle .stage-over { bottom: var(--space-6); }
 
-/* A panel opens above the bar's right end: the page's own pickers, on the stage's colours. */
-.control-panels { position: absolute; inset: auto var(--space-3) calc(100% - var(--space-5)) auto; }
+/* The seek bar: a 4 px track that grows under the pointer, the played part in the accent, a
+   16 px thumb; the preview frame and its time above the place pointed at. */
+.scrub-wrap { position: relative; }
+.scrub-track { position: relative; }
+.scrub { --played: 0%; display: block; width: 100%; height: 1.25rem; margin: 0; padding: 0; border: 0; background: none; appearance: none; cursor: pointer; }
+.scrub::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--stage-accent) var(--played), rgb(236 233 226 / 0.28) var(--played)); transition: height 0.1s ease; } /* check-ui: ignore the played part of the track, in the accent */
+.scrub::-moz-range-track { height: 4px; border-radius: 2px; background: rgb(236 233 226 / 0.28); } /* check-ui: ignore the track's empty part, a veil of the stage's text */
+.scrub::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--stage-accent); }
+.scrub:hover::-webkit-slider-runnable-track { height: 6px; }
+.scrub::-webkit-slider-thumb { appearance: none; width: 1rem; height: 1rem; margin-block-start: calc(2px - 0.5rem); border: 0; border-radius: 50%; background: var(--stage-accent); }
+.scrub:hover::-webkit-slider-thumb { margin-block-start: calc(3px - 0.5rem); }
+.scrub::-moz-range-thumb { width: 1rem; height: 1rem; border: 0; border-radius: 50%; background: var(--stage-accent); }
+.scrub-marks { position: absolute; inset: 0; pointer-events: none; }
+.scrub-tick { position: absolute; top: 30%; bottom: 30%; width: 3px; margin-inline-start: -1px; background: #000; } /* check-ui: ignore a gap cut in the track where a chapter starts */
+.scrub-credits { position: absolute; top: 40%; bottom: 40%; background: var(--stage-accent); opacity: 0.35; border-radius: 2px; }
+.scrub-preview {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  transform: translateX(-50%);
+  min-width: 4rem;
+  padding: var(--space-1);
+  color: var(--stage-text);
+  background: var(--stage-raised);
+  border-radius: var(--radius-m);
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+  text-align: center;
+}
+.scrub-picture { background-repeat: no-repeat; border-radius: var(--radius-m); }
+.scrub-time { display: block; margin-block-start: var(--space-1); font-size: var(--step-small); font-weight: 650; }
+
+/* A panel opens as a dialog down the right side of the picture, 400 px wide: the page's own
+   pickers, on the stage's colours, as rows. */
+.control-panels { position: absolute; inset: 0; pointer-events: none; }
 .control-panel {
-  --text: var(--stage-text);
-  --muted: var(--stage-muted);
-  --line-strong: var(--stage-line);
-  --surface-raised: var(--stage-raised);
-  /* Its pickers on the stage's raised grey, so their light text reads. */
-  --surface: var(--stage-raised);
-  --accent: var(--stage-accent);
-  --accent-ink: var(--stage-accent-ink);
-  width: min(20rem, calc(100vw - 2 * var(--space-4)));
-  max-height: min(60vh, 24rem);
+  position: absolute;
+  inset: var(--space-4) var(--space-4) 7rem auto;
+  z-index: 2;
+  width: min(25rem, calc(100% - 2 * var(--space-4)));
   overflow-y: auto;
   display: grid;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
+  align-content: start;
+  gap: var(--space-4);
+  padding: var(--space-5);
   color: var(--text);
-  background: var(--stage);
-  border: 1px solid var(--stage-line);
-  border-radius: var(--radius-m);
-  box-shadow: var(--shadow);
+  background: color-mix(in srgb, var(--stage-raised) 97%, transparent);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-float);
+  pointer-events: auto;
 }
-/* Never past the top of the picture, which would cut it off: the stage is its video's 16:9 (or
-   less on a short window), and the panel starts 7.5rem above its foot. Past that it scrolls. */
-.stage { container-type: inline-size; }
-.control-panel { max-height: min(60vh, 24rem, calc(min(56.25cqi, 100vh - 18rem) - 8rem)); }
-.stage:fullscreen .control-panel { max-height: min(60vh, 24rem); }
-.control-panel-title { margin: 0; font-size: var(--step--1); color: var(--muted); font-weight: 600; }
+.control-panel-title { margin: 0; font-size: var(--step-card); font-weight: 700; color: var(--text); }
 .control-panel label { display: block; margin-block-end: var(--space-1); }
 .control-panel select { width: 100%; }
 .control-panel .subtitle-chips { margin: 0; }
-
 @media (prefers-reduced-motion: reduce) {
   .control-bar, .stage-over { transition: none; }
   .stage-waiting { animation-duration: 3s; }
 }
+/* The next episode and the panels' buttons sit in the row on a wide screen. */
+.control-more { display: contents; }
+/* On a phone: the picture across the top at full width, Play, the time and full screen over it;
+   under it the next episode and the panels as buttons with their names, on the surface. A panel
+   opens as a sheet from the foot of the screen. */
 @media (max-width: 40rem) {
   .volume, button.control.control-wide { display: none; }
-  .stage-play { width: 3.25rem; height: 3.25rem; }
-  .stage-play svg { width: 1.6rem; height: 1.6rem; }
-  .control-bar { padding-inline: var(--space-1); }
-  .control-time { padding-inline: var(--space-1); }
+  .player-stage { height: auto; aspect-ratio: 16 / 9; overflow: visible; margin-block-end: 4.5rem; }
+  .control-more { position: absolute; inset: 100% 0 auto; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-1); padding: var(--space-3) var(--space-2); background: var(--stage-raised); }
+  .control-more button.control { width: auto; height: 2.75rem; padding-inline: var(--space-3); border-radius: var(--radius-pill); gap: var(--space-2); grid-auto-flow: column; }
+  .control-more button.control::after { content: attr(data-short); font-size: var(--step--1); font-weight: 600; white-space: nowrap; }
+  .control-more button.control svg { width: 1.25rem; height: 1.25rem; }
+  .control-panel { position: fixed; inset: auto 0 0; z-index: 12; width: auto; max-height: 75vh; padding-block-end: max(var(--space-5), env(safe-area-inset-bottom)); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+  .stage-top { inset: var(--space-2) var(--space-2) auto; gap: var(--space-2); }
+  .stage-back { width: 2.75rem; height: 2.75rem; }
+  .player-title { font-size: var(--step-0); }
+  .player-episode, .resumed { font-size: var(--step--1); }
+  .stage-play { width: 4rem; height: 4rem; background: rgb(0 0 0 / 0.5); } /* check-ui: ignore black under the play button on the picture */
+  .stage-play svg { width: 2rem; height: 2rem; }
+  .control-bar { padding: 0 var(--space-1) var(--space-1); }
+  .control-bar .scrub-wrap { margin-block-end: 0; }
+  .control-clock { padding-inline: var(--space-1); font-size: var(--step--1); }
+  .stage-over { inset: auto var(--space-2) 5.5rem auto; }
+  .up-next-card, .stage-over .up-next { padding: var(--space-2) var(--space-3); }
+  .player-below { padding: var(--space-4); }
 }
-
-/* The seek bar's track carries a tick at each chapter and the credits as a band. */
-.scrub-track { position: relative; }
-.scrub-marks { position: absolute; inset: 0; pointer-events: none; }
-.scrub-tick { position: absolute; top: 15%; bottom: 15%; width: 2px; margin-inline-start: -1px; background: var(--text); opacity: 0.7; }
-.scrub-credits { position: absolute; top: 35%; bottom: 35%; background: var(--state-coming); opacity: 0.6; border-radius: 2px; }
-.scrub-preview { min-width: 4rem; }
-
-/* Subtitle chips under the seek bar: the one showing pressed, filled with the text's colour. */
-.subtitle-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-2) 0; }
-.chip {
-  min-height: 2rem;
-  padding: 0 var(--space-3);
-  background: var(--surface);
-  color: var(--text);
-  border-radius: var(--radius-pill);
-  font-size: var(--step--1);
-  font-weight: 400;
-}
-.chip:hover { background: var(--surface-raised); }
-.chip[aria-pressed="true"] { background: var(--text); color: var(--bg); font-weight: 600; }
-.player-end { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-
-@media (max-width: 40rem) {
-  .stage-over { inset: auto var(--space-2) 6rem auto; }
-  .up-next-card { padding: var(--space-2) var(--space-3); }
-}
-
-/* ---------- My List ---------- */
-
-/* Each title with Remove under it, always shown, so it's there for touch and keys too. */
-.my-list-item { display: grid; gap: var(--space-2); align-content: start; }
-.my-list-item > button { justify-self: start; min-height: 2rem; padding: 0 var(--space-3); font-size: var(--step--1); }
-.my-list-grid + .empty-state, .tabs + .status { margin-block-start: var(--space-4); }
-
-/* ---------- Play trailer ---------- */
-
-/* The button sits among the title's actions as they are. */
-.trailer-box { display: contents; }
 
 /* ---------- A grid's spotlight ---------- */
 

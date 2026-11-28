@@ -334,3 +334,15 @@ section + section { margin-block-start: var(--space-7); }
 .compare .missing { color: var(--muted); font-size: var(--step--1); }
 .compare td.playing .track-play { color: var(--accent); }
 }
+
+/* ---------- My List ---------- */
+
+/* Each title with Remove under it, always shown, so it's there for touch and keys too. */
+.my-list-item { display: grid; gap: var(--space-2); align-content: start; }
+.my-list-item > button { justify-self: start; min-height: 2rem; padding: 0 var(--space-3); font-size: var(--step--1); }
+.my-list-grid + .empty-state, .tabs + .status { margin-block-start: var(--space-4); }
+
+/* ---------- Play trailer ---------- */
+
+/* The button sits among the title's actions as they are. */
+.trailer-box { display: contents; }

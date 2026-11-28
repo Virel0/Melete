@@ -343,6 +343,10 @@ the player's own issue; this is only its look.
 - Subtitles and audio opens as a dialog panel down the right side, 400 px wide and 16 px
   from the edges, on `--surface` at 97%, with `--radius-xl`. Choices are radio rows with a
   note under each name.
+- The header and the phone's bar step aside on the player. Finding subtitles online and
+  offline copies, rarely used, wait under the picture; the keyboard's shortcuts are in
+  Settings. A failure to play shows over the picture with Try again; what the player says
+  about how it plays is read out, not shown.
 - On phones, the picture sits at the top at full width. Over it: back and forward 10
   seconds either side of a 64 px Pause on black at 50%, Full screen, the time and the
   progress. Under it: the series and episode, Subtitles, Together and Settings as three
