@@ -95,10 +95,23 @@ fn named(chapter: Option<&Chapter>) -> Value {
 /// and whether it's new to them; file info and play answers carry it too. Chapters named as an
 /// intro or credits come ahead of what listening found: the file's author marked them.
 pub(super) async fn of_file(pool: &SqlitePool, id: i64, user_id: i64) -> Result<Value, ApiError> {
+    of_file_as(pool, id, Some(user_id)).await
+}
+
+/// [`of_file`] for a user, or for a watch party guest (`None`): a guest has no history, so no
+/// opening or ending is new to them, and a player skips none by itself.
+pub(super) async fn of_file_as(
+    pool: &SqlitePool,
+    id: i64,
+    user_id: Option<i64>,
+) -> Result<Value, ApiError> {
     let found = segments::sourced(pool, id).await?;
     let (intro, credits) = found.unwrap_or((None, None));
     let intro = intro.map(|s| (s, Found::Audio));
-    let (new_intro, new_credits) = themes::new_to(pool, id, user_id).await?;
+    let (new_intro, new_credits) = match user_id {
+        Some(user_id) => themes::new_to(pool, id, user_id).await?,
+        None => (false, false),
+    };
     let chapters = chapters_of(pool, id).await?;
     let (intro_chapter, credits_chapter) = named_segments(&chapters);
     // Only chapters name a recap or a preview: listening finds neither.
