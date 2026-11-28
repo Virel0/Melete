@@ -16,6 +16,7 @@ use crate::seedbox::TestReport;
 use crate::upgrades::{self, Deletion, Emptied, Emptying, NotRestored, Trashed};
 
 mod season;
+mod whole_series;
 
 #[derive(Clone)]
 struct DownloadState {
@@ -39,6 +40,10 @@ pub fn routes(
     Router::new()
         .route("/api/v1/releases/{id}/grab", post(grab))
         .route("/api/v1/searches/{id}/take", post(season::take_season))
+        .route(
+            "/api/v1/releases/{id}/whole-series",
+            get(whole_series::preview).post(whole_series::replace),
+        )
         .route("/api/v1/downloads", get(list))
         .route("/api/v1/downloads/{id}", delete(remove))
         .route("/api/v1/downloads/clear-failed", post(clear_failed))

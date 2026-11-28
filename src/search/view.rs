@@ -61,6 +61,9 @@ pub struct ReleaseView {
     pub decision: serde_json::Value,
     /// On the blocklist by its name: grabbing it is refused.
     pub blocklisted: bool,
+    /// In a season's search, a pack holding every season TMDB lists (the complete series, or a
+    /// batch numbering every episode): it can replace the whole series.
+    pub whole_series: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -121,6 +124,21 @@ pub async fn get(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<SearchView
     .bind(row.id)
     .fetch_all(pool)
     .await?;
+    // TMDB's order for a season's search, to tell which packs hold the whole series.
+    let order = match (row.wanted_series_id, row.season, row.episode) {
+        (Some(id), Some(season), None) => {
+            let target = Target::Series {
+                id,
+                season,
+                episode: None,
+            };
+            match load_wanted(pool, target).await? {
+                Some(wanted) => episode_order(pool, &wanted).await?,
+                None => Vec::new(),
+            }
+        }
+        _ => Vec::new(),
+    };
     Ok(Some(SearchView {
         id: row.id,
         rss_sync_id: row.rss_sync_id,
@@ -150,7 +168,6 @@ pub async fn get(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<SearchView
                         "torrent"
                     },
                     indexer_id: r.indexer_id,
-                    title: r.title,
                     size: r.size,
                     seeders: r.seeders,
                     peers: r.peers,
@@ -158,6 +175,9 @@ pub async fn get(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<SearchView
                     accepted: r.accepted,
                     decision: serde_json::from_str(&r.decision)?,
                     blocklisted: r.blocklisted,
+                    whole_series: !r.from_soulseek
+                        && holds_every_season(&order, &crate::release::parse(&r.title).episodes),
+                    title: r.title,
                 })
             })
             .collect::<anyhow::Result<_>>()?,

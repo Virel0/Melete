@@ -360,3 +360,136 @@ async fn a_pack_brought_home_for_one_season_is_opened_again_for_another_still_mi
         .unwrap();
     assert_eq!(crate::transfer::reopen_packs(&pool).await.unwrap(), 0);
 }
+
+/// Every episode of Some Anime's three seasons on disk, named with `quality`.
+fn every_episode(quality: &str) -> Vec<(i64, i64, String)> {
+    [(1, 24), (2, 23), (3, 12)]
+        .into_iter()
+        .flat_map(|(season, count)| {
+            (1..=count).map(move |e| {
+                (
+                    season,
+                    e,
+                    format!("Some.Anime.S{season:02}E{e:02}.{quality}.mkv"),
+                )
+            })
+        })
+        .collect()
+}
+
+/// Some Anime with `files` on disk and `pack` listed, searched for season 1: the pack's title
+/// and decision as the search judged them.
+async fn searched_pack(
+    pool: &SqlitePool,
+    files: &[(i64, i64, String)],
+    pack: &str,
+) -> (String, serde_json::Value) {
+    let files: Vec<(i64, i64, &str)> = files.iter().map(|(s, e, n)| (*s, *e, n.as_str())).collect();
+    let (_pipeline, _fake) = some_anime(pool, &files, &[pack]).await;
+    sqlx::query("UPDATE tmdb_episodes SET air_date = '2020-01-01'")
+        .execute(pool)
+        .await
+        .unwrap();
+    let client = torznab::Client::new().unwrap();
+    let search_id = search::search(pool, &client, None, season_one())
+        .await
+        .unwrap()
+        .unwrap();
+    let (title, decision, accepted): (String, String, bool) = sqlx::query_as(
+        "SELECT title, decision, accepted FROM release_decisions WHERE search_id = ? AND title = ?",
+    )
+    .bind(search_id)
+    .bind(pack)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert!(accepted, "{decision}");
+    (title, serde_json::from_str(&decision).unwrap())
+}
+
+fn season_one() -> Target {
+    Target::Series {
+        id: 1,
+        season: 1,
+        episode: None,
+    }
+}
+
+#[tokio::test]
+async fn a_pack_of_better_copies_is_taken_for_every_season_it_holds_with_nothing_missing() {
+    let pool = setup().await;
+    let pack = "Some.Anime.S01-S03.2160p.BluRay.REMUX.HEVC-GRP";
+    let (title, decision) = searched_pack(&pool, &every_episode("480p.WEB.x264-GRP"), pack).await;
+    let wanted = search::load_wanted(&pool, season_one())
+        .await
+        .unwrap()
+        .unwrap();
+    let Ok(Kind::Part(part)) = grab_kind(&pool, season_one(), &wanted, &title, &decision)
+        .await
+        .unwrap()
+    else {
+        panic!("not taken in part");
+    };
+    assert_eq!(part.episodes, (1..=24).collect::<Vec<i64>>());
+    assert_eq!(
+        part.others,
+        [(2, (1..=23).collect::<Vec<i64>>()), (3, (1..=12).collect())]
+    );
+    // Each file it replaces, every season's, waits for the whole pack and its successor.
+    assert_eq!(part.replaces.len(), 59);
+    assert!(
+        part.replaces
+            .iter()
+            .any(|r| r.season == Some(3) && r.episode == Some(12))
+    );
+    assert!(
+        part.said()
+            .contains("season 3's episodes 1–12 too (12 replacing the file on disk)"),
+        "{}",
+        part.said()
+    );
+}
+
+#[tokio::test]
+async fn replacing_the_whole_series_takes_every_episode_whatever_the_profile_says() {
+    let pool = setup().await;
+    let pack = "Some.Anime.Complete.Series.1080p.BluRay.x264-GRP";
+    let mut files = every_episode("2160p.BluRay.REMUX.HEVC-GRP");
+    // One file holding two episodes stays, and so do its episodes.
+    files.retain(|(s, e, _)| !(*s == 2 && (*e == 4 || *e == 5)));
+    files.push((
+        2,
+        4,
+        "Some.Anime.S02E04E05.2160p.BluRay.REMUX.HEVC-GRP.mkv".into(),
+    ));
+    let (title, decision) = searched_pack(&pool, &files, pack).await;
+    sqlx::query("UPDATE media_files SET episode_end = 5 WHERE rel_path LIKE '%S02E04E05%'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let wanted = search::load_wanted(&pool, season_one())
+        .await
+        .unwrap()
+        .unwrap();
+    // Not better than the remuxes: a sync or search takes nothing of it.
+    let kind = grab_kind(&pool, season_one(), &wanted, &title, &decision)
+        .await
+        .unwrap();
+    assert!(kind.is_err(), "{kind:?}");
+    let mut release = crate::release::parse(&title);
+    release.episodes = crate::release::Episodes::Seasons(vec![1, 2, 3]);
+    let part = crate::rss::whole_series(&pool, 1, 1, &[1, 2, 3], &wanted, &release, &decision)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(part.episodes, (1..=24).collect::<Vec<i64>>());
+    let season_two: Vec<i64> = (1..=23).filter(|e| ![4, 5].contains(e)).collect();
+    assert_eq!(part.others, [(2, season_two), (3, (1..=12).collect())]);
+    assert_eq!(part.replaces.len(), 24 + 21 + 12);
+    assert!(
+        !part
+            .replaces
+            .iter()
+            .any(|r| r.rel_path.contains("S02E04E05"))
+    );
+}

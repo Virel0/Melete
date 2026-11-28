@@ -43,8 +43,7 @@ use asking::*;
 use deciding::*;
 pub use grabbing::*;
 use matching::*;
-use packs::*;
-pub(crate) use packs::{missing_episodes, numbers, others_of};
+pub(crate) use packs::{Part, missing_episodes, numbers, others_of, whole_series};
 pub use view::*;
 
 /// How often indexers are asked for their newest releases.
