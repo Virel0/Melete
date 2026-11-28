@@ -7,7 +7,7 @@
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
-use super::waits::SOMEONE;
+use super::waits::{SOMEONE, first_name};
 
 /// How far from where it would be a position must be to count as a jump.
 pub const SEEK_MS: i64 = 2000;
@@ -110,9 +110,9 @@ struct Last {
 }
 
 /// The party's last change as `viewer` is shown it: `{by, guest, you, kind, at}`, or null
-/// before anyone has changed anything. A guest is told a household member is
-/// "someone from the household", never their account's name; a member whose account has gone
-/// is that to everyone.
+/// before anyone has changed anything. A guest is told a household member by their
+/// [`first_name`], never their whole username; a member whose account has gone is
+/// [`SOMEONE`] to everyone.
 pub async fn view(pool: &SqlitePool, id: i64, viewer: Viewer) -> sqlx::Result<Value> {
     let last: Option<Last> = sqlx::query_as(
         "SELECT p.last_user_id AS user_id, u.username, p.last_guest_id AS guest_id,
@@ -142,7 +142,12 @@ pub async fn view(pool: &SqlitePool, id: i64, viewer: Viewer) -> sqlx::Result<Va
             username.unwrap_or_else(|| SOMEONE.to_owned()),
             user_id == Some(user),
         ),
-        (None, Viewer::Guest(_)) => (SOMEONE.to_owned(), false),
+        (None, Viewer::Guest(_)) => (
+            username
+                .as_deref()
+                .map_or_else(|| SOMEONE.to_owned(), first_name),
+            false,
+        ),
     };
     Ok(json!({ "by": by, "guest": guest, "you": you, "kind": kind, "at": at }))
 }

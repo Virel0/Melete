@@ -107,8 +107,26 @@ pub async fn clear(pool: &SqlitePool, party: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// What a guest is told of a household device the party waits for: never an account's name.
+/// What a guest is told of a household member with no first name to give: one whose account
+/// has gone, or whose username has no letters.
 pub const SOMEONE: &str = "someone from the household";
+
+/// A household member's name as a guest is told it: the username's first word, its first run
+/// of letters, with the first letter capitalised, so `alice.smith`, `alice_2` and `2alice` are
+/// all "Alice". Never the rest of the username, its digits or its punctuation; [`SOMEONE`] when
+/// it has no letters.
+pub fn first_name(username: &str) -> String {
+    let word: String = username
+        .chars()
+        .skip_while(|c| !c.is_alphabetic())
+        .take_while(|c| c.is_alphabetic())
+        .collect();
+    let mut letters = word.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => SOMEONE.to_owned(),
+    }
+}
 
 /// One wait, as kept: who (their name, whether a guest, and the waiter's key) and since when.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -154,8 +172,8 @@ pub async fn waits(pool: &SqlitePool, party: i64) -> sqlx::Result<Vec<Wait>> {
 }
 
 /// `waits` as `viewer` is shown them: `{name, guest, you, since, ends_at}` each, `ends_at` when
-/// the party gives up waiting ([`MOST_MS`] on). A guest is told a household device is
-/// [`SOMEONE`].
+/// the party gives up waiting ([`MOST_MS`] on). A guest is told a household device by its
+/// member's [`first_name`].
 pub fn view(waits: &[Wait], viewer: super::last_change::Viewer) -> Vec<serde_json::Value> {
     use super::last_change::Viewer;
     let me = match viewer {
@@ -166,9 +184,9 @@ pub fn view(waits: &[Wait], viewer: super::last_change::Viewer) -> Vec<serde_jso
         .iter()
         .map(|w| {
             let name = if w.guest || matches!(viewer, Viewer::Device { .. }) {
-                w.name.as_str()
+                w.name.clone()
             } else {
-                SOMEONE
+                first_name(&w.name)
             };
             serde_json::json!({
                 "name": name,

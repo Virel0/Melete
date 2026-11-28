@@ -256,6 +256,20 @@ async fn a_guest_follows_plays_and_streams_their_party_and_reaches_nothing_else(
     )
     .await;
     assert_eq!(link["file_id"], 2);
+    // The guest is told who moved it on by first name, never by username.
+    let (_, _, seen) = send(
+        &f,
+        json_request("GET", "/api/v1/party", with_cookie, Value::Null),
+    )
+    .await;
+    assert_eq!(
+        (
+            seen["party"]["last_change"]["by"].clone(),
+            seen["party"]["last_change"]["kind"].clone()
+        ),
+        (json!("Alice"), json!("next"))
+    );
+    assert!(!seen.to_string().contains("alice"), "{seen}");
 
     // Sent away: the pass ends.
     let guest: i64 = sqlx::query_scalar("SELECT id FROM watch_party_guests")

@@ -78,9 +78,9 @@ async fn a_party_pauses_for_whoever_is_loading_and_plays_on_once_theyre_ready() 
         .await
         .unwrap();
     assert!(!state(&pool, party).await.0);
-    // A guest is told someone of the household is loading, never who.
+    // A guest is told the household member loading by first name, never their username.
     let theirs = guests::view(&pool, &guest).await.unwrap().unwrap();
-    assert_eq!(theirs["waiting"], json!([SOMEONE]));
+    assert_eq!(theirs["waiting"], json!(["Alice"]));
     assert!(!theirs.to_string().contains("alice"));
     set(&pool, party, (Waiter::Device(host.1), "alice"), false)
         .await
@@ -143,4 +143,25 @@ async fn a_wait_is_let_go_after_thirty_seconds_and_by_hand_play_or_pause() {
         names(&pool, party).await.unwrap(),
         [("alice".to_owned(), false)]
     );
+}
+
+#[test]
+fn a_first_name_is_the_usernames_first_word_capitalised() {
+    assert_eq!(first_name("alice"), "Alice");
+    // Many words: only the first, whatever joins them.
+    assert_eq!(first_name("alice.smith"), "Alice");
+    assert_eq!(first_name("mary-jane_watson"), "Mary");
+    assert_eq!(first_name("alex smith"), "Alex");
+    // Only the first letter changes.
+    assert_eq!(first_name("ALEX"), "ALEX");
+    assert_eq!(first_name("deShawn"), "DeShawn");
+    // Digits and punctuation are never part of it.
+    assert_eq!(first_name("alice2"), "Alice");
+    assert_eq!(first_name("2alice"), "Alice");
+    assert_eq!(first_name("_bob99.x"), "Bob");
+    assert_eq!(first_name("sam_1990"), "Sam");
+    // Nothing to give: someone from the household.
+    assert_eq!(first_name(""), SOMEONE);
+    assert_eq!(first_name("1234"), SOMEONE);
+    assert_eq!(first_name("._-"), SOMEONE);
 }

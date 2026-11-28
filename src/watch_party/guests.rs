@@ -2,8 +2,9 @@
 //! Anyone in a party may make an invite link; each lets one guest in once, within a day, and
 //! gives them a pass for that party alone. A guest plays, pauses and seeks like anyone in it,
 //! never changes what plays, and sees the title, the other guests by the names they gave, and
-//! how many from the household are watching: no account's name. A guest's pass ends with the
-//! party, when they leave, or when anyone in the party sends them away.
+//! the household members watching (how many devices, and who) by first name only, never a
+//! whole username. A guest's pass ends with the party, when they leave, or when anyone in the
+//! party sends them away.
 
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -334,17 +335,18 @@ struct Seen {
 }
 
 /// The guest's party as they see it: what plays (its title), where and whether, the other
-/// guests by name, and how many of the household's devices are in it.
+/// guests by name, how many of the household's devices are in it, and the household members in
+/// it, those it waits for and whoever last changed it, by first name.
 pub async fn view(pool: &SqlitePool, guest: &Guest) -> sqlx::Result<Option<Value>> {
     let viewer = super::last_change::Viewer::Guest(guest.id);
     let waits = super::waits::waits(pool, guest.party_id).await?;
-    let waiting: Vec<&str> = waits
+    let waiting: Vec<String> = waits
         .iter()
         .map(|w| {
             if w.guest {
-                w.name.as_str()
+                w.name.clone()
             } else {
-                super::waits::SOMEONE
+                super::waits::first_name(&w.name)
             }
         })
         .collect();
@@ -362,6 +364,19 @@ pub async fn view(pool: &SqlitePool, guest: &Guest) -> sqlx::Result<Option<Value
     .await?;
     let Some(seen) = seen else { return Ok(None) };
     let title = super::up_next::title(seen.movie, seen.series, seen.season, seen.episode);
+    // Each household member in it once, however many devices they're on, first in first.
+    let members: Vec<String> = sqlx::query_scalar(
+        "SELECT u.username FROM watch_party_members m
+         JOIN tokens t ON t.id = m.token_id JOIN users u ON u.id = t.user_id
+         WHERE m.party_id = ? GROUP BY u.id ORDER BY min(m.joined_at), u.id",
+    )
+    .bind(guest.party_id)
+    .fetch_all(pool)
+    .await?;
+    let household_names: Vec<String> = members
+        .iter()
+        .map(|u| super::waits::first_name(u))
+        .collect();
     let guests: Vec<Value> = of_party(pool, guest.party_id)
         .await?
         .into_iter()
@@ -378,6 +393,7 @@ pub async fn view(pool: &SqlitePool, guest: &Guest) -> sqlx::Result<Option<Value
         "version": seen.version,
         "max_bitrate": seen.guest_max_bitrate,
         "household": seen.household,
+        "household_names": household_names,
         "held": seen.held,
         "waiting": waiting,
         "up_next": super::up_next::view(pool, guest.party_id).await?,

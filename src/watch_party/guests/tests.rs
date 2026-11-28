@@ -65,10 +65,25 @@ async fn an_invite_lets_one_guest_in_once_and_they_see_no_accounts() {
     let seen = view(&pool, &guest).await.unwrap().unwrap();
     assert_eq!(seen["title"], "Film");
     assert_eq!(seen["household"], 1);
+    assert_eq!(seen["household_names"], json!(["Alice"]));
     assert_eq!(
         seen["guests"],
         json!([{"name": "Sam the friend", "you": true}])
     );
+    assert!(!seen.to_string().contains("alice"), "{seen}");
+    // A household member who pauses is shown to the guest by first name, never their username.
+    let paused = State {
+        file_id: 1,
+        position_ms: 5000,
+        playing: false,
+    };
+    let v = seen["version"].as_i64().unwrap();
+    watch_party::set(&pool, host, party, v, &paused)
+        .await
+        .unwrap()
+        .unwrap();
+    let seen = view(&pool, &guest).await.unwrap().unwrap();
+    assert_eq!(seen["last_change"]["by"], "Alice");
     assert!(!seen.to_string().contains("alice"), "{seen}");
     // The household sees the guest, to send them away.
     let party_now = watch_party::one(&pool, host.1, party)
