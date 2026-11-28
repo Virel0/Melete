@@ -82,7 +82,7 @@ export async function playerPage(fileId, params, ctx) {
   const pickSubtitles = subtitlesBox?.querySelector("select") ?? null;
   const search = info.subtitle_search ? subtitleSearch(fileId, (track) => addTrack(s, subtitles, track)) : null;
   const party = attachParty(s, ctx);
-  const panels = playerPanels(s, subtitlesBox, search, party.body);
+  const panels = playerPanels(s, subtitlesBox, search, party);
   const seek = previewBar(video, fileId, play.stream_url, { trickplay: info.trickplay, chapters: info.chapters ?? [], credits: segments?.credits });
   const reports = startReports(s, restart);
   const where = { seriesId, seasonNumber, episodeNumber, season, episode, title };
@@ -152,7 +152,7 @@ function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, to
 // The control bar's panels: Subtitles and audio (every subtitle choice as a chip, their size,
 // finding more, then the audio track and the sound), Settings (speed, quality, chapters, the
 // keyboard's shortcuts) and Watch together, each only when it has something.
-function playerPanels(s, subtitlesBox, search, together) {
+function playerPanels(s, subtitlesBox, search, party) {
   if (subtitlesBox) subtitlesBox.hidden = true;
   const find = search
     ? h("button", { type: "button", class: "quiet", onclick: () => (panels.close(), search.scrollIntoView({ block: "center" }), search.querySelector("select, input, button")?.focus()) }, "Find more subtitles")
@@ -162,13 +162,13 @@ function playerPanels(s, subtitlesBox, search, together) {
   const audioBody = [audioPicker(s), soundPicker(s)].filter(Boolean);
   const requality = (bits) => ((s.choice.quality = bits), load(s, s.video.currentTime).catch((err) => onError(s, err)));
   const quality = s.info.media?.video.length ? qualityPicker(s.choice.quality, requality) : null;
-  const settingsBody = [speedPicker(s.video), quality, chapterPicker(s.video, s.info.chapters ?? []), reportButton(s.log, s.ctx), shortcutsHelp()].filter(Boolean);
+  const settingsBody = [speedPicker(s.video, party), quality, chapterPicker(s.video, s.info.chapters ?? []), reportButton(s.log, s.ctx), shortcutsHelp()].filter(Boolean);
   const listenBody = [...subtitleBody, ...audioBody];
   const panels = panelButtons(
     [
       listenBody.length ? { name: "subtitles", label: "Subtitles and audio", short: "Subtitles", body: listenBody } : null,
       { name: "settings", label: "Settings", body: settingsBody },
-      { name: "together", label: "Watch together", short: "Together", body: [together] },
+      { name: "together", label: "Watch together", short: "Together", body: [party.body] },
     ].filter(Boolean),
     () => s.controls?.wake(),
   );
