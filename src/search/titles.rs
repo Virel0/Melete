@@ -71,73 +71,6 @@ pub(super) struct Looked {
     pub(super) order: Option<Vec<(i64, i64)>>,
 }
 
-/// A show's episodes as TMDB lists them, in order and without specials: absolute number n is
-/// the nth, as for files on disk (`library::absolute`).
-pub(super) async fn episode_order(
-    pool: &SqlitePool,
-    wanted: &Wanted,
-) -> anyhow::Result<Vec<(i64, i64)>> {
-    Ok(sqlx::query_as(
-        "SELECT e.season, e.episode FROM episodes_in_order e
-         WHERE e.season > 0 AND e.series_tmdb_id = (
-             SELECT tmdb_id FROM tmdb_series
-             WHERE tmdb_id = ?1 OR (?1 IS NULL AND tvdb_id = ?2) ORDER BY tmdb_id LIMIT 1)
-         ORDER BY e.season, e.episode",
-    )
-    .bind(wanted.tmdb_id)
-    .bind(wanted.tvdb_id)
-    .fetch_all(pool)
-    .await?)
-}
-
-/// Absolute episode numbers as one season and its episodes; why not, when they can't be.
-pub(super) fn in_season(order: &[(i64, i64)], numbers: &[i64]) -> Result<(i64, Vec<i64>), String> {
-    if order.is_empty() {
-        return Err("TMDB's episode list for the show isn't known to map it".into());
-    }
-    let mut season = None;
-    let mut episodes = Vec::new();
-    for &n in numbers {
-        let Some(&(s, e)) = usize::try_from(n - 1).ok().and_then(|i| order.get(i)) else {
-            return Err(format!("TMDB lists {} episodes, not {n}", order.len()));
-        };
-        if season.is_some_and(|known| known != s) {
-            return Err("its episodes span seasons".into());
-        }
-        season = Some(s);
-        episodes.push(e);
-    }
-    season
-        .map(|s| (s, episodes))
-        .ok_or_else(|| "it names no episode".into())
-}
-
-/// For a release numbered from the first episode: the season and episodes it is, by TMDB's
-/// list.
-pub(crate) async fn absolute_in_season(
-    pool: &SqlitePool,
-    wanted: &Wanted,
-    numbers: &[i64],
-) -> anyhow::Result<Result<(i64, Vec<i64>), String>> {
-    Ok(in_season(&episode_order(pool, wanted).await?, numbers))
-}
-
-/// A series release's episodes as the order the series follows numbers them: one numbered from
-/// the first episode is the season and episodes [`absolute_in_season`] makes it, any other as
-/// named; why not, when it can't be mapped.
-pub(crate) async fn numbered_in_order(
-    pool: &SqlitePool,
-    wanted: &Wanted,
-    episodes: &Episodes,
-) -> anyhow::Result<Result<Episodes, String>> {
-    let Episodes::Absolute(numbers) = episodes else {
-        return Ok(Ok(episodes.clone()));
-    };
-    Ok(absolute_in_season(pool, wanted, numbers)
-        .await?
-        .map(|(season, episodes)| Episodes::Standard { season, episodes }))
-}
-
 /// Rejections a closer look can lift. A movie named with a year one off (a festival year,
 /// say) is the wanted film unless TMDB has another film of that title from that year ("Little
 /// Women", 2018 and 2019). And in a season search, an episode range ("S01E01-E12") is the
@@ -167,6 +100,9 @@ pub(super) async fn second_look(
         }
         (Target::Series { .. }, Episodes::Absolute(numbers)) => {
             numbered_from_first(pool, tmdb, wanted, target, release, looked, numbers).await
+        }
+        (Target::Series { episode: None, .. }, Episodes::CompleteSeries) => {
+            complete_series(pool, wanted, target, release, looked).await
         }
         _ => Ok(Look::Kept(None)),
     }
@@ -269,12 +205,12 @@ async fn numbered_from_first(
         looked.order = Some(episode_order(pool, wanted).await?);
     }
     let order = looked.order.as_deref().unwrap_or_default();
-    let (season, episodes) = match in_season(order, numbers) {
+    let episodes = match in_order(order, &Episodes::Absolute(numbers.to_vec())) {
         Ok(mapped) => mapped,
         Err(why) => return Ok(Look::Kept(Some(why))),
     };
     let renumbered = Release {
-        episodes: Episodes::Standard { season, episodes },
+        episodes,
         ..release.clone()
     };
     if mismatch(&renumbered, wanted, target).is_none() {
@@ -292,6 +228,34 @@ async fn numbered_from_first(
     )
 }
 
+/// The complete series in a season search: the seasons TMDB lists, kept when the season
+/// searched for is one of them.
+async fn complete_series(
+    pool: &SqlitePool,
+    wanted: &Wanted,
+    target: Target,
+    release: &Release,
+    looked: &mut Looked,
+) -> anyhow::Result<Look> {
+    if looked.order.is_none() {
+        looked.order = Some(episode_order(pool, wanted).await?);
+    }
+    let order = looked.order.as_deref().unwrap_or_default();
+    let Ok(episodes @ Episodes::Seasons(_)) = in_order(order, &Episodes::CompleteSeries) else {
+        return Ok(Look::Kept(Some(
+            "TMDB's episode list for the show isn't known to tell its seasons".into(),
+        )));
+    };
+    let as_seasons = Release {
+        episodes,
+        ..release.clone()
+    };
+    Ok(match mismatch(&as_seasons, wanted, target) {
+        None => Look::Renumbered(as_seasons.episodes),
+        Some(why) => Look::Kept(Some(why)),
+    })
+}
+
 /// "S02E03" or "S02E01-E12".
 pub(super) fn describe_episodes(episodes: &Episodes) -> String {
     match episodes {
@@ -306,6 +270,17 @@ pub(super) fn describe_episodes(episodes: &Episodes) -> String {
                 format!("S{season:02}E{first:02}-E{last:02}")
             }
         }
+        Episodes::Seasons(seasons) => match seasons.as_slice() {
+            [one] => format!("season {one}"),
+            _ => format!(
+                "seasons {}",
+                seasons
+                    .iter()
+                    .map(i64::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        },
         other => format!("{other:?}"),
     }
 }

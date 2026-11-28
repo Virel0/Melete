@@ -169,7 +169,7 @@ impl Taken {
         let Some((name, folders)) = parts.split_last() else {
             return Ok(false);
         };
-        if is_extra(parts) || in_extras_folder(folders) {
+        if is_extra(parts) || in_extras_folder(folders) || a_film(name, &self.wanted.titles) {
             return Ok(false);
         }
         let named = crate::release::parse(name).episodes;
@@ -187,6 +187,19 @@ impl Taken {
             },
         )
     }
+}
+
+/// Whether a file's name, before its episode numbers, says it's a film ("Show the Movie 2 -
+/// 03", "Show Movie 1") where the series' own name doesn't: a series pack's films ("Complete
+/// Series + Movies") stay behind, whatever number their names carry, so none is taken for an
+/// episode.
+fn a_film(name: &str, series: &[String]) -> bool {
+    let film_word = |word: &str| matches!(word, "movie" | "movies" | "film");
+    let in_series = series
+        .iter()
+        .any(|t| crate::search::comparable(t).split(' ').any(film_word));
+    let title = crate::release::parse(name).title;
+    !in_series && crate::search::comparable(&title).split(' ').any(film_word)
 }
 
 /// Whether a release's name says it holds several seasons ("S01-S03", "Complete Series").
@@ -289,4 +302,31 @@ pub(crate) fn is_cover(name: &str) -> bool {
         .unwrap_or_default()
         .to_ascii_lowercase();
     COVER_NAMES.contains(&stem.as_str()) && has_extension(name, IMAGE_EXTENSIONS)
+}
+
+#[cfg(test)]
+mod film_tests {
+    use super::a_film;
+
+    #[test]
+    fn a_series_packs_films_are_told_from_its_episodes() {
+        let series = ["Some Anime".to_owned()];
+        for film in [
+            "Some Anime the Movie 1 - The Lost Island [1080p].mkv",
+            "[Group] Some Anime Movie - 02 [BD 1080p].mkv",
+            "Some.Anime.Movies.S01E03.1080p.mkv",
+            "Some Anime Film 3.mkv",
+        ] {
+            assert!(a_film(film, &series), "{film}");
+        }
+        for episode in [
+            "[Group] Some Anime - 121 [BD 1080p].mkv",
+            "Some.Anime.S03E05.Moving.On.1080p.mkv",
+        ] {
+            assert!(!a_film(episode, &series), "{episode}");
+        }
+        // A series named for films keeps its episodes.
+        let named = ["The Movie Show".to_owned()];
+        assert!(!a_film("The.Movie.Show.S01E01.1080p.mkv", &named));
+    }
 }

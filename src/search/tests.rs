@@ -1433,3 +1433,206 @@ fn the_web_knows_the_single_episodes_refusal_word_for_word() {
     let web = include_str!("../web/manage-search.js");
     assert!(web.contains(&format!("\"{SINGLE_EPISODES}\"")));
 }
+
+#[test]
+fn packs_across_seasons_are_the_seasons_they_hold_whole() {
+    let order: Vec<(i64, i64)> = (1..=28)
+        .map(|e| (1, e))
+        .chain((1..=10).map(|e| (2, e)))
+        .chain((1..=5).map(|e| (3, e)))
+        .collect();
+    let absolute = |numbers: std::ops::RangeInclusive<i64>| Episodes::Absolute(numbers.collect());
+    assert_eq!(
+        in_order(&order, &absolute(1..=43)),
+        Ok(Episodes::Seasons(vec![1, 2, 3]))
+    );
+    // Season 1 begun part way is left out; within one season, as before.
+    assert_eq!(
+        in_order(&order, &absolute(20..=38)),
+        Ok(Episodes::Seasons(vec![2]))
+    );
+    assert_eq!(
+        in_order(&order, &absolute(3..=5)),
+        Ok(Episodes::Standard {
+            season: 1,
+            episodes: vec![3, 4, 5]
+        })
+    );
+    // Across seasons with none of them whole, or past the list's end: not guessed.
+    assert_eq!(
+        in_order(&order, &absolute(27..=30)),
+        Err("its episodes span seasons".into())
+    );
+    let past_the_end: Vec<i64> = (1..=50).collect();
+    assert!(whole_seasons(&order, &past_the_end).is_empty());
+    assert!(in_order(&order, &absolute(1..=50)).is_err());
+    assert_eq!(
+        in_order(&order, &Episodes::CompleteSeries),
+        Ok(Episodes::Seasons(vec![1, 2, 3]))
+    );
+    assert_eq!(
+        in_order(&[], &Episodes::CompleteSeries),
+        Ok(Episodes::CompleteSeries)
+    );
+    assert_eq!(
+        describe_episodes(&Episodes::Seasons(vec![2, 3])),
+        "seasons 2, 3"
+    );
+}
+
+#[test]
+fn a_season_search_also_asks_for_complete_packs_and_anime_batches() {
+    let mut wanted = Wanted {
+        titles: vec!["Doctor Who (2005)".into()],
+        ..Wanted::default()
+    };
+    let season = Target::Series {
+        id: 1,
+        season: 2,
+        episode: None,
+    };
+    let texts = |i: &IndexerRow, w: &Wanted, t| -> Vec<String> {
+        pack_queries(i, w, t)
+            .into_iter()
+            .map(|q| {
+                assert_eq!(q[0], ("cat", "5000,5040".into()));
+                assert_eq!(q[1], ("t", "search".into()));
+                q[2].1.clone()
+            })
+            .collect()
+    };
+    let numbered = indexer(&[], &["q", "season", "ep", "tvdbid"]);
+    let plain = indexer(&[], &["q"]);
+    assert_eq!(texts(&plain, &wanted, season), ["Doctor Who complete"]);
+    assert_eq!(texts(&numbered, &wanted, season), ["Doctor Who complete"]);
+    wanted.anime = true;
+    assert_eq!(
+        texts(&plain, &wanted, season),
+        ["Doctor Who complete", "Doctor Who batch"]
+    );
+    let episode = Target::Series {
+        id: 1,
+        season: 2,
+        episode: Some(3),
+    };
+    assert!(pack_queries(&plain, &wanted, episode).is_empty());
+    assert!(pack_queries(&plain, &wanted, Target::Movie(1)).is_empty());
+    let mut no_tv = indexer(&["q"], &["q"]);
+    no_tv.categories = vec![2000];
+    assert!(pack_queries(&no_tv, &wanted, season).is_empty());
+}
+
+#[test]
+fn results_found_twice_are_kept_once() {
+    let item = |title: &str, size, hash: Option<&str>| torznab::Item {
+        title: title.into(),
+        size: Some(size),
+        infohash: hash.map(str::to_owned),
+        ..torznab::Item::default()
+    };
+    let mut items = vec![item("A", 1, Some("ABC")), item("B", 2, None)];
+    join_items(
+        &mut items,
+        vec![
+            item("A renamed", 1, Some("abc")),
+            item("B", 2, None),
+            item("B", 3, None),
+            item("C", 4, Some("def")),
+        ],
+    );
+    let titles: Vec<(&str, Option<u64>)> =
+        items.iter().map(|i| (i.title.as_str(), i.size)).collect();
+    assert_eq!(
+        titles,
+        [
+            ("A", Some(1)),
+            ("B", Some(2)),
+            ("B", Some(3)),
+            ("C", Some(4))
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_season_search_finds_packs_and_takes_those_holding_the_season() {
+    let pool = setup().await;
+    let id = want_frieren_listed(&pool, None).await;
+    let log = indexers(
+        &pool,
+        feed(&[
+            "[Judas] Frieren - Beyond Journey's End (01-38) [BD 1080p][HEVC x265 10bit][Dual-Audio][Eng-Subs]",
+            "Frieren Beyond Journey's End Complete Series 1080p BluRay x265-GRP",
+            "[Judas] Frieren - Beyond Journey's End (20-38) [BD 1080p][HEVC x265 10bit][Dual-Audio][Eng-Subs]",
+        ]),
+    )
+    .await;
+    let client = torznab::Client::new().unwrap();
+    let season = Target::Series {
+        id,
+        season: 1,
+        episode: None,
+    };
+    let found = summary(
+        &get(
+            &pool,
+            search(&pool, &client, None, season).await.unwrap().unwrap(),
+        )
+        .await
+        .unwrap()
+        .unwrap(),
+    );
+    // Every search gave the same three; each is judged once.
+    assert_eq!(found.len(), 3, "{found:?}");
+    let find = |t: &str| {
+        found
+            .iter()
+            .find(|(title, ..)| title.contains(t))
+            .unwrap()
+            .clone()
+    };
+    assert!(find("(01-38)").1, "{found:?}");
+    assert!(find("Complete Series").1, "{found:?}");
+    let (_, taken, why) = find("(20-38)");
+    assert!(
+        !taken && why[0].contains("as numbered it's season 2"),
+        "{why:?}"
+    );
+
+    // The season's own search, then "complete" and "batch" for an anime.
+    let asked: Vec<String> = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|q| q.starts_with("1?"))
+        .cloned()
+        .collect();
+    assert_eq!(asked.len(), 3, "{asked:?}");
+    assert!(asked[0].contains("season=1"), "{asked:?}");
+    assert!(
+        asked[1].contains("t=search") && asked[1].contains("+complete"),
+        "{asked:?}"
+    );
+    assert!(
+        asked[2].contains("t=search") && asked[2].contains("+batch"),
+        "{asked:?}"
+    );
+
+    // An episode's search asks once.
+    log.lock().unwrap().clear();
+    let episode = Target::Series {
+        id,
+        season: 1,
+        episode: Some(5),
+    };
+    search(&pool, &client, None, episode)
+        .await
+        .unwrap()
+        .unwrap();
+    let asked = log
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|q| q.starts_with("1?"))
+        .count();
+    assert_eq!(asked, 1);
+}
