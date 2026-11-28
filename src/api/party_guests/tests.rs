@@ -536,3 +536,36 @@ async fn a_guests_stream_says_why_it_ends_before_it_does() {
     let last = next(&mut body).await;
     assert!(last.contains("event: watch_party\ndata: null"), "{last}");
 }
+
+#[tokio::test]
+async fn a_guests_file_has_its_marks_chapters_and_previews_as_documented() {
+    let f = fixture(None).await;
+    let (pass, _) = guest_in(&f, "Sam").await;
+    let auth = format!("Bearer {pass}");
+    let (status, _, file) = send(
+        &f,
+        json_request(
+            "GET",
+            "/api/v1/party/file",
+            Some(("authorization", &auth)),
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{file}");
+    let spec: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let documented: std::collections::BTreeSet<String> = spec["components"]["schemas"]["GuestFile"]
+        ["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .cloned()
+        .collect();
+    let keys: std::collections::BTreeSet<String> =
+        file.as_object().unwrap().keys().cloned().collect();
+    assert_eq!(keys, documented);
+    assert_eq!(file["chapters"], json!([]));
+    assert_eq!(file["trickplay"], false);
+    assert_eq!(file["segments"]["scanned"], false);
+    assert_eq!(file["segments"]["intro"], Value::Null);
+}
