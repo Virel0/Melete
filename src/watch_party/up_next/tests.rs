@@ -203,12 +203,15 @@ async fn a_pause_holds_the_countdown_to_whats_next_and_playing_again_goes_on_wit
     let after = left(pool.clone()).await;
     assert!((9_500..=10_000).contains(&after), "{after}");
 
-    // The same for a guest's pause, and for a party held for someone loading.
+    // The same for a guest's pause, and for a party held for someone loading. Paused before
+    // the play's start came (it's set ahead), none of that wait counts as played.
     let v = version(pool.clone()).await;
     guests::set(&pool, &guest, v, (60_000, false))
         .await
         .unwrap()
         .unwrap();
+    let held = left(pool.clone()).await;
+    assert!((9_500..=10_000).contains(&held), "{held}");
     earlier(pool.clone()).await;
     let v = version(pool.clone()).await;
     guests::set(&pool, &guest, v, (60_000, true))

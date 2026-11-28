@@ -212,6 +212,8 @@ pub async fn set(
     }
     if !before.playing && playing {
         super::up_next::resumed(pool, guest.party_id, before.position_at).await?;
+    } else if before.playing && !playing {
+        super::up_next::paused(pool, guest.party_id, before.position_at, now).await?;
     }
     super::waits::clear(pool, guest.party_id).await?;
     Ok(Ok(()))

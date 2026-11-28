@@ -50,6 +50,7 @@ pub async fn set(
         .await?;
         sqlx::query(
             "UPDATE watch_parties SET position_ms = position_ms + max(0, ?1 - position_at),
+                 up_next_at = up_next_at - max(0, position_at - ?1),
                  position_at = ?1, playing = 0, held = 1, version = version + 1, updated_at = ?1
              WHERE id = ?2 AND playing = 1",
         )

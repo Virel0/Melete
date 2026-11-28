@@ -75,6 +75,23 @@ pub async fn resumed(pool: &SqlitePool, id: i64, paused_at: i64) -> sqlx::Result
     Ok(())
 }
 
+/// Paused at `now` before the start it was counting down to (`starts`, set ahead as it played)
+/// came: none of that wait was played, so what's next starts as much sooner, and the count holds
+/// at what was left of what plays.
+pub async fn paused(pool: &SqlitePool, id: i64, starts: i64, now: i64) -> sqlx::Result<()> {
+    if starts <= now {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE watch_parties SET up_next_at = up_next_at - ? WHERE id = ? AND up_next_at IS NOT NULL",
+    )
+    .bind(starts - now)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Clears what plays next: the party moved on to another file.
 pub async fn moved_on(pool: &SqlitePool, id: i64) -> sqlx::Result<()> {
     sqlx::query("UPDATE watch_parties SET up_next_file_id = NULL, up_next_at = NULL WHERE id = ?")

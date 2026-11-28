@@ -344,6 +344,8 @@ pub async fn set(
         up_next::moved_on(pool, id).await?;
     } else if !before.playing && state.playing {
         up_next::resumed(pool, id, before.position_at).await?;
+    } else if before.playing && !state.playing {
+        up_next::paused(pool, id, before.position_at, now).await?;
     }
     // Played or paused by hand: that ends any waiting.
     waits::clear(pool, id).await?;
