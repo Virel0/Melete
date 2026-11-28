@@ -396,8 +396,9 @@ function draw() {
     over("You left the watch party.");
     announce("You left the watch party.");
   });
-  // The household's first names come once the server sends them; until then, how many.
-  const people = [`${p.household} from the household`, ...p.guests.map((x) => (x.you ? `${x.name} (you)` : x.name))];
+  // The household by first name (how many, from a server that doesn't send them), then the guests.
+  const household = p.household_names?.length ? p.household_names : [`${p.household} from the household`];
+  const people = [...household, ...p.guests.map((x) => (x.you ? `${x.name} (you)` : x.name))];
   const listen = [sub ? h("div", { class: "field" }, h("label", { for: sub.id }, "Subtitles"), sub) : null, pick ? h("div", { class: "field" }, h("label", { for: pick.id }, "Audio"), pick) : null];
   g.ui?.bodies.listen.replaceChildren(...(listen.some(Boolean) ? listen.filter(Boolean) : [h("p", { class: "note" }, "This video has no other audio or subtitles to choose.")]));
   g.ui?.bodies.settings.replaceChildren(

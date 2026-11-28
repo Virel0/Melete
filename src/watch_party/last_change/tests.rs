@@ -118,7 +118,7 @@ async fn everyone_is_told_who_changed_what_and_a_guest_never_an_accounts_name() 
     let seen = guests::view(&pool, &guest).await.unwrap().unwrap();
     assert_eq!(
         seen["last_change"],
-        json!({ "by": waits::SOMEONE, "guest": false, "you": false, "kind": "pause", "at": at })
+        json!({ "by": "Alice", "guest": false, "you": false, "kind": "pause", "at": at })
     );
     assert!(!seen.to_string().contains("alice"), "{seen}");
 
@@ -199,11 +199,52 @@ async fn each_wait_says_since_when_until_when_and_whether_its_yours() {
 
     let seen = guests::view(&pool, &guest).await.unwrap().unwrap();
     let theirs = seen["waits"].as_array().unwrap();
-    assert_eq!(theirs[0]["name"], waits::SOMEONE);
+    assert_eq!(theirs[0]["name"], "Bob");
     assert_eq!(theirs[0]["you"], false);
     assert_eq!(
         (theirs[1]["name"].clone(), theirs[1]["you"].clone()),
         (json!("Sam"), json!(true))
+    );
+    assert!(!seen.to_string().contains("bob"), "{seen}");
+}
+
+#[tokio::test]
+async fn a_guest_sees_the_household_by_first_name_and_a_gone_account_as_someone() {
+    let (pool, alice, bob, party, guest) = setup().await;
+    // Each member once, by first name, however many devices they're on.
+    let (second, _) =
+        crate::auth::issue_token(&pool, alice.0, crate::auth::TokenKind::Session, "tv")
+            .await
+            .unwrap();
+    watch_party::join(&pool, second, party).await.unwrap();
+    let seen = guests::view(&pool, &guest).await.unwrap().unwrap();
+    assert_eq!(seen["household_names"], json!(["Alice", "Bob"]));
+    assert_eq!(seen["household"], 3);
+
+    let paused = State {
+        playing: false,
+        ..FILM
+    };
+    let v = version(&pool, party).await;
+    watch_party::set(&pool, bob, party, v, &paused)
+        .await
+        .unwrap()
+        .unwrap();
+    let seen = guests::view(&pool, &guest).await.unwrap().unwrap();
+    assert_eq!(seen["last_change"]["by"], "Bob");
+
+    // Bob's account goes: whoever paused is someone from the household, to everyone.
+    sqlx::query("DELETE FROM users WHERE id = ?")
+        .bind(bob.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let seen = guests::view(&pool, &guest).await.unwrap().unwrap();
+    assert_eq!(seen["last_change"]["by"], waits::SOMEONE);
+    assert_eq!(seen["household_names"], json!(["Alice"]));
+    assert_eq!(
+        household(&pool, alice.1, party).await["last_change"]["by"],
+        waits::SOMEONE
     );
     assert!(!seen.to_string().contains("bob"), "{seen}");
 }
