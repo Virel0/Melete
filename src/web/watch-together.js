@@ -18,7 +18,7 @@
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { catchingUp, correct, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { tunnelInvite } from "/web/party-tunnel.js";
-import { blocked, partyEnded, sayChange, sayParty } from "/web/player-state.js";
+import { blocked, partyEnded, sayChange, sayParty, sayStart } from "/web/player-state.js";
 
 // Changes close together go as one.
 const SEND_AFTER_MS = 300;
@@ -80,13 +80,14 @@ export function partyUpNext() {
   return { title: party.up_next.title, left: Math.max(0, Math.ceil((party.up_next.starts_at - from) / 1000)), held: !party.playing };
 }
 
-// The party's waits and what someone last did to it, on the picture (player-state.js): as the
-// party changes, and each second for the countdowns.
+// The party's waits, what someone last did to it and its start after a pause, on the picture
+// (player-state.js): as the party changes, and each second for the countdowns.
 function sayOnPicture() {
   if (!player) return;
   const p = onParty() ? party : null;
   sayChange(player.s.state, p, clock);
   sayParty(player.s.state, p, clock);
+  sayStart(player.s.state, p, clock);
 }
 const onParty = () => Boolean(party && player && Number(player.fileId) === party.file_id);
 

@@ -7,6 +7,8 @@
 // - expected(p, clock): where the party's file is now, in seconds; held at its start until a
 //   start set a moment ahead (so everyone starts together) comes. This is the reference: the
 //   party's own clock, never the slowest player's place.
+// - countdown(p, clock, counting): the seconds left before a paused or held party plays again
+//   (the server sets that 3 s ahead), for everyone's "Starting in 3"; 0 for a play's 0.4 s.
 // - correct(video, p, clock, note): the player brought to the party by speed, rarely by a seek.
 //   A seek empties a conversion's buffer, and on a stream barely faster than real time each one
 //   puts the player further behind, so while the party plays:
@@ -69,6 +71,8 @@ const STILL_CLOSE = 0.08;
 const STEP = 1;
 // HAVE_FUTURE_DATA: enough to play on.
 const CAN_PLAY = 3;
+// A start this far ahead (ms) is a resume's, counted down on the picture.
+const COUNT_FROM_MS = 1000;
 
 export function partyClock() {
   let samples = [];
@@ -96,6 +100,15 @@ export async function timed(clock, ask) {
 
 // How long until a party set playing starts, in ms; 0 once it has.
 export const startsIn = (p, clock) => (p.playing ? Math.max(0, p.position_at - clock.now()) : 0);
+
+// The whole seconds before a paused or held party plays again, for "Starting in 3"; 0 when
+// there's nothing to count. The server sets a resume 3 s ahead and any other play 0.4 s, so a
+// start at least COUNT_FROM_MS away is a resume's; once counted (`counting`, for this
+// version), it runs on down to 1.
+export function countdown(p, clock, counting = false) {
+  const ms = startsIn(p, clock);
+  return ms > 0 && (counting || ms >= COUNT_FROM_MS) ? Math.ceil(ms / 1000) : 0;
+}
 
 export function expected(p, clock) {
   const played = p.playing ? Math.max(0, clock.now() - p.position_at) : 0;

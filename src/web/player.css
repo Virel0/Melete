@@ -387,6 +387,13 @@ video.motion-cover.shown { opacity: 1; }
 .state-text:empty { display: none; }
 .state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
 .state-actions:empty { display: none; }
+/* "Starting in 3": the figure in the accent, each new one arriving with a small step (none
+   when motion is reduced). */
+.state-count { display: inline-block; min-width: 1ch; color: var(--accent); font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: no-preference) {
+  .state-count { animation: state-count 0.3s ease-out; }
+}
+@keyframes state-count { from { opacity: 0; scale: 1.4; } }
 @media (max-width: 40rem) {
   .state-card { padding: var(--space-3) var(--space-4); gap: var(--space-1); }
   .state-icon { display: none; }

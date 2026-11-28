@@ -19296,7 +19296,7 @@
           },
           "position_at": {
             "type": "integer",
-            "description": "Unix milliseconds, on the server's clock."
+            "description": "Unix milliseconds, on the server's clock. A change that leaves the party playing is set ahead, and players start at that moment: 3 seconds when a paused or held party plays again, so every player can count down to it, and 0.4 seconds for any other play."
           },
           "playing": {
             "type": "boolean"
@@ -19627,7 +19627,7 @@
           },
           "position_at": {
             "type": "integer",
-            "description": "Unix milliseconds, on the server's clock."
+            "description": "Unix milliseconds, on the server's clock. A change that leaves the party playing is set ahead, and players start at that moment: 3 seconds when a paused or held party plays again, so every player can count down to it, and 0.4 seconds for any other play."
           },
           "playing": {
             "type": "boolean"

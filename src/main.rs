@@ -48,6 +48,7 @@ mod history;
 mod imdb;
 mod import;
 mod indexers;
+mod jellyfin;
 mod jobs;
 mod languages;
 mod library;
