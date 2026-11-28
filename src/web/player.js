@@ -19,6 +19,7 @@ import { resumedNote, startAt } from "/web/player-resume.js";
 import { attachParty } from "/web/watch-together.js";
 import { sizePicker } from "/web/player-subtitle-size.js";
 import { icon } from "/web/music-controls.js";
+import { blocked, stateButton, stateCard } from "/web/player-state.js";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -130,7 +131,9 @@ export async function playerPage(fileId, params, ctx) {
 // screen together; and the keys, with C for the next subtitles and N for the next episode.
 function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top }) {
   const over = h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card, upNext.panel, s.status);
-  const stage = h("div", { class: "stage player-stage" }, s.video, top, over);
+  // A stall offers Settings, where the quality is chosen.
+  s.state = stateCard(s, { lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null) });
+  const stage = h("div", { class: "stage player-stage" }, s.video, s.state.el, top, over);
   const { fullscreen, onFullscreen } = stageFullscreen(s.video, stage);
   const next = () => episodes.after.then((n) => (n ? (location.hash = episodeHref(s.seriesId, n)) : announce("There's no next episode.")));
   const controls = controlBar(s.video, stage, { seek, panels, fullscreen });
@@ -258,6 +261,7 @@ async function load(s, at) {
   s.burned = null;
   const mine = ++s.loads;
   s.status.textContent = s.mode.direct ? "Starting…" : "Asking the server to convert the video…";
+  if (!s.mode.direct) s.state?.show("opening", { heading: "Getting the video ready", text: "The server is converting it for this browser. It starts in a moment." });
   detach(s);
   if (s.mode.direct) {
     s.video.src = s.streamBase;
@@ -274,14 +278,15 @@ async function load(s, at) {
   s.status.textContent = describe(s.mode);
   showTracks(s);
   // The click that opened the player lets it start with sound; if the browser still says no,
-  // its own play button is there.
-  s.video.play().catch(() => {});
+  // the picture asks for a press of Play.
+  s.video.play().catch((err) => err?.name === "NotAllowedError" && blocked(s.state, s.video));
 }
 
-// Says what went wrong under the video, with a button to try again.
+// Says what went wrong, on the picture and in the status, with a button to try again.
 function failed(s, message) {
   s.status.textContent = "";
   s.status.append(h("span", { class: "error" }, message), " ", h("button", { type: "button", class: "quiet", onclick: () => retry(s) }, "Try again"));
+  s.state?.show("failed", { heading: "This video can't play", text: message, actions: [stateButton("Try again", () => retry(s), true)], tone: "fail" });
 }
 
 // Loads the source again from where the video was.
