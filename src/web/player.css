@@ -374,7 +374,7 @@ video.motion-cover.shown { opacity: 1; }
   gap: var(--space-3);
   padding: var(--space-6);
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  background: color-mix(in srgb, var(--stage) 94%, transparent);
   color: var(--text);
   text-align: center;
 }
