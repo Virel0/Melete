@@ -147,10 +147,12 @@ function signIn(message) {
   // A code approved on another device, for a browser without a keyboard to speak of (a TV's).
   const withCode = h("button", { type: "button", class: "quiet" }, "Sign in with a code");
   const codeWay = h("div", { class: "other-way" }, withCode);
-  const box = h("div", { class: "sign-in" }, h("h1", {}, "Melete"), said, form, otherWay, codeWay);
+  // The wordmark, its mark drawn as the header's is.
+  const heading = () => h("h1", { class: "wordmark" }, document.querySelector(".wordmark-mark").cloneNode(true), "Melete");
+  const box = h("div", { class: "sign-in" }, heading(), said, form, otherWay, codeWay);
   withCode.addEventListener("click", () => {
     codeWaiting = codeSignIn({ deviceName: deviceName(), signedIn: startSession, back: () => signIn(null) });
-    box.replaceChildren(h("h1", {}, "Melete"), codeWaiting.el);
+    box.replaceChildren(heading(), codeWaiting.el);
     codeWaiting.focus();
   });
   show("Sign in", box);

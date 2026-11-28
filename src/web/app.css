@@ -2,7 +2,7 @@
    after this file, in that order), use only these. Dark first, since it's mostly used to pick
    something to watch in a dim room; light when chosen, or by the system's setting (theme.js
    sets `data-theme` before the page is drawn, from Your account's choice). System fonts: the page
-   makes no outside requests and ships no font files. */
+   makes no outside requests. */
 :root {
   --bg: #121417;
   /* Under the surface: sidebars, rows in a long list, the loading, empty and failed panels. */
@@ -88,12 +88,18 @@
   /* contrast: --stage-line on --stage ui (borders only) */
 
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
-  --step--1: 0.8125rem;
-  --step-0: 1rem;
-  --step-1: 1.1875rem;
-  --step-2: 1.5rem;
-  --step-3: 2rem;
-  --step-4: 2.75rem;
+  /* Headings and the wordmark: the body's face for now, set apart by size and weight. */
+  --font-display: var(--font-body);
+  /* The type steps (docs/WEB-LOOK.md), each with its job. */
+  --step-hero: 3.25rem;        /* a title's name over its art: 52 px */
+  --step-hero-phone: 2.375rem; /* the same on a phone: 38 px */
+  --step-page: 2.5rem;         /* a page's heading: 40 px */
+  --step-section: 1.25rem;     /* a row or section on a page: 20 px */
+  --step-card: 1.125rem;       /* a heading inside a card: 18 px */
+  --step-item: 1.0625rem;      /* an episode's title, a hero's overview: 17 px */
+  --step-0: 1rem;              /* running text, buttons: 16 px */
+  --step-small: 0.875rem;      /* text under a tile, list rows: 14 px */
+  --step--1: 0.8125rem;        /* metadata, group labels: 13 px */
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -185,9 +191,13 @@ a { color: inherit; }
 img { display: block; max-width: 100%; }
 
 h1, h2, h3 { line-height: 1.2; margin: 0; }
-h1 { font-size: var(--step-3); }
-h2 { font-size: var(--step-2); }
-h3 { font-size: var(--step-1); }
+h1, h2 { font-family: var(--font-display); }
+h1 { font-size: var(--step-page); font-weight: 750; line-height: 1.1; }
+h2 { font-size: var(--step-section); font-weight: 700; }
+h3 { font-size: var(--step-card); font-weight: 700; }
+@media (max-width: 40rem) {
+  h1 { font-size: calc(var(--step-page) * 0.8); }
+}
 
 button, input, select, textarea {
   font: inherit;
@@ -354,7 +364,7 @@ main:focus { outline: none; }
 
 /* Player */
 .back { margin: 0 0 var(--space-3); }
-.player-title { font-size: var(--step-2); }
+.player-title { font-size: var(--step-section); }
 .player-episode { margin: var(--space-1) 0 0; color: var(--muted); }
 .stage {
   margin-block: var(--space-4);
@@ -372,7 +382,7 @@ main:focus { outline: none; }
   color: var(--stage-text);
   background: color-mix(in srgb, var(--stage) 70%, transparent);
   border-radius: 999px;
-  font-size: var(--step-2);
+  font-size: var(--step-section);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
@@ -429,7 +439,7 @@ main:focus { outline: none; }
   max-width: 40rem;
 }
 .up-next:empty { display: none; }
-.up-next h2 { font-size: var(--step-1); }
+.up-next h2 { font-size: var(--step-card); }
 .up-next p { margin-block: var(--space-2); }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
 
@@ -465,7 +475,7 @@ button.danger, .button.danger { background: var(--danger); color: var(--danger-i
   border-radius: var(--radius-l);
 }
 .group + .group { margin-block-start: var(--space-5); }
-.group h2 { font-size: var(--step-1); margin-block-end: var(--space-3); }
+.group h2 { font-size: var(--step-card); margin-block-end: var(--space-3); }
 .field { margin-block-end: var(--space-4); }
 .field input { width: min(100%, 24rem); }
 /* A select is as wide as its longest choice: on a phone it wraps inside the group instead. */
