@@ -347,6 +347,13 @@ the player's own issue; this is only its look.
   offline copies, rarely used, wait under the picture; the keyboard's shortcuts are in
   Settings. A failure to play shows over the picture with Try again; what the player says
   about how it plays is read out, not shown.
+- Why the picture is black or still is said on it: a card in its middle (440 px, 28 px
+  padding, `--radius-xl`, the stage's surface at 94%) over the picture dimmed to 45%, with a
+  56 px round icon (a failure's in the danger colours), a 22 px heading, one sentence in the
+  soft text and at most two buttons, the main one filled. It's a live region. Kinds so far:
+  getting the video ready, still loading (offering Settings for a lower quality after 5 s),
+  can't play (Try again), Press Play to start, waiting for someone in the party or for you,
+  and the party ended.
 - On phones, the picture sits at the top at full width. Over it: back and forward 10
   seconds either side of a 64 px Pause on black at 50%, Full screen, the time and the
   progress. Under it: the series and episode, Subtitles, Together and Settings as three

@@ -296,10 +296,8 @@ body:has(.player-stage) :is(#bar, #tab-bar) { display: none; }
 }
 .stage-over > * { pointer-events: auto; }
 .stage-over .status:empty, .stage-over .up-next:empty { display: none; }
-/* What the player says about how it plays is read out but not shown; a failure shows, with Try
-   again. */
-.stage-over .status:not(:has(.error)) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.stage-over .status { margin: 0; padding: var(--space-2) var(--space-4); border-radius: var(--radius-l); background: color-mix(in srgb, var(--stage) 85%, transparent); color: var(--stage-text); }
+/* What the player says in words is read out; the picture shows it as a card (player-state.js). */
+.stage-over .status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Skip intro: the one filled button over the picture, in the text's colour. */
 .skip-parts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); }
 .skip-parts button { min-height: 3rem; padding-inline: var(--space-5); background: var(--stage-text); color: var(--stage); }

@@ -18,6 +18,7 @@
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { catchingUp, correct, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { tunnelInvite } from "/web/party-tunnel.js";
+import { blocked, partyEnded, sayParty } from "/web/player-state.js";
 
 // Changes close together go as one.
 const SEND_AFTER_MS = 300;
@@ -70,6 +71,7 @@ function ended(words) {
   source?.close();
   source = null;
   announce(words);
+  if (player) partyEnded(player.s.state, words);
   changed();
 }
 
@@ -99,7 +101,10 @@ function follow(p) {
       // A start set a moment ahead: played when it comes, with everyone.
       startTimer = setTimeout(() => party && follow(party), startsIn(p, clock));
     } else if (p.playing && video.paused) {
-      video.play().catch(() => (player.s.status.textContent = "Press play to join in."));
+      video.play().catch(() => {
+        player.s.status.textContent = "Press play to join in.";
+        blocked(player.s.state, video);
+      });
     }
     if (!p.playing && !video.paused) video.pause();
   } finally {
@@ -243,6 +248,9 @@ export function attachParty(s, ctx) {
   const loop = setInterval(keepInStep, 1000);
   const draw = () => body.replaceChildren(...panelBody(ctx).filter(Boolean));
   watchers.add(draw);
+  // The party's waits, said on the picture.
+  const say = () => sayParty(s.state, onParty() ? party : null, me);
+  watchers.add(say);
   draw();
   pickUp().then(() => {
     if (player?.s === s && onParty() && video.readyState < 3) stalled();
@@ -272,6 +280,7 @@ export function attachParty(s, ctx) {
       clearTimeout(startTimer);
       if (video.playbackRate !== 1) video.playbackRate = 1;
       watchers.delete(draw);
+      watchers.delete(say);
       if (player?.s === s) player = null;
     },
   };
