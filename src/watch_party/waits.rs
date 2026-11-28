@@ -92,7 +92,8 @@ pub async fn settle(pool: &SqlitePool, party: i64) -> sqlx::Result<()> {
     )
     .bind(now)
     .bind(party)
-    .bind(super::starts_at(now, true))
+    // Playing on after a wait is a resume: everyone counts down to it.
+    .bind(super::starts_at(now, true, true))
     .execute(&mut *tx)
     .await?;
     tx.commit().await

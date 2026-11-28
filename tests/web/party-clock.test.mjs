@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/party-clock.js", import.meta.url), "utf8");
 const clockModule = await import(`data:text/javascript,${encodeURIComponent(source)}`);
-const { correct, decide, partySeek, placeToSend, catchingUp, watchPlayer } = clockModule;
+const { correct, countdown, decide, partySeek, placeToSend, catchingUp, watchPlayer } = clockModule;
 
 // Time as the tests set it: the browser's and the server's alike.
 let now = 1_000_000;
@@ -247,4 +247,24 @@ test("each change in what sync does is noted for the playback report", () => {
   assert.deepEqual(Object.keys(noted[0]).sort(), ["action", "buffering", "drift_ms", "event", "rate", "reference"]);
   assert.equal(noted[0].drift_ms, 1000);
   assert.equal(noted[0].reference, 10);
+});
+
+test("a resume counts down 3, 2, 1 to its start, and a first play's moment ahead isn't counted", () => {
+  // Played again after a pause: the server sets it 3 s ahead.
+  const resumed = { playing: true, position_ms: 60_000, position_at: now + 3000, version: 4 };
+  assert.equal(countdown(resumed, clock), 3);
+  const at = now;
+  for (const [after, left] of [[1, 3], [999, 3], [1001, 2], [2001, 1], [2500, 1]]) {
+    now = at + after;
+    assert.equal(countdown(resumed, clock, true), left, `${after} ms on`);
+  }
+  // Under a second to go, it's counted only if it was already being counted.
+  assert.equal(countdown(resumed, clock, false), 0);
+  now = at + 3000;
+  assert.equal(countdown(resumed, clock, true), 0, "it has started");
+  now = at;
+  // Any other play is set 0.4 s ahead: nothing to count.
+  assert.equal(countdown({ playing: true, position_ms: 0, position_at: now + 400, version: 5 }, clock), 0);
+  // Nor is a paused party, whatever its position_at says.
+  assert.equal(countdown({ playing: false, position_ms: 0, position_at: now + 3000, version: 6 }, clock), 0);
 });
