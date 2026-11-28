@@ -1,6 +1,7 @@
 //! What a watch party plays next: as the host's player counts down to the next episode, it
 //! says which file and when it starts, so everyone's player shows the same countdown (read
-//! only, for all but the host, who alone moves the party on). Cleared when the party moves on.
+//! only, for all but the host, who alone moves the party on). Held while the party is paused,
+//! and cleared when the party moves on.
 
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -57,6 +58,38 @@ pub async fn set(
     .execute(pool)
     .await?;
     Ok(Ok(()))
+}
+
+/// Holds what plays next while the party was paused: once party `id` plays again, its next
+/// file starts as much later as the party was paused (from `paused_at`, when it paused, to when
+/// it plays), so everyone's countdown stops with the party and goes on with it.
+pub async fn resumed(pool: &SqlitePool, id: i64, paused_at: i64) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE watch_parties SET up_next_at = up_next_at + max(0, position_at - ?)
+         WHERE id = ? AND playing = 1 AND up_next_at IS NOT NULL",
+    )
+    .bind(paused_at)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Paused at `now` before the start it was counting down to (`starts`, set ahead as it played)
+/// came: none of that wait was played, so what's next starts as much sooner, and the count holds
+/// at what was left of what plays.
+pub async fn paused(pool: &SqlitePool, id: i64, starts: i64, now: i64) -> sqlx::Result<()> {
+    if starts <= now {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE watch_parties SET up_next_at = up_next_at - ? WHERE id = ? AND up_next_at IS NOT NULL",
+    )
+    .bind(starts - now)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Clears what plays next: the party moved on to another file.

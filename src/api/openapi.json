@@ -19792,7 +19792,7 @@
         "properties": {
           "file_id": {"type": "integer"},
           "title": {"type": "string", "description": "The film's name, or the series' with its season and episode."},
-          "starts_at": {"type": "integer", "description": "Unix milliseconds on the server's clock."}
+          "starts_at": {"type": "integer", "description": "Unix milliseconds on the server's clock. While the party is paused the count holds: what's left is `starts_at` less the party's `position_at`, and once it plays again `starts_at` moves on by as long as it was paused."}
         },
         "additionalProperties": false
       },

@@ -72,10 +72,12 @@ export function sayUpNext(fileId, seconds) {
 }
 
 // What the party plays next and in how many seconds, as the host's player counts down; null
-// when nothing is said.
+// when nothing is said. While the party is paused the count holds where it stood when it paused
+// (`held`), as the host's does; the server moves the start on by the pause once it plays again.
 export function partyUpNext() {
   if (!onParty() || !party.up_next) return null;
-  return { title: party.up_next.title, left: Math.max(0, Math.ceil((party.up_next.starts_at - clock.now()) / 1000)) };
+  const from = party.playing ? clock.now() : party.position_at;
+  return { title: party.up_next.title, left: Math.max(0, Math.ceil((party.up_next.starts_at - from) / 1000)), held: !party.playing };
 }
 
 // The party's waits, what someone last did to it and its start after a pause, on the picture
@@ -301,9 +303,17 @@ export function attachParty(s, ctx) {
     },
     { once: true },
   );
+  // Others that follow whether this player keeps to a party (the Speed setting), until it stops.
+  const followers = new Set();
   return {
     body,
+    following: onParty,
+    onChange(fn) {
+      followers.add(fn);
+      watchers.add(fn);
+    },
     stop() {
+      followers.forEach((fn) => watchers.delete(fn));
       events.forEach((e) => video.removeEventListener(e, local));
       video.removeEventListener("waiting", stalled);
       video.removeEventListener("canplay", ready);

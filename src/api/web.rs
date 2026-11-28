@@ -31,7 +31,7 @@ const HEADING_FONT: &[u8] =
     include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
 const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 184] = [
+const MODULES: [(&str, &str); 185] = [
     ("app.js", include_str!("../web/app.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
@@ -89,6 +89,10 @@ const MODULES: [(&str, &str); 184] = [
     ("lib.js", include_str!("../web/lib.js")),
     ("player.js", include_str!("../web/player.js")),
     ("player-choice.js", include_str!("../web/player-choice.js")),
+    (
+        "conversion-codec.js",
+        include_str!("../web/conversion-codec.js"),
+    ),
     ("player-keys.js", include_str!("../web/player-keys.js")),
     ("player-next.js", include_str!("../web/player-next.js")),
     ("player-chips.js", include_str!("../web/player-chips.js")),
@@ -1198,6 +1202,32 @@ mod tests {
         );
         assert!(prefs.contains("try {\n    localStorage.setItem(RESUME_KEY, String(seconds));"));
         assert!(prefs.contains("Kept by this browser only."));
+    }
+
+    #[test]
+    fn a_conversion_is_hevc_or_av1_only_where_it_gains_and_falls_back_once() {
+        // The choice itself is tested under Node (tests/web/conversion-codec.test.mjs); here,
+        // that the players use it and leave playing as it is, or copied, alone.
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let choice = module("player-choice.js");
+        assert!(choice.contains("if (mode.video_codec !== \"h264\") return { mode, why: null };"));
+        assert!(choice.contains("if (choice.fallback || !info.media) return"));
+        assert!(choice.contains("hdrDisplay: matchMedia(\"(dynamic-range: high)\").matches,"));
+        let player = module("player.js");
+        assert!(player.contains(
+            "s.choice.decoders = await conversionDecoders(info);\n  await load(s, start);"
+        ));
+        assert!(player.contains("const { mode: next, why } = chooseWithWhy(s.info, s.choice);"));
+        assert!(player.contains("s.log.note(\"codec\", { video_codec: next.video_codec, why });"));
+        // A fatal hls.js error or a media error on HEVC or AV1: H.264, once.
+        assert!(player.contains("if (data.fatal && !toH264(s, data.details)) failed(s,"));
+        assert!(player.contains("if (toH264(s, `media error"));
+        assert!(choice.contains("s.choice.onlyH264 = true;\n  reload();"));
+        // Guests choose the same way, under the party's cap.
+        let guest = module("guest-party.js");
+        assert!(guest.contains("decoders, onlyH264: g.onlyH264, cap: p?.max_bitrate });"));
+        assert!(guest.contains("g.hls.on(Hls.Events.ERROR, (_, data) => data.fatal && toH264());"));
+        assert!(guest.contains("g.video.addEventListener(\"error\", toH264);"));
     }
 
     #[test]

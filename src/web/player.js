@@ -4,7 +4,7 @@
 // Progress goes back to the server every 10 seconds and on leaving.
 
 import { SignedOut, announce, api, episodeLabel, h, loading, show } from "/web/lib.js";
-import { HLS_MODULE, SOUNDS, audioLabel, choose, describe, mse, probe, subtitleLabel } from "/web/player-choice.js";
+import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, describe, fellBack, mse, probe, subtitleLabel } from "/web/player-choice.js";
 import { playerKeys, shortcutsHelp, stageFullscreen } from "/web/player-keys.js";
 import { nextSubtitle, subtitleChips } from "/web/player-chips.js";
 import { controlBar } from "/web/player-controls.js";
@@ -63,7 +63,7 @@ export async function playerPage(fileId, params, ctx) {
     status: h("p", { class: "status", role: "status" }),
     seriesId,
     subtitles,
-    choice: { ...startingChoice(play.tracks, subtitles), sound: null, quality: keptQuality() },
+    choice: { ...startingChoice(play.tracks, subtitles), sound: null, quality: keptQuality(), decoders: null, onlyH264: false },
     mode: null,
     hls: null,
     // Bumped by each load, so a slow answer for choices already changed again is dropped.
@@ -82,7 +82,7 @@ export async function playerPage(fileId, params, ctx) {
   const pickSubtitles = subtitlesBox?.querySelector("select") ?? null;
   const search = info.subtitle_search ? subtitleSearch(fileId, (track) => addTrack(s, subtitles, track)) : null;
   const party = attachParty(s, ctx);
-  const panels = playerPanels(s, subtitlesBox, search, party.body);
+  const panels = playerPanels(s, subtitlesBox, search, party);
   const seek = previewBar(video, fileId, play.stream_url, { trickplay: info.trickplay, chapters: info.chapters ?? [], credits: segments?.credits });
   const reports = startReports(s, restart);
   const where = { seriesId, seasonNumber, episodeNumber, season, episode, title };
@@ -123,6 +123,7 @@ export async function playerPage(fileId, params, ctx) {
   // The picture fills the screen; finding subtitles and offline copies wait under it.
   const below = [search, info.offline ? offlinePanel(fileId, ctx) : null].filter(Boolean);
   show(episode ? `${heading}: ${episodeLabel(seasonNumber, episodeNumber)}` : heading, stage, below.length ? h("div", { class: "player-below" }, below) : null);
+  s.choice.decoders = await conversionDecoders(info);
   await load(s, start);
 }
 
@@ -151,7 +152,7 @@ function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, to
 // The control bar's panels: Subtitles and audio (every subtitle choice as a chip, their size,
 // finding more, then the audio track and the sound), Settings (speed, quality, chapters, the
 // keyboard's shortcuts) and Watch together, each only when it has something.
-function playerPanels(s, subtitlesBox, search, together) {
+function playerPanels(s, subtitlesBox, search, party) {
   if (subtitlesBox) subtitlesBox.hidden = true;
   const find = search
     ? h("button", { type: "button", class: "quiet", onclick: () => (panels.close(), search.scrollIntoView({ block: "center" }), search.querySelector("select, input, button")?.focus()) }, "Find more subtitles")
@@ -161,13 +162,13 @@ function playerPanels(s, subtitlesBox, search, together) {
   const audioBody = [audioPicker(s), soundPicker(s)].filter(Boolean);
   const requality = (bits) => ((s.choice.quality = bits), load(s, s.video.currentTime).catch((err) => onError(s, err)));
   const quality = s.info.media?.video.length ? qualityPicker(s.choice.quality, requality) : null;
-  const settingsBody = [speedPicker(s.video), quality, chapterPicker(s.video, s.info.chapters ?? []), reportButton(s.log, s.ctx), shortcutsHelp()].filter(Boolean);
+  const settingsBody = [speedPicker(s.video, party), quality, chapterPicker(s.video, s.info.chapters ?? []), reportButton(s.log, s.ctx), shortcutsHelp()].filter(Boolean);
   const listenBody = [...subtitleBody, ...audioBody];
   const panels = panelButtons(
     [
       listenBody.length ? { name: "subtitles", label: "Subtitles and audio", short: "Subtitles", body: listenBody } : null,
       { name: "settings", label: "Settings", body: settingsBody },
-      { name: "together", label: "Watch together", short: "Together", body: [together] },
+      { name: "together", label: "Watch together", short: "Together", body: [party.body] },
     ].filter(Boolean),
     () => s.controls?.wake(),
   );
@@ -232,7 +233,7 @@ async function attachHls(s, url, at, mine) {
       s.hls = new Hls({ enableWorker: false, startPosition: at });
       s.hls.on(Hls.Events.ERROR, (_, data) => {
         s.log.note("conversion_error", { type: data.type, details: data.details, fatal: data.fatal, status: data.response?.code ?? null });
-        if (data.fatal) failed(s, "The converted video stopped loading. Try again, or pick other settings.");
+        if (data.fatal && !toH264(s, data.details)) failed(s, "The converted video stopped loading. Try again, or pick other settings.");
       });
       s.hls.loadSource(url);
       s.hls.attachMedia(s.video);
@@ -254,10 +255,11 @@ function seekWhenReady(video, at) {
 
 // Puts the source the current choices call for in place, keeping the position.
 async function load(s, at) {
-  const next = choose(s.info, s.choice);
+  const { mode: next, why } = chooseWithWhy(s.info, s.choice);
   if (s.mode && JSON.stringify(next) === JSON.stringify(s.mode)) return;
   s.mode = next;
   s.log.note("mode", { mode: next });
+  if (why) s.log.note("codec", { video_codec: next.video_codec, why });
   s.burned = null;
   const mine = ++s.loads;
   s.status.textContent = s.mode.direct ? "Starting…" : "Asking the server to convert the video…";
@@ -302,6 +304,9 @@ function onError(s, err) {
   failed(s, err.message);
 }
 
+// An HEVC or AV1 conversion that fails to play: H.264 instead, once (player-choice.js).
+const toH264 = (s, error) => fellBack(s, error, () => load(s, s.video.currentTime || s.start).catch((err) => onError(s, err)));
+
 // When the browser can't play the file as it is, after all, the player asks for a conversion.
 function convertWhenRefused(s) {
   s.video.addEventListener("error", () => {
@@ -312,6 +317,7 @@ function convertWhenRefused(s) {
       load(s, s.video.currentTime || s.start).catch((err) => onError(s, err));
       return;
     }
+    if (toH264(s, `media error ${s.video.error?.code ?? "unknown"}`)) return;
     if (!s.hls) failed(s, "The video can't be played in this browser.");
   });
 }
