@@ -1,11 +1,16 @@
 //! Taking part of a season pack: when some of the season is on disk or on its way, a pack holding
-//! episodes that are missing is grabbed for those, and for any whose copy in it is an upgrade of
-//! the file there, each judged against that file. Its other episodes are left out (the pack is
-//! downloaded whole, and only the chosen episodes' files are brought home), so better files on
-//! disk stay where they are.
+//! episodes that are missing, or copies better than the files there (each judged against its
+//! file), is grabbed for those. Its other episodes are left out (the pack is downloaded whole,
+//! and only the chosen episodes' files are brought home), so better files on disk stay where they
+//! are. A pack of several seasons is taken so for each season it holds. Replacing the whole
+//! series takes every episode a complete pack holds, each file on disk replaced whatever the
+//! profile says, as an admin chose.
 
 use super::*;
 use crate::upgrades::Replaced;
+
+mod seasons;
+pub(crate) use seasons::*;
 
 /// The episodes of a season a pack is taken for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,13 +26,30 @@ pub(crate) struct Part {
     /// For a pack of several seasons, the other monitored seasons it adds to, each with the
     /// episodes it's taken for: brought home with this one.
     pub(crate) others: Vec<(i64, Vec<i64>)>,
+    /// The season this part is of, the one searched for.
+    pub(crate) season: i64,
+}
+
+/// How a pack's copies are taken against the files on disk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Taking {
+    /// Missing episodes, and those whose copy in it is better by the title's profile.
+    Better,
+    /// Every episode it holds, each file on disk replaced whatever the profile says: an
+    /// admin's choice to replace the whole series with one release.
+    Everything,
 }
 
 impl Part {
     /// What a run says it took: "took episodes 6, 7 from a pack; kept 1–5 on disk".
-    pub(super) fn said(&self) -> String {
+    pub(crate) fn said(&self) -> String {
         let mut said = format!("took episodes {} from a pack", numbers(&self.episodes));
-        let upgraded: Vec<i64> = self.replaces.iter().filter_map(|r| r.episode).collect();
+        let upgraded: Vec<i64> = self
+            .replaces
+            .iter()
+            .filter(|r| r.season == Some(self.season))
+            .filter_map(|r| r.episode)
+            .collect();
         if !upgraded.is_empty() {
             said.push_str(&format!(
                 " ({} replacing the file on disk)",
@@ -48,6 +70,14 @@ impl Part {
                 "; season {season}'s episodes {} too",
                 numbers(episodes)
             ));
+            let upgraded = self
+                .replaces
+                .iter()
+                .filter(|r| r.season == Some(*season))
+                .count();
+            if upgraded > 0 {
+                said.push_str(&format!(" ({upgraded} replacing the file on disk)"));
+            }
         }
         said
     }
@@ -97,6 +127,38 @@ pub(super) async fn part_of(
     release: &Release,
     decision: &serde_json::Value,
 ) -> anyhow::Result<Result<Part, String>> {
+    let pack = Pack {
+        wanted_series_id,
+        wanted,
+        release,
+        decision,
+    };
+    part_taking(pool, &pack, season, Taking::Better).await
+}
+
+/// A pack found for a wanted series, as it was judged.
+#[derive(Clone, Copy)]
+struct Pack<'a> {
+    wanted_series_id: i64,
+    wanted: &'a Wanted,
+    release: &'a Release,
+    decision: &'a serde_json::Value,
+}
+
+/// [`part_of`] `season`, taking the pack's copies as `taking` says: when it holds episodes
+/// missing there or copies it takes over the files there.
+async fn part_taking(
+    pool: &SqlitePool,
+    pack: &Pack<'_>,
+    season: i64,
+    taking: Taking,
+) -> anyhow::Result<Result<Part, String>> {
+    let Pack {
+        wanted_series_id,
+        wanted,
+        release,
+        decision,
+    } = *pack;
     let listed = aired(pool, wanted_series_id, season, wanted).await?;
     if listed.is_empty() {
         return Ok(Err(format!(
@@ -125,6 +187,7 @@ pub(super) async fn part_of(
         rank: decision["rank"].as_i64(),
         proper: release.proper,
         score: decision["score"].as_i64().unwrap_or(i64::MIN),
+        taking,
     };
     let files = files_in(pool, wanted, season).await?;
     let mut part = Part {
@@ -133,6 +196,7 @@ pub(super) async fn part_of(
         kept: Vec::new(),
         on_the_way: Vec::new(),
         others: Vec::new(),
+        season,
     };
     let mut missing = 0;
     for e in listed {
@@ -152,7 +216,9 @@ pub(super) async fn part_of(
             Against::Kept => part.kept.push(e),
         }
     }
-    if missing > 0 {
+    // Missing episodes, or copies better than the files there (every one, replacing the whole
+    // series).
+    if missing > 0 || !part.replaces.is_empty() {
         return Ok(Ok(part));
     }
     Ok(Err(if part.on_the_way.is_empty() {
@@ -164,81 +230,6 @@ pub(super) async fn part_of(
             numbers(&part.on_the_way)
         )
     }))
-}
-
-/// The part of a pack of several seasons to take: [`part_of`] `season`, the one searched for,
-/// and with it the pack's other seasons it adds missing episodes to ([`others_of`]), so the
-/// pack is downloaded once for all of them. Why not, when it adds nothing to `season`.
-pub(super) async fn part_of_seasons(
-    pool: &SqlitePool,
-    wanted_series_id: i64,
-    season: i64,
-    seasons: &[i64],
-    wanted: &Wanted,
-    release: &Release,
-    decision: &serde_json::Value,
-) -> anyhow::Result<Result<Part, String>> {
-    let mut part = match part_of(pool, wanted_series_id, season, wanted, release, decision).await? {
-        Ok(part) => part,
-        Err(why) => return Ok(Err(why)),
-    };
-    part.others = others_of(
-        pool,
-        wanted_series_id,
-        season,
-        seasons,
-        wanted,
-        release,
-        decision,
-    )
-    .await?;
-    Ok(Ok(part))
-}
-
-/// The seasons of a pack of several besides `season`, each monitored one it adds missing
-/// episodes to with those episodes (as [`part_of`] would take them, less any it would take as an
-/// upgrade: a file on disk is replaced only for the season a download is first brought home
-/// for, so none is trashed before its copy is in place).
-pub(crate) async fn others_of(
-    pool: &SqlitePool,
-    wanted_series_id: i64,
-    season: i64,
-    seasons: &[i64],
-    wanted: &Wanted,
-    release: &Release,
-    decision: &serde_json::Value,
-) -> anyhow::Result<Vec<(i64, Vec<i64>)>> {
-    let mut others = Vec::new();
-    for &other in seasons.iter().filter(|s| **s != season) {
-        if !monitored(pool, wanted_series_id, other).await? {
-            continue;
-        }
-        if let Ok(taken) = part_of(pool, wanted_series_id, other, wanted, release, decision).await?
-        {
-            let upgrades: Vec<i64> = taken.replaces.iter().filter_map(|r| r.episode).collect();
-            let missing: Vec<i64> = taken
-                .episodes
-                .into_iter()
-                .filter(|e| !upgrades.contains(e))
-                .collect();
-            if !missing.is_empty() {
-                others.push((other, missing));
-            }
-        }
-    }
-    Ok(others)
-}
-
-/// Whether the series' season is monitored (a season not listed is, as the series is).
-async fn monitored(pool: &SqlitePool, wanted_series_id: i64, season: i64) -> sqlx::Result<bool> {
-    let set: Option<bool> = sqlx::query_scalar(
-        "SELECT monitored = 1 FROM wanted_seasons WHERE wanted_series_id = ? AND season = ?",
-    )
-    .bind(wanted_series_id)
-    .bind(season)
-    .fetch_optional(pool)
-    .await?;
-    Ok(set.unwrap_or(true))
 }
 
 /// The episodes of the season TMDB lists as aired, in the order the series follows, those left
@@ -276,6 +267,7 @@ struct Judged<'a> {
     rank: Option<i64>,
     proper: u8,
     score: i64,
+    taking: Taking,
 }
 
 /// What the pack's copy of an episode is against what's on disk.
@@ -307,6 +299,9 @@ impl Judged<'_> {
             }
             _ => return Ok(Against::Kept),
         };
+        if self.taking == Taking::Everything {
+            return Ok(Against::Upgrade(only.file.clone()));
+        }
         let key = Some((self.season, e, e));
         Ok(
             match search::on_disk(pool, self.profile, self.wanted, key).await? {

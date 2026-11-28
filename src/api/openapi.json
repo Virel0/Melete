@@ -3748,6 +3748,76 @@
         }
       }
     },
+    "/api/v1/releases/{id}/whole-series": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "What replacing the whole series with a pack would do",
+        "description": "For an accepted pack a season's search found that holds every season TMDB lists (`whole_series` on the result): the episodes of each monitored season it would bring home, and how many files on disk they'd replace, whatever the profile says. A file holding several episodes, or outside the series' own folder, stays, and so do its episodes; an episode on its way is left out. Also the pack's size and what's free where the series' library is. Nothing is grabbed.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Release id, from a season's search.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WholeSeries"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such release",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "It isn't an accepted pack from a season's search holding every season, the series isn't wanted, or it would take nothing",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Replace the whole series with a pack",
+        "description": "Grabs the pack to bring home what the GET says, one season at a time. Each file it replaces goes to its library's trash for 30 days once the whole pack is in the library, scanned and probed, and only when its successor (the same episode, running about as long) is in place and the file is unchanged since; anything unclear keeps the old file. Only ever done when asked. Needs MELETE_DOWNLOADS=on.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Release id, from a season's search.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such release",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "As for the GET; or downloads are off, or it's already a download",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "The indexer's link gave no torrent, or Deluge refused it or couldn't be reached",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/downloads": {
       "get": {
         "tags": ["Admin"],
@@ -17162,7 +17232,8 @@
           "published",
           "accepted",
           "decision",
-          "blocklisted"
+          "blocklisted",
+          "whole_series"
         ],
         "properties": {
           "id": {"type": "integer"},
@@ -17179,7 +17250,11 @@
           "published": {"type": ["integer", "null"], "description": "Unix seconds."},
           "accepted": {"type": "boolean"},
           "decision": {"$ref": "#/components/schemas/Decision"},
-          "blocklisted": {"type": "boolean", "description": "On the blocklist by its name: grabbing it is refused."}
+          "blocklisted": {"type": "boolean", "description": "On the blocklist by its name: grabbing it is refused."},
+          "whole_series": {
+            "type": "boolean",
+            "description": "In a season's search, a pack holding every season TMDB lists for the series (the complete series, or a batch numbering every episode from the first): it can replace the whole series (`/api/v1/releases/{id}/whole-series`)."
+          }
         },
         "additionalProperties": false,
         "description": "A result without its download link or guid, which can carry the indexer's key or a tracker passkey. The decision's rejections start with why it isn't the wanted title, when it isn't."
@@ -17424,6 +17499,32 @@
           "episode": {"type": ["integer", "null"], "description": "Null for a season pack."},
           "releases": {"type": "integer"},
           "accepted": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "WholeSeries": {
+        "type": "object",
+        "required": ["title", "size", "free", "seasons", "replaces", "said"],
+        "properties": {
+          "title": {"type": "string"},
+          "size": {"type": ["integer", "null"], "description": "The pack's size in bytes, as the indexer gave it."},
+          "free": {"type": ["integer", "null"], "description": "Bytes free where the series' library is; null when that can't be read."},
+          "seasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["season", "episodes", "replaces"],
+              "properties": {
+                "season": {"type": "integer"},
+                "episodes": {"type": "array", "items": {"type": "integer"}, "description": "The episodes brought home from the pack."},
+                "replaces": {"type": "integer", "description": "How many files on disk they replace."}
+              },
+              "additionalProperties": false
+            },
+            "description": "The season searched for first, then each other monitored season it adds to."
+          },
+          "replaces": {"type": "integer", "description": "Files on disk it replaces in all."},
+          "said": {"type": "string", "description": "What it takes, in words."}
         },
         "additionalProperties": false
       },

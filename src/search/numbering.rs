@@ -5,7 +5,7 @@ use super::*;
 
 /// A show's episodes as TMDB lists them, in order and without specials: absolute number n is
 /// the nth, as for files on disk (`library::absolute`).
-pub(super) async fn episode_order(
+pub(crate) async fn episode_order(
     pool: &SqlitePool,
     wanted: &Wanted,
 ) -> anyhow::Result<Vec<(i64, i64)>> {
@@ -72,7 +72,7 @@ pub(super) fn whole_seasons(order: &[(i64, i64)], numbers: &[i64]) -> Vec<i64> {
 /// A release's episodes as TMDB's list numbers them: one numbered from the first episode as the
 /// season and episodes it is, or, when it crosses seasons, as the seasons it holds whole; the
 /// complete series as every season listed. Anything else as named. Why not, when it can't be.
-pub(super) fn in_order(order: &[(i64, i64)], episodes: &Episodes) -> Result<Episodes, String> {
+pub(crate) fn in_order(order: &[(i64, i64)], episodes: &Episodes) -> Result<Episodes, String> {
     match episodes {
         Episodes::Absolute(numbers) => match in_season(order, numbers) {
             Ok((season, episodes)) => Ok(Episodes::Standard { season, episodes }),
@@ -97,6 +97,15 @@ pub(super) fn in_order(order: &[(i64, i64)], episodes: &Episodes) -> Result<Epis
         }
         other => Ok(other.clone()),
     }
+}
+
+/// Whether a release, as TMDB's list numbers it ([`in_order`]), holds every season the list
+/// has: the complete series, or a batch numbering every episode. What a whole series can be
+/// replaced with.
+pub(crate) fn holds_every_season(order: &[(i64, i64)], episodes: &Episodes) -> bool {
+    let mut all: Vec<i64> = order.iter().map(|&(s, _)| s).collect();
+    all.dedup();
+    !all.is_empty() && matches!(in_order(order, episodes), Ok(Episodes::Seasons(s)) if s == all)
 }
 
 /// For a release numbered from the first episode: the season and episodes it is, by TMDB's

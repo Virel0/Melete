@@ -2,8 +2,10 @@
 // accepted result, as an RSS sync would) and Search and choose (show every result with its
 // decision: how each indexer answered, the accepted ones with Grab, the rejected ones with why
 // they can't be grabbed, and Blocklist on each). A past search's results show the same way.
+// A pack holding every season (the complete series) also offers Replace the whole series: what it
+// would take and replace is shown first, and nothing is replaced until that's confirmed.
 
-import { when } from "/web/forms.js";
+import { confirmInline, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, number, plural, size } from "/web/lib.js";
 import { stateLabel } from "/web/page-parts.js";
 import { tryLink } from "/web/release-try.js";
@@ -33,6 +35,18 @@ export async function searchAndGrab(ctx, ask, said) {
     }
     if (!best) {
       said.textContent = `${outcomes(search).sentence} Nothing was accepted, so nothing was grabbed. Search and choose shows why.`;
+      announce(said.textContent);
+      return search;
+    }
+    // A season's best pack is taken as a sync takes it: a season's own pack before one of several
+    // as good, for the episodes missing or better in it, every season it holds alike.
+    if (search.wanted_series_id !== null && search.season !== null && search.episode === null) {
+      said.textContent = "Taking the best pack for what's missing or better…";
+      const taken = await api(`/searches/${search.id}/take`, { method: "POST" });
+      const got = taken.grabbed.find((g) => g.download_id !== null);
+      said.textContent = got
+        ? `Grabbed ${got.title}${taken.said ? `: ${taken.said}` : ""}. Follow it under Activity.`
+        : `${outcomes(search).sentence} No accepted pack had anything missing or better to bring home${taken.grabbed[0]?.refused ? ` (${taken.grabbed[0].refused})` : ""}. Search and choose shows why.`;
       announce(said.textContent);
       return search;
     }
@@ -166,5 +180,43 @@ function releaseActions(ctx, r) {
     }
   });
   const first = r.blocklisted ? blocked : grab ?? h("span", { class: "note" }, "Not accepted");
-  return h("div", { class: "row-actions" }, first, block, said);
+  return h("div", { class: "row-actions" }, first, wholeSeries(ctx, r, said), block, said);
+}
+
+// Replace the whole series with a pack holding every season: asks the server what it would take
+// and replace, says so with the pack's size and the room left, and grabs it only once confirmed.
+function wholeSeries(ctx, r, said) {
+  if (!r.whole_series || !r.accepted || r.blocklisted) return null;
+  const button = h("button", { type: "button", class: "quiet", "aria-label": `Replace the whole series with ${r.title}` }, "Replace the whole series…");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    said.textContent = "Working out what it would replace…";
+    let plan;
+    try {
+      plan = await api(`/releases/${r.id}/whole-series`);
+    } catch (err) {
+      if (err instanceof SignedOut) return ctx.signedOut();
+      said.textContent = err.message;
+      button.disabled = false;
+      return;
+    }
+    said.textContent = "";
+    button.disabled = false;
+    const episodes = plan.seasons.reduce((n, s) => n + s.episodes.length, 0);
+    const room = plan.size && plan.free !== null ? ` It's ${size(plan.size)}; ${size(plan.free)} is free in the library.` : plan.size ? ` It's ${size(plan.size)}.` : "";
+    const replaced = plan.replaces
+      ? `${plural(plan.replaces, "file", "files")} on disk ${plan.replaces === 1 ? "goes" : "go"} to the trash for 30 days once the new ones are in.`
+      : "Nothing on disk is replaced.";
+    const actions = button.parentElement;
+    confirmInline(actions, {
+      question: `Bring home ${plural(episodes, "episode", "episodes")} across ${plural(plan.seasons.length, "season", "seasons")} from this pack? ${replaced}${room}`,
+      confirm: "Replace the whole series",
+      run: async () => {
+        await api(`/releases/${r.id}/whole-series`, { method: "POST" });
+        actions.replaceChildren(h("span", { class: "note", role: "status" }, "Grabbed to replace the whole series. Follow it under Activity."));
+        announce(`Grabbed ${r.title} to replace the whole series`);
+      },
+    });
+  });
+  return button;
 }
