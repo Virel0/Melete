@@ -308,7 +308,7 @@ body:has(.player-stage) :is(#bar, #tab-bar) { display: none; }
   width: min(22rem, 100%);
   padding: var(--space-4) var(--space-5);
   color: var(--text);
-  background: color-mix(in srgb, var(--stage-raised) 97%, transparent);
+  background: color-mix(in srgb, var(--stage) 97%, transparent);
   border-radius: var(--radius-l);
 }
 .up-next-card p, .stage-over .up-next p { margin: 0; }
@@ -412,7 +412,7 @@ button.control.control-play svg { width: 1.75rem; height: 1.75rem; }
   gap: var(--space-4);
   padding: var(--space-5);
   color: var(--text);
-  background: color-mix(in srgb, var(--stage-raised) 97%, transparent);
+  background: color-mix(in srgb, var(--stage) 97%, transparent);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-float);
   pointer-events: auto;
