@@ -24,7 +24,8 @@ struct TrickplayState {
     dir: Arc<PathBuf>,
 }
 
-/// A file's preview index, for everyone signed in, and its sheets behind a stream link's token.
+/// A file's preview index, for everyone signed in, the index of a watch party guest's party's
+/// file for them, and its sheets behind a stream link's token (a guest's link included).
 pub fn routes(pool: SqlitePool, dir: PathBuf) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -33,12 +34,21 @@ pub fn routes(pool: SqlitePool, dir: PathBuf) -> Router {
     let signed_in = Router::new()
         .route("/api/v1/files/{id}/trickplay", get(index))
         .route_layer(middleware::from_fn_with_state(auth, require_user));
+    let guests = Router::new()
+        .route("/api/v1/party/trickplay", get(guest_index))
+        .route_layer(middleware::from_fn_with_state(
+            pool.clone(),
+            super::party_guests::require_guest,
+        ));
     // The stream link's own token is the credential here.
     let sheets = Router::new().route("/api/v1/stream/{token}/trickplay/{sheet}", get(sheet));
-    signed_in.merge(sheets).with_state(TrickplayState {
-        pool,
-        dir: Arc::new(dir),
-    })
+    signed_in
+        .merge(guests)
+        .merge(sheets)
+        .with_state(TrickplayState {
+            pool,
+            dir: Arc::new(dir),
+        })
 }
 
 fn none_yet() -> ApiError {
@@ -56,6 +66,18 @@ async fn index(
     Path(id): Path<i64>,
 ) -> Result<Json<Index>, ApiError> {
     require_playable(&state.pool, &current.access, id).await?;
+    trickplay::index_of(&state.pool, &state.dir, id)
+        .await?
+        .map(Json)
+        .ok_or_else(none_yet)
+}
+
+/// The previews of the file a watch party guest's party plays, as [`index`] gives them.
+async fn guest_index(
+    State(state): State<TrickplayState>,
+    Extension(guest): Extension<crate::watch_party::guests::Guest>,
+) -> Result<Json<Index>, ApiError> {
+    let id = super::party_guests::playing(&state.pool, &guest).await?;
     trickplay::index_of(&state.pool, &state.dir, id)
         .await?
         .map(Json)
