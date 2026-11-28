@@ -1,5 +1,7 @@
 //! What was found and what would be, or was, written, for the person running the import.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// What was found and what would be (or was) written, for the person running it.
@@ -39,6 +41,27 @@ pub fn report(plan: &Plan) -> String {
         out += &format!(
             "Playlists' Jellyfin artwork and source ids cleared (they name nothing here): {}\n",
             plan.cleared
+        );
+    }
+    let art = &plan.artwork;
+    if art.asked {
+        out += &format!(
+            "Playlists' Jellyfin artwork fetched from the old server: {} playlists, {} images\n",
+            art.fetched.len(),
+            art.images
+        );
+    }
+    if !art.failed.is_empty() {
+        let playlists: BTreeSet<&String> = art.failed.values().flatten().collect();
+        let reasons: Vec<String> = art
+            .failed
+            .iter()
+            .map(|(reason, playlists)| format!("{reason}: {}", playlists.len()))
+            .collect();
+        out += &format!(
+            "Playlists' Jellyfin artwork not fetched, so cleared: {} ({})\n",
+            playlists.len(),
+            reasons.join(", ")
         );
     }
     if !plan.bad_images.is_empty() {
