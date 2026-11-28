@@ -765,6 +765,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn makes_av1_in_fragmented_mp4() {
+        let f = fixture().await;
+        let url = playlist_url(&f, json!({ "video_codec": "av1", "max_height": 180 })).await;
+        let playlist =
+            String::from_utf8(get_bytes(&f, &url, "application/vnd.apple.mpegurl").await).unwrap();
+        assert!(
+            playlist.contains("#EXT-X-MAP:URI=\"init.mp4\"\n"),
+            "{playlist}"
+        );
+        let mut whole = get_bytes(&f, &url.replace("main.m3u8", "init.mp4"), "video/mp4").await;
+        whole.extend(get_bytes(&f, &url.replace("main.m3u8", "1.m4s"), "video/mp4").await);
+        let saved = f._dir.path().join("av1.mp4");
+        std::fs::write(&saved, &whole).unwrap();
+        let info = crate::probe::probe(std::path::Path::new("ffprobe"), &saved)
+            .await
+            .unwrap();
+        assert_eq!(info.video[0].codec, "av1");
+        assert_eq!(info.video[0].height, Some(180));
+        assert_eq!(info.video[0].pixel_format.as_deref(), Some("yuv420p"));
+    }
+
+    #[tokio::test]
     async fn refuses_copying_with_picture_changes() {
         let f = fixture().await;
         let response = call(
@@ -782,7 +804,7 @@ mod tests {
             Some(json!({ "video_codec": "av1" })),
         )
         .await;
-        assert!(response.status().is_client_error());
+        assert_eq!(response.status(), StatusCode::OK);
     }
 
     #[tokio::test]

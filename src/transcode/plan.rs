@@ -16,16 +16,16 @@ pub struct Plan {
     pub gpu_decode: bool,
     /// Scale to this height; `None` keeps the source's.
     pub height: Option<i64>,
-    /// HDR source, tone-mapped to SDR: always for H.264; for HEVC only when burning subtitles in
-    /// or for Dolby Vision without an HDR10 or HLG picture to keep (profile 5).
+    /// HDR source, tone-mapped to SDR: always for H.264; for HEVC and AV1 only when burning
+    /// subtitles in or for Dolby Vision without an HDR10 or HLG picture to keep (profile 5).
     pub tonemap: bool,
     /// 10- or 12-bit source, converted to 8-bit unless `ten_bit`.
     pub high_bit_depth: bool,
     /// What the video becomes.
     pub codec: VideoCodec,
-    /// HEVC output in 10 bits (Main 10): HDR kept, or a 10-bit source.
+    /// HEVC (Main 10) or AV1 output in 10 bits: HDR kept, or a 10-bit source.
     pub ten_bit: bool,
-    /// Fragmented MP4 segments with an init section (HEVC), rather than MPEG-TS.
+    /// Fragmented MP4 segments with an init section (HEVC, AV1), rather than MPEG-TS.
     pub fmp4: bool,
     /// Dolby Vision with no picture of its own for players without it (profile 5), tone-mapped
     /// with its metadata when converted.
@@ -177,12 +177,12 @@ pub fn plan(
         .min(audio.and_then(|a| a.channels).unwrap_or(2));
     // What players without Dolby Vision see: a profile 7 or 8.1 file is HDR10 to them.
     let picture = video.picture();
-    let keep_hdr = codec == VideoCodec::Hevc
+    let keep_hdr = codec.keeps_hdr()
         && settings.burn_subtitle.is_none()
         && matches!(picture, Picture::Hdr10 | Picture::Hlg);
     // An SDR base layer (Dolby Vision 8.2) needs none.
     let tonemap = codec != VideoCodec::Copy && picture != Picture::Sdr && !keep_hdr;
-    let fmp4 = codec == VideoCodec::Hevc || (codec == VideoCodec::Copy && video.codec == "hevc");
+    let fmp4 = codec.keeps_hdr() || (codec == VideoCodec::Copy && video.codec == "hevc");
     // Profile 7's enhancement layer is Blu-ray's own: players show its HDR10 base.
     let profile = video.dolby_vision.as_ref().and_then(|d| d.profile);
     let dolby_vision = codec == VideoCodec::Copy
@@ -204,7 +204,7 @@ pub fn plan(
         high_bit_depth,
         codec,
         // Burned-in subtitles are drawn on 8-bit frames.
-        ten_bit: codec == VideoCodec::Hevc
+        ten_bit: codec.keeps_hdr()
             && high_bit_depth
             && !tonemap
             && settings.burn_subtitle.is_none(),

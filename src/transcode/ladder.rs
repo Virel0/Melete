@@ -4,7 +4,7 @@
 use super::*;
 
 /// The rungs: the most video bits a second each picture height is chosen for. Above the last,
-/// H.264 stays at [`H264_TALLEST`] and HEVC keeps the source's.
+/// H.264 stays at [`H264_TALLEST`] and HEVC and AV1 keep the source's.
 const RUNGS: [(i64, i64); 3] = [(4_000_000, 720), (10_000_000, 1080), (20_000_000, 1440)];
 
 /// The tallest picture H.264 is made at when held to a bitrate: 4K H.264 at a bitrate a
@@ -19,7 +19,7 @@ pub fn rung(codec: VideoCodec, bitrate: i64) -> Option<i64> {
         .find(|(most, _)| bitrate <= *most)
         .map(|(_, height)| *height)
         .or(match codec {
-            VideoCodec::Hevc | VideoCodec::Copy => None,
+            VideoCodec::Hevc | VideoCodec::Av1 | VideoCodec::Copy => None,
             VideoCodec::H264 => Some(H264_TALLEST),
         })
 }

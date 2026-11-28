@@ -40,9 +40,18 @@ pub enum VideoCodec {
     H264,
     /// HEVC in fragmented MP4 segments, keeping HDR10 and HLG as they are.
     Hevc,
+    /// AV1 in fragmented MP4 segments, keeping HDR10 and HLG as HEVC does.
+    Av1,
     /// The file's own H.264 or HEVC video, unchanged; the audio converted unless the player
     /// takes it as it is.
     Copy,
+}
+
+impl VideoCodec {
+    /// HEVC and AV1: encoded into fragmented MP4, with HDR10, HLG and 10 bits kept.
+    pub fn keeps_hdr(self) -> bool {
+        matches!(self, Self::Hevc | Self::Av1)
+    }
 }
 
 impl Settings {
