@@ -194,7 +194,7 @@ pub async fn set(
          WHERE id = ? AND version = ?",
     )
     .bind(position_ms)
-    .bind(super::starts_at(now, playing))
+    .bind(super::starts_at(now, playing, !before.playing))
     .bind(playing)
     .bind(now)
     .bind(guest.party_id)

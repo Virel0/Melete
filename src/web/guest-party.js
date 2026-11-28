@@ -13,7 +13,7 @@ import { SignedOut, announce, api, h, show } from "/web/lib.js";
 import { HLS_MODULE, canFallBack, choose, conversionDecoders } from "/web/player-choice.js";
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { guestStage } from "/web/guest-player.js";
-import { blocked, sayChange, sayParty, stateButton } from "/web/player-state.js";
+import { blocked, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
 
 const SEND_AFTER_MS = 300;
 const SETTLE_MS = 800;
@@ -256,6 +256,7 @@ function keepInStep() {
   // The countdowns on the picture move each second.
   sayChange(g.ui?.card, g.party, clock);
   sayParty(g.ui?.card, g.party, clock);
+  sayStart(g.ui?.card, g.party, clock);
   if (g.ticks % 60 === 0) timed(clock, () => api("/party")).catch(() => {});
   if (!g.party.playing || g.video.paused || g.following) return;
   correct(g.video, g.party, clock);
@@ -398,6 +399,7 @@ function draw() {
   g.note.textContent = p.waiting?.length ? `Waiting for ${p.waiting.join(", ")}…` : "";
   sayChange(g.ui?.card, p, clock);
   sayParty(g.ui?.card, p, clock);
+  sayStart(g.ui?.card, p, clock);
   const audio = g.file?.media?.audio ?? [];
   const pick = audio.length > 1 ? h("select", { id: "guest-audio" }, audio.map((a) => h("option", { value: String(a.index), selected: a.index === (g.audio ?? defaultAudio(g.file)) }, [a.title, a.language, a.channels ? `${a.channels} ch` : null].filter(Boolean).join(" · ") || `Track ${a.index}`))) : null;
   pick?.addEventListener("change", () => {

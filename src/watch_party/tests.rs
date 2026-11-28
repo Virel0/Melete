@@ -136,26 +136,70 @@ async fn only_the_host_ends_a_party_and_the_last_to_leave_ends_it_too() {
     ));
 }
 
+/// How far ahead of now the party's start is set, in ms.
+async fn ahead(pool: &SqlitePool) -> i64 {
+    let at: i64 = sqlx::query_scalar("SELECT position_at FROM watch_parties")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    at - now_ms()
+}
+
 #[tokio::test]
-async fn a_party_set_playing_starts_a_moment_ahead_and_a_pause_at_once() {
+async fn a_paused_or_held_party_plays_again_three_seconds_ahead_and_a_pause_at_once() {
     let (pool, host, _) = setup().await;
     let id = start(&pool, host, &FILM, None).await.unwrap().unwrap();
-    let at = |pool: SqlitePool| async move {
-        let at: i64 = sqlx::query_scalar("SELECT position_at FROM watch_parties")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-        at - now_ms()
-    };
     let paused = State {
         playing: false,
         ..FILM
     };
     set(&pool, host, id, 1, &paused).await.unwrap().unwrap();
-    assert!(at(pool.clone()).await <= 0, "a pause takes effect at once");
+    assert!(ahead(&pool).await <= 0, "a pause takes effect at once");
     set(&pool, host, id, 2, &FILM).await.unwrap().unwrap();
-    let ahead = at(pool.clone()).await;
-    assert!((300..=START_LEAD_MS).contains(&ahead), "{ahead}");
+    let lead = ahead(&pool).await;
+    assert!(
+        (RESUME_LEAD_MS - 100..=RESUME_LEAD_MS).contains(&lead),
+        "{lead}"
+    );
+
+    // Held for someone loading, then playing on once they're ready: a resume too.
+    let me = (waits::Waiter::Device(host.1), "alice");
+    waits::set(&pool, id, me, true).await.unwrap();
+    assert!(ahead(&pool).await <= 0, "held at once");
+    waits::set(&pool, id, me, false).await.unwrap();
+    let lead = ahead(&pool).await;
+    assert!(
+        (RESUME_LEAD_MS - 100..=RESUME_LEAD_MS).contains(&lead),
+        "{lead}"
+    );
+}
+
+#[tokio::test]
+async fn a_first_play_of_another_file_or_a_jump_while_playing_starts_a_moment_ahead() {
+    let (pool, host, _) = setup().await;
+    let id = start(&pool, host, &FILM, None).await.unwrap().unwrap();
+    let paused = State {
+        playing: false,
+        ..FILM
+    };
+    set(&pool, host, id, 1, &paused).await.unwrap().unwrap();
+    // Paused, the host moves the party on: the next file's first play, not a resume.
+    let next = State {
+        file_id: 2,
+        position_ms: 0,
+        playing: true,
+    };
+    set(&pool, host, id, 2, &next).await.unwrap().unwrap();
+    let lead = ahead(&pool).await;
+    assert!((300..=START_LEAD_MS).contains(&lead), "{lead}");
+    // A jump while it plays.
+    let jump = State {
+        position_ms: 600_000,
+        ..next
+    };
+    set(&pool, host, id, 3, &jump).await.unwrap().unwrap();
+    let lead = ahead(&pool).await;
+    assert!((300..=START_LEAD_MS).contains(&lead), "{lead}");
 }
 
 #[tokio::test]
