@@ -34,7 +34,7 @@
   border-radius: var(--radius-l);
 }
 .group + .group { margin-block-start: var(--space-5); }
-.group h2 { font-size: var(--step-1); margin-block-end: var(--space-3); }
+.group h2 { font-size: var(--step-card); margin-block-end: var(--space-3); }
 .field { margin-block-end: var(--space-4); }
 .field input { width: min(100%, 24rem); }
 /* A select is as wide as its longest choice: on a phone it wraps inside the group instead. */
@@ -111,6 +111,8 @@ a.badge { text-decoration: none; color: var(--text); }
   margin: 12vh auto 0;
 }
 .sign-in h1 { margin-block-end: var(--space-5); }
+.sign-in h1.wordmark { font-size: var(--step-page); gap: var(--space-3); }
+.sign-in .wordmark-mark { width: 3rem; height: 2.5rem; }
 .sign-in form > div { margin-block-end: var(--space-4); }
 .sign-in input { width: 100%; min-height: 3rem; }
 .sign-in button { width: 100%; margin-block-start: var(--space-2); }
@@ -121,7 +123,7 @@ a.badge { text-decoration: none; color: var(--text); }
 .code-sign-in p { margin: 0 0 var(--space-3); }
 .quick-code {
   font-family: var(--font-mono);
-  font-size: var(--step-4);
+  font-size: var(--step-hero);
   font-weight: 700;
   letter-spacing: 0.12em;
   text-align: center;
@@ -260,7 +262,7 @@ section + section { margin-block-start: var(--space-7); }
   box-shadow: var(--shadow);
 }
 .title-head .facts { flex: 1 1 20rem; max-width: 48rem; }
-.title-head h1 { font-size: var(--step-4); overflow-wrap: anywhere; }
+.title-head h1 { font-size: var(--step-hero); font-weight: 750; line-height: 1.02; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .meta-row {
   display: flex;
   flex-wrap: wrap;
@@ -349,7 +351,7 @@ section + section { margin-block-start: var(--space-7); }
 @media (max-width: 40rem) {
   main { padding: var(--space-4); }
   .backdrop { margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0; }
-  .title-head h1 { font-size: var(--step-3); }
+  .title-head h1 { font-size: var(--step-hero-phone); }
   .episodes > li { grid-template-columns: 1fr; }
   .episodes .still { max-width: 20rem; }
 }
@@ -379,7 +381,7 @@ section + section { margin-block-start: var(--space-7); }
 .artist-list .name { overflow-wrap: anywhere; }
 .artist-list .count { color: var(--muted); font-size: var(--step--1); flex: none; }
 
-.by-line { font-size: var(--step-1); margin-block: var(--space-1) 0; }
+.by-line { font-size: var(--step-card); margin-block: var(--space-1) 0; }
 .album-tracks { margin-block-start: var(--space-6); max-width: 48rem; }
 /* Home: a row per kind, the mixes each with their tracks. */
 .home-row { margin-block-start: var(--space-6); }

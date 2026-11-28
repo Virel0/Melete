@@ -59,7 +59,7 @@
 .service-row:hover, .service-row:focus-visible { background: var(--surface-raised); }
 .service-row:hover .service-name, .service-row:focus-visible .service-name { text-decoration: underline; }
 .service-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.service-go { color: var(--muted); font-size: var(--step-1); line-height: 1; }
+.service-go { color: var(--muted); font-size: var(--step-card); line-height: 1; }
 .service-name { font-weight: 600; min-width: 0; }
 .service-purpose { color: var(--muted); min-width: 0; }
 .service-row .state { font-size: var(--step--1); justify-self: end; text-align: end; }
@@ -155,7 +155,7 @@ fieldset.appearance { display: inline-flex; flex-wrap: wrap; gap: 2px; margin-bl
   text-decoration: none;
 }
 .area-link:hover .area-name { text-decoration: underline; }
-.area-name { font-size: var(--step-1); font-weight: 600; }
+.area-name { font-size: var(--step-card); font-weight: 600; }
 .area-state { color: var(--muted); }
 .area-state.error { color: var(--danger); }
 .finding > div:first-child { flex: 1 1 18rem; }
@@ -281,7 +281,7 @@ button.switch {
 }
 .palette[open] { display: flex; }
 .palette::backdrop { background: var(--scrim); }
-.palette input { width: 100%; font-size: var(--step-1); }
+.palette input { width: 100%; font-size: var(--step-card); }
 .palette [role="listbox"] { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
 .palette [role="option"] {
   display: flex;
@@ -373,7 +373,7 @@ body.with-player .select-bar { bottom: calc(var(--player-height, 5rem) + var(--t
 .calendar-toolbar nav { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .calendar-toolbar a[aria-current="page"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .calendar-day { margin-block-end: var(--space-5); }
-.calendar-day h2 { font-size: var(--step-1); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
+.calendar-day h2 { font-size: var(--step-card); display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
 .calendar-entries { list-style: none; margin: 0; padding: 0; }
 .calendar-entry { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); align-items: baseline; padding-block: var(--space-2); border-block-end: 1px solid var(--line); }
 .calendar-entry .title { font-weight: 600; overflow-wrap: anywhere; }

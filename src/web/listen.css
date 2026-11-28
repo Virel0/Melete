@@ -4,7 +4,7 @@
 
 /* Home: rows with a modest heading, one after another. */
 .listen-home .home-row { margin-block-start: var(--space-6); }
-.listen-home .home-row > h2 { font-size: var(--step-1); margin-block-end: var(--space-3); }
+.listen-home .home-row > h2 { font-size: var(--step-card); margin-block-end: var(--space-3); }
 .listen-home .home-row .tracks { max-width: 48rem; }
 
 /* Jump back in: compact cards that play an album at once. */
@@ -55,7 +55,7 @@
 .wide-card .play-actions { margin: 0; }
 /* "Pick up from …": another device's queue, above the rows (music-pickup.js). */
 .pick-up { max-width: 48rem; margin-block-start: var(--space-5); padding: var(--space-4) var(--space-5); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); }
-.pick-up h2 { font-size: var(--step-1); }
+.pick-up h2 { font-size: var(--step-card); }
 .pick-up p { display: flex; gap: 0.3em; min-width: 0; margin: var(--space-1) 0 var(--space-3); color: var(--muted); }
 .pick-up p strong { color: var(--text); }
 .mix-tracks { margin-block-start: var(--space-3); }
@@ -96,7 +96,7 @@
 
 /* Radio: albums to start it from, each a row with its cover. */
 .listen-row { margin-block-start: var(--space-6); }
-.listen-row > h2 { font-size: var(--step-1); }
+.listen-row > h2 { font-size: var(--step-card); }
 .radio-now p { margin: var(--space-2) 0 var(--space-3); }
 .radio-seeds { list-style: none; margin: var(--space-3) 0 0; padding: 0; max-width: 48rem; }
 .radio-seeds li {
@@ -133,7 +133,7 @@
 }
 .album-cover { aspect-ratio: 1 / 1; border-radius: var(--radius-l); overflow: hidden; background: var(--surface-raised); }
 .album-cover img { width: 100%; height: 100%; object-fit: cover; }
-.album-head h1 { font-size: var(--step-4); overflow-wrap: anywhere; }
+.album-head h1 { font-size: var(--step-hero); font-weight: 750; line-height: 1.02; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .album-head .kind { margin: 0 0 var(--space-1); font-size: var(--step--1); color: var(--muted); }
 .album-head .by-line a { font-weight: 600; }
 .album-head .meta-row { margin-block: var(--space-2) 0; color: var(--muted); font-size: var(--step--1); }
@@ -152,7 +152,7 @@
 @media (max-width: 40rem) {
   .album-head { grid-template-columns: 1fr; padding: var(--space-4); }
   .album-cover { width: min(16rem, 70vw); }
-  .album-head h1 { font-size: var(--step-3); }
+  .album-head h1 { font-size: var(--step-hero-phone); }
   .album-cover:empty { display: none; }
 }
 
@@ -252,7 +252,7 @@
 .playlist-edit select { width: 100%; }
 /* Share, on one's own playlist: who it's shared with and how, and sharing it with someone. */
 .playlist-share { margin-block: var(--space-4); max-width: 36rem; }
-.playlist-share h2 { font-size: var(--step-1); margin-block: 0 var(--space-2); }
+.playlist-share h2 { font-size: var(--step-card); margin-block: 0 var(--space-2); }
 .share-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .share-add { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-2) var(--space-4); margin-block-start: var(--space-3); }
 .share-add .field, .share-add .check { margin: 0; }
@@ -285,7 +285,7 @@
 .replay-figures { display: flex; flex-wrap: wrap; gap: var(--space-3) var(--space-6); margin: 0; }
 .replay-figures div { display: flex; flex-direction: column-reverse; }
 .replay-figures dt { color: var(--muted); font-size: var(--step--1); }
-.replay-figures dd { margin: 0; font-size: var(--step-2); font-weight: 600; font-variant-numeric: tabular-nums; }
+.replay-figures dd { margin: 0; font-size: var(--step-section); font-weight: 600; font-variant-numeric: tabular-nums; }
 .replay-songs .length, .replay-list .count { font-variant-numeric: tabular-nums; }
 .artist-top-songs { margin-block-start: var(--space-6); }
 .replay-history { list-style: none; margin: 0; padding: 0; }
@@ -313,7 +313,7 @@
 .hidden-group + .hidden-group { margin-block-start: var(--space-6); }
 
 /* Music's keyboard shortcuts (music-keys.js), in a dialog: each key beside what it does. */
-.music-keys h2 { margin: 0; font-size: var(--step-1); }
+.music-keys h2 { margin: 0; font-size: var(--step-card); }
 .music-keys .note { margin: 0; }
 .music-keys-list { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: var(--space-2) 0; }
 .music-keys-list > div { display: contents; }

@@ -9,7 +9,7 @@ html.title-tinted {
 }
 .title-hero { min-height: min(36rem, 75vh); }
 .title-hero .hero-body { width: min(100%, 52rem); }
-.title-overview { margin: 0; max-width: 44rem; }
+.title-overview { margin: 0; max-width: 44rem; font-size: var(--step-item); }
 /* The title header's genres: Listen's pills (listen.css), smaller. */
 .title-hero .pills a {
   display: inline-flex;
@@ -30,7 +30,7 @@ html.title-tinted {
 /* The season's select is drawn as every select is (app.css), a little heavier. */
 .season-pick { display: inline-flex; }
 select.season-choice { font-weight: 650; }
-.season-only { font-size: var(--step-1); }
+.season-only { font-size: var(--step-card); }
 .season-count { color: var(--muted); font-size: var(--step--1); }
 .season-tools { margin-inline-start: auto; }
 .season-tools:empty { display: none; }
@@ -85,7 +85,7 @@ select.season-choice { font-weight: 650; }
 /* The fold's mark: pointing right when shut, down when open. */
 .about summary::before { content: ""; flex: none; border: 6px solid transparent; border-inline-start-color: currentColor; translate: 3px 0; }
 .about[open] summary::before { border-inline-start-color: transparent; border-block-start-color: currentColor; translate: 0 3px; }
-.about summary h2 { font-size: var(--step-1); }
+.about summary h2 { font-size: var(--step-card); }
 .about h3 { font-size: var(--step-0); margin-block: var(--space-4) var(--space-2); }
 .about-facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-1) var(--space-4); margin: var(--space-3) 0 0; }
 .about-facts > div { display: contents; }

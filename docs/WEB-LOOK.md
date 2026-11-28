@@ -87,12 +87,16 @@ their own is still open.
 | Small | 14 px | 600 for a name, 400 for the rest | Text under a tile, list rows, secondary buttons in dense rows |
 | Smallest | 13 px | 600 for labels | Metadata, group labels in a sidebar, the side switch |
 
-The type pull request replaces `--step-1` to `--step-4` with these steps. Weights: 750 for
+In `app.css` they are `--step-hero` (and `--step-hero-phone`), `--step-page`, `--step-section`,
+`--step-card`, `--step-item`, `--step-0`, `--step-small` and `--step--1`; they replaced
+`--step-1` to `--step-4`. Headings and the wordmark take `--font-display`, the body's face
+until the headings' own font file is decided. Weights: 750 for
 hero and page headings, 700 for section headings and primary buttons, 650 or 600 for names
 and secondary buttons, 400 for everything else.
 
-The wordmark is a drawn mark (two arches in the accent) next to "Melete" at 19 px, weight
-700.
+The wordmark is a drawn mark (two arches in the accent, sharing their middle leg, stroked
+2.75 on a 28 by 24 grid) next to "Melete" at 19 px, weight 700. The sign-in page shows it at
+the page step.
 
 ## Space and shape
 

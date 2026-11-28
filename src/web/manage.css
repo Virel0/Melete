@@ -109,7 +109,7 @@ div.stacks table.data th button.sort:hover, div.stacks table.data th[aria-sort] 
 .title-actions { margin-block: var(--space-3) var(--space-2); }
 .title-panel:empty { display: none; }
 .title-panel { margin-block-start: var(--space-3); padding: var(--space-4) var(--space-5); border-radius: var(--radius-l); background: var(--surface); }
-h2.part { font-size: var(--step-1); margin-block: var(--space-6) var(--space-2); }
+h2.part { font-size: var(--step-card); margin-block: var(--space-6) var(--space-2); }
 .title-panel h2.part { margin-block-start: 0; }
 /* A series' episode orders, one under another, each with how it fits the files. */
 .order-box .choices { flex-direction: column; }
