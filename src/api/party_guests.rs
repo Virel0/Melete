@@ -273,8 +273,9 @@ async fn leave(
 }
 
 /// The party's file as a player needs it: its tracks and length, its size (for its bitrate when
-/// the container doesn't say), and the cap guests' streams are held to (with the way's own
-/// limit).
+/// the container doesn't say), the cap guests' streams are held to (with the way's own limit),
+/// its intro, credits, recap and preview, its chapters, and whether it has seek-bar previews
+/// (`/api/v1/party/trickplay`), as a household player has them.
 async fn file(
     State(state): State<GuestState>,
     Extension(guest): Extension<Guest>,
@@ -288,6 +289,9 @@ async fn file(
         "size": f.size,
         "media": f.media,
         "max_bitrate": super::playback::lower(super::playback::way_limit(limit), cap),
+        "segments": super::segments::of_file_as(&state.pool, id, None).await?,
+        "chapters": crate::probe::chapters_of(&state.pool, id).await?,
+        "trickplay": crate::trickplay::made(&state.pool, id).await?,
     })))
 }
 

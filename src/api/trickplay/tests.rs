@@ -145,3 +145,54 @@ async fn sheets_come_behind_a_stream_links_token() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn a_guest_gets_their_partys_previews_with_their_pass_alone() {
+    let f = fixture().await;
+    let user: i64 = sqlx::query_scalar("SELECT user_id FROM tokens WHERE id = ?")
+        .bind(f.token_id)
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    let film = crate::watch_party::State {
+        file_id: 1,
+        position_ms: 0,
+        playing: true,
+    };
+    let host = (user, f.token_id);
+    let party = crate::watch_party::start(&f.pool, host, &film, None)
+        .await
+        .unwrap()
+        .unwrap();
+    let (invite, _) = crate::watch_party::guests::invite(&f.pool, host, party)
+        .await
+        .unwrap()
+        .unwrap();
+    let (pass, _) = crate::watch_party::guests::accept(&f.pool, &invite, "Sam")
+        .await
+        .unwrap()
+        .unwrap();
+    let ask = |credential: String| {
+        let request = Request::get("/api/v1/party/trickplay")
+            .header(header::AUTHORIZATION, format!("Bearer {credential}"))
+            .body(Body::empty())
+            .unwrap();
+        let app = f.app.clone();
+        async move {
+            let response = app.oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            (status, bytes)
+        }
+    };
+    let (status, bytes) = ask(pass).await;
+    assert_eq!(status, StatusCode::OK);
+    let index: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(
+        (index["sheets"].clone(), index["width"].clone()),
+        (2.into(), 320.into())
+    );
+    // A household sign-in isn't a guest's pass.
+    let (status, _) = ask(f.token.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

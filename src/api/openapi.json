@@ -8616,7 +8616,7 @@
         ],
         "x-melete-access": "guest",
         "summary": "The file the party plays",
-        "description": "Its tracks (`media`, as `GET /api/v1/files/{id}` gives it), its size in bytes, and the most bits a second a guest's stream may take (`max_bitrate`: the party's cap for guests, and the way's own limit, the lower of them; null for none). With a watch party guest's pass, never an account's sign-in or API key: sent as `Authorization: Bearer mpg_…`, or as the `melete_guest` cookie joining sets (a change by cookie needs the `X-Melete-Web` header).",
+        "description": "Its tracks (`media`, as `GET /api/v1/files/{id}` gives it), its intro, credits, chapters and whether it has seek-bar previews (as there too), its size in bytes, and the most bits a second a guest's stream may take (`max_bitrate`: the party's cap for guests, and the way's own limit, the lower of them; null for none). With a watch party guest's pass, never an account's sign-in or API key: sent as `Authorization: Bearer mpg_…`, or as the `melete_guest` cookie joining sets (a change by cookie needs the `X-Melete-Web` header).",
         "responses": {
           "200": {
             "description": "OK",
@@ -13088,6 +13088,19 @@
             "description": "None for the file as it is now: they're off, not made yet, or the file couldn't be read",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
+        }
+      }
+    },
+    "/api/v1/party/trickplay": {
+      "get": {
+        "tags": ["Party"],
+        "x-melete-access": "guest",
+        "summary": "The seek-bar previews of the guest's party's file",
+        "description": "As GET /api/v1/files/{id}/trickplay gives them, for the file the guest's watch party plays now; a sheet comes from the guest's stream link (`{stream_url}/trickplay/{n}.jpg`). With a watch party guest's pass, never an account's sign-in or API key: sent as `Authorization: Bearer mpg_…`, or as the `melete_guest` cookie joining sets.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Trickplay"}}}},
+          "401": {"description": "No pass, or one that has ended (left, sent away, or the party ended)", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "None for the file as it is now, or the watch party has ended", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -19367,7 +19380,10 @@
           "id",
           "size",
           "media",
-          "max_bitrate"
+          "max_bitrate",
+          "segments",
+          "chapters",
+          "trickplay"
         ],
         "properties": {
           "id": {
@@ -19377,6 +19393,22 @@
             "type": "integer",
             "description": "The file's size in bytes, for its bitrate when its container doesn't say."
           },
+          "segments": {"$ref": "#/components/schemas/FileSegments", "description": "Its intro, credits, recap and preview, as FileInfo's; for a guest none is ever `new`, so no player skips one by itself."},
+          "chapters": {
+            "type": "array",
+            "description": "The file's own chapters, in order, as FileInfo's.",
+            "items": {
+              "type": "object",
+              "required": ["start_seconds", "end_seconds", "title"],
+              "properties": {
+                "start_seconds": {"type": "number", "minimum": 0},
+                "end_seconds": {"type": "number"},
+                "title": {"type": ["string", "null"]}
+              },
+              "additionalProperties": false
+            }
+          },
+          "trickplay": {"type": "boolean", "description": "Whether seek-bar previews were made for the file as it is now: GET /api/v1/party/trickplay gives them, and each sheet comes from the guest's stream link (`{stream_url}/trickplay/{n}.jpg`)."},
           "media": {
             "description": "Its streams as ffprobe read them, as FileInfo's media; null when it couldn't be read."
           },
