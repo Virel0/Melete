@@ -210,6 +210,9 @@ pub async fn set(
         let by = super::last_change::By::Guest(guest.id, &guest.name);
         super::last_change::note(pool, guest.party_id, by, kind, now).await?;
     }
+    if !before.playing && playing {
+        super::up_next::resumed(pool, guest.party_id, before.position_at).await?;
+    }
     super::waits::clear(pool, guest.party_id).await?;
     Ok(Ok(()))
 }

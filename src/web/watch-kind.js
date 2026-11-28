@@ -45,6 +45,9 @@ export async function kindPage(page, params, gen) {
   if (top) leaving.push(top.stop);
   const rows = top ? h("div", { class: "watch-rows", hidden: !top.rows.length }, top.rows) : null;
   const grid = everything(page, params, gen, { genres, libraries, ai, watching });
+  // One heading shown: the page's own over the grid alone, or the grid's ("All movies") under
+  // the hero and rows. The other is kept for screen readers.
+  if (!top) grid.querySelector("#everything-head").classList.add("visually-hidden");
   show(
     about.title,
     h("h1", { class: top ? "visually-hidden" : null }, about.title),
