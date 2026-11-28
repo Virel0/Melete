@@ -13,7 +13,7 @@ import { SignedOut, announce, api, h, show } from "/web/lib.js";
 import { HLS_MODULE, choose } from "/web/player-choice.js";
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { guestStage } from "/web/guest-player.js";
-import { blocked, sayParty, stateButton } from "/web/player-state.js";
+import { blocked, sayChange, sayParty, stateButton } from "/web/player-state.js";
 
 const SEND_AFTER_MS = 300;
 const SETTLE_MS = 800;
@@ -42,6 +42,12 @@ const g = {
 };
 
 const ENDED = "This watch party has ended, or your place in it has. Ask whoever invited you for a new link.";
+// Why it ended for this guest, as the server says before the stream's last word.
+const OVER = {
+  ended: "This watch party has ended. Ask whoever invited you for a new link to the next one.",
+  sent_away: "You were sent away from this watch party. Ask whoever invited you for a new link if that was a mistake.",
+  left: "You left the watch party.",
+};
 
 // The guest's page: the join form for an invite in the address, or the party they're in.
 export async function guestPage() {
@@ -161,6 +167,7 @@ async function load() {
       await playHls(made.playlist_url);
     }
     textTracks(base, tracks);
+    g.ui?.showFile(g.file, base);
     draw();
     g.video.addEventListener("loadedmetadata", () => follow(g.party), { once: true });
     if (p !== g.party) follow(g.party);
@@ -229,6 +236,9 @@ function follow(p) {
 function keepInStep() {
   g.ticks++;
   if (!g.party || !g.video) return;
+  // The countdowns on the picture move each second.
+  sayChange(g.ui?.card, g.party, clock);
+  sayParty(g.ui?.card, g.party, clock);
   if (g.ticks % 60 === 0) timed(clock, () => api("/party")).catch(() => {});
   if (!g.party.playing || g.video.paused || g.following) return;
   correct(g.video, g.party, clock);
@@ -289,6 +299,14 @@ function ready() {
 function listen() {
   g.source?.close();
   g.source = new EventSource("/api/v1/party/events");
+  let why = null;
+  g.source.addEventListener("watch_party_over", (message) => {
+    try {
+      why = JSON.parse(message.data)?.reason ?? null;
+    } catch {
+      why = null;
+    }
+  });
   g.source.addEventListener("watch_party", (message) => {
     let answer;
     try {
@@ -296,12 +314,12 @@ function listen() {
     } catch {
       return;
     }
-    if (!answer) return over(ENDED);
+    if (!answer) return over(OVER[why] ?? ENDED);
     const before = g.party;
     const newer = answer.party.version > before.version;
     if (answer.party.version >= before.version) took(answer);
     if (answer.party.file_id !== before.file_id) {
-      document.querySelector(".guest-title").textContent = g.party.title;
+      g.ui?.stage.querySelector(".player-title").replaceChildren(g.party.title);
       g.audio = null;
       return load();
     }
@@ -361,7 +379,8 @@ function draw() {
   if (!g.side || !g.party) return;
   const p = g.party;
   g.note.textContent = p.waiting?.length ? `Waiting for ${p.waiting.join(", ")}…` : "";
-  sayParty(g.ui?.card, p, { username: p.guests.find((x) => x.you)?.name });
+  sayChange(g.ui?.card, p, clock);
+  sayParty(g.ui?.card, p, clock);
   const audio = g.file?.media?.audio ?? [];
   const pick = audio.length > 1 ? h("select", { id: "guest-audio" }, audio.map((a) => h("option", { value: String(a.index), selected: a.index === (g.audio ?? defaultAudio(g.file)) }, [a.title, a.language, a.channels ? `${a.channels} ch` : null].filter(Boolean).join(" · ") || `Track ${a.index}`))) : null;
   pick?.addEventListener("change", () => {

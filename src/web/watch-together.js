@@ -18,7 +18,7 @@
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { catchingUp, correct, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { tunnelInvite } from "/web/party-tunnel.js";
-import { blocked, partyEnded, sayParty } from "/web/player-state.js";
+import { blocked, partyEnded, sayChange, sayParty } from "/web/player-state.js";
 
 // Changes close together go as one.
 const SEND_AFTER_MS = 300;
@@ -59,6 +59,32 @@ const hostHere = () => Boolean(party && me && party.host === me.username);
 export function partyRole() {
   if (!onParty()) return null;
   return hostHere() ? "host" : "member";
+}
+
+// The host's countdown to the next episode, said to the server as it starts (`fileId` and how
+// many seconds from now), so everyone's card counts with it; `fileId` null takes it back.
+export function sayUpNext(fileId, seconds) {
+  if (!onParty() || !hostHere()) return;
+  const body = fileId === null ? { file_id: null, starts_at: null } : { file_id: fileId, starts_at: Math.round(clock.now() + seconds * 1000) };
+  timed(clock, () => api(`/watch-parties/${party.id}/up-next`, { method: "PUT", body }))
+    .then(took)
+    .catch(() => {});
+}
+
+// What the party plays next and in how many seconds, as the host's player counts down; null
+// when nothing is said.
+export function partyUpNext() {
+  if (!onParty() || !party.up_next) return null;
+  return { title: party.up_next.title, left: Math.max(0, Math.ceil((party.up_next.starts_at - clock.now()) / 1000)) };
+}
+
+// The party's waits and what someone last did to it, on the picture (player-state.js): as the
+// party changes, and each second for the countdowns.
+function sayOnPicture() {
+  if (!player) return;
+  const p = onParty() ? party : null;
+  sayChange(player.s.state, p, clock);
+  sayParty(player.s.state, p, clock);
 }
 const onParty = () => Boolean(party && player && Number(player.fileId) === party.file_id);
 
@@ -124,6 +150,7 @@ function follow(p) {
 let ticks = 0;
 function keepInStep() {
   ticks++;
+  sayOnPicture();
   if (!onParty()) return;
   if (ticks % 60 === 0) timed(clock, () => api(`/watch-parties/${party.id}`)).catch(() => {});
   const video = player.s.video;
@@ -255,9 +282,7 @@ export function attachParty(s, ctx) {
   const loop = setInterval(keepInStep, 1000);
   const draw = () => body.replaceChildren(...panelBody(ctx).filter(Boolean));
   watchers.add(draw);
-  // The party's waits, said on the picture.
-  const say = () => sayParty(s.state, onParty() ? party : null, me);
-  watchers.add(say);
+  watchers.add(sayOnPicture);
   draw();
   pickUp().then(() => {
     if (player?.s === s && onParty() && video.readyState < 3) stalled();
@@ -287,7 +312,7 @@ export function attachParty(s, ctx) {
       clearTimeout(startTimer);
       if (video.playbackRate !== 1) video.playbackRate = 1;
       watchers.delete(draw);
-      watchers.delete(say);
+      watchers.delete(sayOnPicture);
       if (player?.s === s) player = null;
     },
   };

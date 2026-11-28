@@ -4,12 +4,11 @@
 // and Watch together (who's in it, and Leave). Why the picture is black or still is said on it,
 // as on the household's (player-state.js).
 //
-// guestStage(video, title) → { stage, card, bodies: { listen, settings, together }, stop }: the
-// stage for the page, the state card, the menus' bodies for guest-party.js to fill as the party
-// changes, and what takes the page-wide listeners away on leaving.
-//
-// The seek bar has no chapters, intro or credits marks or previews yet: the server doesn't yet
-// give them to guests.
+// guestStage(video, title) → { stage, card, bodies: { listen, settings, together }, showFile,
+// stop }: the stage for the page, the state card, the menus' bodies for guest-party.js to fill as
+// the party changes, `showFile(file, streamBase)` to give the seek bar the file's chapters,
+// credits and previews once it plays (`/party/file`, its sheets from the guest's own stream), and
+// what takes the page-wide listeners away on leaving.
 
 import { h } from "/web/lib.js";
 import { controlBar } from "/web/player-controls.js";
@@ -35,7 +34,11 @@ export function guestStage(video, title) {
     ],
     () => controls?.wake(),
   );
-  const seek = previewBar(video, null, null, { trickplay: false });
+  const seek = h("div", { class: "scrub-slot" }, previewBar(video, null, null, { trickplay: false }));
+  const showFile = (file, streamBase) =>
+    seek.replaceChildren(
+      previewBar(video, file.id, streamBase, { trickplay: Boolean(file.trickplay), chapters: file.chapters ?? [], credits: file.segments?.credits ?? null, indexPath: "/party/trickplay" }),
+    );
   const { fullscreen, onFullscreen } = stageFullscreen(video, stage);
   const controls = controlBar(video, stage, { seek, panels, fullscreen });
   stage.append(controls.el);
@@ -45,5 +48,5 @@ export function guestStage(video, title) {
     panels.stop();
     document.removeEventListener("fullscreenchange", onFullscreen);
   };
-  return { stage, card, bodies, stop };
+  return { stage, card, bodies, showFile, stop };
 }

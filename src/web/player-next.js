@@ -10,7 +10,7 @@
 
 import { announce, api, episodeLabel, h } from "/web/lib.js";
 import { episodeCode } from "/web/watch-play.js";
-import { partyRole } from "/web/watch-together.js";
+import { partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
 
 // What the server's playback preferences say when they can't be read.
 const DEFAULT_PLAYBACK = { autoplay_next: true, countdown_seconds: 10, auto_skip: false };
@@ -211,11 +211,14 @@ function offer(card, s, hide, ended) {
   cancel.addEventListener("click", () => {
     s.dismissed = true;
     hide();
+    if (role === "host") sayUpNext(null);
     announce("The next episode won't start by itself.");
   });
   card.replaceChildren(...nextHead(next, [h("span", { class: "visually-hidden" }, "Up next. "), `Next episode${everyone} in `, seconds]), h("p", { class: "actions" }, playNow, cancel));
   card.hidden = false;
   if (ended) playNow.focus();
+  // Everyone in the party counts down with the host.
+  if (role === "host") sayUpNext(next.episode.files[0].id, s.left);
   announce(`Up next: ${episodeLabel(next.season, next.episode.episode, next.episode.name)}. It starts in ${s.left} seconds.`);
   const video = card.closest(".stage")?.querySelector("video");
   s.timer = setInterval(() => {
@@ -239,7 +242,15 @@ function offerToMember(card, s, hide) {
     s.dismissed = true;
     hide();
   });
-  card.replaceChildren(...nextHead(s.next, ["Up next"]), h("p", { class: "up-next-note" }, "The host starts it for everyone."), h("p", { class: "actions" }, close));
+  // The host's countdown, once their player has said it; read only, as only the host moves on.
+  const note = h("p", { class: "up-next-note" });
+  const count = () => {
+    const said = partyUpNext();
+    note.textContent = said ? `The host starts it for everyone in ${said.left} s.` : "The host starts it for everyone.";
+  };
+  count();
+  s.timer = setInterval(count, 1000);
+  card.replaceChildren(...nextHead(s.next, ["Up next"]), note, h("p", { class: "actions" }, close));
   card.hidden = false;
   announce(`Up next: ${episodeLabel(s.next.season, s.next.episode.episode, s.next.episode.name)}. The host starts it for everyone.`);
 }
