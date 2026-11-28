@@ -375,6 +375,9 @@ async fn a_tunnel_invite_needs_the_tunnel_and_comes_with_a_peer_for_the_guest() 
     let config = made["wireguard_config"].as_str().unwrap();
     assert!(config.starts_with("[Interface]\nPrivateKey = "), "{config}");
     assert!(config.contains("\nAllowedIPs = 10.73.0.1/32\nEndpoint = melete.example:51820\n"));
+    // And as a QR code a phone's WireGuard app reads the same config from.
+    let qr = made["wireguard_config_qr"].as_str().unwrap();
+    assert_eq!(crate::qr::testing::read(qr), config);
     // Its invite lets a guest in as any other does.
     let join = json!({"invite": made["invite"], "name": "Sam"});
     let (status, _, _) = send(&f, json_request("POST", "/api/v1/party/join", None, join)).await;
@@ -488,6 +491,50 @@ async fn a_guest_hears_of_a_change_at_once_not_at_the_next_look() {
         "heard {:?} after the change",
         asked.elapsed()
     );
+}
+
+#[tokio::test]
+async fn a_guests_stream_says_why_it_ends_before_it_does() {
+    let f = fixture(None).await;
+    let (pass, _) = guest_in(&f, "Sam").await;
+    let request = Request::get("/api/v1/party/events")
+        .header(header::AUTHORIZATION, format!("Bearer {pass}"))
+        .body(Body::empty())
+        .unwrap();
+    let mut body = f.app.clone().oneshot(request).await.unwrap().into_body();
+    let next = async |body: &mut Body| loop {
+        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame())
+            .await
+            .expect("an event")
+            .unwrap()
+            .unwrap();
+        if let Ok(data) = frame.into_data() {
+            break String::from_utf8(data.to_vec()).unwrap();
+        }
+    };
+    assert!(next(&mut body).await.contains("event: watch_party\n"));
+    let sam: i64 = sqlx::query_scalar("SELECT id FROM watch_party_guests WHERE name = 'Sam'")
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+    let bearer = format!("Bearer {}", f.host);
+    let uri = format!("/api/v1/watch-parties/{}/guests/{sam}", f.party);
+    let (status, _, _) = send(
+        &f,
+        json_request(
+            "DELETE",
+            &uri,
+            Some(("authorization", &bearer)),
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let why = next(&mut body).await;
+    assert!(why.starts_with("event: watch_party_over\n"), "{why}");
+    assert!(why.contains(r#"data: {"reason":"sent_away"}"#), "{why}");
+    let last = next(&mut body).await;
+    assert!(last.contains("event: watch_party\ndata: null"), "{last}");
 }
 
 #[tokio::test]

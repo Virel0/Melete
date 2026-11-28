@@ -62,6 +62,15 @@ Contrast, measured on the dark values: `--text-soft` on `--bg` is 12.3:1 and on 
 11.2:1; `--muted` on `--surface-raised` is 5.7:1; `--bg` on `--accent-hover` is 10.5:1 and
 on `--danger` 8.2:1.
 
+Light values chosen so far: `--surface-hover` `#dedbd4`, `--text-soft` `#34363b`,
+`--accent-hover` `#744b0f` (darker than the light accent, since its ink is white). The
+`--on-art-*` veils sit over art, which is dark in both themes, so they keep one value.
+`--on-art-hover` (`rgb(236 233 226 / 0.24)`) is the veil under the pointer. Then
+`--surface-sunk` `#efede8` (a step below the light page, as white cards are a step above it)
+and `--accent-tint` `#f5e9d6`. `--shadow-float` (`0 24px 64px` at 50% black, 18% in the light
+theme) is the one shadow for what floats: menus, the command palette, the bar of what's
+chosen.
+
 ## Type
 
 Headings use the body font, set apart by size and weight. Whether headings get a font file of
@@ -131,6 +140,12 @@ and the seek preview in the player. Cards don't have them.
 A group of tertiary buttons can follow the primary and secondary ones after a thin
 divider (1 by 28 px, `--text` at 20%), as on a title's page.
 
+In the code, primary is the plain `button` (or `a.button`), secondary is `.quiet`, tertiary is
+`.tertiary` (with `.with-icon` when it has an icon in front), and icon buttons are
+`button.icon.filled`; a plain `button.icon` stays the player's unfilled control. An icon
+button's tooltip is drawn from its `aria-label`; `.tip-end` opens it towards the start, for
+buttons at the end of a row.
+
 ## Focus
 
 The focus ring stays as `app.css` has it: 3 px of `--accent`, 2 px out. On a fill that is
@@ -171,7 +186,7 @@ Only where a section has pages of its own:
 Group labels are 13 px, weight 600, `--muted`. Pinned items show a 32 px picture before the
 name.
 
-Watch has no sidebar for now; whether it gets one on wide screens is open.
+Watch has no sidebar: its sections stay in the header at every width.
 
 ### On phones
 
@@ -180,7 +195,11 @@ Watch has no sidebar for now; whether it gets one on wide screens is open.
   colour at 72%.
 - The side's main sections move to a bar fixed to the bottom: four entries with a 24 px icon
   over a 12 px label, on `--surface`, with room under them for the home indicator. The
-  current one is `--accent` at weight 650. On Watch they are Home, Movies, Shows and My List.
+  current one is `--accent` at weight 650. On Watch they are Home, Movies, Shows and My List;
+  on Listen Home, Albums, Artists and Songs; on Manage its first four services. A side with
+  more sections than five gets a fifth entry, More, which opens the rest as a sheet from the
+  foot of the screen, so every section stays one or two taps away. Manage's services show
+  their count as a dot on the icon, read out with the name.
 - Rows of tiles scroll sideways.
 
 ### The now-playing bar
@@ -211,6 +230,10 @@ times in 12 px `--muted` either side.
   title's initials (32 to 34 px, weight 750) in a lighter colour of the same hue at the
   bottom left. Posters add the full title under the initials. Never a blank grey square.
 - A series shows once across Continue watching and Next up.
+- A tile's badge ("New", "3 unwatched") is a word in the accent at the end of its line, not a
+  chip on the art. On a landscape tile the time left takes its place.
+- A long press shows a tile's actions on a phone; on a pointer, the right button keeps the
+  browser's own menu.
 
 ## Lists and cards
 
@@ -250,7 +273,12 @@ shapes, in the table at the end.
   button. A failure sits on `--danger-tint` and its button is the danger fill; anything else
   sits on `--surface` with a secondary button.
 - A finding about many titles lists them in a `<details>` under its text, at most six names
-  and "and N more", each name a link.
+  and "and N more", each name a link. The server sends one finding per title; the page joins
+  those of one kind into one card, and reads the names when the fold is first opened. The bold
+  part is the finding's first sentence (to its first `:`, `;` or `.`), the rest is the why.
+- `--danger-tint` is `#2a1f1e` dark and `#f8e4df` light.
+- Tables (Indexers, System, Manage's table view) keep their columns, with each row on
+  `--surface-sunk`, its ends rounded and 4 px between rows, instead of lines.
 - Filters over a list are chips: pills 36 to 40 px high, `--surface` when off, `--text` fill
   with `--bg` ink when on, `aria-pressed`.
 - States keep their shapes: a filled circle for in the library, a ring for on its way, a
@@ -354,4 +382,3 @@ Each page follows the rules above. This table says which shape each page takes.
 
 - The light theme's values for the new tokens.
 - One font file for headings, served by Melete itself, or the system font throughout.
-- A sidebar for Watch on wide screens.
