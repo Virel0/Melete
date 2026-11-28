@@ -30,10 +30,11 @@ export function panelButtons(panels, onChange = () => {}) {
     }
     onChange(Boolean(open));
   };
-  const entries = panels.map(({ name, label, body }) => {
+  const entries = panels.map(({ name, label, short = label, body }) => {
     const id = `control-panel-${++made}`;
     const panel = h("div", { class: "control-panel", id, role: "group", "aria-label": label, hidden: true }, h("h2", { class: "control-panel-title" }, label), body);
-    const button = h("button", { type: "button", class: "icon control", "aria-label": label, title: label, "aria-expanded": "false", "aria-controls": id }, icon(name));
+    // `short` is the name a phone shows beside the icon, under the picture (watch.css).
+    const button = h("button", { type: "button", class: "icon control", "aria-label": label, title: label, "data-short": short, "aria-expanded": "false", "aria-controls": id }, icon(name));
     const entry = { button, panel };
     button.addEventListener("click", () => set(open === entry ? null : entry));
     panel.addEventListener("keydown", (event) => {

@@ -124,22 +124,11 @@ export function episodeHref(seriesId, n) {
   return `#/play/${n.episode.files[0].id}?series=${seriesId}&season=${n.season}&episode=${n.episode.episode}`;
 }
 
-// Previous and next episode, as links beside the options (filled in once looked up). Returns
-// the links and `after`, a promise of the next episode (null when there's none).
-export function episodeLinks(where, ctx) {
-  const nav = h("nav", { class: "episode-nav", "aria-label": "Episodes" });
-  const quiet = (later) => neighbour(where, later).catch(() => null);
-  const [before, after] = where.seriesId && where.episode ? [quiet(false), quiet(true)] : [Promise.resolve(null), Promise.resolve(null)];
-  Promise.all([before, after]).then(([b, a]) => {
-    if (!ctx.current()) return;
-    // The DOM's replaceChildren writes a null as the text "null": the missing ones are left out.
-    const links = [
-      b && h("a", { class: "button quiet", href: episodeHref(where.seriesId, b), rel: "prev" }, `Previous: ${episodeLabel(b.season, b.episode.episode)}`),
-      a && h("a", { class: "button quiet", href: episodeHref(where.seriesId, a), rel: "next" }, `Next: ${episodeLabel(a.season, a.episode.episode)}`),
-    ];
-    nav.replaceChildren(...links.filter(Boolean));
-  });
-  return { nav, after };
+// The next episode, for the control bar's Next, the N key and Up next: `after`, a promise of
+// it (null when there's none).
+export function episodeLinks(where) {
+  const after = where.seriesId && where.episode ? neighbour(where, true).catch(() => null) : Promise.resolve(null);
+  return { after };
 }
 
 // The card over the picture offering the next episode, and the panel under it that says

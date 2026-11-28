@@ -18,6 +18,7 @@ import { playbackLog, reportButton } from "/web/player-report.js";
 import { resumedNote, startAt } from "/web/player-resume.js";
 import { attachParty } from "/web/watch-together.js";
 import { sizePicker } from "/web/player-subtitle-size.js";
+import { icon } from "/web/music-controls.js";
 
 const REPORT_EVERY_MS = 10_000;
 
@@ -84,9 +85,22 @@ export async function playerPage(fileId, params, ctx) {
   const seek = previewBar(video, fileId, play.stream_url, { trickplay: info.trickplay, chapters: info.chapters ?? [], credits: segments?.credits });
   const reports = startReports(s, restart);
   const where = { seriesId, seasonNumber, episodeNumber, season, episode, title };
-  const episodes = episodeLinks(where, ctx);
+  const episodes = episodeLinks(where);
   const upNext = upNextPanel(video, where, episodes.after, { ctx, report: reports.report, backHref, heading, credits: segments?.credits });
-  const { stage, onKey, onFullscreen, controls } = framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek });
+  // On the picture's top: Back, the title and the episode, and where it picked up.
+  const top = h(
+    "div",
+    { class: "stage-top" },
+    h("a", { class: "stage-back", href: backHref, "aria-label": `Back to ${title?.title ?? heading}`, title: "Back" }, icon("left")),
+    h(
+      "div",
+      { class: "player-head" },
+      h("h1", { class: "player-title" }, heading),
+      episode ? h("p", { class: "player-episode" }, episodeLabel(seasonNumber, episodeNumber, episode.name)) : null,
+      resumedNote(start, fileId, params),
+    ),
+  );
+  const { stage, onKey, onFullscreen, controls } = framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top });
   document.addEventListener("keydown", onKey);
   document.addEventListener("fullscreenchange", onFullscreen);
 
@@ -105,46 +119,35 @@ export async function playerPage(fileId, params, ctx) {
     video.load();
   });
 
-  show(
-    episode ? `${heading}: ${episodeLabel(seasonNumber, episodeNumber)}` : heading,
-    h("p", { class: "back" }, h("a", { href: backHref }, `Back to ${title?.title ?? heading}`)),
-    h(
-      "div",
-      { class: "player-head" },
-      h("h1", { class: "player-title" }, heading),
-      episode ? h("p", { class: "player-episode" }, episodeLabel(seasonNumber, episodeNumber, episode.name)) : null,
-    ),
-    stage,
-    upNext.panel,
-    resumedNote(start, fileId, params),
-    episodes.nav ? h("div", { class: "player-end" }, episodes.nav) : null,
-    search,
-    info.offline ? offlinePanel(fileId, ctx) : null,
-    s.status,
-    shortcutsHelp(),
-  );
+  // The picture fills the screen; finding subtitles and offline copies wait under it.
+  const below = [search, info.offline ? offlinePanel(fileId, ctx) : null].filter(Boolean);
+  show(episode ? `${heading}: ${episodeLabel(seasonNumber, episodeNumber)}` : heading, stage, below.length ? h("div", { class: "player-below" }, below) : null);
   await load(s, start);
 }
 
-// The stage: the picture, what floats over it (Skip, the next episode) and the controls, which go
-// full screen together; and the keys, with C for the next subtitles and N for the next episode.
-function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek }) {
-  const stage = h("div", { class: "stage" }, s.video, h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card));
+// The stage, filling the screen: the picture, what floats over it (Back and the title at the
+// top, Skip, the next episode, what the player has to say) and the controls, which go full
+// screen together; and the keys, with C for the next subtitles and N for the next episode.
+function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top }) {
+  const over = h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card, upNext.panel, s.status);
+  const stage = h("div", { class: "stage player-stage" }, s.video, top, over);
   const { fullscreen, onFullscreen } = stageFullscreen(s.video, stage);
+  const next = () => episodes.after.then((n) => (n ? (location.hash = episodeHref(s.seriesId, n)) : announce("There's no next episode.")));
   const controls = controlBar(s.video, stage, { seek, panels, fullscreen });
+  controls.offerNext(episodes.after.then((n) => (n ? next : null)));
   s.controls = controls;
   stage.append(controls.el);
   const onKey = playerKeys(s.video, {
     subtitles: () => nextSubtitle(pickSubtitles),
-    next: () => episodes.after.then((n) => (n ? (location.hash = episodeHref(s.seriesId, n)) : announce("There's no next episode."))),
+    next,
     fullscreen,
   });
   return { stage, onKey, onFullscreen, controls };
 }
 
-// The control bar's panels: Subtitles (every choice as a chip, their size, and finding more),
-// Audio (the track and the sound) and Settings (speed, quality and chapters), each only when it
-// has something.
+// The control bar's panels: Subtitles and audio (every subtitle choice as a chip, their size,
+// finding more, then the audio track and the sound), Settings (speed, quality, chapters, the
+// keyboard's shortcuts) and Watch together, each only when it has something.
 function playerPanels(s, subtitlesBox, search, together) {
   if (subtitlesBox) subtitlesBox.hidden = true;
   const find = search
@@ -155,13 +158,13 @@ function playerPanels(s, subtitlesBox, search, together) {
   const audioBody = [audioPicker(s), soundPicker(s)].filter(Boolean);
   const requality = (bits) => ((s.choice.quality = bits), load(s, s.video.currentTime).catch((err) => onError(s, err)));
   const quality = s.info.media?.video.length ? qualityPicker(s.choice.quality, requality) : null;
-  const settingsBody = [speedPicker(s.video), quality, chapterPicker(s.video, s.info.chapters ?? []), reportButton(s.log, s.ctx)].filter(Boolean);
+  const settingsBody = [speedPicker(s.video), quality, chapterPicker(s.video, s.info.chapters ?? []), reportButton(s.log, s.ctx), shortcutsHelp()].filter(Boolean);
+  const listenBody = [...subtitleBody, ...audioBody];
   const panels = panelButtons(
     [
-      subtitleBody.length ? { name: "subtitles", label: "Subtitles", body: subtitleBody } : null,
-      audioBody.length ? { name: "audio", label: "Audio", body: audioBody } : null,
+      listenBody.length ? { name: "subtitles", label: "Subtitles and audio", short: "Subtitles", body: listenBody } : null,
       { name: "settings", label: "Settings", body: settingsBody },
-      { name: "together", label: "Together", body: [together] },
+      { name: "together", label: "Watch together", short: "Together", body: [together] },
     ].filter(Boolean),
     () => s.controls?.wake(),
   );
