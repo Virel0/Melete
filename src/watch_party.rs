@@ -40,9 +40,19 @@ pub fn changes() -> tokio::sync::watch::Receiver<u64> {
 /// than as the news reaches each.
 pub const START_LEAD_MS: i64 = 400;
 
-/// When a change made `now` takes effect: a moment ahead when it leaves the party playing.
-pub(crate) fn starts_at(now: i64, playing: bool) -> i64 {
-    if playing { now + START_LEAD_MS } else { now }
+/// How far ahead a paused or held party that plays again starts: long enough for every player
+/// to count down "Starting in 3" to it, so nobody misses the first seconds.
+pub const RESUME_LEAD_MS: i64 = 3000;
+
+/// When a change made `now` takes effect: at once when it leaves the party paused;
+/// [`RESUME_LEAD_MS`] ahead when it `resumes` (plays again the file that was paused or held);
+/// [`START_LEAD_MS`] ahead for any other play (a jump while playing, another file).
+pub(crate) fn starts_at(now: i64, playing: bool, resumes: bool) -> i64 {
+    match (playing, resumes) {
+        (false, _) => now,
+        (true, true) => now + RESUME_LEAD_MS,
+        (true, false) => now + START_LEAD_MS,
+    }
 }
 
 /// A party unchanged this long ends.
@@ -311,7 +321,11 @@ pub async fn set(
     )
     .bind(state.file_id)
     .bind(state.position_ms)
-    .bind(starts_at(now, state.playing))
+    .bind(starts_at(
+        now,
+        state.playing,
+        !before.playing && before.file_id == state.file_id,
+    ))
     .bind(state.playing)
     .bind(now)
     .bind(id)

@@ -4,19 +4,20 @@
 // are read out as they change.
 //
 // stateCard(s) → { el, show, clear, kind } for the player's state `s` (its video):
-// - show(kind, { heading, text, actions, tone }): `actions` are buttons, `tone` "fail" for a
-//   failure (its icon in the danger colour).
+// - show(kind, { heading, text, actions, tone }): `heading` words or nodes, `actions` buttons,
+//   `tone` "fail" for a failure (its icon in the danger colour).
 // - clear(kind): takes the card away if it's still saying `kind` (or whatever it says, given
 //   nothing).
 // It also watches the video itself: the picture stalling for a while while it plays offers a
 // lower quality (`lowerQuality`, when there's one to offer), and the browser refusing to start
 // it on its own asks for a press of Play. Playing again clears both.
 //
-// The party's own states (waiting for someone, paused by someone, the party ended) are shown
-// by watch-together.js through the same card.
+// The party's own states (waiting for someone, paused by someone, starting in 3, the party
+// ended) are shown by watch-together.js and guest-party.js through the same card.
 
 import { h, plural } from "/web/lib.js";
 import { icon } from "/web/music-controls.js";
+import { countdown, startsIn } from "/web/party-clock.js";
 
 // How long the picture may stall while playing before the card offers a lower quality.
 const SLOW_AFTER_MS = 5000;
@@ -32,7 +33,7 @@ export function stateCard(s, { lowerQuality = null } = {}) {
     shown = kind;
     el.dataset.tone = tone;
     mark.replaceChildren(icon(tone === "fail" ? "close" : tone === "play" ? "play" : "pause"));
-    heading.textContent = words;
+    heading.replaceChildren(...[words].flat());
     text.textContent = sentence;
     actions.replaceChildren(...buttons);
     el.hidden = false;
@@ -132,6 +133,42 @@ export function sayChange(card, party, clock) {
   if (fresh && c.kind === "seek") return card.show("party-change", { heading: `${c.by} jumped to another place`, text: "The party plays on from there.", tone: "play" });
   if (fresh && c.kind === "next") return card.show("party-change", { heading: `${c.by} started the next episode`, text: "The party plays it together.", tone: "play" });
   card.clear("party-change");
+}
+
+// A paused or held party playing again counts down to the moment it plays, on everyone's
+// picture: "Starting in 3", 2, 1, on the server's clock (`countdown`, party-clock.js), with who
+// pressed play unless it was this viewer. A screen reader hears it once, as it starts; the
+// figures after are only drawn. Called as the party changes; it keeps its own time between.
+const counts = new WeakMap();
+const COUNT_SLACK_MS = 20;
+export function sayStart(card, party, clock) {
+  if (!card) return;
+  const was = counts.get(card);
+  clearTimeout(was?.timer);
+  const going = was && party && was.version === party.version && card.kind() === "party-start";
+  const left = party ? countdown(party, clock, going) : 0;
+  if (!left) {
+    counts.delete(card);
+    return card.clear("party-start");
+  }
+  let figure = h("span", { class: "state-count" }, String(left));
+  if (going) {
+    // A new node for each new figure, so its arrival is drawn afresh.
+    if (was.figure.textContent === figure.textContent) figure = was.figure;
+    else was.figure.replaceWith(figure);
+  } else {
+    const c = party.last_change;
+    const who = c && !c.you && c.kind === "play" && clock.now() - c.at < SAID_FOR_MS ? `${c.by} pressed play. ` : "";
+    card.show("party-start", {
+      heading: [h("span", { class: "visually-hidden" }, `The party plays in ${plural(left, "second", "seconds")}.`), h("span", { "aria-hidden": "true" }, "Starting in ", figure)],
+      text: `${who}Everyone starts together.`,
+      tone: "play",
+    });
+  }
+  const next = { version: party.version, figure, timer: null };
+  counts.set(card, next);
+  const ms = startsIn(party, clock);
+  next.timer = setTimeout(() => sayStart(card, party, clock), (ms % 1000 || 1000) + COUNT_SLACK_MS);
 }
 
 // The party ended while this player was in it: said, and the video plays on here alone.

@@ -356,7 +356,8 @@ the player's own issue; this is only its look.
   can't play (Try again), Press Play to start, waiting for someone in the party or for you
   (counted down to when the party plays on, from the server's `waits`), paused by someone
   (until it plays again), someone jumped or started the next episode (for 4 s, from
-  `last_change`), and the party ended. What this viewer did isn't said back to them. A guest
+  `last_change`), Starting in 3 as a paused or held party plays again (the figure in
+  `--accent`, counted to the moment the server set, read out once), and the party ended. What this viewer did isn't said back to them. A guest
   is told why their party ended: it ended, they were sent away, or they left.
 - A guest gets the same player: the picture filling the screen with the party's title on it,
   the same controls and menus (Subtitles and audio, Settings with their quality, Watch together
