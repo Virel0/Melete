@@ -10,7 +10,8 @@
 //
 // - attachParty(s, where): the player's part, while it's open: follows the party when it plays
 //   this file, sends this player's play, pause and seek; returns the Together panel's body.
-// - togetherPage(ctx): `#/together`, to join by code or go back to the party.
+// - pickUp(), partyNow(), joinForm(ctx): the party this device is in, and joining by code, for
+//   the Watch parties page (watch-parties.js).
 //
 // Waiting for everyone: a player loading or buffering on the party's file says so, and a
 // playing party pauses for it, playing on once everyone's ready (or after 30 seconds).
@@ -50,6 +51,11 @@ const changed = () => watchers.forEach((fn) => fn());
 // The player page for the party's file.
 export function partyHref(p) {
   return p.movie_id ? `#/play/${p.file_id}?movie=${p.movie_id}` : `#/play/${p.file_id}?series=${p.series_id}&season=${p.season}&episode=${p.episode}`;
+}
+
+// The watch party this device is in, as last heard; null when none.
+export function partyNow() {
+  return party;
 }
 
 const hostHere = () => Boolean(party && me && party.host === me.username);
@@ -256,7 +262,7 @@ function listen() {
 }
 
 // The party this device is still in, after a reload.
-async function pickUp() {
+export async function pickUp() {
   if (party) return;
   try {
     const mine = await api("/watch-parties");
@@ -375,7 +381,7 @@ function panelBody(ctx) {
   });
   return [
     h("p", { class: "party-code-line" }, "Code ", h("strong", { class: "party-code" }, party.code)),
-    h("p", { class: "note" }, onParty() ? "Others join with this code under Watch together." : h("a", { href: partyHref(party) }, "Back to what the party is watching")),
+    h("p", { class: "note" }, onParty() ? "Others join with this code under Watch parties." : h("a", { href: partyHref(party) }, "Back to what the party is watching")),
     h("h3", {}, "In the party"),
     h("ul", { class: "party-people" }, members),
     guestsPart(ctx, person),
@@ -465,7 +471,7 @@ function guestsPart(ctx, person) {
 }
 
 // Joining with a code: the party's file opens and plays where the party is.
-function joinForm(ctx) {
+export function joinForm(ctx) {
   const input = h("input", { id: "party-code", autocomplete: "off", spellcheck: "false", maxlength: "9", placeholder: "ABC123" });
   const said = h("p", { class: "note", role: "status" });
   const form = h("form", { class: "search-row", novalidate: true }, h("label", { for: input.id }, "Join with a code"), input, h("button", { type: "submit", class: "quiet" }, "Join"));
@@ -480,19 +486,4 @@ function joinForm(ctx) {
     }
   });
   return h("div", {}, form, said);
-}
-
-// `#/together`: join by code, or go back to the party this device is in.
-export async function togetherPage(ctx, show) {
-  me = ctx.me ?? me;
-  await pickUp();
-  if (!ctx.current()) return;
-  const back = party ? h("p", {}, `You're in ${party.host}'s watch party (code ${party.code}). `, h("a", { href: partyHref(party) }, "Go back to it")) : null;
-  show(
-    "Watch together",
-    h("h1", {}, "Watch together"),
-    h("p", { class: "note" }, "Start a watch party from the player's Together button while something plays. To join one, type the code whoever started it gives you."),
-    back,
-    joinForm(ctx),
-  );
 }
