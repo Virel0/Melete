@@ -466,6 +466,7 @@ pub async fn for_device(pool: &SqlitePool, token_id: i64) -> anyhow::Result<Vec<
             "waits": waits::view(&waits_of, viewer),
             "last_change": last_change::view(pool, row.id, viewer).await?,
             "guests": guests::of_party(pool, row.id).await?,
+            "links": guests::links_of(pool, row.id).await?,
             "members": members.into_iter().map(|(user_id, user, device, you)| json!({
                 "username": user, "avatar_url": pictures.get(&user_id), "device": device,
                 "you": you,

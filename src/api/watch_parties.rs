@@ -321,14 +321,35 @@ async fn up_next(
     answer(&state.pool, current.token_id, id).await
 }
 
-/// Makes an invite link for someone with no account: it lets one guest into this party once,
-/// within a day. The secret goes after `#`, so the link's opening never sends it to a server.
+#[derive(Deserialize)]
+struct InviteBody {
+    /// How many people the link lets in.
+    #[serde(default = "one")]
+    people: i64,
+}
+
+fn one() -> i64 {
+    1
+}
+
+/// Makes an invite link for people with no account: it lets in as many guests as `people` says
+/// (1 to 5, one when there's no body or it's null), once each, within a day, to this party alone. The secret
+/// goes after `#`, so the link's opening never sends it to a server.
 async fn invite(
     State(state): State<PartyState>,
     Extension(current): Extension<CurrentUser>,
     Path(id): Path<i64>,
+    body: axum::body::Bytes,
 ) -> Result<Response, ApiError> {
-    let (secret, expires_at) = guests::invite(&state.pool, (current.user.id, current.token_id), id)
+    let people = if body.is_empty() {
+        1
+    } else {
+        serde_json::from_slice::<Option<InviteBody>>(&body)
+            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("invalid body: {e}")))?
+            .map_or(1, |b| b.people)
+    };
+    let who = (current.user.id, current.token_id);
+    let (secret, expires_at) = guests::invite_for(&state.pool, who, id, people)
         .await?
         .map_err(refused)?;
     let path = format!("/#/guest/{secret}");
@@ -338,6 +359,7 @@ async fn invite(
         "link": config.party_url.map(|base| format!("{base}{path}")),
         "path": path,
         "expires_at": expires_at,
+        "people": people,
     });
     Ok((StatusCode::CREATED, Json(body)).into_response())
 }

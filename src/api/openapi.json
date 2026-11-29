@@ -8720,7 +8720,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Invite a guest",
-        "description": "Makes an invite link for someone with no account: it lets one guest into this party, once, within a day, and the pass it gives reaches this party alone. `path` is the link's path and fragment (`/#/guest/mpi_…`): the secret is after `#`, so opening the link never sends it to a server. Shown once.",
+        "description": "Makes an invite link for people with no account: it lets in as many guests as `people` says (1 to 5; one with no body), once each, within a day, and the pass it gives each reaches this party alone. `path` is the link's path and fragment (`/#/guest/mpi_…`): the secret is after `#`, so opening the link never sends it to a server. Shown once.",
         "parameters": [
           {
             "name": "id",
@@ -8732,7 +8732,27 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchPartyInviteInput"
+              }
+            }
+          }
+        },
         "responses": {
+          "400": {
+            "description": "`people` below 1 or above 5",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Made",
             "content": {
@@ -19677,9 +19697,17 @@
         "type": "object",
         "required": [
           "id",
-          "name"
+          "name",
+          "link"
         ],
         "properties": {
+          "link": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The `id` of the link they came in through, in the party's `links`; null once it was taken back."
+          },
           "id": {
             "type": "integer",
             "description": "For sending them away (DELETE /api/v1/watch-parties/{id}/guests/{guest})."
@@ -19697,9 +19725,14 @@
           "invite",
           "link",
           "path",
-          "expires_at"
+          "expires_at",
+          "people"
         ],
         "properties": {
+          "people": {
+            "type": "integer",
+            "description": "How many people it lets in."
+          },
           "invite": {
             "type": "string",
             "description": "The invite's secret (`mpi_…`), shown this once."
@@ -20452,6 +20485,58 @@
           }
         }
       },
+      "WatchPartyInviteInput": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 1,
+            "description": "How many people the link lets in, once each."
+          }
+        }
+      },
+      "WatchPartyLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "made_by",
+          "admits",
+          "admitted",
+          "expires_at",
+          "open"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "What each guest's `link` names."
+          },
+          "made_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The username of who made it; null once their account is gone."
+          },
+          "admits": {
+            "type": "integer",
+            "description": "How many people it lets in."
+          },
+          "admitted": {
+            "type": "integer",
+            "description": "How many it has let in."
+          },
+          "expires_at": {
+            "type": "integer",
+            "description": "Unix milliseconds: it lets no one else in after."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether it lets anyone else in: not used up and not past its day. Every link ends with the party."
+          }
+        }
+      },
       "WatchParty": {
         "type": "object",
         "required": [
@@ -20475,9 +20560,17 @@
           "last_change",
           "guests",
           "members",
-          "party"
+          "party",
+          "links"
         ],
         "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchPartyLink"
+            },
+            "description": "Its invite links, oldest first, never their secrets."
+          },
           "id": {
             "type": "integer"
           },

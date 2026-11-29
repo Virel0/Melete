@@ -3656,6 +3656,7 @@ mod openapi {
                 "NewKeyRequest",
                 "NewPlaylistImport",
                 "PartyOpenInput",
+                "WatchPartyInviteInput",
             ];
             if optional_fields.contains(&name.as_str()) {
                 continue; // Inputs with optional fields.
