@@ -247,6 +247,7 @@ pub fn parse(name: &str) -> Release {
     let (title_part, year) = title_and_year(&rest, episode_span);
     let mut title = clean_title(title_part);
     season_in_title(&mut title, &mut episodes);
+    pack_word_in_title(&mut title, &episodes);
 
     let tags = tag_text(&rest, title_part, episode_span);
     let has = |r: &Regex| r.is_match(&tags);
@@ -323,6 +324,25 @@ fn title_and_year(rest: &str, episode_span: Option<(usize, usize)>) -> (&str, Op
     match year_match {
         Some((at, year)) => (&head[..at], Some(year)),
         None => (head, None),
+    }
+}
+
+/// Drops a "Complete" or "Batch" ending the title of a pack ("Show Complete (001-220)"), which
+/// names the pack rather than the show. A title that's only that word keeps it.
+fn pack_word_in_title(title: &mut String, episodes: &Episodes) {
+    let pack = match episodes {
+        Episodes::Absolute(numbers) => numbers.len() > 1,
+        Episodes::Seasons(_) | Episodes::CompleteSeries => true,
+        _ => false,
+    };
+    if !pack {
+        return;
+    }
+    while let Some((head, last)) = title.rsplit_once(' ') {
+        if !last.eq_ignore_ascii_case("complete") && !last.eq_ignore_ascii_case("batch") {
+            break;
+        }
+        *title = head.trim_end().to_owned();
     }
 }
 
@@ -538,6 +558,23 @@ mod tests {
             ("Bluray-1080p".to_string(), Some("h265"), true)
         );
         assert_eq!(batch.subtitles, vec!["en"]);
+
+        // Extras after the range, and "Complete" naming the pack rather than the show.
+        let complete = parse("Naruto Complete (001-220 + Movies) [BD] Dual Audio 1080p Eng Sub");
+        assert_eq!(complete.title, "Naruto");
+        assert_eq!(complete.episodes, Episodes::Absolute((1..=220).collect()));
+        assert_eq!(complete.quality(), "Bluray-1080p");
+        let batch = parse("[Group] Some Anime Batch [01~26 + OVA][1080p]");
+        assert_eq!(
+            (batch.title.as_str(), batch.episodes.clone()),
+            ("Some Anime", Episodes::Absolute((1..=26).collect()))
+        );
+        // One episode, or a show named for it, keeps the word.
+        assert_eq!(parse("[Group] Complete - 05 [1080p]").title, "Complete");
+        assert_eq!(
+            parse("[Group] Some Anime Complete - 05 [1080p]").title,
+            "Some Anime Complete"
+        );
 
         let seasonal = parse("[ASW] Mushoku Tensei S2 - 05 [1080p HEVC][1A2B3C4D].mkv");
         assert_eq!(seasonal.episodes, standard(2, &[5]));

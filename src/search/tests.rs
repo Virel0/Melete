@@ -1636,3 +1636,23 @@ async fn a_season_search_finds_packs_and_takes_those_holding_the_season() {
         .count();
     assert_eq!(asked, 1);
 }
+
+#[tokio::test]
+async fn a_complete_batch_with_films_in_its_name_holds_the_season() {
+    let pool = setup().await;
+    let id = want_frieren_listed(&pool, None).await;
+    let pack =
+        "Frieren Beyond Journey's End Complete (01-38 + Movies) [BD] Dual Audio 1080p Eng Sub";
+    indexers(&pool, feed(&[pack])).await;
+    let client = torznab::Client::new().unwrap();
+    let season = Target::Series {
+        id,
+        season: 2,
+        episode: None,
+    };
+    let searched = search(&pool, &client, None, season).await.unwrap().unwrap();
+    let view = get(&pool, searched).await.unwrap().unwrap();
+    let found = view.releases.iter().find(|r| r.title == pack).unwrap();
+    assert!(found.accepted, "{:?}", found.decision);
+    assert!(found.whole_series);
+}
