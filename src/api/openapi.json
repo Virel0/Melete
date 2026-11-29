@@ -7787,6 +7787,431 @@
         }
       }
     },
+    "/api/v1/parties": {
+      "get": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "The watch parties you're in",
+        "description": "Parties that last: each with its name, who made it, who's been in it, and `place`, where it picks up from its own history (none before it has watched anything together). The one watched or changed most recently comes first.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Party"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Make a watch party",
+        "description": "Makes a party with this name, listed for you; only you rename or delete it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyNameInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A name that's empty, longer than 60 characters, or has control characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/parties/{id}": {
+      "get": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A watch party you're in, with its history",
+        "description": "`up_next` is what the party would watch next from its own history: files it's partway through, and the episode after the furthest it watched of each series. `history` is what it watched together, most recent first. Both leave out what your account can't see. Watching alone changes neither.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "No such party, or not one you're in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Rename a watch party",
+        "description": "Only whoever made it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyNameInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Renamed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A name that's empty, longer than 60 characters, or has control characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, or not one you're in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Delete a watch party",
+        "description": "Only whoever made it. Deletes the party's history; everyone's own history stays.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, or not one you're in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/parties/{id}/session": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Open a watch party",
+        "description": "Only whoever made it. Starts a session, a watch party (see /api/v1/watch-parties) that names this party, with this device in it, paused where the party's history picks up, or on `file_id` when given. Already open, this device joins its session instead. While it's open, what its household members watch in it moves the party's history on as well as their own. Guests need links made in this session; a session's links end with it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyOpenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, as the watch party it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchPartyAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing in the party's history to pick up from and no `file_id`, or a `file_id` that isn't a film's or episode's file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, not one you're in, or a file your account can't watch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Close a watch party's session",
+        "description": "Only whoever made the party. Ends its session for everyone in it, with its guests and their links; the party and its history stay. A session also ends when everyone has left it, or after a day unchanged.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Closed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, not one you're in, or not open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/parties/{id}/session/join": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Join a watch party's session",
+        "description": "For a party you're in: puts this device in the session it has open, without its code. Others join with the code, as any watch party (POST /api/v1/watch-parties/join), and are in the party from then on.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session, as the watch party it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchPartyAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "It plays something your account can't watch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, not one you're in, or not open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/watch-parties": {
       "get": {
         "tags": [
@@ -8295,7 +8720,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Invite a guest",
-        "description": "Makes an invite link for someone with no account: it lets one guest into this party, once, within a day, and the pass it gives reaches this party alone. `path` is the link's path and fragment (`/#/guest/mpi_…`): the secret is after `#`, so opening the link never sends it to a server. Shown once.",
+        "description": "Makes an invite link for people with no account: it lets in as many guests as `people` says (1 to 5; one with no body), once each, within a day, and the pass it gives each reaches this party alone. `path` is the link's path and fragment (`/#/guest/mpi_…`): the secret is after `#`, so opening the link never sends it to a server. Shown once.",
         "parameters": [
           {
             "name": "id",
@@ -8307,7 +8732,27 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WatchPartyInviteInput"
+              }
+            }
+          }
+        },
         "responses": {
+          "400": {
+            "description": "`people` below 1 or above 5",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Made",
             "content": {
@@ -19252,9 +19697,17 @@
         "type": "object",
         "required": [
           "id",
-          "name"
+          "name",
+          "link"
         ],
         "properties": {
+          "link": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The `id` of the link they came in through, in the party's `links`; null once it was taken back."
+          },
           "id": {
             "type": "integer",
             "description": "For sending them away (DELETE /api/v1/watch-parties/{id}/guests/{guest})."
@@ -19272,9 +19725,14 @@
           "invite",
           "link",
           "path",
-          "expires_at"
+          "expires_at",
+          "people"
         ],
         "properties": {
+          "people": {
+            "type": "integer",
+            "description": "How many people it lets in."
+          },
           "invite": {
             "type": "string",
             "description": "The invite's secret (`mpi_…`), shown this once."
@@ -19654,6 +20112,438 @@
         },
         "additionalProperties": false
       },
+      "Party": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "you_made_it",
+          "created_at",
+          "updated_at",
+          "last_watched_at",
+          "people",
+          "place",
+          "session"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "description": "The username of who made it: they rename, reopen and delete it."
+          },
+          "you_made_it": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer",
+            "description": "Unix milliseconds."
+          },
+          "updated_at": {
+            "type": "integer",
+            "description": "When it was last renamed or made, in Unix milliseconds."
+          },
+          "last_watched_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When it last watched anything together, in Unix seconds."
+          },
+          "people": {
+            "type": "array",
+            "description": "The household members it's listed for: who made it first, then whoever has been in it.",
+            "items": {
+              "type": "object",
+              "required": [
+                "username",
+                "avatar_url"
+              ],
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "avatar_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "place": {
+            "description": "Where it picks up: the first of `up_next`.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartyEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session": {
+            "description": "Its open session, if any: the watch party's id and code, what it plays, and how many household devices are in it.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "code",
+                  "file_id",
+                  "devices"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "file_id": {
+                    "type": "integer"
+                  },
+                  "devices": {
+                    "type": "integer"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PartyDetail": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "you_made_it",
+          "created_at",
+          "updated_at",
+          "last_watched_at",
+          "people",
+          "place",
+          "up_next",
+          "history",
+          "session"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "owner": {
+            "type": "string",
+            "description": "The username of who made it: they rename, reopen and delete it."
+          },
+          "you_made_it": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "integer",
+            "description": "Unix milliseconds."
+          },
+          "updated_at": {
+            "type": "integer",
+            "description": "When it was last renamed or made, in Unix milliseconds."
+          },
+          "last_watched_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When it last watched anything together, in Unix seconds."
+          },
+          "people": {
+            "type": "array",
+            "description": "The household members it's listed for: who made it first, then whoever has been in it.",
+            "items": {
+              "type": "object",
+              "required": [
+                "username",
+                "avatar_url"
+              ],
+              "properties": {
+                "username": {
+                  "type": "string"
+                },
+                "avatar_url": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "place": {
+            "description": "Where it picks up: the first of `up_next`.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PartyEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session": {
+            "description": "Its open session, if any: the watch party's id and code, what it plays, and how many household devices are in it.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "code",
+                  "file_id",
+                  "devices"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "file_id": {
+                    "type": "integer"
+                  },
+                  "devices": {
+                    "type": "integer"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "up_next": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyEntry"
+            },
+            "description": "Up to 10, most recent first."
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PartyEntry"
+            },
+            "description": "Up to 100, most recent first."
+          }
+        }
+      },
+      "PartyEntry": {
+        "type": "object",
+        "required": [
+          "file_id",
+          "kind",
+          "position_seconds",
+          "duration_seconds",
+          "at",
+          "movie_id",
+          "series_id",
+          "season",
+          "episode",
+          "title",
+          "year",
+          "episode_name",
+          "poster",
+          "still",
+          "backdrop"
+        ],
+        "properties": {
+          "file_id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "resume",
+              "next",
+              "watched",
+              "started"
+            ],
+            "description": "In `up_next` and `place`: `resume` for a file the party is partway through, `next` for the episode after the furthest it watched. In `history`: `watched` or `started`."
+          },
+          "position_seconds": {
+            "type": "number",
+            "description": "How far in the party got; 0 once watched or not started."
+          },
+          "duration_seconds": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "at": {
+            "type": "integer",
+            "description": "When the party last watched it (for `next`, the series), in Unix seconds."
+          },
+          "movie_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "series_id": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "episode": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "The film's or series' title."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "episode_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "still": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "backdrop": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PartyNameInput": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "description": "Trimmed; 1 to 60 characters."
+          }
+        }
+      },
+      "PartyOpenInput": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What to play instead of where the party's history picks up."
+          },
+          "position_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Where in `file_id` to start."
+          },
+          "guest_max_bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Guests' streams are held to this many bits a second; null holds them to nothing more than everyone's. Only when the session starts."
+          }
+        }
+      },
+      "WatchPartyInviteInput": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 5,
+            "default": 1,
+            "description": "How many people the link lets in, once each."
+          }
+        }
+      },
+      "WatchPartyLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "made_by",
+          "admits",
+          "admitted",
+          "expires_at",
+          "open"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "What each guest's `link` names."
+          },
+          "made_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The username of who made it; null once their account is gone."
+          },
+          "admits": {
+            "type": "integer",
+            "description": "How many people it lets in."
+          },
+          "admitted": {
+            "type": "integer",
+            "description": "How many it has let in."
+          },
+          "expires_at": {
+            "type": "integer",
+            "description": "Unix milliseconds: it lets no one else in after."
+          },
+          "open": {
+            "type": "boolean",
+            "description": "Whether it lets anyone else in: not used up and not past its day. Every link ends with the party."
+          }
+        }
+      },
       "WatchParty": {
         "type": "object",
         "required": [
@@ -19676,9 +20566,18 @@
           "waits",
           "last_change",
           "guests",
-          "members"
+          "members",
+          "party",
+          "links"
         ],
         "properties": {
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchPartyLink"
+            },
+            "description": "Its invite links, oldest first, never their secrets."
+          },
           "id": {
             "type": "integer"
           },
@@ -19747,6 +20646,29 @@
           "held": {
             "type": "boolean",
             "description": "Paused for someone loading or buffering; it plays on once nobody is."
+          },
+          "party": {
+            "description": "The lasting party this is a session of (POST /api/v1/parties/{id}/session), or null for one started on its own.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "waiting": {
             "type": "array",

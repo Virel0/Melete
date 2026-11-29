@@ -114,7 +114,7 @@ fn random_code() -> anyhow::Result<String> {
 }
 
 /// Ends parties nobody is in, and ones unchanged for a day.
-async fn tidy(pool: &SqlitePool) -> sqlx::Result<()> {
+pub(crate) async fn tidy(pool: &SqlitePool) -> sqlx::Result<()> {
     let ended: Vec<i64> = sqlx::query_scalar(
         "DELETE FROM watch_parties
          WHERE updated_at < ? OR id NOT IN (SELECT party_id FROM watch_party_members)
@@ -137,9 +137,20 @@ async fn tidy(pool: &SqlitePool) -> sqlx::Result<()> {
 /// streams held to `guest_max_bitrate` when given.
 pub async fn start(
     pool: &SqlitePool,
+    who: (i64, i64),
+    state: &State,
+    guest_max_bitrate: Option<i64>,
+) -> anyhow::Result<Result<i64, Refused>> {
+    start_in(pool, who, state, guest_max_bitrate, None).await
+}
+
+/// [`start`], as a session of the lasting party `party_id` when given (`crate::party`).
+pub async fn start_in(
+    pool: &SqlitePool,
     (user_id, token_id): (i64, i64),
     state: &State,
     guest_max_bitrate: Option<i64>,
+    party_id: Option<i64>,
 ) -> anyhow::Result<Result<i64, Refused>> {
     if let Err(refused) = check(pool, state).await? {
         return Ok(Err(refused));
@@ -155,8 +166,8 @@ pub async fn start(
     let id: i64 = loop {
         let inserted: Option<i64> = sqlx::query_scalar(
             "INSERT INTO watch_parties (code, host_user_id, file_id, position_ms, position_at,
-                 playing, guest_max_bitrate, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 playing, guest_max_bitrate, created_at, updated_at, party_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (code) DO NOTHING RETURNING id",
         )
         .bind(random_code()?)
@@ -169,6 +180,7 @@ pub async fn start(
         .bind(guest_max_bitrate)
         .bind(now)
         .bind(now)
+        .bind(party_id)
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(id) = inserted {
@@ -231,6 +243,18 @@ pub async fn join(pool: &SqlitePool, token_id: i64, id: i64) -> sqlx::Result<()>
     if joined == 1 {
         tracing::info!(party = id, device = token_id, "joined a watch party");
     }
+    // In a session of a lasting party, its household members are listed for it from now on.
+    sqlx::query(
+        "INSERT INTO party_people (party_id, user_id, added_at)
+         SELECT p.party_id, t.user_id, ? FROM watch_parties p JOIN tokens t ON t.id = ?
+         WHERE p.id = ? AND p.party_id IS NOT NULL
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(now_ms())
+    .bind(token_id)
+    .bind(id)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
@@ -368,6 +392,8 @@ struct Row {
     version: i64,
     guest_max_bitrate: Option<i64>,
     held: bool,
+    party_id: Option<i64>,
+    party_name: Option<String>,
 }
 
 /// The parties the device is in, as the API shows them, oldest first.
@@ -395,8 +421,9 @@ pub async fn for_device(pool: &SqlitePool, token_id: i64) -> anyhow::Result<Vec<
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.id, p.code, u.username AS host, p.file_id, f.movie_id, f.series_id, f.season,
              f.episode, p.position_ms, p.position_at, p.playing, p.version, p.guest_max_bitrate,
-             p.held
+             p.held, p.party_id, lp.name AS party_name
          FROM watch_parties p
+         LEFT JOIN parties lp ON lp.id = p.party_id
          JOIN watch_party_members m ON m.party_id = p.id AND m.token_id = ?
          JOIN users u ON u.id = p.host_user_id
          JOIN media_files f ON f.id = p.file_id
@@ -433,11 +460,13 @@ pub async fn for_device(pool: &SqlitePool, token_id: i64) -> anyhow::Result<Vec<
             "version": row.version,
             "guest_max_bitrate": row.guest_max_bitrate,
             "held": row.held,
+            "party": row.party_id.map(|id| json!({ "id": id, "name": row.party_name })),
             "waiting": waits_of.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
             "up_next": up_next::view(pool, row.id).await?,
             "waits": waits::view(&waits_of, viewer),
             "last_change": last_change::view(pool, row.id, viewer).await?,
             "guests": guests::of_party(pool, row.id).await?,
+            "links": guests::links_of(pool, row.id).await?,
             "members": members.into_iter().map(|(user_id, user, device, you)| json!({
                 "username": user, "avatar_url": pictures.get(&user_id), "device": device,
                 "you": you,

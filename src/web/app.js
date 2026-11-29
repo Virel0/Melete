@@ -21,7 +21,7 @@ import { codeSignIn } from "/web/sign-in-code.js";
 import { installPalette, paletteKeys } from "/web/palette.js";
 import { favouritesPage } from "/web/favourites.js";
 import { playerPage } from "/web/player.js";
-import { togetherPage } from "/web/watch-together.js";
+import { partiesPage, partyPage } from "/web/watch-parties.js";
 import { guestPage } from "/web/guest-party.js";
 import { requestsPage } from "/web/requests.js";
 import { searchPage } from "/web/search.js";
@@ -266,8 +266,9 @@ async function render() {
       return titlePage(kind, id, under, params, gen, me.is_admin);
     }
     if (kind === "favourites" && !id) return favouritesPage(params, gen);
-    if (kind === "together" && !id) {
-      return togetherPage({ me, current: () => gen === generation, signedOut: () => signIn("Your session ended. Sign in again.") }, show);
+    if (kind === "together" && (!id || /^\d+$/.test(id))) {
+      const ctx = { me, current: () => gen === generation, signedOut: () => signIn("Your session ended. Sign in again.") };
+      return id ? partyPage(id, ctx, show) : partiesPage(ctx, show);
     }
     if (kind === "search" && !id) return searchPage(params, gen);
     if (kind === "people" && /^\d+$/.test(id)) return personPage(id, gen);

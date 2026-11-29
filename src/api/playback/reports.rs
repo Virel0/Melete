@@ -53,6 +53,21 @@ pub(super) async fn report_progress(
         .or(stored.duration_seconds)
         .or(probed.filter(|d| *d > 0.0));
     let finished = duration.is_some_and(|d| report.position_seconds >= d * WATCHED_FRACTION);
+    // Watching in a lasting party's session moves the party's history on too, by the same
+    // rules; watching alone never does.
+    if let Some(party) =
+        crate::party::sessions::watching_together(&pool, current.token_id, file_id).await?
+    {
+        let got_to = crate::party::history::position(&pool, party, file_id).await?;
+        let before_resuming = !finished
+            && !report.restart
+            && report.position_seconds < NEAR_START
+            && got_to.is_some_and(|p| p >= FAR_IN);
+        if !before_resuming {
+            let at = (!finished).then_some(report.position_seconds);
+            crate::party::history::record(&pool, party, file_id, at, duration).await?;
+        }
+    }
     if !finished
         && !report.restart
         && report.position_seconds < NEAR_START

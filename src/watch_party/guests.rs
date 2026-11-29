@@ -1,6 +1,6 @@
 //! Guests of a watch party: someone with no account, let in to one party and nothing else.
-//! Anyone in a party may make an invite link; each lets one guest in once, within a day, and
-//! gives them a pass for that party alone. A guest plays, pauses and seeks like anyone in it,
+//! Anyone in a party may make an invite link; each lets in as many guests as its maker chose
+//! (1 to 5), once each, within a day, and gives each a pass for that party alone. A guest plays, pauses and seeks like anyone in it,
 //! never changes what plays, and sees the title, the other guests by the names they gave, and
 //! the household members watching (how many devices, and who) by first name only, never a
 //! whole username. A guest's pass ends with the party, when they leave, or when anyone in the
@@ -20,6 +20,8 @@ pub const PASS_PREFIX: &str = "mpg_";
 const INVITE_MS: i64 = 24 * 3600 * 1000;
 /// The longest name a guest may give.
 const NAME_CHARS: usize = 40;
+/// The most people one link lets in.
+pub const MOST_ADMITTED: i64 = 5;
 
 /// A guest, by their pass.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,13 +31,28 @@ pub struct Guest {
     pub name: String,
 }
 
-/// Makes an invite to party `id` for the device in it; its secret (shown once) and when it
-/// stops being good.
+/// Makes an invite to party `id` for the device in it, letting one guest in; its secret (shown
+/// once) and when it stops being good.
 pub async fn invite(
+    pool: &SqlitePool,
+    who: (i64, i64),
+    id: i64,
+) -> anyhow::Result<Result<(String, i64), Refused>> {
+    invite_for(pool, who, id, 1).await
+}
+
+/// [`invite`], letting in up to `admits` guests (1 to [`MOST_ADMITTED`]).
+pub async fn invite_for(
     pool: &SqlitePool,
     (user_id, token_id): (i64, i64),
     id: i64,
+    admits: i64,
 ) -> anyhow::Result<Result<(String, i64), Refused>> {
+    if !(1..=MOST_ADMITTED).contains(&admits) {
+        return Ok(Err(Refused::Invalid(format!(
+            "a link lets in 1 to {MOST_ADMITTED} people"
+        ))));
+    }
     if host_for(pool, token_id, id).await?.is_none() {
         return Ok(Err(Refused::NotFound));
     }
@@ -43,14 +60,15 @@ pub async fn invite(
     let expires_at = now_ms() + INVITE_MS;
     sqlx::query(
         "INSERT INTO watch_party_invites (party_id, invite_hash, created_by, created_at,
-             expires_at)
-         VALUES (?, ?, ?, ?, ?)",
+             expires_at, admits)
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(token_hash(&secret))
     .bind(user_id)
     .bind(now_ms())
     .bind(expires_at)
+    .bind(admits)
     .execute(pool)
     .await?;
     Ok(Ok((secret, expires_at)))
@@ -63,8 +81,8 @@ fn clean_name(name: &str) -> Option<String> {
     (!name.is_empty() && name.chars().count() <= NAME_CHARS).then_some(name)
 }
 
-/// Lets a guest in with an invite's secret, once: their pass and who they are. None for an
-/// invite that's unknown, used or past its day.
+/// Lets a guest in with an invite's secret, using up one of the people it lets in: their pass
+/// and who they are. None for an invite that's unknown, used up or past its day.
 pub async fn accept(
     pool: &SqlitePool,
     secret: &str,
@@ -78,27 +96,30 @@ pub async fn accept(
     super::tidy(pool).await?;
     let pass = random_token(PASS_PREFIX)?;
     let mut tx = crate::db::write(pool).await?;
-    // Taken and spent at once, so two can't come in on one link.
-    let taken: Option<(i64, Option<i64>)> = sqlx::query_as(
-        "DELETE FROM watch_party_invites WHERE invite_hash = ? AND expires_at > ?
-         RETURNING party_id, created_by",
+    // Counted and checked at once, so no more come in on one link than it lets in.
+    let taken: Option<(i64, i64, Option<i64>)> = sqlx::query_as(
+        "UPDATE watch_party_invites SET admitted = admitted + 1
+         WHERE invite_hash = ? AND expires_at > ? AND admitted < admits
+         RETURNING id, party_id, created_by",
     )
     .bind(token_hash(secret))
     .bind(now_ms())
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((party_id, invited_by)) = taken else {
+    let Some((invite_id, party_id, invited_by)) = taken else {
         return Ok(Err(Refused::NotFound));
     };
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO watch_party_guests (party_id, name, pass_hash, invited_by, joined_at)
-         VALUES (?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO watch_party_guests (party_id, name, pass_hash, invited_by, joined_at,
+             invite_id)
+         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(party_id)
     .bind(&name)
     .bind(token_hash(&pass))
     .bind(invited_by)
     .bind(now_ms())
+    .bind(invite_id)
     .fetch_one(&mut *tx)
     .await?;
     // An id used before, by a guest who went, is this guest's now.
@@ -134,7 +155,7 @@ pub async fn still_in(pool: &SqlitePool, guest_id: i64) -> sqlx::Result<bool> {
         .await
 }
 
-/// Takes back the unused invite hashed as `invite_hash`: it lets no one in.
+/// Takes back the invite hashed as `invite_hash`: it lets no one else in.
 pub async fn withdraw(pool: &SqlitePool, invite_hash: &[u8]) -> sqlx::Result<()> {
     sqlx::query("DELETE FROM watch_party_invites WHERE invite_hash = ?")
         .bind(invite_hash)
@@ -143,11 +164,13 @@ pub async fn withdraw(pool: &SqlitePool, invite_hash: &[u8]) -> sqlx::Result<()>
     Ok(())
 }
 
-/// Whether the invite hashed as `invite_hash` is unused, good, and its party still going.
+/// Whether the invite hashed as `invite_hash` lets anyone else in, is good, and its party still
+/// going.
 pub async fn invite_open(pool: &SqlitePool, invite_hash: &[u8]) -> sqlx::Result<bool> {
     super::tidy(pool).await?;
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM watch_party_invites WHERE invite_hash = ? AND expires_at > ?)",
+        "SELECT EXISTS (SELECT 1 FROM watch_party_invites
+             WHERE invite_hash = ? AND expires_at > ? AND admitted < admits)",
     )
     .bind(invite_hash)
     .bind(now_ms())
@@ -309,17 +332,42 @@ pub async fn send_away(
     })
 }
 
-/// The party's guests, for those in it: `{id, name}` each.
+/// The party's guests, for those in it: `{id, name, link}` each, `link` the id of the invite
+/// they came in through.
 pub async fn of_party(pool: &SqlitePool, id: i64) -> sqlx::Result<Vec<Value>> {
-    let guests: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT id, name FROM watch_party_guests WHERE party_id = ? ORDER BY joined_at, id",
+    let guests: Vec<(i64, String, Option<i64>)> = sqlx::query_as(
+        "SELECT id, name, invite_id FROM watch_party_guests WHERE party_id = ?
+         ORDER BY joined_at, id",
     )
     .bind(id)
     .fetch_all(pool)
     .await?;
     Ok(guests
         .into_iter()
-        .map(|(id, name)| json!({ "id": id, "name": name }))
+        .map(|(id, name, link)| json!({ "id": id, "name": name, "link": link }))
+        .collect())
+}
+
+/// The party's invite links, for those in it, oldest first: who made each, how many it lets in
+/// and has let in, and until when it's good. Never the secret, which was shown once.
+pub async fn links_of(pool: &SqlitePool, id: i64) -> sqlx::Result<Vec<Value>> {
+    let links: Vec<(i64, Option<String>, i64, i64, i64)> = sqlx::query_as(
+        "SELECT i.id, u.username, i.admits, i.admitted, i.expires_at
+         FROM watch_party_invites i LEFT JOIN users u ON u.id = i.created_by
+         WHERE i.party_id = ? ORDER BY i.created_at, i.id",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    let now = now_ms();
+    Ok(links
+        .into_iter()
+        .map(|(id, by, admits, admitted, expires_at)| {
+            json!({
+                "id": id, "made_by": by, "admits": admits, "admitted": admitted,
+                "expires_at": expires_at, "open": admitted < admits && expires_at > now,
+            })
+        })
         .collect())
 }
 

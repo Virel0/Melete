@@ -70,8 +70,20 @@ function over(words) {
   show("Watch party", h("h1", {}, "Watch party"), h("p", { class: "status", role: "status" }, words));
 }
 
+// The name this browser gave last time, offered again: only the name, never any access, which
+// ends with each party.
+const NAME_KEY = "melete-guest-name";
+
+function keptName() {
+  try {
+    return localStorage.getItem(NAME_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 function joinForm(invite) {
-  const name = h("input", { id: "guest-name", autocomplete: "nickname", maxlength: "40", required: true });
+  const name = h("input", { id: "guest-name", autocomplete: "nickname", maxlength: "40", required: true, value: keptName() });
   const said = h("p", { class: "field-error", role: "alert" });
   const button = h("button", { type: "submit" }, "Join");
   const form = h(
@@ -91,6 +103,11 @@ function joinForm(invite) {
     button.disabled = true;
     try {
       const joined = await timed(clock, () => api("/party/join", { method: "POST", body: { invite, name: name.value } }));
+      try {
+        localStorage.setItem(NAME_KEY, name.value.trim());
+      } catch {
+        // Blocked storage only means the name isn't offered next time.
+      }
       // The link's secret is spent; it leaves the address bar and the history.
       history.replaceState(null, "", "#/guest");
       enter(joined);

@@ -31,7 +31,7 @@ const HEADING_FONT: &[u8] =
     include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
 const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 185] = [
+const MODULES: [(&str, &str); 187] = [
     ("app.js", include_str!("../web/app.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
@@ -55,6 +55,8 @@ const MODULES: [(&str, &str); 185] = [
         "watch-together.js",
         include_str!("../web/watch-together.js"),
     ),
+    ("watch-parties.js", include_str!("../web/watch-parties.js")),
+    ("party-guests.js", include_str!("../web/party-guests.js")),
     ("library-sweep.js", include_str!("../web/library-sweep.js")),
     ("guest-party.js", include_str!("../web/guest-party.js")),
     ("party-clock.js", include_str!("../web/party-clock.js")),
@@ -1441,7 +1443,7 @@ mod tests {
             ("/web/watch-together.js", "/watch-parties"),
             ("/web/guest-party.js", "/party/join"),
             ("/web/party-clock.js", "playbackRate"),
-            ("/web/watch-together.js", "/invites"),
+            ("/web/party-guests.js", "/invites"),
             ("/web/library-rescan.js", "/rescan"),
             ("/web/library-sweep.js", "/scan-and-search"),
             ("/web/services.js", "#/admin/system/downloading"),

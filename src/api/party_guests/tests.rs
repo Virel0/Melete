@@ -583,3 +583,36 @@ async fn a_guests_file_has_its_marks_chapters_and_previews_as_documented() {
     assert_eq!(file["segments"]["scanned"], false);
     assert_eq!(file["segments"]["intro"], Value::Null);
 }
+
+#[tokio::test]
+async fn a_link_lets_in_as_many_as_its_maker_chose_and_the_party_shows_who_came_by_which() {
+    let f = fixture(None).await;
+    let bearer = format!("Bearer {}", f.host);
+    let uri = format!("/api/v1/watch-parties/{}/invites", f.party);
+    let auth = Some(("authorization", bearer.as_str()));
+    let (status, _, _) = send(&f, json_request("POST", &uri, auth, json!({"people": 6}))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _, made) = send(&f, json_request("POST", &uri, auth, json!({"people": 2}))).await;
+    assert_eq!(status, StatusCode::CREATED, "{made}");
+    assert_eq!(made["people"], 2);
+    let invite = made["invite"].as_str().unwrap();
+    for (name, wanted) in [
+        ("Sam", StatusCode::CREATED),
+        ("Kit", StatusCode::CREATED),
+        ("Ash", StatusCode::NOT_FOUND),
+    ] {
+        let join = json!({"invite": invite, "name": name});
+        let (status, _, _) = send(&f, json_request("POST", "/api/v1/party/join", None, join)).await;
+        assert_eq!(status, wanted, "{name}");
+    }
+    let party = format!("/api/v1/watch-parties/{}", f.party);
+    let (_, _, shown) = send(&f, json_request("GET", &party, auth, Value::Null)).await;
+    let link = &shown["party"]["links"][0];
+    assert_eq!(
+        (&link["admits"], &link["admitted"], &link["open"]),
+        (&json!(2), &json!(2), &json!(false))
+    );
+    let guests = shown["party"]["guests"].as_array().unwrap();
+    assert_eq!(guests.len(), 2);
+    assert!(guests.iter().all(|g| g["link"] == link["id"]));
+}

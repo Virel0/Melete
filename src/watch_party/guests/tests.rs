@@ -195,3 +195,57 @@ async fn a_guests_way_to_the_file_ends_with_the_party_even_before_its_cleared_aw
         .unwrap();
     assert_eq!(sees(&pool, guest.id, 1).await.unwrap(), None);
 }
+
+#[tokio::test]
+async fn a_link_for_several_lets_in_that_many_and_each_guest_shows_which_link() {
+    let (pool, host, party) = setup().await;
+    for people in [0, 6] {
+        assert!(matches!(
+            invite_for(&pool, host, party, people).await.unwrap(),
+            Err(Refused::Invalid(_))
+        ));
+    }
+    let (three, _) = invite_for(&pool, host, party, 3).await.unwrap().unwrap();
+    let (one, _) = invite(&pool, host, party).await.unwrap().unwrap();
+    for name in ["Sam", "Kit", "Ash"] {
+        accept(&pool, &three, name).await.unwrap().unwrap();
+    }
+    assert!(!invite_open(&pool, &token_hash(&three)).await.unwrap());
+    assert_eq!(
+        accept(&pool, &three, "Fourth").await.unwrap(),
+        Err(Refused::NotFound)
+    );
+    assert!(invite_open(&pool, &token_hash(&one)).await.unwrap());
+    accept(&pool, &one, "Robin").await.unwrap().unwrap();
+
+    let links = links_of(&pool, party).await.unwrap();
+    let shown: Vec<(i64, i64, bool)> = links
+        .iter()
+        .map(|l| {
+            (
+                l["admits"].as_i64().unwrap(),
+                l["admitted"].as_i64().unwrap(),
+                l["open"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(shown, vec![(3, 3, false), (1, 1, false)]);
+    assert_eq!(links[0]["made_by"], "alice");
+    let guests = of_party(&pool, party).await.unwrap();
+    let by_link: Vec<(&str, &Value)> = guests
+        .iter()
+        .map(|g| (g["name"].as_str().unwrap(), &g["link"]))
+        .collect();
+    assert_eq!(
+        by_link,
+        vec![
+            ("Sam", &links[0]["id"]),
+            ("Kit", &links[0]["id"]),
+            ("Ash", &links[0]["id"]),
+            ("Robin", &links[1]["id"]),
+        ]
+    );
+    // The links end with the party, as its guests do.
+    watch_party::leave(&pool, host.1, party).await.unwrap();
+    assert!(links_of(&pool, party).await.unwrap().is_empty());
+}
