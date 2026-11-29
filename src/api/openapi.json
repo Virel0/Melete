@@ -20482,6 +20482,13 @@
             "minimum": 0,
             "default": 0,
             "description": "Where in `file_id` to start."
+          },
+          "guest_max_bitrate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Guests' streams are held to this many bits a second; null holds them to nothing more than everyone's. Only when the session starts."
           }
         }
       },

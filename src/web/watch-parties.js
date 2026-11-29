@@ -26,6 +26,12 @@ function where(entry) {
   return `${minutes(entry.position_seconds)} in`;
 }
 
+// Where the party picks up, in a line.
+function placeLine(entry) {
+  if (entry.kind === "next") return `Next: ${what(entry)}`;
+  return `${what(entry)}, ${minutes(entry.position_seconds)} in`;
+}
+
 // Who else is in it, by username.
 function others(party, me) {
   const names = party.people.map((p) => p.username).filter((name) => name !== me.username);
@@ -43,6 +49,8 @@ function mainAction(party, ctx, said) {
   if (party.session && inIt) return h("a", { class: "button", href: partyHref(partyNow()) }, "Go back to it");
   if (!party.you_made_it && !party.session) return h("p", { class: "note" }, `${party.owner} opens it when you watch together.`);
   const opening = party.you_made_it && !party.session;
+  // Nothing to pick up from yet: it's opened from the player, on what plays there.
+  if (opening && !party.place) return h("p", { class: "note" }, "Open it from the player, under Together.");
   const button = h("button", { type: "button" }, opening ? "Open" : "Join");
   button.addEventListener("click", async () => {
     button.disabled = true;
@@ -60,7 +68,7 @@ function mainAction(party, ctx, said) {
 
 function partyRow(party, ctx) {
   const said = h("p", { class: "note", role: "status" });
-  const place = party.place ? `${where(party.place)}: ${what(party.place)}` : "Nothing watched together yet";
+  const place = party.place ? placeLine(party.place) : "Nothing watched together yet";
   const open = party.session ? `Open now, ${plural(party.session.devices, "device", "devices")} in it` : null;
   return h(
     "li",
@@ -223,7 +231,7 @@ export async function partyPage(id, ctx, show) {
   if (!ctx.current()) return;
   const said = h("p", { class: "note", role: "status" });
   const picksUp = party.place
-    ? `Picks up at ${what(party.place)}${party.place.kind === "resume" ? `, ${minutes(party.place.position_seconds)} in` : ""}.`
+    ? `Picks up at ${party.place.kind === "next" ? what(party.place) : placeLine(party.place)}.`
     : party.you_made_it
       ? "It hasn't watched anything together yet. To open it, play what you'll watch and choose this party under Together in the player."
       : `It hasn't watched anything together yet. ${party.owner} opens it from the player.`;

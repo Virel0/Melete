@@ -18,7 +18,7 @@
 
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { catchingUp, correct, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
-import { tunnelInvite } from "/web/party-tunnel.js";
+import { guestsPart } from "/web/party-guests.js";
 import { blocked, partyEnded, sayChange, sayParty, sayStart } from "/web/player-state.js";
 
 // Changes close together go as one.
@@ -340,30 +340,51 @@ function failed(err, said, ctx) {
   said.textContent = err.message;
 }
 
-// The Together panel: start or join; or the party's code, who's in it, leave and end.
-function panelBody(ctx) {
-  if (!party) {
-    const cap = h("select", { id: "party-guest-cap" }, CAPS.map(([bits, label], i) => h("option", { value: String(i) }, label)));
-    const said = h("p", { class: "note", role: "status" });
-    const start = h("button", { type: "button" }, "Start a watch party");
-    start.addEventListener("click", async () => {
-      start.disabled = true;
-      try {
-        took(await timed(clock, () => api("/watch-parties", { method: "POST", body: { ...here(), guest_max_bitrate: CAPS[Number(cap.value)][0] } })));
-        announce(`Watch party started. Its code is ${party.code.split("").join(" ")}.`);
-      } catch (err) {
-        failed(err, said, ctx);
-        start.disabled = false;
+// Not in a watch party: open one of yours on what plays here. Making one, and joining someone
+// else's, are on the Watch parties page.
+function openPart(ctx) {
+  const box = h("div", { class: "together" }, h("p", { class: "status" }, "Loading your watch parties…"));
+  const page = () => h("a", { href: "#/together" }, "Watch parties");
+  api("/parties")
+    .then((parties) => {
+      const mine = parties.filter((p) => p.you_made_it && !p.session);
+      if (!mine.length) {
+        box.replaceChildren(h("p", { class: "note" }, "Watch this with others in step, keeping your place together for next time: make a party under ", page(), ", then open it here. To join someone else's, see ", page(), "."));
+        return;
       }
-    });
-    return [
-      h("p", { class: "note" }, "Watch this with others in step: anyone in it can play, pause and seek, and each keeps their own audio and subtitles."),
-      h("div", { class: "field" }, h("label", { for: cap.id }, "Guests' quality"), cap),
-      start,
-      said,
-      joinForm(ctx),
-    ];
-  }
+      const pick = h("select", { id: "party-pick" }, mine.map((p) => h("option", { value: String(p.id) }, p.name)));
+      const cap = h("select", { id: "party-guest-cap" }, CAPS.map(([, label], i) => h("option", { value: String(i) }, label)));
+      const said = h("p", { class: "note", role: "status" });
+      const open = h("button", { type: "button" }, "Open the party here");
+      open.addEventListener("click", async () => {
+        open.disabled = true;
+        const { file_id, position_ms } = here();
+        try {
+          const body = { file_id, position_ms, guest_max_bitrate: CAPS[Number(cap.value)][0] };
+          took(await timed(clock, () => api(`/parties/${pick.value}/session`, { method: "POST", body })));
+          announce(`${party.party?.name ?? "The party"} is open. Its code is ${party.code.split("").join(" ")}. Press play when everyone's in.`);
+        } catch (err) {
+          failed(err, said, ctx);
+          open.disabled = false;
+        }
+      });
+      box.replaceChildren(
+        h("p", { class: "note" }, "Watch this with others in step: anyone in it can play, pause and seek, each with their own audio and subtitles, and the party keeps where you got to."),
+        h("div", { class: "field" }, h("label", { for: pick.id }, "Party"), pick),
+        h("div", { class: "field" }, h("label", { for: cap.id }, "Guests' quality"), cap),
+        open,
+        said,
+        h("p", { class: "note" }, "To join someone else's, see ", page(), "."),
+      );
+    })
+    .catch((err) => (err instanceof SignedOut ? ctx.signedOut() : box.replaceChildren(h("p", { class: "error" }, err.message))));
+  return [box];
+}
+
+// The Together panel: opening one of your parties here; or the party's code, who's in it, its
+// guests and links, leave and end.
+function panelBody(ctx) {
+  if (!party) return openPart(ctx);
   // Each person with what they are and how they are: host, you, catching up.
   const waits = party.waiting ?? [];
   const person = (name, notes, ...rest) =>
@@ -380,94 +401,14 @@ function panelBody(ctx) {
     ended("You ended the watch party for everyone.");
   });
   return [
+    party.party ? h("p", {}, h("a", { href: `#/together/${party.party.id}` }, party.party.name)) : null,
     h("p", { class: "party-code-line" }, "Code ", h("strong", { class: "party-code" }, party.code)),
     h("p", { class: "note" }, onParty() ? "Others join with this code under Watch parties." : h("a", { href: partyHref(party) }, "Back to what the party is watching")),
     h("h3", {}, "In the party"),
     h("ul", { class: "party-people" }, members),
-    guestsPart(ctx, person),
+    guestsPart(ctx, party, person, refresh),
     h("div", { class: "form-actions" }, leave, end),
   ];
-}
-
-// The invite link made last, kept while the panel is drawn again for the party's changes.
-let invited = null;
-
-// Guests with no account: who's in (as `person` draws them), Send away for each, and a link to
-// let one more in.
-function guestsPart(ctx, person) {
-  const said = h("p", { class: "note", role: "status" });
-  const link = h("div", { class: "invite-link" });
-  const showLink = () => {
-    if (invited?.party !== party.id) return;
-    const field = h("input", { id: "invite-url", readonly: true, value: invited.url, "aria-label": "Invite link" });
-    const copy = h("button", { type: "button", class: "quiet" }, "Copy");
-    copy.addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(invited.url);
-        said.textContent = "Copied. It lets one person in, once, within a day.";
-      } catch {
-        field.select();
-        said.textContent = "Select the link and copy it. It lets one person in, once, within a day.";
-      }
-    });
-    link.replaceChildren(field, copy);
-    said.textContent = invited.note;
-  };
-  const invite = h("button", { type: "button", class: "quiet" }, invited?.party === party.id ? "Another invite" : "Invite a guest");
-  invite.addEventListener("click", async () => {
-    invite.disabled = true;
-    try {
-      const made = await api(`/watch-parties/${party.id}/invites`, { method: "POST" });
-      invited = {
-        party: party.id,
-        url: made.link ?? `${location.origin}${made.path}`,
-        note: made.link
-          ? "Send this to one person. It lets them in once, within a day, to this party alone."
-          : "Send this to one person: it lets them in once, within a day. It begins with this page's address; set the address guests reach Melete at under Outside services, Watch party guests.",
-      };
-      showLink();
-    } catch (err) {
-      if (err instanceof SignedOut) return ctx.signedOut();
-      said.textContent = err.message;
-    } finally {
-      invite.disabled = false;
-    }
-  });
-  const guests = (party.guests ?? []).map((g) => {
-    const away = h("button", { type: "button", class: "tertiary", "aria-label": `Send ${g.name} away` }, "Send away");
-    away.addEventListener("click", async () => {
-      away.disabled = true;
-      try {
-        await api(`/watch-parties/${party.id}/guests/${g.id}`, { method: "DELETE" });
-        announce(`${g.name} was sent away.`);
-        refresh();
-      } catch (err) {
-        if (err instanceof SignedOut) return ctx.signedOut();
-        said.textContent = err.message;
-        away.disabled = false;
-      }
-    });
-    return person(g.name, ["guest", (party.waiting ?? []).includes(g.name) ? "catching up" : null].filter(Boolean), away);
-  });
-  showLink();
-  // What a guest sees: an invite of its own, opened in a new tab as a guest would (a guest's
-  // pass is apart from this sign-in, so it works in this browser).
-  const preview = h("button", { type: "button", class: "quiet" }, "Open as a guest");
-  preview.addEventListener("click", async () => {
-    preview.disabled = true;
-    try {
-      const made = await api(`/watch-parties/${party.id}/invites`, { method: "POST" });
-      window.open(`${location.origin}${made.path}`, "_blank", "noopener");
-      said.textContent = "Opened as a guest in a new tab; it joins the party under the name you give. Send it away from here when you're done.";
-    } catch (err) {
-      if (err instanceof SignedOut) return ctx.signedOut();
-      said.textContent = err.message;
-    } finally {
-      preview.disabled = false;
-    }
-  });
-  const tunnel = tunnelInvite(party, ctx, said);
-  return h("div", { class: "party-guests" }, guests.length ? h("ul", { class: "party-people" }, guests) : null, h("div", { class: "form-actions" }, invite, tunnel.button, preview), link, tunnel.box, said);
 }
 
 // Joining with a code: the party's file opens and plays where the party is.

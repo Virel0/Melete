@@ -10,6 +10,9 @@ pub(super) struct OpenBody {
     file_id: Option<i64>,
     #[serde(default)]
     position_ms: i64,
+    /// Guests' streams held to this many bits a second; null holds them to nothing more than
+    /// everyone's.
+    guest_max_bitrate: Option<i64>,
 }
 
 /// Opens a party you made, or joins the session it has open.
@@ -35,7 +38,7 @@ pub(super) async fn open(
         (current.user.id, current.token_id),
         id,
         &current.access,
-        chosen,
+        (chosen, body.guest_max_bitrate),
     )
     .await?
     .map_err(refused)?;

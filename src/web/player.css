@@ -310,6 +310,8 @@ video.motion-cover.shown { opacity: 1; }
 .party-people li { display: flex; align-items: center; gap: var(--space-3); min-height: 3rem; padding: var(--space-2) var(--space-3); border-radius: var(--radius-m); background: var(--surface-raised); }
 .party-people .who { flex: 1; display: grid; min-width: 0; overflow-wrap: anywhere; }
 .party-people .who small { color: var(--muted); font-size: var(--step--1); }
+.party-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-3); }
+.party-links > li > p { margin: 0 0 var(--space-1); color: var(--muted); font-size: var(--step--1); }
 .party-initial { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--surface); color: var(--text); font-size: var(--step--1); font-weight: 700; }
 .party-code-line { margin: 0; font-size: var(--step-small); color: var(--muted); }
 .party-code-line .party-code { color: var(--text); font-size: var(--step-section); letter-spacing: 0.12em; }

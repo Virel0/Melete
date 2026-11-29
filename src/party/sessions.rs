@@ -33,14 +33,15 @@ pub async fn of(pool: &SqlitePool, party_id: i64) -> sqlx::Result<Option<Session
 }
 
 /// Opens party `party_id` for its maker on the device `token_id`, playing `chosen` or else
-/// paused where its history picks up (of what `access` sees). Already open, the device joins
-/// the session it has instead. The session's watch party id.
+/// paused where its history picks up (of what `access` sees), guests' streams held to
+/// `guest_max_bitrate` when given. Already open, the device joins the session it has instead.
+/// The session's watch party id.
 pub async fn open(
     pool: &SqlitePool,
     (user_id, token_id): (i64, i64),
     party_id: i64,
     access: &Access,
-    chosen: Option<State>,
+    (chosen, guest_max_bitrate): (Option<State>, Option<i64>),
 ) -> anyhow::Result<Result<i64, Refused>> {
     match super::one(pool, user_id, party_id).await? {
         None => return Ok(Err(Refused::NotFound)),
@@ -64,15 +65,16 @@ pub async fn open(
             }
         },
     };
+    let who = (user_id, token_id);
     let started =
-        watch_party::start_in(pool, (user_id, token_id), &state, None, Some(party_id)).await?;
+        watch_party::start_in(pool, who, &state, guest_max_bitrate, Some(party_id)).await?;
     Ok(match started {
         Ok(id) => {
             tracing::info!(party = party_id, session = id, "watch party opened");
             Ok(id)
         }
         Err(watch_party::Refused::Invalid(_)) => Err(Refused::Invalid(
-            "that's not a film's or episode's file in the library",
+            "that's not a film's or episode's file in the library, or a cap of 0 or less",
         )),
         Err(_) => Err(Refused::NotFound),
     })

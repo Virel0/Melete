@@ -48,22 +48,26 @@ async fn its_maker_opens_a_party_where_it_got_to_and_the_others_join_it() {
 
     // Nothing watched yet: it opens on what's chosen, and nowhere else.
     assert!(matches!(
-        open(&pool, alice, party, &everything, None).await.unwrap(),
+        open(&pool, alice, party, &everything, (None, None))
+            .await
+            .unwrap(),
         Err(Refused::Invalid(_))
     ));
     assert_eq!(
-        open(&pool, bob, party, &everything, Some(FIRST))
+        open(&pool, bob, party, &everything, (Some(FIRST), None))
             .await
             .unwrap(),
         Err(Refused::NotFound)
     );
-    let session = open(&pool, alice, party, &everything, Some(FIRST))
+    let session = open(&pool, alice, party, &everything, (Some(FIRST), None))
         .await
         .unwrap()
         .unwrap();
     // Opening it again, it's the same session.
     assert_eq!(
-        open(&pool, alice, party, &everything, None).await.unwrap(),
+        open(&pool, alice, party, &everything, (None, None))
+            .await
+            .unwrap(),
         Ok(session)
     );
     assert_eq!(
@@ -106,7 +110,7 @@ async fn its_maker_opens_a_party_where_it_got_to_and_the_others_join_it() {
         close(&pool, alice.0, party).await.unwrap(),
         Err(Refused::NotFound)
     );
-    let again = open(&pool, alice, party, &everything, None)
+    let again = open(&pool, alice, party, &everything, (None, None))
         .await
         .unwrap()
         .unwrap();
@@ -129,7 +133,7 @@ async fn a_session_ends_when_everyone_leaves_and_the_party_stays() {
         .await
         .unwrap()
         .unwrap();
-    let session = open(&pool, alice, party, &everything, Some(FIRST))
+    let session = open(&pool, alice, party, &everything, (Some(FIRST), None))
         .await
         .unwrap()
         .unwrap();
@@ -150,7 +154,7 @@ async fn a_session_ends_when_everyone_leaves_and_the_party_stays() {
         Some(300.0)
     );
     // Deleting the party ends a session it has open.
-    open(&pool, alice, party, &everything, None)
+    open(&pool, alice, party, &everything, (None, None))
         .await
         .unwrap()
         .unwrap();
