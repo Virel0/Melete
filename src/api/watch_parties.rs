@@ -339,15 +339,9 @@ async fn invite(
     State(state): State<PartyState>,
     Extension(current): Extension<CurrentUser>,
     Path(id): Path<i64>,
-    body: axum::body::Bytes,
+    body: Option<Json<Option<InviteBody>>>,
 ) -> Result<Response, ApiError> {
-    let people = if body.is_empty() {
-        1
-    } else {
-        serde_json::from_slice::<Option<InviteBody>>(&body)
-            .map_err(|e| ApiError::new(StatusCode::BAD_REQUEST, format!("invalid body: {e}")))?
-            .map_or(1, |b| b.people)
-    };
+    let people = body.and_then(|Json(b)| b).map_or(1, |b| b.people);
     let who = (current.user.id, current.token_id);
     let (secret, expires_at) = guests::invite_for(&state.pool, who, id, people)
         .await?
