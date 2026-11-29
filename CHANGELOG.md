@@ -21,6 +21,13 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
   everyone, and the pause that waits for the start isn't sent as the viewer's own. This
   happened on the household's player and could on a guest's.
 
+### Security
+
+- curve25519-dalek, used by the SSH library for SFTP, is upgraded to 5.1.0 for RUSTSEC-2026-0620
+  (an arithmetic bug in its AVX-512 backend). Melete's builds didn't use that backend. The
+  older copy the WireGuard library uses has no fixed release and isn't affected as Melete
+  builds it, so the audit ignores the advisory for it until that library moves on.
+
 ## [0.11.1] - 2026-11-29
 
 ### Added
