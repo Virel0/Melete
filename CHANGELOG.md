@@ -7,6 +7,340 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-28
+
+### Added
+
+- Certificates under Outside services: Melete gets the certificate for its own HTTPS from
+  Let's Encrypt and renews it, off by default. The DNS challenge through deSEC gets a wildcard
+  (`*.example.org` with the bare name), so Certificate Transparency logs list no other name.
+  The staging server is used until switched off; the account's key is kept sealed, and its URI
+  is shown with CAA records that let only it have certificates issued. Renewing follows Let's
+  Encrypt's renewal information, else two-thirds through the certificate's life, with retries;
+  a renewal that fails alerts admins, saying when the certificate runs out. Getting one now is
+  refused for a while after each request, so the CA's limits stay clear.
+  `compose.tls-acme.yaml` serves it (docs/REMOTE-ACCESS.md, section 8).
+- Certificates can prove the name by the TLS-ALPN challenge instead of DNS: Melete's own HTTPS
+  answers Let's Encrypt's `acme-tls/1` connection through the passthrough (after its PROXY
+  header), with a certificate made for the check and only while an order waits. No DNS token
+  on the server; the certificate is then for the exact name, which CT logs list.
+- `melete import aoide --jellyfin <address>` fetches each playlist's chosen Jellyfin artwork
+  from the old server while it still runs, and keeps it as the playlist's own image. The API key
+  is read from `--jellyfin-key-file <path>` or `MELETE_IMPORT_JELLYFIN_KEY`, never the command
+  line. Artwork that can't be had stays cleared, counted in the report by reason. Without
+  `--jellyfin`, nothing is fetched and the artwork is cleared as before.
+- Conversions can be asked for as AV1 (`video_codec` `av1`): av1_nvenc on the GPU, SVT-AV1 on
+  the CPU, in fragmented MP4 segments, keeping HDR10 and HLG in 10 bits with their colours and
+  mastering data, as HEVC conversions do.
+- A video conversion that runs slower than 1.3 times real time once it has worked for 30
+  seconds steps down to the next smaller picture and its bit rate, from its next segment, for
+  the rest of the session, and the log says so. Only H.264 conversions step down; others are
+  only logged.
+- FlareSolverr can be marked as already behind the VPN (Outside services → FlareSolverr →
+  Already behind the VPN, `MELETE_FLARESOLVERR_BEHIND_VPN`, off by default), as one sharing
+  the VPN container's network is: an indexer set to go through the proxy can then use it, and
+  it's handed no proxy.
+- Each of Melete's images checks at start which compose service it runs as (`MELETE_SERVICE`,
+  set by each compose file), and an image put on another service's variable stops at once with
+  a message naming the variable to check, such as "this is the trailer downloader's image, but
+  it's running as Melete: check MELETE_IMAGE", instead of crash-looping on an error that
+  doesn't point at the cause.
+- Replace the whole series: a pack a season's search found that holds every season (the
+  complete series, or a batch numbering every episode) can replace every episode file of the
+  series' monitored seasons, whatever the profile says. Search and choose shows what it would
+  bring home and replace, with the pack's size and the room left, and nothing is grabbed until
+  it's confirmed. Files holding several episodes, or outside the series' own folder, stay.
+- Watch party guests get what a household player has for the seek bar: the party's file now
+  comes with its intro, credits, recap and preview, its chapters, and whether it has seek-bar
+  previews (`GET /api/v1/party/file`), and the previews themselves come from
+  `GET /api/v1/party/trickplay`, with each sheet from the guest's own stream link. Nothing is
+  ever new to a guest, so no player skips an intro for them by itself.
+- A watch party says what last changed and who did it (`last_change`: play, pause, a jump or
+  the next file, by whom and when), and each wait says when it began, when the party stops
+  waiting, and whether it's for you (`waits`), so the player can say "Paused by …" or
+  "Waiting for … to catch up". A guest is told a household member by first name.
+- A watch party can say what it plays next and when: the host's player sets it as it counts
+  down to the next episode (`PUT /api/v1/watch-parties/{id}/up-next`), and everyone's player,
+  guests' too, sees the same `up_next`. Only the host sets it; it's cleared when the party
+  moves on.
+- A guest's event stream says why it ends before it does: a `watch_party_over` event with the
+  reason (`ended`, `sent_away` or `left`), then `null` as before.
+- Admin health notes under System, and Melete warns at startup, when a way in that takes in a
+  trusted proxy's address opens any of video, music, requests or admin
+  (`proxy_way_opens_household`): everyone the proxy passes on, from anywhere, comes in by that
+  way. The remote-access guide says so, and how to confine the tunnel from the VPS with
+  firewall rules on the media server, and why an outside ACME client may need a longer wait for
+  a DNS challenge.
+- A Features page under System, beside Outside services, for Melete's own features that send
+  nothing outside the server: library scans, Make room, intros and credits, seek-bar previews,
+  offline copies and Auto DJ. It's laid out like Outside services, and the palette opens it.
+- The palette opens each outside service's and feature's own page by its name.
+- A tunnel invite's WireGuard config can be shown as a QR code (Show QR code, under the config),
+  for a phone's WireGuard app to scan. The server draws it as SVG, so nothing is sent anywhere
+  to make it; it holds the guest's key like the config, and is shown only when asked.
+- Invite through the tunnel, in the player's Together panel while Melete's own tunnel is on:
+  one guest outside the household gets a WireGuard config of their own (to download or copy)
+  and the link to open once it's on, with the three steps to send them. It stays shown while
+  the panel follows the party, until Done.
+- `compose.tls.yaml`, for HTTPS served by Melete itself with a certificate from a folder of
+  your own (`MELETE_TLS_PORT`, `MELETE_TLS_CERT_DIR`, `MELETE_TLS_PROXY_PROTOCOL`): before,
+  HTTPS needed a compose file of your own. The remote access guide has a new section on a VPS
+  passing HTTPS through to Melete, unread, with the PROXY protocol saying who each client is.
+- Search finds My devices and Alerts, and the Tunnel page's empty state leads to My devices.
+- On a phone, the side's main sections are in a bar at the foot of the screen, within thumb
+  reach, with More for the rest; over a title's art, the header floats on it.
+
+### Changed
+
+- A season search also asks every indexer for "Title complete", and for an anime "Title
+  batch", as packs are named without the season's number. The results are joined with the
+  season search's own, each judged once.
+- A season search keeps a complete-series pack and a batch numbered from the first episode
+  across seasons ("Title 001-220") when it holds the season searched for: the complete series
+  is every season TMDB lists, and a batch is each season it numbers whole. Grabbed, it's
+  brought home one season at a time, as a pack of several seasons is.
+- Bringing a series pack home leaves its films behind ("Complete Series + Movies"), whatever
+  numbers their names carry, unless the series' own name has "movie" or "film" in it.
+- A conversion held to a bitrate (a way in's limit, a watch party's cap for guests, a guest's or
+  a player's chosen quality) is made smaller to suit it: up to 4 Mbit/s 720p, up to 10 Mbit/s
+  1080p, up to 20 Mbit/s 1440p. Above that H.264 stays at 1440p and HEVC keeps the source's
+  size. A 4K source held to an 8 Mbit/s way now comes as 1080p rather than 4K at a bitrate too
+  low for it.
+- HDR is tone mapped after the picture is scaled down, on the GPU and the CPU alike, so tone
+  mapping works on the smaller picture.
+- While a conversion runs for someone watching, seek-bar previews, intro and credits detection
+  and trailers' sound levelling wait before starting their next file, as Make room's
+  compressing already did.
+- Each video conversion says in the log when it starts (why, from what to what, on the GPU or
+  the CPU) and when it stops (how quickly it went against real time, and why it stopped).
+- When Melete starts, it looks at each library's title folders' times (not a full scan) once
+  the first library check is in, and scans the folders changed while it was down: on their
+  own, or the library whole when a title folder is new at the top or a music library changed.
+  A library that isn't responding, or was never scanned, is left alone, and nothing is marked
+  missing by the look itself.
+- Writes to the database wait their turn for up to 5 seconds instead of failing at once with
+  "database is locked" when another write is under way. A scan whose record still finds the
+  database busy is tried again twice before giving up.
+- An indexer that needs FlareSolverr but can't use it through the proxy (a proxy with a
+  login, an HTTPS proxy, an older FlareSolverr) now says what to do: turn the proxy off for
+  it, or mark FlareSolverr as behind the VPN.
+- A season pack is taken when it holds copies better than the files on disk, even with no
+  episode missing, and a pack of several seasons is taken so for every season it holds: each
+  monitored season's missing episodes and better copies come home from the one download. Each
+  replaced file goes to the trash only once the whole pack is in and its successor is in place.
+- Search on a title's page takes a season's search as a sync does: a season's own pack before
+  one of several as good, for what's missing or better in it.
+- The viewers of one watch party whose conversions come out the same (the file, its audio, the
+  picture's size and bitrate) share one conversion, each through their own link, so a party of
+  two on a 4K HDR file runs one encode instead of two. It ends once the last of them stops
+  asking for it. A guest held to a lower cap still gets a conversion of their own.
+- Watch party guests see household members by first name: who is in the party, and "Paused
+  by Alex" or "Waiting for Alex to catch up" where they were told "someone from the
+  household". A first name is the username's first word, capitalised; guests still never see
+  a whole username.
+- A paused or held watch party that plays again counts down "Starting in 3" on everyone's
+  picture and starts together 3 seconds later, so nobody misses the first moments. Moving on
+  to another file or jumping while it plays still starts at once.
+- Watch parties keep players in step by speed rather than by seeking: drift under 0.1 s is
+  left, up to 4 s a player plays slightly faster or slower until it's back, and only past 4 s
+  does it seek, at most once in 10 s, never while it's buffering, and forward by what its last
+  such seek took to play again. A player plays faster only with a few seconds buffered ahead.
+- A play or pause in a party is sent at the party's place, not the player's own, so someone
+  behind pausing no longer pulls everyone back; a seek the viewer made is still sent as theirs.
+- The household player's playback report notes each change in how it keeps in step: drift,
+  what it did (none, speed or seek), the party's place and whether it was buffering.
+- The server log says when a watch party starts, ends, and is joined or left, and when a guest
+  joins, leaves or is sent away, by id alone.
+- The web player, and a watch party's guests, ask for an HEVC or AV1 conversion where it gains
+  something and the browser decodes it in hardware: an HDR10 or HLG file on an HDR display
+  keeps its HDR in 10 bits, and a picture above 1440 lines keeps its size under a bitrate limit.
+  AV1 comes before HEVC; everything else stays H.264. A conversion that fails to play in HEVC or
+  AV1 is asked for again in H.264, once. The playback report says which codec was asked for and
+  why. Playing a file as it is, or with its video copied, is decided as before.
+- Watch party guests get the household's player: Melete's own controls instead of the
+  browser's, the same Subtitles and audio, Settings and Watch together menus, the same
+  messages on the picture, and the seek bar's chapters, credits and previews. A guest is told
+  why the party ended for them: it ended, they were sent away, or they left.
+- In a watch party, the picture says who paused it, who jumped or moved it on to the next
+  episode, and counts down how long the party waits for someone (or for you) before playing
+  on.
+- The Watch together menu lists each person as a row with what they are (host, you, guest,
+  catching up).
+- The next episode's card shows its still, with Play now and Watch credits. In a watch party
+  only the host starts the next episode, for everyone; the others see the host's countdown
+  and no longer go on alone.
+- The video player fills the screen: Back, the title and the episode sit on the picture, and
+  all the controls fade together after 3 seconds. The control bar has Next episode, one
+  Subtitles and audio menu, Settings (with the keyboard's shortcuts) and Watch together;
+  menus open as a panel down the picture's right side, or as a sheet on a phone, where the
+  menus' buttons sit under the picture with their names. The status line, the Previous and
+  Next links and the shortcuts list under the player are gone.
+- The video player says on the picture why it's black or still: the video being got ready, a
+  slow connection (with a way to a lower quality), a video that can't play (with Try again),
+  the browser waiting for a press of Play, a watch party waiting for someone (or for you), and
+  the party ending.
+- In a watch party, Skip intro (and recap, credits and preview) reads "for everyone", and
+  nothing is skipped without a press. Guests get the same Skip buttons.
+- Release notes give every image (Melete, the stem separator, the trailer downloader) as a line
+  ready to paste into `.env`, with its full digest under the variable its compose file reads:
+  `MELETE_IMAGE=ghcr.io/…:<version>@sha256:…`, `MELETE_STEMS_IMAGE=…`, `MELETE_TRAILERS_IMAGE=…`.
+- Outside services opens on a short list: how many are on, then each service's name, what
+  it's for and its state (On, Off, Locked by .env, or what it needs, such as an address),
+  grouped by what they're for: Metadata, Lyrics, Downloading, Sign-in, Alerts, Watch parties
+  and AI. Each opens a page of its own with its settings, Save and Test, the features that
+  use it, and what leaves the server folded under its name. Links about one service, such as
+  System status' TMDB findings and the Indexers page's proxy note, open its page.
+- The services API answer gives each service's group, the page it's set up on and a few words
+  on what it's for, and comes group by group.
+- The background work that asks MusicBrainz waits a few minutes after the server starts, each
+  task its own time (music matching 2 minutes in, playlist imports 3, followed artists 4,
+  library artists' portraits 6), and a portraits run spreads its lookups 15 seconds apart,
+  rather than everything asking at once while the server came up and being told to wait.
+- Empty the trash now runs in the background: the trash page shows how many files are deleted,
+  how many were left and how much space is freed while it runs, and stays usable meanwhile.
+  `POST /api/v1/trash/empty` starts it and `GET /api/v1/trash/emptying` says how far it has got;
+  `DELETE /api/v1/trash` still empties it and answers when done.
+- Each file deleted from the trash, now or after its 30 days, is logged with its path in its
+  library, its size, how long the delete took and how it went.
+- Buttons in the web UI come in levels: the one main action is filled with the accent,
+  secondary actions have a tonal fill instead of an outline, and tertiary actions are words with
+  an icon in front. All buttons are pill-shaped.
+- A title's page: Play is always the accent colour (the title's own colour stays in the page's
+  fade), with the time left or the length after its verb in lighter type. From the start is a
+  secondary button; Mark watched, My List, Play trailer, Extras, Cast and crew and the
+  collection are tertiary.
+- A series' episodes: the season is chosen from a select, with how many episodes it has and how
+  many are watched beside it. Each episode shows how far through it is as a bar on its still,
+  its number before its name, and Mark watched as a round toggle at the end of its row; the
+  episode partway through sits on a fill.
+- Forms in the web UI are drawn in Melete's own style: fields are 44 px with rounded corners,
+  selects look like secondary buttons with a chevron, switches are larger, and the theme under
+  Your account is a segmented pill. Uploading a picture or a playlist file is a button with an
+  upload icon instead of the browser's "Choose File / No file chosen".
+- Headings and the wordmark in the web UI are set in Bricolage Grotesque (OFL-1.1), one
+  variable font file served by Melete itself, so nothing is fetched from anywhere else; its
+  licence is on the Licences page. Body text stays in the system's font.
+- Manage's Needs attention is a card per finding, a failure on a red tint with its button
+  filled red. A finding about many titles (movies at a made-up frame rate, anime without
+  styled subtitles) is one card with a count, and the titles under it by name, six at most,
+  rather than one line per title.
+- Lists and tables across Manage and the settings pages are rows on a sunk surface, a little
+  apart, instead of rows divided by lines.
+- One header for Watch, Listen and Manage: the side switch with the current side filled in the
+  text's colour, the side's sections as plain links, and Search and the account as round
+  buttons. Manage's services show their problems or what's waiting as a count.
+- Listen's sidebar lists only what's under its sections (Yours, Pinned, Collections and
+  Playlists), no longer the sections the header already lists.
+- The web UI tells its surfaces apart by their fill instead of 1 px lines: cards, chips, badges,
+  the header, the side switch, menus, the sidebar and the music bar have no outlines. Inputs
+  keep theirs, as do the lines that mean something (under tabs, between groups in a menu).
+- A chosen chip, tab or view (Posters or Table) is filled with the text's colour, as the side
+  switch's current side will be.
+- Watch's tiles let the art carry them: one line under each (the title, then the time left or
+  its badge), the episode's code and how far through drawn on the art, and Go to series over
+  the art's corner on hover, keyboard focus or a long press instead of a link under every
+  tile. Tiles no longer lift on hover; the focus ring goes round the art.
+- A series partway through shows once on Watch's home: in Continue watching, not again in Next
+  up with another episode.
+- Album cards show their name and artist only, and their Play, heart and More over the cover
+  on hover, keyboard focus or a long press, rather than on every card at once; a liked album's
+  heart stays.
+- Titles, albums, playlists and pins without a picture get art drawn from their name (its
+  initials on a colour of its own) instead of a blank square.
+- Type in the web UI has steps with jobs: a title's name over its art at 52 px, page headings
+  at 40 px, sections at 20 px, card headings at 18 px, with metadata at 13 to 14 px. The
+  wordmark is a drawn mark, two arches in the accent, beside the name, in the header and on
+  the sign-in page.
+
+### Fixed
+
+- AI features with a model that can't turn its thinking off: the second try leaves more room
+  for the answer and keeps the thinking out of it, and every answer logs which model
+  OpenRouter used and why it stopped, so empty picks can be traced.
+- `melete import aoide` finds more tracks: a track credited to several artists is found by any
+  of them (the parts of its artist tags, the artists Melete credits it to, and each artist a
+  record's key names), and a record whose album fits none of the artist's tracks of that title
+  is matched to one on another album, a tie broken by the album's name and then by the exact
+  length. What's still tied is listed, as before.
+- A watch party guest plays a file within the party's cap as it is, or with only its container
+  and audio converted, as a household player does, instead of always having it converted.
+- A guest's copied video in a party with a cap no longer loses its playlist link at once.
+- A copied stream started partway through a file (after a seek, or joining a watch party late)
+  no longer starts its first segment with a fraction of a second of picture and no sound, which
+  players stalled at.
+- Swapping arrived songs into playlists read every library track once for each song request
+  still pending in a playlist; it now looks up each request's downloads directly. On a
+  test database with tens of thousands of tracks and a few hundred pending requests, that
+  went from seconds to milliseconds.
+- The first scan after a start waits for the first library check, so a library is known to
+  answer before anything scans it.
+- `melete --help` (or `-h`, or `help`) prints the usage plainly and exits 0, instead of after
+  `Error:` with a failure; it opens nothing, not even the database.
+- In a watch party, the player's Speed setting is held at Normal and can't be changed, with a
+  note saying why. The party keeps everyone in step by nudging the speed itself, so any other
+  speed was undone within a second without a word. Leaving the party gives the setting back.
+- A seek a player made to keep in step that took longer than a moment to finish was sent to
+  the party as the viewer's own, moving everyone to that player's place, or leaving a party
+  that waited for someone paused for good. A player stepping over a gap in its stream no
+  longer moves the party either.
+- A party no longer pauses for a player whose stall comes from its own catch-up seek.
+- The player a party waited for is no longer moved on to the party's place when it's ready,
+  which made it load afresh and the party wait for it again; it plays on from where it is and
+  catches up by speed.
+- A guest who leaves no longer has their player's pause sent as they go, which could replace
+  "You left the watch party" with the party-ended message.
+- `MELETE_PARTY_URL` set in `.env` now reaches Melete: `compose.yaml` passes it on, as it does
+  the other settings, instead of it needing a local override.
+- The next episode's countdown in a watch party stops while the party is paused and goes on
+  as it plays again, for everyone, where the others' count ran on to nothing.
+- The Movies, Shows and Anime pages show one heading when they have no hero, not the page's
+  name and "All movies" one above the other.
+- The Tasks page no longer says library scans are off before their first run since the server
+  started: they show "Scheduled, next run in …" (or that they haven't run yet, when no library
+  was ever scanned and they wait to be asked), as do other tasks waiting for a first run.
+- A movie or series TMDB no longer has is asked about once a day, not at every run, so "TMDB no
+  longer has this series" is logged once a day rather than every hour. Its cached details are
+  still shown, and it's listed under Needs a match (status `gone` in
+  `GET /api/v1/metadata/unmatched`, and in the titles-to-match note on the health page) until
+  TMDB has it again or it's matched to another entry.
+- The player's Together button, where a watch party is started, shows its icon (two people);
+  it was an empty square.
+- A delete from the trash, a move into it (an upgrade's old file, a wrong file, a removed
+  title, a compressed file's original) or a move back out that doesn't finish within its time
+  limit no longer holds up the page, the next file or the background work after it. Its
+  library counts as not responding, the files after it in that library are left at once, and
+  what was done is recorded once the share answers.
+- Probing and measuring a file, and reading a compressed copy's size, no longer wait without
+  end on a library that stopped answering.
+- The Tunnel page no longer says a device that connected "Never connected" once it goes quiet.
+  WireGuard forgets a quiet peer's session after a few minutes, and with it its last
+  handshake; Melete now remembers the last one it saw (or the peer's last request, which came
+  over one), and says "Never connected" only for a peer that has exchanged nothing at all.
+- Text boxes (a device's WireGuard config) look like the other fields, on dark backgrounds too.
+- With the library folders watched, a file edited in place (tags written over by an editor
+  that keeps the file open, an edit over a network share whose server doesn't close the file
+  at once, or only its times changed) asks for a scan as a new file does, rather than waiting
+  for the next scheduled scan. A file still being copied in waits for its copy to finish, as
+  before.
+- The web UI's header stays on one row at laptop widths: Search shows as its magnifier and the
+  account as its picture below 1440 px, each with its name as a tooltip. When a side's entries
+  still don't fit, they all move to a row of their own under the header, which scrolls sideways
+  on a phone instead of breaking onto two rows.
+- The hero's step controls on Watch's home stay on one row on a phone: the dots narrow to fit
+  instead of pushing Previous, Next and Pause onto rows of their own.
+
+### Security
+
+- A household device on Melete's own tunnel reaches no more than the way in it was added
+  through opens. Before, someone signed in through a way that opens only watch parties (a VPS
+  for guests, say) could add a device reaching the library, then reach it through the tunnel.
+- A request the ways in refuse is logged without the secret in its path: a stream link's `mls_`
+  token (and any other of Melete's tokens) shows as `[redacted]`, as in diagnostics reports.
+- A way in that opens only watch parties (`party` in `MELETE_WAYS_IN`) no longer opens
+  signing in, one's own account, live updates or the health check: guests never sign in, so
+  through such a way strangers see only the web page and a join that needs a valid invite.
+  Ways that open any of video, music, requests or admin still open signing in, as before.
+
 ## [0.10.0] - 2026-11-27
 
 ### Added
@@ -1209,7 +1543,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/Virel0/Melete/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Virel0/Melete/compare/v0.9.5...v0.10.0
 [0.9.5]: https://github.com/Virel0/Melete/compare/v0.9.4...v0.9.5
 [0.9.4]: https://github.com/Virel0/Melete/compare/v0.9.3...v0.9.4
