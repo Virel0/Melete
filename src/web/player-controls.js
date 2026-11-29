@@ -20,7 +20,30 @@ const HIDE_AFTER_MS = 3000;
 // `fullscreen()` goes in or out. Returns { el, stop, wake, offerNext }: the overlay for the
 // stage, what takes its page-wide listeners away on leaving, what brings the controls back, and
 // what shows Next episode once it's known, given a promise of what plays it (null for none).
+// The sound this browser keeps from one video to the next, its volume and whether it's muted, so
+// the next episode plays as loud as the last. Each device keeps its own, and nothing is sent
+// anywhere, so in a watch party everyone's sound stays their own.
+const SOUND_KEY = "melete.sound";
+
+function keepSound(video) {
+  try {
+    const kept = JSON.parse(localStorage.getItem(SOUND_KEY) ?? "null");
+    if (Number.isFinite(kept?.volume) && kept.volume >= 0 && kept.volume <= 1) video.volume = kept.volume;
+    if (typeof kept?.muted === "boolean") video.muted = kept.muted;
+  } catch {
+    // Storage off or unreadable: the browser's own volume.
+  }
+  video.addEventListener("volumechange", () => {
+    try {
+      localStorage.setItem(SOUND_KEY, JSON.stringify({ volume: video.volume, muted: video.muted }));
+    } catch {
+      // Storage off: the sound holds for this video only.
+    }
+  });
+}
+
 export function controlBar(video, stage, { seek, panels, fullscreen }) {
+  keepSound(video);
   const control = (name, label, onclick, extra = "") =>
     h("button", { type: "button", class: `icon control ${extra}`.trim(), "aria-label": label, title: label, onclick }, icon(name));
   const play = control("play", "Play", () => toggle(video), "control-play");
