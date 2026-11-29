@@ -353,7 +353,8 @@ the player's own issue; this is only its look.
   padding, `--radius-xl`, the stage's surface at 94%) over the picture dimmed to 45%, with a
   56 px round icon (a failure's in the danger colours), a 22 px heading, one sentence in the
   soft text and at most two buttons, the main one filled. It's a live region. Kinds so far:
-  getting the video ready, still loading (offering Settings for a lower quality after 5 s),
+  getting the video ready, still loading (after 5 s, Auto lowers the quality to what the
+  connection keeps up with and says so, as Lowering the quality; a quality chosen by hand offers Settings for a lower one),
   can't play (Try again), Press Play to start, waiting for someone in the party or for you
   (counted down to when the party plays on, from the server's `waits`), paused by someone
   (until it plays again), someone jumped or started the next episode (for 4 s, from

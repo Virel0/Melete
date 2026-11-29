@@ -8,8 +8,9 @@
 //   `tone` "fail" for a failure (its icon in the danger colour).
 // - clear(kind): takes the card away if it's still saying `kind` (or whatever it says, given
 //   nothing).
-// It also watches the video itself: the picture stalling for a while while it plays offers a
-// lower quality (`lowerQuality`, when there's one to offer), and the browser refusing to start
+// It also watches the video itself: the picture stalling for a while while it plays lowers
+// Auto's quality (`lowered`, true when it did), else offers a lower quality (`lowerQuality`,
+// when there's one to offer), and the browser refusing to start
 // it on its own asks for a press of Play. Playing again clears both.
 //
 // The party's own states (waiting for someone, paused by someone, starting in 3, the party
@@ -22,7 +23,7 @@ import { countdown, startsIn } from "/web/party-clock.js";
 // How long the picture may stall while playing before the card offers a lower quality.
 const SLOW_AFTER_MS = 5000;
 
-export function stateCard(s, { lowerQuality = null } = {}) {
+export function stateCard(s, { lowered = null, lowerQuality = null } = {}) {
   const mark = h("span", { class: "state-icon", "aria-hidden": "true" });
   const heading = h("h2", { class: "state-heading" });
   const text = h("p", { class: "state-text" });
@@ -45,7 +46,7 @@ export function stateCard(s, { lowerQuality = null } = {}) {
     el.hidden = true;
     s.video.closest(".stage")?.classList.remove("stated");
   };
-  watchVideo(s.video, { show, clear, lowerQuality });
+  watchVideo(s.video, { show, clear, lowered, lowerQuality });
   return { el, show, clear, kind: () => shown };
 }
 
@@ -55,13 +56,15 @@ export function stateButton(label, onclick, main = false) {
 }
 
 // The stalls and refusals the video itself shows.
-function watchVideo(video, { show, clear, lowerQuality }) {
+function watchVideo(video, { show, clear, lowered, lowerQuality }) {
   let slow = null;
   video.addEventListener("waiting", () => {
     clearTimeout(slow);
     if (video.paused) return;
     slow = setTimeout(() => {
       if (video.paused || video.readyState >= 3) return;
+      // Auto lowers the quality itself, and says so (auto-quality.js).
+      if (lowered?.()) return;
       const lower = lowerQuality?.();
       show("slow", {
         heading: "The picture is still loading",

@@ -31,7 +31,7 @@ const HEADING_FONT: &[u8] =
     include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
 const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 187] = [
+const MODULES: [(&str, &str); 188] = [
     ("app.js", include_str!("../web/app.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
@@ -95,6 +95,7 @@ const MODULES: [(&str, &str); 187] = [
         "conversion-codec.js",
         include_str!("../web/conversion-codec.js"),
     ),
+    ("auto-quality.js", include_str!("../web/auto-quality.js")),
     ("player-keys.js", include_str!("../web/player-keys.js")),
     ("player-next.js", include_str!("../web/player-next.js")),
     ("player-chips.js", include_str!("../web/player-chips.js")),
@@ -1236,17 +1237,26 @@ mod tests {
     fn a_quality_limit_kept_by_the_browser_converts_a_file_over_it() {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
         let menus = module("player-menus.js");
+        let player = module("player.js");
         for label in ["\"Original\"", "\"Up to 40 Mbps\"", "\"Up to 3 Mbps\""] {
             assert!(menus.contains(label), "{label}");
         }
         // Kept per browser, and a browser with storage turned off still plays.
+        assert!(menus.contains("try {\n    const kept = localStorage.getItem(QUALITY_KEY);"));
         assert!(
-            menus.contains("try {\n    const kept = Number(localStorage.getItem(QUALITY_KEY));")
+            menus.contains("try {\n    if (bits === AUTO) localStorage.removeItem(QUALITY_KEY);")
         );
-        assert!(
-            menus.contains("try {\n    if (bits) localStorage.setItem(QUALITY_KEY, String(bits));")
-        );
-        let player = module("player.js");
+        // Auto is offered first and is what plays when nothing is kept, or storage is off; Original
+        // is kept as such (auto-quality.js, tested under Node in tests/web/auto-quality.test.mjs).
+        assert!(menus.contains(
+            "  { bits: AUTO, label: \"Auto\" },\n  { bits: null, label: \"Original\" },"
+        ));
+        assert!(menus.contains("?? AUTO;\n  } catch {\n    return AUTO;\n  }"));
+        assert!(menus.contains("bits === null ? \"original\" : String(bits)"));
+        assert!(player.contains("s.state = stateCard(s, { lowered: () => s.auto.stalled(),"));
+        let guest = module("guest-party.js");
+        assert!(guest.contains("const AUTO_RUNGS = QUALITIES.map(([bits]) => bits)"));
+        assert!(guest.contains("guestStage(g.video, answer.party.title, () => g.auto?.stalled())"));
         assert!(player.contains("quality: keptQuality()"));
         assert!(player.contains("qualityPicker(s.choice.quality, requality)"));
         // Over the viewer's limit the video is converted, held to it less the sound's share; the
