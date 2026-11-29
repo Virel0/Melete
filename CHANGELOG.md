@@ -34,6 +34,13 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
   party has a page of its own with its "next up" and what it watched together, and buttons to
   open, join, close, rename or delete it.
 
+### Fixed
+
+- A batch whose brackets list extras after its episodes ("Show Complete (001-220 + Movies)",
+  "[01~26 + OVA]") is read as that batch, and a "Complete" or "Batch" ending a pack's title is
+  left out of the title, so such a pack is judged as the show's rather than turned down as
+  another title.
+
 ## [0.11.0] - 2026-11-28
 
 ### Added
