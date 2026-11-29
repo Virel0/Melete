@@ -7,6 +7,27 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-11-29
+
+### Fixed
+
+- Full screen keeps a 4:3 picture whole, with black bars at the sides, rather than drawing it
+  taller than a 16:9 screen and cutting off its top and bottom.
+- The player keeps its volume and mute from one video to the next, on each device, so the next
+  episode plays as loud as the last. It's kept in the browser only and never shared, so in a
+  watch party everyone's sound stays their own.
+- Pressing play in a paused watch party no longer pauses it again a second later. The player
+  now follows the server's answer to its own change, counting down "Starting in 3" with
+  everyone, and the pause that waits for the start isn't sent as the viewer's own. This
+  happened on the household's player and could on a guest's.
+
+### Security
+
+- curve25519-dalek, used by the SSH library for SFTP, is upgraded to 5.1.0 for RUSTSEC-2026-0620
+  (an arithmetic bug in its AVX-512 backend). Melete's builds didn't use that backend. The
+  older copy the WireGuard library uses has no fixed release and isn't affected as Melete
+  builds it, so the audit ignores the advisory for it until that library moves on.
+
 ## [0.11.1] - 2026-11-29
 
 ### Added
@@ -1577,7 +1598,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.11.1...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.11.2...HEAD
+[0.11.2]: https://github.com/Virel0/Melete/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/Virel0/Melete/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Virel0/Melete/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Virel0/Melete/compare/v0.9.5...v0.10.0
