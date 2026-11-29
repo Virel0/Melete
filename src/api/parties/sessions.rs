@@ -22,6 +22,10 @@ pub(super) async fn open(
     Path(id): Path<i64>,
     Json(body): Json<OpenBody>,
 ) -> Result<Json<Value>, ApiError> {
+    // Already open, opening joins it: only when this account may watch what it plays.
+    if let Some(open) = sessions::of(&pool, id).await? {
+        require_playable(&pool, &current.access, open.file_id).await?;
+    }
     let chosen = match body.file_id {
         Some(file_id) => {
             require_playable(&pool, &current.access, file_id).await?;
@@ -66,7 +70,12 @@ pub(super) async fn join(
                 "this party plays something your account can't watch",
             )
         })?;
-    crate::watch_party::join(&pool, current.token_id, session.id).await?;
+    if !sessions::join(&pool, current.token_id, &session).await? {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "that party just closed; whoever made it opens it again",
+        ));
+    }
     watch_parties::answer(&pool, current.token_id, session.id).await
 }
 

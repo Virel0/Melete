@@ -206,3 +206,21 @@ async fn the_history_keeps_how_far_in_and_once_watched_starts_over() {
         ("watched", 60.0)
     );
 }
+
+#[tokio::test]
+async fn joining_a_session_that_just_ended_says_so_rather_than_failing() {
+    let (pool, alice, bob) = setup().await;
+    let everything = Access::everything();
+    let party = super::super::create(&pool, alice.0, "Us")
+        .await
+        .unwrap()
+        .unwrap();
+    open(&pool, alice, party, &everything, (Some(FIRST), None))
+        .await
+        .unwrap()
+        .unwrap();
+    let session = of(&pool, party).await.unwrap().unwrap();
+    // Ended in between: everyone left, or its maker closed it.
+    close(&pool, alice.0, party).await.unwrap().unwrap();
+    assert!(!join(&pool, bob.1, &session).await.unwrap());
+}

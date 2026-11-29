@@ -51,8 +51,11 @@ pub async fn open(
     // A session nobody is in any more, or idle for a day, has ended: not one to join.
     watch_party::tidy(pool).await?;
     if let Some(session) = of(pool, party_id).await? {
-        watch_party::join(pool, token_id, session.id).await?;
-        return Ok(Ok(session.id));
+        return Ok(if join(pool, token_id, &session).await? {
+            Ok(session.id)
+        } else {
+            Err(Refused::NotFound)
+        });
     }
     let state = match chosen {
         Some(state) => state,
@@ -67,7 +70,14 @@ pub async fn open(
     };
     let who = (user_id, token_id);
     let started =
-        watch_party::start_in(pool, who, &state, guest_max_bitrate, Some(party_id)).await?;
+        match watch_party::start_in(pool, who, &state, guest_max_bitrate, Some(party_id)).await {
+            Ok(started) => started,
+            // Opened at the same moment elsewhere (a party has one session): join that one.
+            Err(err) => match of(pool, party_id).await? {
+                Some(session) if join(pool, token_id, &session).await? => Ok(session.id),
+                _ => return Err(err),
+            },
+        };
     Ok(match started {
         Ok(id) => {
             tracing::info!(party = party_id, session = id, "watch party opened");
@@ -93,6 +103,21 @@ pub async fn session_for(
     }
     watch_party::tidy(pool).await?;
     of(pool, party_id).await
+}
+
+/// Puts the device in `session`; false when the session ended just now, before it could.
+pub async fn join(pool: &SqlitePool, token_id: i64, session: &Session) -> sqlx::Result<bool> {
+    match watch_party::join(pool, token_id, session.id).await {
+        Ok(()) => Ok(true),
+        Err(err) => {
+            let still_open =
+                sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM watch_parties WHERE id = ?)")
+                    .bind(session.id)
+                    .fetch_one(pool)
+                    .await?;
+            if still_open { Err(err) } else { Ok(false) }
+        }
+    }
 }
 
 /// Where party `party_id` picks up, paused: the first of its "next up".

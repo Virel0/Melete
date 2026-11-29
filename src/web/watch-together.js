@@ -53,6 +53,14 @@ export function partyHref(p) {
   return p.movie_id ? `#/play/${p.file_id}?movie=${p.movie_id}` : `#/play/${p.file_id}?series=${p.series_id}&season=${p.season}&episode=${p.episode}`;
 }
 
+// Opens or joins a watch party by `path` (`/parties/{id}/session…`) and follows it from now
+// on, timed as starting one here is; the answer.
+export async function followParty(path, body = {}) {
+  const answer = await timed(clock, () => api(path, { method: "POST", body }));
+  took(answer);
+  return answer;
+}
+
 // The watch party this device is in, as last heard; null when none.
 export function partyNow() {
   return party;

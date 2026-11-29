@@ -9,7 +9,7 @@
 
 import { SignedOut, announce, api, episodeLabel, failure, h, loading, metaRow, plural } from "/web/lib.js";
 import { askFirst } from "/web/manage-parts.js";
-import { joinForm, partyHref, pickUp, partyNow } from "/web/watch-together.js";
+import { followParty, joinForm, partyHref, pickUp, partyNow } from "/web/watch-together.js";
 
 // What an entry of the party's history or "next up" is: the film, or the series and episode.
 function what(entry) {
@@ -38,9 +38,18 @@ function others(party, me) {
   return names.length ? `With ${names.join(", ")}` : "Just you so far";
 }
 
-// Plays the session the answer is for: the player opens on its file and follows it.
-function goTo(answer) {
+// Opens or joins a party's session by `path` and plays it: the player opens on its file and
+// follows it. A device follows one party at a time, so another it's in is left first.
+async function goTo(party, path, body = {}) {
+  await leaveOther(party);
+  const answer = await followParty(path, body);
   location.hash = partyHref(answer.party);
+}
+
+// Leaves the watch party this device is in when it's another one.
+async function leaveOther(party) {
+  const now = partyNow();
+  if (now && now.party?.id !== party.id) await api(`/watch-parties/${now.id}/leave`, { method: "POST" }).catch(() => {});
 }
 
 // The party's main action: open it (who made it), go back to its session, or join it.
@@ -56,7 +65,7 @@ function mainAction(party, ctx, said) {
     button.disabled = true;
     try {
       const path = opening ? `/parties/${party.id}/session` : `/parties/${party.id}/session/join`;
-      goTo(await api(path, { method: "POST", body: {} }));
+      await goTo(party, path);
     } catch (err) {
       if (err instanceof SignedOut) return ctx.signedOut();
       said.textContent = err.message;
@@ -139,7 +148,7 @@ function entryRows(entries, party, ctx, said) {
         here.disabled = true;
         try {
           const body = { file_id: entry.file_id, position_ms: Math.round(entry.position_seconds * 1000) };
-          goTo(await api(`/parties/${party.id}/session`, { method: "POST", body }));
+          await goTo(party, `/parties/${party.id}/session`, body);
         } catch (err) {
           if (err instanceof SignedOut) return ctx.signedOut();
           said.textContent = err.message;
@@ -201,7 +210,7 @@ function ownerActions(party, ctx, reload) {
   const remove = h("button", { type: "button", class: "quiet" }, "Delete…");
   remove.addEventListener("click", () =>
     askFirst(more, {
-      question: `Delete ${party.name}? Its history goes, and can't be brought back. Everyone's own history stays as it is.`,
+      question: `Delete ${party.name}? Its history goes, and can't be brought back${party.session ? ", and it ends now for everyone in it, guests too" : ""}. Everyone's own history stays as it is.`,
       confirm: `Delete ${party.name}`,
       keep: "Keep it",
       back: remove,
