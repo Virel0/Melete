@@ -12,6 +12,7 @@ use sqlx::SqlitePool;
 use crate::db::now_ms;
 
 pub mod history;
+pub mod sessions;
 
 /// Why a party couldn't be changed.
 #[derive(Debug, PartialEq, Eq)]

@@ -8030,6 +8030,188 @@
         }
       }
     },
+    "/api/v1/parties/{id}/session": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Open a watch party",
+        "description": "Only whoever made it. Starts a session, a watch party (see /api/v1/watch-parties) that names this party, with this device in it, paused where the party's history picks up, or on `file_id` when given. Already open, this device joins its session instead. While it's open, what its household members watch in it moves the party's history on as well as their own. Guests need links made in this session; a session's links end with it.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PartyOpenInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session, as the watch party it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchPartyAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nothing in the party's history to pick up from and no `file_id`, or a `file_id` that isn't a film's or episode's file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, not one you're in, or a file your account can't watch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Close a watch party's session",
+        "description": "Only whoever made the party. Ends its session for everyone in it, with its guests and their links; the party and its history stay. A session also ends when everyone has left it, or after a day unchanged.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Closed"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, not one you're in, or not open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/parties/{id}/session/join": {
+      "post": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Join a watch party's session",
+        "description": "For a party you're in: puts this device in the session it has open, without its code. Others join with the code, as any watch party (POST /api/v1/watch-parties/join), and are in the party from then on.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The session, as the watch party it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchPartyAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "It plays something your account can't watch",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, not one you're in, or not open",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/watch-parties": {
       "get": {
         "tags": [
@@ -19908,7 +20090,8 @@
           "updated_at",
           "last_watched_at",
           "people",
-          "place"
+          "place",
+          "session"
         ],
         "properties": {
           "id": {
@@ -19971,6 +20154,37 @@
                 "type": "null"
               }
             ]
+          },
+          "session": {
+            "description": "Its open session, if any: the watch party's id and code, what it plays, and how many household devices are in it.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "code",
+                  "file_id",
+                  "devices"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "file_id": {
+                    "type": "integer"
+                  },
+                  "devices": {
+                    "type": "integer"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -19987,7 +20201,8 @@
           "people",
           "place",
           "up_next",
-          "history"
+          "history",
+          "session"
         ],
         "properties": {
           "id": {
@@ -20045,6 +20260,37 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/PartyEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session": {
+            "description": "Its open session, if any: the watch party's id and code, what it plays, and how many household devices are in it.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "code",
+                  "file_id",
+                  "devices"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "code": {
+                    "type": "string"
+                  },
+                  "file_id": {
+                    "type": "integer"
+                  },
+                  "devices": {
+                    "type": "integer"
+                  }
+                }
               },
               {
                 "type": "null"
@@ -20188,6 +20434,24 @@
           }
         }
       },
+      "PartyOpenInput": {
+        "type": "object",
+        "properties": {
+          "file_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "What to play instead of where the party's history picks up."
+          },
+          "position_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "default": 0,
+            "description": "Where in `file_id` to start."
+          }
+        }
+      },
       "WatchParty": {
         "type": "object",
         "required": [
@@ -20210,7 +20474,8 @@
           "waits",
           "last_change",
           "guests",
-          "members"
+          "members",
+          "party"
         ],
         "properties": {
           "id": {
@@ -20281,6 +20546,29 @@
           "held": {
             "type": "boolean",
             "description": "Paused for someone loading or buffering; it plays on once nobody is."
+          },
+          "party": {
+            "description": "The lasting party this is a session of (POST /api/v1/parties/{id}/session), or null for one started on its own.",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "id",
+                  "name"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "integer"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "waiting": {
             "type": "array",

@@ -124,7 +124,11 @@ fn refused(refused: Refused) -> ApiError {
 }
 
 /// A party with the server's clock beside it.
-async fn answer(pool: &SqlitePool, token_id: i64, id: i64) -> Result<Json<Value>, ApiError> {
+pub(super) async fn answer(
+    pool: &SqlitePool,
+    token_id: i64,
+    id: i64,
+) -> Result<Json<Value>, ApiError> {
     let party = watch_party::one(pool, token_id, id)
         .await?
         .ok_or_else(|| refused(Refused::NotFound))?;

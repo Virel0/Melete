@@ -51,7 +51,7 @@ const TITLE_JOINS: &str = "LEFT JOIN movies m ON m.id = f.movie_id
 
 /// What party `party_id` would watch next, of what `access` sees, most recent first: files it's
 /// partway through, and for each series it has watched the first episode on disk after the
-/// furthest it watched that it hasn't started. The first is where reopening the party picks up.
+/// furthest it watched that it hasn't watched or started. The first is where reopening the party picks up.
 pub async fn up_next(
     pool: &SqlitePool,
     party_id: i64,
@@ -71,7 +71,7 @@ pub async fn up_next(
              GROUP BY f.series_id
          ),
          following AS (
-             SELECT f.id, w.at, p.file_id AS seen,
+             SELECT f.id, w.at, COALESCE(p.position_seconds, 0) AS position,
                  row_number() OVER (PARTITION BY f.series_id
                                     ORDER BY f.season, f.episode, f.id) AS n
              FROM media_files f
@@ -84,12 +84,13 @@ pub async fn up_next(
          ),
          picks AS (
              SELECT id AS file_id, 'next' AS kind, at FROM following
-             WHERE n = 1 AND seen IS NULL
+             WHERE n = 1 AND position = 0
              UNION ALL
              SELECT p.file_id, 'resume', p.updated_at
              FROM party_progress p
              JOIN media_files f ON f.id = p.file_id
-             WHERE p.party_id = ?1 AND p.watched = 0 AND f.missing_since IS NULL AND {sees}
+             WHERE p.party_id = ?1 AND p.position_seconds > 0 AND f.missing_since IS NULL
+               AND {sees}
          )
          SELECT k.file_id, k.kind, COALESCE(p.position_seconds, 0.0) AS position_seconds,
              p.duration_seconds, k.at, {TITLE_COLUMNS}
@@ -128,4 +129,45 @@ pub async fn watched(
     .bind(limit)
     .fetch_all(pool)
     .await
+}
+
+/// How far party `party_id` got in `file_id`, in seconds; None if it never played it together.
+pub async fn position(pool: &SqlitePool, party_id: i64, file_id: i64) -> sqlx::Result<Option<f64>> {
+    sqlx::query_scalar(
+        "SELECT position_seconds FROM party_progress WHERE party_id = ? AND file_id = ?",
+    )
+    .bind(party_id)
+    .bind(file_id)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Notes where party `party_id` got to in `file_id`, as a member's report does for their own:
+/// `at` seconds in while partway, or None once watched, which starts the next play over. A
+/// length given is kept; one not given leaves the one known.
+pub async fn record(
+    pool: &SqlitePool,
+    party_id: i64,
+    file_id: i64,
+    at: Option<f64>,
+    duration_seconds: Option<f64>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO party_progress (party_id, file_id, position_seconds, duration_seconds,
+             watched, updated_at)
+         VALUES (?1, ?2, COALESCE(?3, 0), ?4, ?3 IS NULL, ?5)
+         ON CONFLICT (party_id, file_id) DO UPDATE SET
+             position_seconds = excluded.position_seconds,
+             duration_seconds = COALESCE(excluded.duration_seconds, duration_seconds),
+             watched = MAX(watched, excluded.watched),
+             updated_at = excluded.updated_at",
+    )
+    .bind(party_id)
+    .bind(file_id)
+    .bind(at)
+    .bind(duration_seconds)
+    .bind(crate::db::unix_now())
+    .execute(pool)
+    .await?;
+    Ok(())
 }

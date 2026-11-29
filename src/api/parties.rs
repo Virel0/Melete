@@ -1,9 +1,10 @@
 //! Watch parties that last (`crate::party`), for everyone who can play video: make a party, list
-//! the ones you're in, see one's history and "next up", rename or delete one you made.
+//! the ones you're in, see one's history and "next up", rename or delete one you made, and open,
+//! join or close its session.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router, middleware};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,6 +13,8 @@ use sqlx::SqlitePool;
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_playback};
 use super::media::{BACKDROP_SIZE, artwork_url};
+use super::playback::require_playable;
+use super::watch_parties;
 use crate::party::{self, Refused, history};
 
 /// How much of a party's "next up" and history one party's answer carries.
@@ -30,7 +33,14 @@ pub fn routes(pool: SqlitePool) -> Router {
             "/api/v1/parties/{id}",
             get(show).patch(rename).delete(delete),
         )
+        .route(
+            "/api/v1/parties/{id}/session",
+            post(sessions::open).delete(sessions::close),
+        )
+        .route("/api/v1/parties/{id}/session/join", post(sessions::join))
         .route_layer(middleware::from_fn_with_state(auth, require_playback))
+        // Opening, joining or closing a session changes a watch party.
+        .layer(middleware::from_fn(watch_parties::wake_streams))
         .with_state(pool)
 }
 
@@ -78,6 +88,9 @@ async fn party_json(
         .into_iter()
         .next()
         .map(entry_json);
+    let session = crate::party::sessions::of(pool, p.id)
+        .await?
+        .map(|s| json!({ "id": s.id, "code": s.code, "file_id": s.file_id, "devices": s.devices }));
     Ok(json!({
         "id": p.id,
         "name": p.name,
@@ -90,6 +103,7 @@ async fn party_json(
             "username": username, "avatar_url": pictures.get(&id),
         })).collect::<Vec<_>>(),
         "place": place,
+        "session": session,
     }))
 }
 
@@ -172,5 +186,6 @@ async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+mod sessions;
 #[cfg(test)]
 mod tests;
