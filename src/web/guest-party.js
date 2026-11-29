@@ -276,6 +276,9 @@ function keepInStep() {
   sayStart(g.ui?.card, g.party, clock);
   if (g.ticks % 60 === 0) timed(clock, () => api("/party")).catch(() => {});
   if (!g.party.playing || g.video.paused || g.following) return;
+  // A start still ahead: waited for as following does, so its pause isn't taken for this
+  // guest's own and sent.
+  if (startsIn(g.party, clock) > 0) return follow(g.party);
   correct(g.video, g.party, clock);
 }
 
@@ -286,6 +289,8 @@ async function send() {
   g.sought = false;
   try {
     took(await timed(clock, () => api("/party", { method: "PUT", body: { version: g.party.version, position_ms, playing: !v.paused } })));
+    // The change as the server made it: a play starts with everyone, after the count.
+    follow(g.party);
   } catch (err) {
     if (err instanceof SignedOut) return over(ENDED);
     if (err.status === 409) took(await timed(clock, () => api("/party")).catch(() => ({ party: g.party, server_time: clock.now() })));
