@@ -5,6 +5,7 @@
 
 import { announce, clock, h } from "/web/lib.js";
 import { icon } from "/web/music-controls.js";
+import { AUTO } from "/web/auto-quality.js";
 
 let made = 0;
 
@@ -89,9 +90,11 @@ export function speedPicker(video, party) {
   return h("div", {}, h("label", { for: "playback-speed" }, "Speed"), select, note);
 }
 
-// The quality limits a viewer can choose, in bits a second: Original (none), or up to one of
-// these. A file over the chosen one is converted to stay within it (player-choice.js).
+// The quality limits a viewer can choose, in bits a second: Auto (to fit the connection,
+// auto-quality.js), Original (none), or up to one of these. A file over the limit is converted
+// to stay within it (player-choice.js).
 const QUALITIES = [
+  { bits: AUTO, label: "Auto" },
   { bits: null, label: "Original" },
   { bits: 40_000_000, label: "Up to 40 Mbps" },
   { bits: 20_000_000, label: "Up to 20 Mbps" },
@@ -101,27 +104,31 @@ const QUALITIES = [
 ];
 const QUALITY_KEY = "melete.quality";
 
-// The limit this browser keeps: null for Original, when none is kept, or when storage is off.
+// The limits Auto picks from, highest first.
+export const AUTO_RUNGS = QUALITIES.map((q) => q.bits).filter((bits) => typeof bits === "number");
+
+// The choice this browser keeps: Auto when none is kept or storage is off, null for Original.
 export function keptQuality() {
   try {
-    const kept = Number(localStorage.getItem(QUALITY_KEY));
-    return QUALITIES.find((q) => q.bits === kept)?.bits ?? null;
+    const kept = localStorage.getItem(QUALITY_KEY);
+    if (kept === "original") return null;
+    return AUTO_RUNGS.find((bits) => bits === Number(kept)) ?? AUTO;
   } catch {
-    return null;
+    return AUTO;
   }
 }
 
 function keepQuality(bits) {
   try {
-    if (bits) localStorage.setItem(QUALITY_KEY, String(bits));
-    else localStorage.removeItem(QUALITY_KEY);
+    if (bits === AUTO) localStorage.removeItem(QUALITY_KEY);
+    else localStorage.setItem(QUALITY_KEY, bits === null ? "original" : String(bits));
   } catch {
-    // Storage turned off: the limit holds for this video, and is forgotten after.
+    // Storage turned off: the choice holds for this video, and is forgotten after.
   }
 }
 
-// The quality limit, for the Settings panel, starting at `chosen`. `onChange(bits)` hears each
-// choice (null for Original), and it's kept by this browser.
+// The quality, for the Settings panel, starting at `chosen`. `onChange(bits)` hears each
+// choice (AUTO, or null for Original), and it's kept by this browser.
 export function qualityPicker(chosen, onChange) {
   const select = h(
     "select",
@@ -129,7 +136,7 @@ export function qualityPicker(chosen, onChange) {
     QUALITIES.map((q) => h("option", { value: q.bits ?? "", selected: q.bits === chosen }, q.label)),
   );
   select.addEventListener("change", () => {
-    const bits = Number(select.value) || null;
+    const bits = select.value === AUTO ? AUTO : Number(select.value) || null;
     keepQuality(bits);
     onChange(bits);
     announce(`Quality: ${select.selectedOptions[0].textContent}`);

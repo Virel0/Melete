@@ -8,7 +8,8 @@ import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, desc
 import { playerKeys, shortcutsHelp, stageFullscreen } from "/web/player-keys.js";
 import { nextSubtitle, subtitleChips } from "/web/player-chips.js";
 import { controlBar } from "/web/player-controls.js";
-import { chapterPicker, keptQuality, panelButtons, qualityPicker, speedPicker } from "/web/player-menus.js";
+import { AUTO_RUNGS, chapterPicker, keptQuality, panelButtons, qualityPicker, speedPicker } from "/web/player-menus.js";
+import { autoQuality, fileRate } from "/web/auto-quality.js";
 import { episodeHref, episodeLinks, skipButtons, upNextPanel } from "/web/player-next.js";
 import { offlinePanel } from "/web/player-offline.js";
 import { canDrawAss, drawStyled, scaleStyled, serverDraws, stopStyled } from "/web/player-ass.js";
@@ -77,6 +78,7 @@ export async function playerPage(fileId, params, ctx) {
   };
   const video = s.video;
   s.log = playbackLog(video, Number(fileId));
+  s.auto = autoQuality({ video, chosen: s.choice.quality, rungs: AUTO_RUNGS, fileBits: () => fileRate(info), url: () => s.streamBase, apply: (bits) => (s.choice.quality = bits), reload: () => load(s, video.currentTime).catch((err) => onError(s, err)), say: (text) => s.state.show("opening", { heading: "Lowering the quality", text }), log: s.log });
   convertWhenRefused(s);
   const subtitlesBox = subtitlePicker(s);
   const pickSubtitles = subtitlesBox?.querySelector("select") ?? null;
@@ -123,6 +125,7 @@ export async function playerPage(fileId, params, ctx) {
   // The picture fills the screen; finding subtitles and offline copies wait under it.
   const below = [search, info.offline ? offlinePanel(fileId, ctx) : null].filter(Boolean);
   show(episode ? `${heading}: ${episodeLabel(seasonNumber, episodeNumber)}` : heading, stage, below.length ? h("div", { class: "player-below" }, below) : null);
+  await s.auto.start();
   s.choice.decoders = await conversionDecoders(info);
   await load(s, start);
 }
@@ -132,8 +135,8 @@ export async function playerPage(fileId, params, ctx) {
 // screen together; and the keys, with C for the next subtitles and N for the next episode.
 function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top }) {
   const over = h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card, upNext.panel, s.status);
-  // A stall offers Settings, where the quality is chosen.
-  s.state = stateCard(s, { lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null) });
+  // A stall lowers Auto's quality, or offers Settings, where the quality is chosen.
+  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null) });
   const stage = h("div", { class: "stage player-stage" }, s.video, s.state.el, top, over);
   const { fullscreen, onFullscreen } = stageFullscreen(s.video, stage);
   const next = () => episodes.after.then((n) => (n ? (location.hash = episodeHref(s.seriesId, n)) : announce("There's no next episode.")));
@@ -160,7 +163,7 @@ function playerPanels(s, subtitlesBox, search, party) {
   const size = subtitlesBox ? sizePicker(s.video, (scale) => scaleStyled(s, scale)) : null;
   const subtitleBody = [subtitleChips(subtitlesBox?.querySelector("select"), s.video, Infinity), subtitlesBox, size, find].filter(Boolean);
   const audioBody = [audioPicker(s), soundPicker(s)].filter(Boolean);
-  const requality = (bits) => ((s.choice.quality = bits), load(s, s.video.currentTime).catch((err) => onError(s, err)));
+  const requality = (bits) => s.auto.choose(bits).then(() => load(s, s.video.currentTime)).catch((err) => onError(s, err));
   const quality = s.info.media?.video.length ? qualityPicker(s.choice.quality, requality) : null;
   const settingsBody = [speedPicker(s.video, party), quality, chapterPicker(s.video, s.info.chapters ?? []), reportButton(s.log, s.ctx), shortcutsHelp()].filter(Boolean);
   const listenBody = [...subtitleBody, ...audioBody];
@@ -235,6 +238,7 @@ async function attachHls(s, url, at, mine) {
         s.log.note("conversion_error", { type: data.type, details: data.details, fatal: data.fatal, status: data.response?.code ?? null });
         if (data.fatal && !toH264(s, data.details)) failed(s, "The converted video stopped loading. Try again, or pick other settings.");
       });
+      s.hls.on(Hls.Events.FRAG_LOADED, (_, data) => s.auto.heard(data.frag?.stats));
       s.hls.loadSource(url);
       s.hls.attachMedia(s.video);
       return;

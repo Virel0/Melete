@@ -13,6 +13,7 @@ import { SignedOut, announce, api, h, show } from "/web/lib.js";
 import { HLS_MODULE, canFallBack, choose, conversionDecoders } from "/web/player-choice.js";
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { guestStage } from "/web/guest-player.js";
+import { AUTO, autoQuality, fileRate } from "/web/auto-quality.js";
 import { blocked, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
 
 const SEND_AFTER_MS = 300;
@@ -139,11 +140,22 @@ function enter(answer) {
   stopAll();
   g.video = h("video", { playsinline: true, preload: "auto", class: "guest-video" });
   g.note = h("p", { class: "status visually-hidden", role: "status" });
-  g.ui = guestStage(g.video, answer.party.title);
+  g.ui = guestStage(g.video, answer.party.title, () => g.auto?.stalled());
   g.side = g.ui.bodies.together;
   g.audio = null;
   g.file = null;
-  g.quality = keptQuality();
+  g.quality = null;
+  // The guest's quality: Auto fits their connection to the server (auto-quality.js).
+  g.auto = autoQuality({
+    video: g.video,
+    chosen: keptQuality(),
+    rungs: AUTO_RUNGS,
+    fileBits: () => fileRate(g.file),
+    url: async () => (await g.link()).stream_url,
+    apply: (bits) => (g.quality = bits),
+    reload: load,
+    say: (text) => g.ui?.card.show("opening", { heading: "Lowering the quality", text }),
+  });
   g.onlyH264 = false;
   watchPlayer(g.video);
   took(answer);
@@ -168,14 +180,17 @@ async function load() {
     g.file = await api("/party/file");
     const tracks = await api("/party/subtitles").catch(() => []);
     stalled();
+    // One stream link for this file: measured for Auto, and played when it plays as it is.
+    let link = null;
+    g.link = () => (link ??= api("/party/play", { method: "POST" }));
     // The path only tells WebM from Matroska, which guests play converted alike.
     // HEVC or AV1 only where it gains, as for the household's player, under the party's cap.
-    const decoders = await conversionDecoders(g.file);
+    const [decoders] = await Promise.all([conversionDecoders(g.file), g.auto.start()]);
     const mode = choose({ ...g.file, path: "" }, { audio: g.audio, quality: g.quality, decoders, onlyH264: g.onlyH264, cap: p?.max_bitrate });
     g.mode = mode;
     let base;
     if (mode.direct) {
-      base = (await api("/party/play", { method: "POST" })).stream_url;
+      base = (await g.link()).stream_url;
       unHls();
       g.video.src = base;
     } else {
@@ -217,6 +232,7 @@ async function playHls(url) {
   const { default: Hls } = await import(HLS_MODULE);
   g.hls = new Hls({ enableWorker: false, startPosition: expected(g.party, clock) });
   g.hls.on(Hls.Events.ERROR, (_, data) => data.fatal && toH264());
+  g.hls.on(Hls.Events.FRAG_LOADED, (_, data) => g.auto?.heard(data.frag?.stats));
   g.hls.loadSource(url);
   g.hls.attachMedia(g.video);
 }
@@ -380,35 +396,41 @@ function stopAll() {
   g.ui = null;
 }
 
-// The guest's own quality: lower than the party allows, for a slow connection. Kept in this
-// browser for next time.
+// The guest's own quality: Auto, to fit their connection, or lower than the party allows by
+// hand. Kept in this browser for next time.
 const QUALITIES = [
+  [AUTO, "Auto"],
   [null, "As good as the party allows"],
   [8_000_000, "8 Mbps (1080p)"],
   [4_000_000, "4 Mbps (720p)"],
   [2_000_000, "2 Mbps (720p)"],
 ];
+const AUTO_RUNGS = QUALITIES.map(([bits]) => bits).filter((bits) => typeof bits === "number");
 const QUALITY_KEY = "melete-guest-quality";
 
+// Auto when none is kept or storage is off, null for as good as the party allows.
 function keptQuality() {
   try {
-    const kept = Number(localStorage.getItem(QUALITY_KEY));
-    return QUALITIES.some(([bits]) => bits === kept) ? kept : null;
+    const kept = localStorage.getItem(QUALITY_KEY);
+    if (kept === "best") return null;
+    return AUTO_RUNGS.find((bits) => bits === Number(kept)) ?? AUTO;
   } catch {
-    return null;
+    return AUTO;
   }
 }
 
 function qualityPick() {
-  const pick = h("select", { id: "guest-quality" }, QUALITIES.map(([bits, label]) => h("option", { value: String(bits ?? ""), selected: bits === g.quality }, label)));
-  pick.addEventListener("change", () => {
-    g.quality = pick.value ? Number(pick.value) : null;
+  const chosen = g.auto?.chosen() ?? AUTO;
+  const pick = h("select", { id: "guest-quality" }, QUALITIES.map(([bits, label]) => h("option", { value: String(bits ?? ""), selected: bits === chosen }, label)));
+  pick.addEventListener("change", async () => {
+    const next = pick.value === AUTO ? AUTO : pick.value ? Number(pick.value) : null;
     try {
-      if (g.quality) localStorage.setItem(QUALITY_KEY, String(g.quality));
-      else localStorage.removeItem(QUALITY_KEY);
+      if (next === AUTO) localStorage.removeItem(QUALITY_KEY);
+      else localStorage.setItem(QUALITY_KEY, next === null ? "best" : String(next));
     } catch {
       // Not kept: it still applies now.
     }
+    await g.auto.choose(next);
     load();
   });
   return h("div", { class: "field" }, h("label", { for: pick.id }, "Your quality"), pick);
