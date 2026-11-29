@@ -202,9 +202,10 @@ pub(super) static ABSOLUTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\s-\s(?<number>\d{1,4})(?<half>\.5)?(?:v(?<version>\d))?(?:\s|\[|\(|$)")
         .expect("a valid pattern")
 });
-/// "(01-12)", "[01~12]", " - 01 ~ 12", " - 01-12". A bare "8 - 12" is not a batch.
+/// "(01-12)", "[01~12]", "(001-220 + Movies)", " - 01 ~ 12", " - 01-12". A bare "8 - 12" is not a
+/// batch.
 pub(super) static BATCH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:[\[(](\d{1,4})\s*[-~]\s*(\d{1,4})[\])]|\s-\s(\d{1,4})\s*[-~]\s*(\d{1,4})(?:\s|\[|\(|$))").expect("a valid pattern")
+    Regex::new(r"(?:[\[(](\d{1,4})\s*[-~]\s*(\d{1,4})(?:\s*\+[^\])]*)?[\])]|\s-\s(\d{1,4})\s*[-~]\s*(\d{1,4})(?:\s|\[|\(|$))").expect("a valid pattern")
 });
 /// A season at the end of an anime title: "Season 2", "2nd Season", "S2".
 pub(super) static TITLE_SEASON: LazyLock<Regex> = LazyLock::new(|| {
