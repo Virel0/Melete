@@ -7,6 +7,40 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-11-29
+
+### Added
+
+- Watch parties that last, in the API: `GET` and `POST /api/v1/parties`, and `GET`, `PATCH` and
+  `DELETE /api/v1/parties/{id}`. A party has a name, who made it, who's been in it, and its own
+  history and "next up", kept apart from each member's. Only who made it renames or deletes it.
+- A watch party's invite link can let in up to five people: `people` when making it
+  (`POST /api/v1/watch-parties/{id}/invites`). The party lists its links, and each guest says
+  which link they came in by.
+- Opening a lasting watch party starts a session where its own history picks up:
+  `POST /api/v1/parties/{id}/session` (only who made it), `POST .../session/join` for those in
+  it, and `DELETE .../session` to close it. What its members watch in the session moves the
+  party's history on as well as their own; watching alone moves only their own. A party's
+  answer says whether it's open, and a watch party says which party it's a session of.
+
+### Changed
+
+- The player's Together panel opens one of your watch parties on what plays, and links to the
+  party's page; starting a party and joining by code are on Watch parties. Guest links can let
+  in up to five people, and the panel shows who came in by which link.
+- A guest joining a watch party is offered the name they gave last time in that browser.
+- Watch together under Watch is now Watch parties: the parties you're in, each with where it
+  picks up and whether it's open, making a party, and joining a watch party by its code. Each
+  party has a page of its own with its "next up" and what it watched together, and buttons to
+  open, join, close, rename or delete it.
+
+### Fixed
+
+- A batch whose brackets list extras after its episodes ("Show Complete (001-220 + Movies)",
+  "[01~26 + OVA]") is read as that batch, and a "Complete" or "Batch" ending a pack's title is
+  left out of the title, so such a pack is judged as the show's rather than turned down as
+  another title.
+
 ## [0.11.0] - 2026-11-28
 
 ### Added
@@ -1543,7 +1577,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.11.1...HEAD
+[0.11.1]: https://github.com/Virel0/Melete/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Virel0/Melete/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Virel0/Melete/compare/v0.9.5...v0.10.0
 [0.9.5]: https://github.com/Virel0/Melete/compare/v0.9.4...v0.9.5
