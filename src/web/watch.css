@@ -252,7 +252,8 @@ body:has(.player-stage) :is(#bar, #tab-bar) { display: none; }
 }
 .player-stage { height: 100vh; height: 100dvh; }
 .stage video { display: block; width: 100%; height: 100%; object-fit: contain; }
-.stage:fullscreen { display: grid; place-items: center; }
+/* One cell the size of the screen: a row sized by the video would make a 4:3 picture taller than a 16:9 screen, cut off at the top and bottom. */
+.stage:fullscreen { display: grid; grid-template: 100% / 100%; place-items: center; }
 .stage:fullscreen video { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; }
 /* Text subtitles at the size chosen in the Subtitles panel, against the browser's own (Medium);
    styled ones are scaled as they're drawn. */
