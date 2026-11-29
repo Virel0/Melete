@@ -1,5 +1,6 @@
-//! HTTPS served by Melete itself: on its own address, with a certificate and key from files.
-//! Off unless all three are set. A proxy in front may pass the encrypted connection through as
+//! HTTPS served by Melete itself: on its own address, with a certificate and key from files,
+//! or with the one Melete gets itself (Certificates) when only the address is set. Off unless
+//! the address is set. A proxy in front may pass the encrypted connection through as
 //! it is and say who the client is with the PROXY protocol, believed only from the proxies
 //! trusted for `X-Forwarded-For` (`MELETE_TRUSTED_PROXIES`).
 
@@ -58,25 +59,29 @@ pub(super) fn tls(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Optio
     }))
 }
 
-/// HTTPS as set, where Melete gets its certificate itself when `acme` (the folder that
-/// certificate is kept in) is given: then only `MELETE_TLS_BIND` is set, and a certificate and
-/// key given too are refused, as two would disagree.
+/// HTTPS as set, serving the certificate Melete gets itself, kept in `folder`, when no
+/// certificate files are given: with Certificates on (`acme_on`) only `MELETE_TLS_BIND` is set,
+/// and files given too are refused, as two would disagree. `MELETE_TLS_BIND` alone with
+/// Certificates off is HTTPS waiting for it to be turned on, so it can be set first, as the
+/// TLS-ALPN challenge needs HTTPS before Certificates can be saved.
 pub(super) fn tls_with(
     get: &impl Fn(&str) -> Option<String>,
-    acme: Option<&std::path::Path>,
+    folder: &std::path::Path,
+    acme_on: bool,
 ) -> anyhow::Result<Option<Tls>> {
-    let Some(folder) = acme else {
-        return tls(get);
-    };
     let value = |key: &str| {
         get(key)
             .map(|v| v.trim().to_owned())
             .filter(|v| !v.is_empty())
     };
+    let files = value("MELETE_TLS_CERT").is_some() || value("MELETE_TLS_KEY").is_some();
     anyhow::ensure!(
-        value("MELETE_TLS_CERT").is_none() && value("MELETE_TLS_KEY").is_none(),
+        !(acme_on && files),
         "Certificates is on, so Melete gets HTTPS's certificate itself, but MELETE_TLS_CERT or MELETE_TLS_KEY is set too: remove them from .env, or turn Certificates off"
     );
+    if files || (!acme_on && value("MELETE_TLS_BIND").is_none()) {
+        return tls(get);
+    }
     let proxy_protocol = switch(get, "MELETE_TLS_PROXY_PROTOCOL")?;
     let Some(bind) = value("MELETE_TLS_BIND") else {
         anyhow::ensure!(

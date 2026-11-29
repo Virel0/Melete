@@ -236,6 +236,32 @@ impl Ready {
     }
 }
 
+/// Starts HTTPS beside plain HTTP, when it's set up, serving `router`: the same service, over
+/// TLS. Its certificate is got by Melete itself unless files are given, and waited for while
+/// there's none, as HTTPS may be set up before Certificates is turned on.
+pub async fn start(config: &crate::config::Config, router: Router) -> anyhow::Result<()> {
+    let Some(tls) = &config.tls else {
+        return Ok(());
+    };
+    let ready = if tls
+        .cert
+        .starts_with(crate::config::acme_folder(&config.data_dir))
+    {
+        if config.acme.is_none() {
+            tracing::warn!(
+                "HTTPS serves a stand-in certificate until Certificates gets one: turn Certificates on in Settings, or set MELETE_TLS_CERT and MELETE_TLS_KEY"
+            );
+        }
+        prepare_awaiting(tls).await?
+    } else {
+        prepare(tls).await?
+    };
+    let bound = ready.local_addr()?;
+    tracing::info!(%bound, proxy_protocol = tls.proxy_protocol, "HTTPS listening");
+    tokio::spawn(serve(ready, router, config.ways_in.proxies.clone()));
+    Ok(())
+}
+
 /// Reads the certificate and takes HTTPS's address.
 pub async fn prepare(tls: &Tls) -> anyhow::Result<Ready> {
     prepare_with(tls, Certificate::open(tls)?).await

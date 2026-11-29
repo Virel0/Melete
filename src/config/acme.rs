@@ -159,8 +159,7 @@ pub(super) fn with_tls(
     data_dir: &std::path::Path,
 ) -> anyhow::Result<(Option<Acme>, Option<Tls>)> {
     let acme = acme(get)?;
-    let folder = acme.as_ref().map(|_| folder(data_dir));
-    let tls = super::tls::tls_with(get, folder.as_deref())?;
+    let tls = super::tls::tls_with(get, &folder(data_dir), acme.is_some())?;
     anyhow::ensure!(
         tls.is_some() || acme.as_ref().is_none_or(|a| a.challenge == Challenge::Dns),
         "the TLS-ALPN challenge is answered by Melete's own HTTPS, so MELETE_TLS_BIND is needed, reached on port 443 through the passthrough"
