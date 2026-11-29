@@ -755,6 +755,47 @@ fn https_is_off_until_its_address_certificate_and_key_are_all_set() {
 }
 
 #[test]
+fn https_set_before_certificates_waits_for_the_certificate_melete_gets() {
+    let read = |extra: &[(&'static str, &'static str)]| {
+        let mut all = vec![("MELETE_DATA_DIR", "/path/to/config")];
+        all.extend_from_slice(extra);
+        Config::from_env_and(move |name: &str| {
+            all.iter()
+                .find(|(k, _)| *k == name)
+                .map(|(_, v)| (*v).to_owned())
+        })
+    };
+    let bind = ("MELETE_TLS_BIND", "0.0.0.0:8443");
+    let kept = std::path::Path::new("/path/to/config/acme");
+    // The address alone, Certificates off: HTTPS starts, on the certificate it'll get.
+    let set = read(&[bind]).unwrap();
+    assert!(set.acme.is_none());
+    let tls = set.tls.unwrap();
+    assert_eq!((tls.bind.port(), tls.proxy_protocol), (8443, false));
+    assert_eq!(tls.cert, kept.join("certificate.pem"));
+    assert_eq!(tls.key, kept.join("key.pem"));
+    // So the TLS-ALPN challenge, which needs HTTPS first, can then be saved.
+    let alpn = read(&[
+        bind,
+        ("MELETE_ACME_DOMAIN", "watch.example.org"),
+        ("MELETE_ACME_CHALLENGE", "tls-alpn"),
+    ])
+    .unwrap();
+    assert!(alpn.acme.is_some());
+    assert_eq!(alpn.tls.unwrap().cert, kept.join("certificate.pem"));
+    // One file without the other, or the PROXY protocol without HTTPS, is still refused.
+    for half in [
+        ("MELETE_TLS_CERT", "/certs/melete.crt"),
+        ("MELETE_TLS_KEY", "/certs/melete.key"),
+    ] {
+        let err = read(&[bind, half]).unwrap_err().to_string();
+        assert!(err.contains("all needed"), "{err}");
+    }
+    assert!(read(&[("MELETE_TLS_PROXY_PROTOCOL", "on")]).is_err());
+    assert!(read(&[]).unwrap().tls.is_none());
+}
+
+#[test]
 fn the_address_for_party_guests_is_an_address_alone() {
     let read = |value: &str| {
         reading::party_url(&|k: &str| (k == "MELETE_PARTY_URL").then(|| value.to_owned()))

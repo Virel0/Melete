@@ -238,23 +238,8 @@ async fn main() -> anyhow::Result<()> {
     spawn_background_jobs(&pool, &config, libraries, tmdb);
     start_tunnel(&pool, &config, &live).await?;
 
-    // HTTPS beside plain HTTP, when it's set up: the same service, over TLS.
-    // Its certificate got by Melete itself when Certificates is on, waited for if there's none.
     tokio::spawn(acme::run(pool.clone(), config.data_dir.clone()));
-    if let Some(tls) = &config.tls {
-        let ready = if config.acme.is_some() {
-            tls::prepare_awaiting(tls).await?
-        } else {
-            tls::prepare(tls).await?
-        };
-        let bound = ready.local_addr()?;
-        tracing::info!(%bound, proxy_protocol = tls.proxy_protocol, "HTTPS listening");
-        tokio::spawn(tls::serve(
-            ready,
-            live.service(),
-            config.ways_in.proxies.clone(),
-        ));
-    }
+    tls::start(&config, live.service()).await?;
     // Connection info gives sign-in lockouts and the ways in the caller's address.
     let app = live
         .service()

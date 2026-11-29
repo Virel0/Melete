@@ -350,7 +350,9 @@ Nothing needs opening at home, and it works before the VPS is set up.
   limit on duplicates.
 - Use `compose.tls-acme.yaml` instead of `compose.tls.yaml` below: it sets `MELETE_TLS_BIND`
   and no certificate files, which Melete refuses beside Certificates. Leave out
-  `MELETE_TLS_CERT_DIR`. The certificate and key are kept in the config folder, under `acme/`
+  `MELETE_TLS_CERT_DIR`. It can be in place before Certificates is turned on: HTTPS then
+  starts with a stand-in certificate no browser trusts (the log says so), and takes up the one
+  Certificates gets, with no restart. The certificate and key are kept in the config folder, under `acme/`
   (the key readable by Melete's user alone), and backups leave them out.
 - Melete renews at the time Let's Encrypt's renewal information suggests, else two-thirds
   through the certificate's life, and takes the new one up at once. If renewing fails, it tries
