@@ -172,6 +172,9 @@ function keepInStep() {
   if (ticks % 60 === 0) timed(clock, () => api(`/watch-parties/${party.id}`)).catch(() => {});
   const video = player.s.video;
   if (!party.playing || video.paused || following) return;
+  // A start still ahead: waited for as following does, so its pause isn't taken for this
+  // viewer's own and sent.
+  if (startsIn(party, clock) > 0) return follow(party);
   correct(video, party, clock, player.s.log?.note);
 }
 
@@ -189,6 +192,9 @@ async function send(body = here()) {
   if (!party) return;
   try {
     took(await timed(clock, () => api(`/watch-parties/${party.id}`, { method: "PUT", body: { version: party.version, ...body } })));
+    // The change as the server made it: a play starts with everyone, after the count. Its own
+    // answer is the newest version, so the event stream won't bring it again.
+    follow(party);
   } catch (err) {
     if (err.status === 409) return refresh();
     if (err.status === 404) return ended("The watch party has ended.");
