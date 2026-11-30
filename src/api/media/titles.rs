@@ -222,6 +222,7 @@ pub(super) async fn series(
         "match_status": s.match_status,
         "seasons": seasons,
         "episode_order": episode_order(&state.pool, s.tmdb_id).await?,
+        "filler_source": crate::filler::source(s.tmdb_id),
         // Files whose names gave no season and episode, so apps can still offer them.
         "unparsed_files": unparsed.iter().map(FileRow::to_json).collect::<Vec<_>>(),
     });
@@ -253,6 +254,7 @@ pub(super) fn episode_range(first: i64, last: Option<i64>) -> std::ops::RangeInc
 #[derive(sqlx::FromRow)]
 pub(super) struct EpisodeRow {
     pub(super) episode: i64,
+    pub(super) tmdb_id: i64,
     pub(super) name: Option<String>,
     pub(super) overview: Option<String>,
     pub(super) air_date: Option<String>,
@@ -288,8 +290,8 @@ pub(super) async fn season(
         return Err(not_found("series"));
     };
     let episodes: Vec<EpisodeRow> = sqlx::query_as(
-        "SELECT episode, name, overview, air_date, runtime_minutes, still_path FROM episodes_in_order
-         WHERE series_tmdb_id = ? AND season = ? ORDER BY episode",
+        "SELECT episode, tmdb_id, name, overview, air_date, runtime_minutes, still_path
+         FROM episodes_in_order WHERE series_tmdb_id = ? AND season = ? ORDER BY episode",
     )
     .bind(tmdb_id)
     .bind(season)
@@ -306,6 +308,10 @@ pub(super) async fn season(
     if episodes.is_empty() && files.is_empty() {
         return Err(not_found("season"));
     }
+    let filler = match tmdb_id {
+        Some(tmdb_id) => crate::filler::marks(&state.pool, tmdb_id).await?,
+        None => Default::default(),
+    };
 
     let mut out: BTreeMap<i64, Value> = episodes
         .into_iter()
@@ -317,6 +323,7 @@ pub(super) async fn season(
                 "air_date": e.air_date,
                 "runtime_minutes": e.runtime_minutes,
                 "still": artwork_url("w300", e.still_path),
+                "filler": filler.get(&e.tmdb_id).map(|m| m.as_str()),
                 "files": [],
             });
             (e.episode, episode)
@@ -332,6 +339,7 @@ pub(super) async fn season(
                     "air_date": null,
                     "runtime_minutes": null,
                     "still": null,
+                    "filler": null,
                     "files": [],
                 })
             });

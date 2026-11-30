@@ -1,0 +1,552 @@
+{
+ "name": "FillerLists anime filler data",
+ "url": "https://fillerlists.com/data",
+ "licence": {
+  "name": "CC BY-SA 4.0",
+  "url": "https://creativecommons.org/licenses/by-sa/4.0/"
+ },
+ "credit": "Anime filler data from FillerLists (https://fillerlists.com/data) and its sources, under CC BY-SA 4.0.",
+ "updated": "2026-11-30",
+ "fields": [
+  {
+   "key": "n",
+   "about": "Episode number in the original Japanese broadcast order."
+  },
+  {
+   "key": "title",
+   "about": "English episode title."
+  },
+  {
+   "key": "airdate",
+   "about": "First Japanese air date (YYYY-MM-DD)."
+  },
+  {
+   "key": "type",
+   "about": "filler, mixed, anime-canon or canon (unknown if our two sources disagree and it is not settled yet)."
+  },
+  {
+   "key": "arc",
+   "about": "Story arc the episode belongs to."
+  },
+  {
+   "key": "tvmazeId",
+   "about": "TVmaze episode ID, for joining with TVmaze data."
+  }
+ ],
+ "allEpisodesCsv": "https://fillerlists.com/data/all.csv",
+ "shows": [
+  {
+   "show": "one-piece",
+   "name": "One Piece",
+   "ids": {
+    "tvdb": 81797,
+    "tmdb": 37854,
+    "imdb": "tt0388629",
+    "tvmaze": 1505,
+    "wikidata": "Q710324"
+   },
+   "url": "https://fillerlists.com/one-piece",
+   "status": "paused",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2026-09-27",
+   "episodeCount": 1180,
+   "counts": {
+    "canon": 1070,
+    "mixed": 7,
+    "anime-canon": 1,
+    "unknown": 0,
+    "filler": 102
+   },
+   "fillerPct": 8.6,
+   "fillerEpisodes": "50, 54-60, 99, 101-102, 131-142, 196-206, 213-214, 216, 220-226, 279-283, 291-292, 303, 317-319, 326-336, 382-384, 406-407, 426-429, 457-458, 492, 499, 506, 542, 575-578, 590, 626-628, 747-750, 775, 780-782, 895-896, 1029-1030, 1084",
+   "json": "https://fillerlists.com/data/one-piece.json",
+   "csv": "https://fillerlists.com/data/one-piece.csv"
+  },
+  {
+   "show": "bleach",
+   "name": "Bleach",
+   "ids": {
+    "tvdb": 74796,
+    "tmdb": 30984,
+    "imdb": "tt0434665",
+    "tvmaze": 1905,
+    "wikidata": "Q5362638"
+   },
+   "url": "https://fillerlists.com/bleach",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2012-03-27",
+   "episodeCount": 366,
+   "counts": {
+    "canon": 202,
+    "mixed": 5,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 159
+   },
+   "fillerPct": 43.4,
+   "fillerEpisodes": "64-108, 128-137, 147-149, 168-189, 204-205, 213-214, 228-265, 287, 298, 303-305, 311-341, 355",
+   "json": "https://fillerlists.com/data/bleach.json",
+   "csv": "https://fillerlists.com/data/bleach.csv"
+  },
+  {
+   "show": "naruto-shippuden",
+   "name": "Naruto Shippuden",
+   "ids": {
+    "tvdb": 79824,
+    "tmdb": 31910,
+    "imdb": "tt0988824",
+    "tvmaze": 488,
+    "wikidata": "Q12500134"
+   },
+   "url": "https://fillerlists.com/naruto-shippuden",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2017-03-23",
+   "episodeCount": 500,
+   "counts": {
+    "canon": 271,
+    "mixed": 16,
+    "anime-canon": 22,
+    "unknown": 0,
+    "filler": 191
+   },
+   "fillerPct": 38.2,
+   "fillerEpisodes": "57-70, 91, 93-111, 144-151, 170-171, 177, 182-196, 223-242, 257-260, 271, 279-281, 284-295, 303-320, 347-349, 351-361, 376-377, 389-390, 394-413, 416, 422-423, 427-449, 464-468, 480-483",
+   "json": "https://fillerlists.com/data/naruto-shippuden.json",
+   "csv": "https://fillerlists.com/data/naruto-shippuden.csv"
+  },
+  {
+   "show": "naruto",
+   "name": "Naruto",
+   "ids": {
+    "tvdb": 78857,
+    "tmdb": 46260,
+    "imdb": "tt0409591",
+    "tvmaze": 495,
+    "wikidata": "Q25929253"
+   },
+   "url": "https://fillerlists.com/naruto",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2007-02-08",
+   "episodeCount": 220,
+   "counts": {
+    "canon": 125,
+    "mixed": 4,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 91
+   },
+   "fillerPct": 41.4,
+   "fillerEpisodes": "26, 97, 99, 101-106, 136-140, 143-219",
+   "json": "https://fillerlists.com/data/naruto.json",
+   "csv": "https://fillerlists.com/data/naruto.csv"
+  },
+  {
+   "show": "black-clover",
+   "name": "Black Clover",
+   "ids": {
+    "tvdb": 331753,
+    "tmdb": 73223,
+    "imdb": "tt7441658",
+    "tvmaze": 31396,
+    "wikidata": "Q70331950"
+   },
+   "url": "https://fillerlists.com/black-clover",
+   "status": "ongoing",
+   "lastChecked": "2026-11-18",
+   "lastAired": "2026-11-14",
+   "episodeCount": 177,
+   "counts": {
+    "canon": 139,
+    "mixed": 2,
+    "anime-canon": 1,
+    "unknown": 0,
+    "filler": 35
+   },
+   "fillerPct": 19.8,
+   "fillerEpisodes": "13, 29, 66, 82, 123-125, 130-157",
+   "json": "https://fillerlists.com/data/black-clover.json",
+   "csv": "https://fillerlists.com/data/black-clover.csv"
+  },
+  {
+   "show": "boruto",
+   "name": "Boruto: Naruto Next Generations",
+   "ids": {
+    "tvdb": 321285,
+    "tmdb": 70881,
+    "imdb": "tt6342474",
+    "tvmaze": 23796,
+    "wikidata": "Q100774832"
+   },
+   "url": "https://fillerlists.com/boruto",
+   "status": "paused",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2023-03-26",
+   "episodeCount": 293,
+   "counts": {
+    "canon": 68,
+    "mixed": 4,
+    "anime-canon": 13,
+    "unknown": 0,
+    "filler": 208
+   },
+   "fillerPct": 71,
+   "fillerEpisodes": "2-17, 25-38, 40-52, 60, 67-92, 96-105, 112-147, 152-156, 158-180, 190-191, 209, 221-281",
+   "json": "https://fillerlists.com/data/boruto.json",
+   "csv": "https://fillerlists.com/data/boruto.csv"
+  },
+  {
+   "show": "my-hero-academia",
+   "name": "My Hero Academia",
+   "ids": {
+    "tvdb": 305074,
+    "tmdb": 65930,
+    "imdb": "tt5626028",
+    "tvmaze": 13615,
+    "wikidata": "Q63686324"
+   },
+   "url": "https://fillerlists.com/my-hero-academia",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2025-12-13",
+   "episodeCount": 170,
+   "counts": {
+    "canon": 167,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 3
+   },
+   "fillerPct": 1.8,
+   "fillerEpisodes": "32, 64, 104",
+   "json": "https://fillerlists.com/data/my-hero-academia.json",
+   "csv": "https://fillerlists.com/data/my-hero-academia.csv"
+  },
+  {
+   "show": "dragon-ball-z",
+   "name": "Dragon Ball Z",
+   "ids": {
+    "tvdb": 81472,
+    "tmdb": 12971,
+    "imdb": "tt0121220",
+    "tvmaze": 2103,
+    "wikidata": "Q477916"
+   },
+   "url": "https://fillerlists.com/dragon-ball-z",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "1996-01-31",
+   "episodeCount": 291,
+   "counts": {
+    "canon": 257,
+    "mixed": 4,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 30
+   },
+   "fillerPct": 10.3,
+   "fillerEpisodes": "9-10, 12-16, 41, 102, 108-117, 124, 170-171, 195-199, 202-203, 288",
+   "json": "https://fillerlists.com/data/dragon-ball-z.json",
+   "csv": "https://fillerlists.com/data/dragon-ball-z.csv"
+  },
+  {
+   "show": "fairy-tail",
+   "name": "Fairy Tail",
+   "ids": {
+    "tvdb": 114801,
+    "tmdb": 46261,
+    "imdb": "tt1528406",
+    "tvmaze": 2069,
+    "wikidata": "Q16510277"
+   },
+   "url": "https://fillerlists.com/fairy-tail",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2019-09-29",
+   "episodeCount": 328,
+   "counts": {
+    "canon": 275,
+    "mixed": 1,
+    "anime-canon": 2,
+    "unknown": 0,
+    "filler": 50
+   },
+   "fillerPct": 15.2,
+   "fillerEpisodes": "19, 70-72, 74-75, 125-150, 204-218, 221, 225, 268",
+   "json": "https://fillerlists.com/data/fairy-tail.json",
+   "csv": "https://fillerlists.com/data/fairy-tail.csv"
+  },
+  {
+   "show": "dragon-ball",
+   "name": "Dragon Ball",
+   "ids": {
+    "tvdb": 76666,
+    "tmdb": 12609,
+    "imdb": "tt0088509",
+    "tvmaze": 2102,
+    "wikidata": "Q239506"
+   },
+   "url": "https://fillerlists.com/dragon-ball",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "1989-04-19",
+   "episodeCount": 153,
+   "counts": {
+    "canon": 133,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 20
+   },
+   "fillerPct": 13.1,
+   "fillerEpisodes": "30-33, 79-83, 127-132, 149-153",
+   "json": "https://fillerlists.com/data/dragon-ball.json",
+   "csv": "https://fillerlists.com/data/dragon-ball.csv"
+  },
+  {
+   "show": "inuyasha",
+   "name": "Inuyasha",
+   "ids": {
+    "tvdb": 71361,
+    "tmdb": 35610,
+    "imdb": "tt0290223",
+    "tvmaze": 4247,
+    "wikidata": "Q21587460"
+   },
+   "url": "https://fillerlists.com/inuyasha",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2010-03-29",
+   "episodeCount": 193,
+   "counts": {
+    "canon": 149,
+    "mixed": 7,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 37
+   },
+   "fillerPct": 19.2,
+   "fillerEpisodes": "59, 63-65, 68, 72, 75-78, 89-101, 129-130, 133-140, 147-148, 162-163",
+   "json": "https://fillerlists.com/data/inuyasha.json",
+   "csv": "https://fillerlists.com/data/inuyasha.csv"
+  },
+  {
+   "show": "hunter-x-hunter",
+   "name": "Hunter x Hunter",
+   "ids": {
+    "tvdb": 252322,
+    "tmdb": 46298,
+    "imdb": "tt2098220",
+    "tvmaze": 1536,
+    "wikidata": "Q70209136"
+   },
+   "url": "https://fillerlists.com/hunter-x-hunter",
+   "status": "finished",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2014-09-24",
+   "episodeCount": 148,
+   "counts": {
+    "canon": 146,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 2
+   },
+   "fillerPct": 1.4,
+   "fillerEpisodes": "13, 26",
+   "json": "https://fillerlists.com/data/hunter-x-hunter.json",
+   "csv": "https://fillerlists.com/data/hunter-x-hunter.csv"
+  },
+  {
+   "show": "jujutsu-kaisen",
+   "name": "Jujutsu Kaisen",
+   "ids": {
+    "tvdb": 377543,
+    "tmdb": 95479,
+    "imdb": "tt12343534",
+    "tvmaze": 48450,
+    "wikidata": "Q98836216"
+   },
+   "url": "https://fillerlists.com/jujutsu-kaisen",
+   "status": "paused",
+   "lastChecked": "2026-11-03",
+   "lastAired": "2026-03-26",
+   "episodeCount": 59,
+   "counts": {
+    "canon": 59,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 0
+   },
+   "fillerPct": 0,
+   "fillerEpisodes": "",
+   "json": "https://fillerlists.com/data/jujutsu-kaisen.json",
+   "csv": "https://fillerlists.com/data/jujutsu-kaisen.csv"
+  },
+  {
+   "show": "fire-force",
+   "name": "Fire Force",
+   "ids": {
+    "tvdb": 355480,
+    "tmdb": 88046,
+    "imdb": "tt9307686",
+    "tvmaze": 41491,
+    "wikidata": "Q66091988"
+   },
+   "url": "https://fillerlists.com/fire-force",
+   "status": "finished",
+   "lastChecked": "2026-11-21",
+   "lastAired": "2026-04-03",
+   "episodeCount": 73,
+   "counts": {
+    "canon": 72,
+    "mixed": 1,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 0
+   },
+   "fillerPct": 0,
+   "fillerEpisodes": "",
+   "json": "https://fillerlists.com/data/fire-force.json",
+   "csv": "https://fillerlists.com/data/fire-force.csv"
+  },
+  {
+   "show": "demon-slayer",
+   "name": "Demon Slayer: Kimetsu no Yaiba",
+   "ids": {
+    "tvdb": 348545,
+    "tmdb": 85937,
+    "imdb": "tt9335498",
+    "tvmaze": 41469,
+    "wikidata": "Q63350570"
+   },
+   "url": "https://fillerlists.com/demon-slayer",
+   "status": "finished",
+   "lastChecked": "2026-11-21",
+   "lastAired": "2024-06-30",
+   "episodeCount": 63,
+   "counts": {
+    "canon": 62,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 1
+   },
+   "fillerPct": 1.6,
+   "fillerEpisodes": "27",
+   "json": "https://fillerlists.com/data/demon-slayer.json",
+   "csv": "https://fillerlists.com/data/demon-slayer.csv"
+  },
+  {
+   "show": "attack-on-titan",
+   "name": "Attack on Titan",
+   "ids": {
+    "tvdb": 267440,
+    "tmdb": 1429,
+    "imdb": "tt2560140",
+    "tvmaze": 919,
+    "wikidata": "Q22126305"
+   },
+   "url": "https://fillerlists.com/attack-on-titan",
+   "status": "finished",
+   "lastChecked": "2026-11-21",
+   "lastAired": "2023-11-05",
+   "episodeCount": 89,
+   "counts": {
+    "canon": 89,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 0
+   },
+   "fillerPct": 0,
+   "fillerEpisodes": "",
+   "json": "https://fillerlists.com/data/attack-on-titan.json",
+   "csv": "https://fillerlists.com/data/attack-on-titan.csv"
+  },
+  {
+   "show": "blue-exorcist",
+   "name": "Blue Exorcist",
+   "ids": {
+    "tvdb": 248035,
+    "tmdb": 38464,
+    "imdb": "tt1799631",
+    "tvmaze": 5896,
+    "wikidata": "Q11661072"
+   },
+   "url": "https://fillerlists.com/blue-exorcist",
+   "status": "finished",
+   "lastChecked": "2026-11-30",
+   "lastAired": "2025-03-22",
+   "episodeCount": 73,
+   "counts": {
+    "canon": 64,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 9
+   },
+   "fillerPct": 12.3,
+   "fillerEpisodes": "11, 18-25",
+   "json": "https://fillerlists.com/data/blue-exorcist.json",
+   "csv": "https://fillerlists.com/data/blue-exorcist.csv"
+  },
+  {
+   "show": "dr-stone",
+   "name": "Dr. Stone",
+   "ids": {
+    "tvdb": 355774,
+    "tmdb": 86031,
+    "imdb": "tt9679542",
+    "tvmaze": 42372,
+    "wikidata": "Q61041618"
+   },
+   "url": "https://fillerlists.com/dr-stone",
+   "status": "finished",
+   "lastChecked": "2026-11-30",
+   "lastAired": "2026-06-25",
+   "episodeCount": 94,
+   "counts": {
+    "canon": 94,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 0
+   },
+   "fillerPct": 0,
+   "fillerEpisodes": "",
+   "json": "https://fillerlists.com/data/dr-stone.json",
+   "csv": "https://fillerlists.com/data/dr-stone.csv"
+  },
+  {
+   "show": "fullmetal-alchemist-brotherhood",
+   "name": "Fullmetal Alchemist: Brotherhood",
+   "ids": {
+    "tvdb": 85249,
+    "tmdb": 31911,
+    "imdb": "tt1355642",
+    "tvmaze": 2071,
+    "wikidata": "Q437808"
+   },
+   "url": "https://fillerlists.com/fullmetal-alchemist-brotherhood",
+   "status": "finished",
+   "lastChecked": "2026-11-30",
+   "lastAired": "2010-07-04",
+   "episodeCount": 64,
+   "counts": {
+    "canon": 62,
+    "mixed": 0,
+    "anime-canon": 0,
+    "unknown": 0,
+    "filler": 2
+   },
+   "fillerPct": 3.1,
+   "fillerEpisodes": "1, 27",
+   "json": "https://fillerlists.com/data/fullmetal-alchemist-brotherhood.json",
+   "csv": "https://fillerlists.com/data/fullmetal-alchemist-brotherhood.csv"
+  }
+ ]
+}

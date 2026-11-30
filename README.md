@@ -455,3 +455,7 @@ security problems privately, as [`SECURITY.md`](SECURITY.md) explains.
 ## License
 
 GPL-3.0-or-later. See [`LICENSE`](LICENSE).
+
+The anime filler data in [`data/fillerlists/`](data/fillerlists/README.md) is FillerLists'
+and its sources', under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), shipped
+unchanged.

@@ -39,6 +39,7 @@ mod discover_posters;
 mod disk;
 mod downloads;
 mod episode_order;
+mod filler;
 mod flaresolverr;
 mod follow;
 mod for_you;
