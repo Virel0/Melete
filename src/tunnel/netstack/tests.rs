@@ -2,6 +2,7 @@
 
 use smoltcp::phy::ChecksumCapabilities;
 use smoltcp::wire::{Ipv4Repr, TcpControl, TcpRepr, TcpSeqNumber};
+use tokio::io::AsyncWriteExt;
 
 use super::*;
 
@@ -55,7 +56,8 @@ fn syn(from: Ipv4Addr, port: u16) -> Vec<u8> {
     segment(from, port, TcpControl::Syn, (100, None), &[])
 }
 
-/// What the stack sent back: to whom, at which port, its flags and sequence number.
+/// What the stack sent back: to whom, at which port, its flags, sequence number and how many
+/// bytes it carries.
 #[derive(Debug)]
 struct Reply {
     to: Ipv4Addr,
@@ -63,6 +65,7 @@ struct Reply {
     syn_ack: bool,
     rst: bool,
     seq: u32,
+    len: usize,
 }
 
 struct Harness {
@@ -109,9 +112,28 @@ impl Harness {
                 syn_ack: tcp.syn() && tcp.ack(),
                 rst: tcp.rst(),
                 seq: tcp.seq_number().0.cast_unsigned(),
+                len: tcp.payload().len(),
             });
         }
         replies
+    }
+
+    /// A connection from `from`'s `port`, made and handed to the server: the server's end.
+    async fn connect(&mut self, from: Ipv4Addr, port: u16) -> Stream {
+        self.send(syn(from, port)).await;
+        let replies = self.replies().await;
+        let syn_ack = replies
+            .iter()
+            .find(|r| r.port == port && r.syn_ack)
+            .expect("the stack answers");
+        let ack = Some(syn_ack.seq.wrapping_add(1));
+        self.send(segment(from, port, TcpControl::None, (101, ack), &[]))
+            .await;
+        let (stream, _) = tokio::time::timeout(Duration::from_secs(2), self.accepted.recv())
+            .await
+            .expect("handed to the server")
+            .unwrap();
+        stream
     }
 }
 
@@ -164,4 +186,16 @@ async fn a_connection_left_half_made_is_dropped() {
         replies.iter().any(|r| r.port == 4000 && r.rst),
         "{replies:?}"
     );
+}
+
+#[tokio::test]
+async fn a_new_connection_sends_a_few_packets_first_not_its_whole_window() {
+    let mut stack = Harness::start();
+    let mut stream = stack.connect(OTHER, 5000).await;
+    tokio::spawn(async move { stream.write_all(&[7; 64 * 1024]).await });
+    // The peer offers 64 KB and acknowledges none of it: all that goes out is what the stack
+    // dares send before hearing back.
+    let sent: usize = stack.replies().await.iter().map(|r| r.len).sum();
+    assert!(sent > 0, "the answer starts");
+    assert!(sent <= 4 * 1024, "{sent} bytes at once");
 }
