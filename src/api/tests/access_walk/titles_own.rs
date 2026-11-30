@@ -34,6 +34,10 @@ INSERT INTO tmdb_collections (id, name, poster_path) VALUES (1, 'Open Collection
     (12, 'Zyxveil Collection', '/zyxveil-c12.jpg');
 UPDATE tmdb_movies SET collection_id = 1 WHERE tmdb_id IN (101, 111);
 UPDATE tmdb_movies SET collection_id = 12 WHERE tmdb_id = 112;
+INSERT INTO collections (id, name, tmdb_collection_id, created_at, updated_at) VALUES
+    (1, 'Open Made', NULL, 0, 0), (2, NULL, 1, 0, 0);
+INSERT INTO collection_titles (collection_id, movie_id, series_id, added_at) VALUES
+    (1, 1, NULL, 0), (1, 12, NULL, 0), (1, NULL, 21, 0), (2, NULL, 21, 0);
 "#;
 
 /// The hidden titles' extras, by id.
@@ -134,6 +138,8 @@ async fn hidden_titles_cast_and_collections_stay_hidden() {
     );
     let (_, collection) = ask(&w, "GET", "/api/v1/collections/1").await;
     assert!(collection.contains("Open Movie"), "{collection}");
+    let (_, made) = ask(&w, "GET", "/api/v1/collections/made/1").await;
+    assert!(made.contains("Open Movie"), "{made}");
     for uri in [
         "/api/v1/movies/12/credits",
         "/api/v1/series/21/credits",

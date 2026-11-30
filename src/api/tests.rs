@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 434);
+        assert_eq!(checked, 442);
     }
 
     /// The response's fields are exactly the schema's.
@@ -3656,6 +3656,7 @@ mod openapi {
                 "NewKeyRequest",
                 "NewPlaylistImport",
                 "PartyOpenInput",
+                "CollectionTitleInput",
                 "WatchPartyInviteInput",
             ];
             if optional_fields.contains(&name.as_str()) {

@@ -13861,7 +13861,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "The collections in the library",
-        "description": "Every franchise (TMDB's collection) one of the library's films the caller may see belongs to, by name, with its poster (else its earliest film's in the library) and how many of its films the caller may see. Nothing is asked of TMDB.",
+        "description": "Every collection with a film or series the caller may see, by name: TMDB's collections of films (with any series an admin added) and those made in Melete. Each has its poster (else its earliest title's in the library) and how many of its films and series the caller may see. For an admin, collections made in Melete that hold nothing yet are listed too. Nothing is asked of TMDB.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13871,13 +13871,145 @@
         }
       }
     },
+    "/api/v1/collections/made": {
+      "post": {
+        "tags": ["Browse"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Make a collection",
+        "description": "A collection made in Melete, holding the films and series an admin adds to it, for a group TMDB doesn't make.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionNameInput"}}}},
+        "responses": {
+          "201": {"description": "Made", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MadeCollection"}}}},
+          "400": {"description": "No name, one over 80 characters, or one with control characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
+    "/api/v1/collections/made/{id}": {
+      "get": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A collection made in Melete",
+        "description": "Its films and series the caller may see, in release order (a series by its first air date), as DiscoverItems. Its poster is its earliest title's. An admin sees it with nothing in it too.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Collection"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such collection, or nothing in it the caller may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "patch": {
+        "tags": ["Browse"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Rename a collection made in Melete",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionNameInput"}}}},
+        "responses": {
+          "200": {"description": "Renamed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MadeCollection"}}}},
+          "400": {"description": "No name, one over 80 characters, or one with control characters", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such collection made in Melete", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      },
+      "delete": {
+        "tags": ["Browse"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Delete a collection made in Melete",
+        "description": "Its films and series stay in the library.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "responses": {
+          "204": {"description": "Deleted"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such collection made in Melete", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/collections/made/{id}/titles": {
+      "post": {
+        "tags": ["Browse"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Add a film or series to a collection made in Melete",
+        "description": "By its id in the library; it must be matched, as a collection shows titles by their TMDB details. Adding one already there changes nothing.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionTitleInput"}}}},
+        "responses": {
+          "204": {"description": "Added"},
+          "400": {"description": "Neither or both of movie_id and series_id, or the title isn't matched", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such collection, or no such title in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      },
+      "delete": {
+        "tags": ["Browse"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Take a film or series out of a collection made in Melete",
+        "description": "It stays in the library.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}, {"name": "movie_id", "in": "query", "required": false, "schema": {"type": "integer"}, "description": "The film's id in the library; give this or `series_id`."},
+          {"name": "series_id", "in": "query", "required": false, "schema": {"type": "integer"}, "description": "The series' id in the library; give this or `movie_id`."}],
+        "responses": {
+          "204": {"description": "Taken out"},
+          "400": {"description": "Neither or both of movie_id and series_id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such collection, or the title isn't in it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/collections/{id}/titles": {
+      "post": {
+        "tags": ["Browse"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Add a series to TMDB's collection",
+        "description": "A series joins TMDB's collection of films, such as a series and the films made from it. TMDB says which films are in it, so it takes series only. By its id in the library; it must be matched. Adding one already there changes nothing.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}, "description": "TMDB's collection id."}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CollectionTitleInput"}}}},
+        "responses": {
+          "204": {"description": "Added"},
+          "400": {"description": "Neither or both of movie_id and series_id, a film, or a series that isn't matched", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such collection known, or no such series in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      },
+      "delete": {
+        "tags": ["Browse"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Take a series out of TMDB's collection",
+        "description": "It stays in the library.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}, "description": "TMDB's collection id."}, {"name": "movie_id", "in": "query", "required": false, "schema": {"type": "integer"}, "description": "The film's id in the library; give this or `series_id`."},
+          {"name": "series_id", "in": "query", "required": false, "schema": {"type": "integer"}, "description": "The series' id in the library; give this or `movie_id`."}],
+        "responses": {
+          "204": {"description": "Taken out"},
+          "400": {"description": "Neither or both of movie_id and series_id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "The series wasn't added to it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/collections/{id}": {
       "get": {
         "tags": ["Browse"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
-        "summary": "A collection's films",
-        "description": "A franchise one of the library's films belongs to, with its films in release order as DiscoverItems. Always those in the library; with `MELETE_DISCOVERY` on, TMDB's collection lookup gives the rest too (`all_films`), marked requested or requestable. Only the collection's id leaves the server.",
+        "summary": "A collection's films and series",
+        "description": "TMDB's collection one of the library's films belongs to, or that an admin added a series to, with its films and those series in release order (a series by its first air date) as DiscoverItems. Always those in the library; with `MELETE_DISCOVERY` on, TMDB's collection lookup gives the rest of its films too (`all_films`), marked requested or requestable. Only the collection's id leaves the server.",
         "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}],
         "responses": {
           "200": {
@@ -13886,7 +14018,7 @@
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {
-            "description": "No film in the library belongs to it",
+            "description": "No film or series in it that the caller may see",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -24038,7 +24170,7 @@
       },
       "Credits": {
         "type": "object",
-        "required": ["cast", "crew", "collection"],
+        "required": ["cast", "crew", "collection", "collections"],
         "properties": {
           "cast": {"type": "array", "items": {"$ref": "#/components/schemas/CastMember"}},
           "crew": {"type": "array", "items": {"$ref": "#/components/schemas/CrewMember"}},
@@ -24051,6 +24183,20 @@
               "poster": {"type": ["string", "null"], "description": "Artwork URL (w342)."}
             },
             "additionalProperties": false
+          },
+          "collections": {
+            "type": "array",
+            "description": "Every collection it's in: TMDB's collection of a film, then those an admin added it to, by name.",
+            "items": {
+              "type": "object",
+              "required": ["id", "made", "name"],
+              "properties": {
+                "id": {"type": "integer", "description": "TMDB's collection id, or with `made` one made in Melete's own."},
+                "made": {"type": "boolean"},
+                "name": {"type": "string"}
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false
@@ -24106,20 +24252,43 @@
       },
       "CollectionSummary": {
         "type": "object",
-        "required": ["id", "name", "poster", "films"],
+        "required": ["id", "made", "name", "poster", "films", "series"],
         "properties": {
-          "id": {"type": "integer", "description": "TMDB's collection id, for `/collections/{id}`."},
+          "id": {"type": "integer", "description": "TMDB's collection id, for `/collections/{id}`; one made in Melete's own, for `/collections/made/{id}`."},
+          "made": {"type": "boolean", "description": "Made in Melete, rather than TMDB's."},
           "name": {"type": "string"},
           "poster": {"type": ["string", "null"], "description": "Artwork URL (w342): the collection's, else its earliest film's in the library."},
-          "films": {"type": "integer", "description": "How many of its films in the library the caller may see."}
+          "films": {"type": "integer", "description": "How many of its films in the library the caller may see."},
+          "series": {"type": "integer", "description": "How many of its series the caller may see."}
         },
+        "additionalProperties": false
+      },
+      "CollectionNameInput": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {"name": {"type": "string", "description": "1 to 80 characters."}},
+        "additionalProperties": false
+      },
+      "CollectionTitleInput": {
+        "type": "object",
+        "properties": {
+          "movie_id": {"type": "integer", "description": "The film's id in the library; give this or `series_id`."},
+          "series_id": {"type": "integer", "description": "The series' id in the library; give this or `movie_id`."}
+        },
+        "additionalProperties": false
+      },
+      "MadeCollection": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {"id": {"type": "integer"}, "name": {"type": "string"}},
         "additionalProperties": false
       },
       "Collection": {
         "type": "object",
-        "required": ["id", "name", "poster", "backdrop", "all_films", "items"],
+        "required": ["id", "made", "name", "poster", "backdrop", "all_films", "items"],
         "properties": {
           "id": {"type": "integer"},
+          "made": {"type": "boolean", "description": "Made in Melete (`/collections/made/{id}`), rather than TMDB's."},
           "name": {"type": "string"},
           "poster": {"type": ["string", "null"], "description": "Artwork URL (w342)."},
           "backdrop": {"type": ["string", "null"], "description": "Artwork URL (w1280)."},

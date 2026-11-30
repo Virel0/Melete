@@ -177,7 +177,13 @@ async fn shown_to(pool: &SqlitePool, current: &CurrentUser, file: &str) -> Resul
                      JOIN tmdb_movies t ON t.collection_id = k.id
                      JOIN movies x ON x.match_tmdb_id = t.tmdb_id
                      WHERE ?1 IN (k.poster_path, k.backdrop_path) AND x.missing_since IS NULL
-                         AND {movie}),
+                         AND {movie})
+             OR EXISTS (SELECT 1 FROM tmdb_collections k
+                     JOIN collections c ON c.tmdb_collection_id = k.id
+                     JOIN collection_titles ct ON ct.collection_id = c.id
+                     JOIN series x ON x.id = ct.series_id
+                     WHERE ?1 IN (k.poster_path, k.backdrop_path) AND x.missing_since IS NULL
+                         AND {series}),
              EXISTS (SELECT 1 FROM movies x JOIN tmdb_movies t ON t.tmdb_id = x.match_tmdb_id
                      WHERE {images})
              OR EXISTS (SELECT 1 FROM series x JOIN tmdb_series t ON t.tmdb_id = x.match_tmdb_id
