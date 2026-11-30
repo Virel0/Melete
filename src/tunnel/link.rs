@@ -1,7 +1,8 @@
 //! What joins the tunnel's parts: WireGuard hands decrypted packets to the network stack and
 //! takes its replies ([`ToStack`], [`FromStack`]), and the stack hands each connection to the
-//! HTTP server as a [`Stream`] through a [`Listener`]. Every queue is bounded; a full one drops
-//! packets, as a busy network card would, and TCP sends them again.
+//! HTTP server as a [`Stream`] through a [`Listener`]. Every queue is bounded. A full one on the
+//! way in drops packets, as a busy network card would, and the peer's TCP sends them again; on
+//! the way out the stack holds its packets until there's room.
 
 use std::io;
 use std::net::SocketAddr;
