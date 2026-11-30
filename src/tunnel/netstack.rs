@@ -136,7 +136,8 @@ impl Device for Queues {
     type TxToken<'a> = Outgoing<'a>;
 
     fn receive(&mut self, _now: Instant) -> Option<(Incoming, Outgoing<'_>)> {
-        let packet = self.incoming.pop_front()?;
+        // A packet taken may be answered at once, so none is taken without room for the answer.
+        let packet = (self.outgoing.len() < QUEUE).then(|| self.incoming.pop_front())??;
         Some((Incoming(packet), Outgoing(&mut self.outgoing)))
     }
 
@@ -235,11 +236,15 @@ impl Stack {
         let wake = self.forget.wake.clone();
         loop {
             let now = self.now();
-            let delay = self
-                .iface
-                .poll_delay(now, &self.sockets)
-                .map_or(IDLE, |d| Duration::from_micros(d.total_micros()))
-                .min(IDLE);
+            // With no room to send, the sockets' wish to send now waits for room instead.
+            let delay = match self.queues.outgoing.len() >= QUEUE {
+                true => IDLE,
+                false => self
+                    .iface
+                    .poll_delay(now, &self.sockets)
+                    .map_or(IDLE, |d| Duration::from_micros(d.total_micros()))
+                    .min(IDLE),
+            };
             tokio::select! {
                 got = self.from_tunnel.recv() => match got {
                     Some(packet) => self.take(packet),
@@ -247,6 +252,13 @@ impl Stack {
                 },
                 () = wake.notified() => {}
                 () = tokio::time::sleep(delay) => {}
+                // Room again on the way out, for what's waiting.
+                Ok(permit) = self.to_tunnel.clone().reserve_owned(),
+                    if !self.queues.outgoing.is_empty() => {
+                    if let Some(packet) = self.queues.outgoing.pop_front() {
+                        permit.send(packet);
+                    }
+                }
             }
             while self.queues.incoming.len() < QUEUE
                 && let Ok(packet) = self.from_tunnel.try_recv()
@@ -261,9 +273,7 @@ impl Stack {
             // What serving queued goes out now, not at the next wake.
             self.iface
                 .poll(self.now(), &mut self.queues, &mut self.sockets);
-            for packet in self.queues.outgoing.drain(..) {
-                let _ = self.to_tunnel.try_send(packet);
-            }
+            self.send_out();
             self.count();
         }
     }
@@ -292,6 +302,26 @@ impl Stack {
         let mut open = self.open.0.lock().unwrap_or_else(|e| e.into_inner());
         if *open != self.counted {
             open.clone_from(&self.counted);
+        }
+    }
+
+    /// Hands WireGuard what the stack has sent, as far as its queue has room. The rest waits
+    /// here, and once this queue is full too the stack sends nothing more until there's room:
+    /// a packet dropped here would hold its connection for a second or more, until TCP sends it
+    /// again, though nothing was lost on the way.
+    fn send_out(&mut self) {
+        while let Some(packet) = self.queues.outgoing.pop_front() {
+            match self.to_tunnel.try_send(packet) {
+                Ok(()) => {}
+                Err(TrySendError::Full(packet)) => {
+                    self.queues.outgoing.push_front(packet);
+                    return;
+                }
+                Err(TrySendError::Closed(_)) => {
+                    self.queues.outgoing.clear();
+                    return;
+                }
+            }
         }
     }
 
