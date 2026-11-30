@@ -987,6 +987,12 @@ mod tests {
     }
 
     #[test]
+    fn a_tunnel_peers_few_packets_sent_again_never_show_as_none() {
+        let page = module("tunnel-page.js");
+        assert!(page.contains(r#"share > 0 && share < 0.05 ? "under 0.1""#));
+    }
+
+    #[test]
     fn a_title_partway_through_can_be_played_from_the_start() {
         let page = module("title-page.js");
         // Beside a movie's Resume, and a series' Resume of the episode partway through.

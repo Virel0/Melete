@@ -54,7 +54,9 @@ function connection(p) {
 function resent(p) {
   if (p.packets_sent === 0) return h("span", { class: "note" }, "Nothing sent yet");
   const share = (100 * p.packets_resent) / p.packets_sent;
-  const shown = `${share > 0 && share < 10 ? share.toFixed(1) : Math.round(share)}% of ${p.packets_sent.toLocaleString()}`;
+  // A share too small for one decimal still isn't none.
+  const rounded = share > 0 && share < 0.05 ? "under 0.1" : share > 0 && share < 10 ? share.toFixed(1) : Math.round(share);
+  const shown = `${rounded}% of ${p.packets_sent.toLocaleString()}`;
   if (p.packets_dropped === 0) return shown;
   return [shown, h("span", { class: "note" }, `; ${p.packets_dropped.toLocaleString()} of its dropped by Melete`)];
 }
