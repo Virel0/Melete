@@ -28,6 +28,7 @@ mod blocklist;
 mod calendar;
 mod classical;
 mod cli;
+mod collection;
 mod config;
 mod cover_colours;
 mod coverart;

@@ -24,9 +24,10 @@ use super::media::artwork_url;
 use crate::tmdb::{self, Listed};
 use crate::want::year_of;
 
+mod collection_edits;
 mod collections;
 
-use collections::{collection, list as collections};
+use collections::{collection, list as collections, made};
 
 #[derive(Clone)]
 struct DiscoverState {
@@ -34,8 +35,8 @@ struct DiscoverState {
     tmdb: Option<Arc<tmdb::Client>>,
 }
 
-/// Trending, search, similar titles and one item, for everyone signed in. Without `tmdb`, the
-/// routes that need TMDB refuse.
+/// Trending, search, similar titles, one item and the collections, for everyone signed in;
+/// putting collections together, for admins. Without `tmdb`, the routes that need TMDB refuse.
 pub fn routes(pool: SqlitePool, tmdb: Option<Arc<tmdb::Client>>) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -49,8 +50,13 @@ pub fn routes(pool: SqlitePool, tmdb: Option<Arc<tmdb::Client>>) -> Router {
         .route("/api/v1/items/{id}", get(item))
         .route("/api/v1/collections", get(collections))
         .route("/api/v1/collections/{id}", get(collection))
+        .route("/api/v1/collections/made/{id}", get(made))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
-        .with_state(DiscoverState { pool, tmdb })
+        .with_state(DiscoverState {
+            pool: pool.clone(),
+            tmdb,
+        })
+        .merge(collection_edits::routes(pool))
 }
 
 /// A movie or a series, as ids name them.
@@ -887,12 +893,173 @@ mod tests {
             json!([{
                 "id": 2344,
                 "name": "The Matrix Collection",
+                "made": false,
                 "poster": "/api/v1/artwork/w342/coll.jpg",
                 "films": 1,
+                "series": 0,
             }]),
             "not one whose films are all elsewhere"
         );
         assert!(f.fake.log.lock().unwrap().is_empty(), "TMDB isn't asked");
+    }
+
+    async fn send(
+        f: &Fixture,
+        token: &str,
+        method: &str,
+        uri: &str,
+        body: Value,
+    ) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = f.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn an_admin_puts_a_series_with_its_films_and_makes_collections_of_their_own() {
+        let f = collected(false).await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (2, 'shows', 'shows', '/s');
+             INSERT INTO tmdb_series (tmdb_id, name, year, first_air_date, poster_path, fetched_at)
+                 VALUES (1400, 'Matrix Stories', 2003, '2003-06-03', '/stories.jpg', 0);
+             INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation,
+                 match_status, match_tmdb_id)
+                 VALUES (4, 2, 'Matrix Stories', 'Matrix Stories', 1, 'matched', 1400);",
+        )
+        .execute(&f.pool)
+        .await
+        .unwrap();
+        let admin = crate::auth::testing::user(&f.pool, "admin", true).await;
+        let (_, admin) = auth::issue_token(&f.pool, admin.id, TokenKind::Session, "a")
+            .await
+            .unwrap();
+        let series = json!({ "series_id": 4 });
+        let tied = "/api/v1/collections/2344/titles";
+        assert_eq!(
+            send(&f, &f.token, "POST", tied, series.clone()).await.0,
+            StatusCode::FORBIDDEN,
+            "only an admin"
+        );
+        assert_eq!(
+            send(&f, &admin, "POST", tied, json!({ "movie_id": 7 }))
+                .await
+                .0,
+            StatusCode::BAD_REQUEST,
+            "TMDB's collections take series only"
+        );
+        assert_eq!(
+            send(&f, &admin, "POST", tied, series).await.0,
+            StatusCode::NO_CONTENT
+        );
+        let (_, page) = get(&f, "/api/v1/collections/2344").await;
+        assert_eq!(page["made"], false);
+        assert_eq!(
+            states(&page["items"]),
+            [
+                ("tmdb:movie:603".into(), "playable".into()),
+                ("tmdb:tv:1400".into(), "playable".into()),
+            ],
+            "the series by its first air date"
+        );
+
+        let (status, made) = send(
+            &f,
+            &admin,
+            "POST",
+            "/api/v1/collections/made",
+            json!({ "name": " Mine " }),
+        )
+        .await;
+        assert_eq!(
+            (status, made["name"].as_str()),
+            (StatusCode::CREATED, Some("Mine"))
+        );
+        let id = made["id"].as_i64().unwrap();
+        let page = format!("/api/v1/collections/made/{id}");
+        assert_eq!(
+            get(&f, &page).await.0,
+            StatusCode::NOT_FOUND,
+            "nothing in it to see yet"
+        );
+        let titles = format!("{page}/titles");
+        for body in [json!({ "movie_id": 7 }), json!({ "series_id": 4 })] {
+            assert_eq!(
+                send(&f, &admin, "POST", &titles, body).await.0,
+                StatusCode::NO_CONTENT
+            );
+        }
+        assert_eq!(
+            send(&f, &admin, "POST", &titles, json!({})).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        let (_, mine) = get(&f, &page).await;
+        assert_eq!(
+            (
+                mine["made"].as_bool(),
+                mine["poster"].as_str(),
+                mine["items"].as_array().unwrap().len()
+            ),
+            (Some(true), Some("/api/v1/artwork/w342/matrix.jpg"), 2)
+        );
+        let (_, listed) = get(&f, "/api/v1/collections").await;
+        assert_eq!(
+            listed,
+            json!([
+                { "id": id, "made": true, "name": "Mine", "poster": "/api/v1/artwork/w342/matrix.jpg",
+                  "films": 1, "series": 1 },
+                { "id": 2344, "made": false, "name": "The Matrix Collection",
+                  "poster": "/api/v1/artwork/w342/coll.jpg", "films": 1, "series": 1 },
+            ])
+        );
+
+        let renamed = send(&f, &admin, "PATCH", &page, json!({ "name": "Ours" })).await;
+        assert_eq!(renamed.1["name"], "Ours");
+        assert_eq!(
+            send(
+                &f,
+                &admin,
+                "DELETE",
+                &format!("{tied}?series_id=4"),
+                Value::Null
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(
+                &f,
+                &admin,
+                "DELETE",
+                &format!("{titles}?movie_id=7"),
+                Value::Null
+            )
+            .await
+            .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(&f, &admin, "DELETE", &page, Value::Null).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            send(&f, &admin, "DELETE", &page, Value::Null).await.0,
+            StatusCode::NOT_FOUND
+        );
+        let (_, listed) = get(&f, "/api/v1/collections").await;
+        assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+        assert_eq!(listed[0]["series"], 0);
     }
 
     #[tokio::test]

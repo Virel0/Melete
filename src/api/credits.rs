@@ -14,6 +14,7 @@ use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 use super::media::artwork_url;
 use crate::access::Access;
+use crate::collection::{Title, Which};
 
 /// The size people's pictures are given at.
 pub(super) const PROFILE_SIZE: &str = "w185";
@@ -78,13 +79,16 @@ async fn movie_credits(
     let Some((tmdb_id, collection, name, poster)) = row else {
         return Err(not_found("movie"));
     };
+    let mut collections = Vec::new();
     let collection = match (collection, name) {
         (Some(id), Some(name)) => {
+            collections.push(json!({ "id": id, "made": false, "name": name }));
             json!({ "id": id, "name": name, "poster": artwork_url("w342", poster) })
         }
         _ => Value::Null,
     };
-    credits(&pool, "movie_tmdb_id", tmdb_id, collection).await
+    collections.extend(part_of(&pool, Title::Movie(id)).await?);
+    credits(&pool, "movie_tmdb_id", tmdb_id, (collection, collections)).await
 }
 
 async fn series_credits(
@@ -103,16 +107,29 @@ async fn series_credits(
     let Some((tmdb_id,)) = row else {
         return Err(not_found("series"));
     };
-    credits(&pool, "series_tmdb_id", tmdb_id, Value::Null).await
+    let collections = part_of(&pool, Title::Series(id)).await?;
+    credits(&pool, "series_tmdb_id", tmdb_id, (Value::Null, collections)).await
+}
+
+/// The collections an admin added a title to, as `{ id, made, name }`.
+async fn part_of(pool: &SqlitePool, title: Title) -> Result<Vec<Value>, ApiError> {
+    Ok(crate::collection::of_title(pool, title)
+        .await?
+        .into_iter()
+        .map(|(which, name)| match which {
+            Which::Made(id) => json!({ "id": id, "made": true, "name": name }),
+            Which::Tmdb(id) => json!({ "id": id, "made": false, "name": name }),
+        })
+        .collect())
 }
 
 /// A title's cast and crew in billing order (none when it isn't matched or they aren't
-/// fetched yet), with the collection given.
+/// fetched yet), with TMDB's collection of a film and every collection it's in.
 async fn credits(
     pool: &SqlitePool,
     column: &str,
     tmdb_id: Option<i64>,
-    collection: Value,
+    (collection, collections): (Value, Vec<Value>),
 ) -> Result<Json<Value>, ApiError> {
     let rows: Vec<CreditRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.name, p.profile_path, c.role, c.character, c.job
@@ -132,7 +149,7 @@ async fn credits(
         }
     }
     Ok(Json(
-        json!({ "cast": cast, "crew": crew, "collection": collection }),
+        json!({ "cast": cast, "crew": crew, "collection": collection, "collections": collections }),
     ))
 }
 
@@ -280,16 +297,40 @@ mod tests {
                            "profile": null }],
                 "collection": { "id": 2344, "name": "The Matrix Collection",
                                 "poster": "/api/v1/artwork/w342/coll.jpg" },
+                "collections": [{ "id": 2344, "made": false, "name": "The Matrix Collection" }],
             })
         );
         let (_, unmatched) = get(&app, &token, "/api/v1/movies/2/credits").await;
         assert_eq!(
             unmatched,
-            json!({ "cast": [], "crew": [], "collection": null })
+            json!({ "cast": [], "crew": [], "collection": null, "collections": [] })
         );
         let (_, show) = get(&app, &token, "/api/v1/series/1/credits").await;
         assert_eq!(show["cast"][0]["character"], "Himself");
         assert_eq!(show["collection"], Value::Null);
+
+        // A series an admin added to TMDB's collection, and to one made in Melete, says so.
+        crate::collection::add(&pool, Which::Tmdb(2344), Title::Series(1))
+            .await
+            .unwrap()
+            .unwrap();
+        let made = crate::collection::create(&pool, "Everything Neo")
+            .await
+            .unwrap()
+            .unwrap();
+        crate::collection::add(&pool, Which::Made(made), Title::Series(1))
+            .await
+            .unwrap()
+            .unwrap();
+        let (_, show) = get(&app, &token, "/api/v1/series/1/credits").await;
+        assert_eq!(
+            show["collections"],
+            json!([
+                { "id": made, "made": true, "name": "Everything Neo" },
+                { "id": 2344, "made": false, "name": "The Matrix Collection" },
+            ]),
+            "by name"
+        );
 
         let (status, keanu) = get(&app, &token, "/api/v1/people/6384").await;
         assert_eq!(status, StatusCode::OK);
