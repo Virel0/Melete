@@ -1,8 +1,47 @@
-//! A franchise's films, in release order: those in the library always, and with
-//! `MELETE_DISCOVERY` on the rest too, from TMDB's collection lookup (only the collection's id
-//! leaves the server), each marked playable, requested or requestable.
+//! The collections the library has films from, and a franchise's films, in release order:
+//! those in the library always, and with `MELETE_DISCOVERY` on the rest too, from TMDB's
+//! collection lookup (only the collection's id leaves the server), each marked playable,
+//! requested or requestable.
 
 use super::*;
+
+/// A collection as the list shows it: its TMDB id, name, own poster, its earliest film's
+/// release date and poster in the library, and how many of its films the user may see.
+type ListedRow = (i64, String, Option<String>, String, Option<String>, i64);
+
+/// Every collection with a film in the library that the user may see, by name.
+pub(super) async fn list(
+    State(state): State<DiscoverState>,
+    Extension(current): Extension<CurrentUser>,
+) -> Result<Json<Value>, ApiError> {
+    // A bare column beside the one min() takes its value from the row with that minimum
+    // (SQLite's rule), so the film's poster is the earliest film's.
+    let rows: Vec<ListedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT c.id, c.name, c.poster_path, min(COALESCE(t.release_date, '9999')),
+             COALESCE(m.local_poster_key, t.poster_path), count(DISTINCT t.tmdb_id)
+         FROM tmdb_collections c
+         JOIN tmdb_movies t ON t.collection_id = c.id
+         JOIN movies m ON m.match_tmdb_id = t.tmdb_id AND m.missing_since IS NULL
+         WHERE {}
+         GROUP BY c.id
+         ORDER BY c.name COLLATE NOCASE, c.id",
+        current.access.movie_sql("m")
+    )))
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(Value::Array(
+        rows.into_iter()
+            .map(|(id, name, own, _, film, films)| {
+                json!({
+                    "id": id,
+                    "name": name,
+                    "poster": artwork_url("w342", own.or(film)),
+                    "films": films,
+                })
+            })
+            .collect(),
+    )))
+}
 
 /// A collection one of the library's films the user may see belongs to; 404 for any other.
 pub(super) async fn collection(

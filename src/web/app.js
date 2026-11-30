@@ -30,7 +30,7 @@ import { generation, leaving, nextGeneration, setSignIn } from "/web/page-state.
 import { settingsPage } from "/web/settings.js";
 import { placeShell, startShell, stopShell } from "/web/shell.js";
 import { tint, titlePage } from "/web/title-page.js";
-import { collectionPage, personPage } from "/web/people.js";
+import { collectionPage, collectionsPage, personPage } from "/web/people.js";
 import { wantedPage } from "/web/wanted-page.js";
 
 const main = document.getElementById("main");
@@ -272,6 +272,7 @@ async function render() {
     }
     if (kind === "search" && !id) return searchPage(params, gen);
     if (kind === "people" && /^\d+$/.test(id)) return personPage(id, gen);
+    if (kind === "collections" && !id) return collectionsPage(gen);
     if (kind === "collections" && /^\d+$/.test(id)) return collectionPage(id, gen);
     if (kind === "settings" || kind === "wanted" || kind === "requests") {
       const page = { settings: settingsPage, wanted: wantedPage, requests: requestsPage }[kind];
