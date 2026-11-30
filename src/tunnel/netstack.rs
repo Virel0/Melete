@@ -18,7 +18,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use smoltcp::iface::{Config, Interface, SocketHandle, SocketSet};
-use smoltcp::phy::{Device, DeviceCapabilities, Medium, RxToken, TxToken};
 use smoltcp::socket::tcp;
 use smoltcp::time::Instant;
 use smoltcp::wire::{HardwareAddress, IpAddress, IpCidr, IpProtocol, Ipv4Packet, TcpPacket};
@@ -27,7 +26,12 @@ use tokio::sync::{Notify, mpsc};
 
 use super::link::{self, CHUNK, Ends, Stream};
 
+mod device;
+mod health;
 mod pump;
+pub(super) use device::Queues;
+use health::Tally;
+pub use health::{Health, Packets};
 use pump::pump;
 
 /// The port the HTTP server answers on, at Melete's tunnel address.
@@ -106,53 +110,6 @@ pub fn admits(own: Ipv4Addr, packet: &[u8]) -> bool {
     TcpPacket::new_checked(ip.payload()).is_ok_and(|tcp| tcp.dst_port() == PORT)
 }
 
-/// Packets in and out of the stack, as smoltcp's device.
-#[derive(Default)]
-pub(super) struct Queues {
-    pub(super) incoming: VecDeque<Vec<u8>>,
-    pub(super) outgoing: VecDeque<Vec<u8>>,
-}
-
-pub(super) struct Incoming(Vec<u8>);
-pub(super) struct Outgoing<'a>(&'a mut VecDeque<Vec<u8>>);
-
-impl RxToken for Incoming {
-    fn consume<R, F: FnOnce(&[u8]) -> R>(self, f: F) -> R {
-        f(&self.0)
-    }
-}
-
-impl TxToken for Outgoing<'_> {
-    fn consume<R, F: FnOnce(&mut [u8]) -> R>(self, len: usize, f: F) -> R {
-        let mut packet = vec![0; len];
-        let result = f(&mut packet);
-        self.0.push_back(packet);
-        result
-    }
-}
-
-impl Device for Queues {
-    type RxToken<'a> = Incoming;
-    type TxToken<'a> = Outgoing<'a>;
-
-    fn receive(&mut self, _now: Instant) -> Option<(Incoming, Outgoing<'_>)> {
-        // A packet taken may be answered at once, so none is taken without room for the answer.
-        let packet = (self.outgoing.len() < QUEUE).then(|| self.incoming.pop_front())??;
-        Some((Incoming(packet), Outgoing(&mut self.outgoing)))
-    }
-
-    fn transmit(&mut self, _now: Instant) -> Option<Outgoing<'_>> {
-        (self.outgoing.len() < QUEUE).then_some(Outgoing(&mut self.outgoing))
-    }
-
-    fn capabilities(&self) -> DeviceCapabilities {
-        let mut caps = DeviceCapabilities::default();
-        caps.medium = Medium::Ip;
-        caps.max_transmission_unit = usize::from(MTU);
-        caps
-    }
-}
-
 /// A socket, and once it's connected, its peer and its connection to the HTTP server.
 struct Conn {
     handle: SocketHandle,
@@ -179,6 +136,7 @@ pub struct Stack {
     counted: Vec<(Ipv4Addr, usize)>,
     /// Sockets listening that no connection queued since they were counted has taken yet.
     ready: usize,
+    tally: Tally,
 }
 
 /// The ends of the stack's queues, for WireGuard and the HTTP server.
@@ -217,12 +175,14 @@ impl Stack {
             open: Arc::default(),
             counted: Vec::new(),
             ready: 0,
+            tally: Tally::default(),
         }
     }
 
-    /// The stack, counting each peer's connections into `open`.
-    pub fn counting(mut self, open: Arc<Open>) -> Stack {
+    /// The stack, counting each peer's connections into `open` and its packets into `health`.
+    pub fn counting(mut self, open: Arc<Open>, health: Arc<Health>) -> Stack {
         self.open = open;
+        self.tally.health = health;
         self
     }
 
@@ -256,6 +216,7 @@ impl Stack {
                 Ok(permit) = self.to_tunnel.clone().reserve_owned(),
                     if !self.queues.outgoing.is_empty() => {
                     if let Some(packet) = self.queues.outgoing.pop_front() {
+                        self.tally.sent(&packet);
                         permit.send(packet);
                     }
                 }
@@ -281,6 +242,13 @@ impl Stack {
     /// Counts each peer's sockets out of listening and not closed, as [`PER_PEER`] does, into
     /// [`Open`] when the count changed.
     fn count(&mut self) {
+        let live: Vec<(Ipv4Addr, u16)> = self
+            .conns
+            .iter()
+            .filter_map(|c| self.sockets.get::<tcp::Socket>(c.handle).remote_endpoint())
+            .map(|e| (ipv4(e.addr), e.port))
+            .collect();
+        self.tally.keep(&live);
         self.counted.clear();
         for conn in &self.conns {
             let socket = self.sockets.get::<tcp::Socket>(conn.handle);
@@ -310,17 +278,15 @@ impl Stack {
     /// a packet dropped here would hold its connection for a second or more, until TCP sends it
     /// again, though nothing was lost on the way.
     fn send_out(&mut self) {
-        while let Some(packet) = self.queues.outgoing.pop_front() {
-            match self.to_tunnel.try_send(packet) {
-                Ok(()) => {}
-                Err(TrySendError::Full(packet)) => {
-                    self.queues.outgoing.push_front(packet);
-                    return;
-                }
-                Err(TrySendError::Closed(_)) => {
-                    self.queues.outgoing.clear();
-                    return;
-                }
+        while !self.queues.outgoing.is_empty() {
+            let permit = match self.to_tunnel.try_reserve() {
+                Ok(permit) => permit,
+                Err(TrySendError::Full(())) => return,
+                Err(TrySendError::Closed(())) => return self.queues.outgoing.clear(),
+            };
+            if let Some(packet) = self.queues.outgoing.pop_front() {
+                self.tally.sent(&packet);
+                permit.send(packet);
             }
         }
     }
@@ -329,8 +295,11 @@ impl Stack {
     /// taken by those queued before it would be refused, as a burst of them from one page is
     /// otherwise: those queued are taken in first, and more sockets listen for it.
     fn take(&mut self, packet: Vec<u8>) {
-        if !admits(self.own, &packet) || self.queues.incoming.len() >= QUEUE {
+        if !admits(self.own, &packet) {
             return;
+        }
+        if self.queues.incoming.len() >= QUEUE {
+            return self.tally.health.dropped(&packet);
         }
         if opens(&packet) {
             if self.ready == 0 && self.conns.len() < MAX_CONNECTIONS + LISTENING {
@@ -386,6 +355,9 @@ impl Stack {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()),
         );
+        for address in &gone {
+            self.tally.health.forget(*address);
+        }
         for conn in &mut self.conns {
             let socket = self.sockets.get_mut::<tcp::Socket>(conn.handle);
             let from = conn
@@ -491,8 +463,13 @@ fn opens(packet: &[u8]) -> bool {
 
 /// The peer's tunnel address, once a socket has one.
 fn remote(socket: &tcp::Socket) -> Option<Ipv4Addr> {
-    let IpAddress::Ipv4(ip) = socket.remote_endpoint()?.addr;
-    Some(ip)
+    Some(ipv4(socket.remote_endpoint()?.addr))
+}
+
+/// An address the stack has: IPv4, the only kind it's built with.
+fn ipv4(address: IpAddress) -> Ipv4Addr {
+    let IpAddress::Ipv4(ip) = address;
+    ip
 }
 
 #[cfg(test)]

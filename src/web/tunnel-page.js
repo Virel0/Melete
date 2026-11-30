@@ -1,8 +1,9 @@
 // Manage → System → Tunnel: every peer on Melete's own WireGuard tunnel now, household
-// devices and watch party guests, with whether each is connected, its data, its connections,
-// what it's doing and, while it's connected, where it connects from; and Remove, which cuts a
-// peer off at once. It asks again every few seconds while the page is in view, and each row is
-// updated in place, so a question asked in one isn't lost.
+// devices and watch party guests, with whether each is connected, its data, how much of what
+// Melete sent it had to go again, its connections, what it's doing and, while it's connected,
+// where it connects from; and Remove, which cuts a peer off at once. It asks again every few
+// seconds while the page is in view, and each row is updated in place, so a question asked in
+// one isn't lost.
 
 import { confirmInline, group } from "/web/forms.js";
 import { SignedOut, announce, api, append, h, plural, size } from "/web/lib.js";
@@ -18,7 +19,7 @@ const DOING = {
   browsing: "Browsing",
 };
 const PARTS = { video: "Video", music: "Music", requests: "Requests", admin: "Admin" };
-const COLUMNS = ["Who", "Kind", "Connection", "Last handshake", "Data in / out", "Connections", "Doing", "From", ""];
+const COLUMNS = ["Who", "Kind", "Connection", "Last handshake", "Data in / out", "Sent again", "Connections", "Doing", "From", ""];
 
 const secondsAgo = (s) => (s === null ? "never" : ago(Date.now() / 1000 - s));
 const owner = (p) => p.user.username ?? "a removed user";
@@ -47,6 +48,17 @@ function connection(p) {
   return ever ? stateLabel("off", "Not connected") : stateLabel("notyet", "Never connected");
 }
 
+// The share of the packets Melete sent it that were lost on the way and sent again: a few in a
+// hundred is a link, mostly its own Wi-Fi or mobile, that slows everything down. Those from it
+// that Melete dropped for being behind follow when there are any.
+function resent(p) {
+  if (p.packets_sent === 0) return h("span", { class: "note" }, "Nothing sent yet");
+  const share = (100 * p.packets_resent) / p.packets_sent;
+  const shown = `${share > 0 && share < 10 ? share.toFixed(1) : Math.round(share)}% of ${p.packets_sent.toLocaleString()}`;
+  if (p.packets_dropped === 0) return shown;
+  return [shown, h("span", { class: "note" }, `; ${p.packets_dropped.toLocaleString()} of its dropped by Melete`)];
+}
+
 function doing(p) {
   if (!p.activity) return "Nothing asked yet";
   return [DOING[p.activity] ?? p.activity, h("span", { class: "note" }, ` ${ago(p.last_request_at)}`)];
@@ -59,6 +71,7 @@ function cells(p) {
     connection(p),
     p.last_handshake === null && p.rx_bytes > 0 ? "earlier" : secondsAgo(p.last_handshake),
     `${size(p.rx_bytes)} in / ${size(p.tx_bytes)} out`,
+    resent(p),
     String(p.connections),
     doing(p),
     p.endpoint ?? h("span", { class: "note" }, "Shown while connected"),

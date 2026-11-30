@@ -677,7 +677,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Every peer on Melete's own tunnel, now",
-        "description": "Every peer Melete's own WireGuard tunnel has now, by address: household devices (`kind` `device`, with the device and its user) and watch party guests (`kind` `guest`, with the party, the guest once one has joined through it, and as `user` the household user who made the invite). For each: whether it's connected (a handshake within the last 3 minutes), how long ago its last handshake was, the bytes received from it and sent to it since it was added (a restart starts them again), its connections open now, and what it's doing (`activity`, from its requests as the tunnel's gate sees them: `watching` for a video stream or transcode, `listening` for a track's stream, `in_party` for a watch party guest's routes, `downloading` for an offline copy's download, each for 90 seconds after its last such request, else `browsing`; null before its first request) with when its last request came. `endpoint`, the outside address and port it connects from, is given only while it's connected and is never kept or logged. No key is in the answer.",
+        "description": "Every peer Melete's own WireGuard tunnel has now, by address: household devices (`kind` `device`, with the device and its user) and watch party guests (`kind` `guest`, with the party, the guest once one has joined through it, and as `user` the household user who made the invite). For each: whether it's connected (a handshake within the last 3 minutes), how long ago its last handshake was, the bytes received from it and sent to it since it was added (a restart starts them again), its connections open now, its packets (those with data Melete sent it, how many of them it sent again because they were lost on the way, and those from it Melete dropped for being behind, counted the same way), and what it's doing (`activity`, from its requests as the tunnel's gate sees them: `watching` for a video stream or transcode, `listening` for a track's stream, `in_party` for a watch party guest's routes, `downloading` for an offline copy's download, each for 90 seconds after its last such request, else `browsing`; null before its first request) with when its last request came. `endpoint`, the outside address and port it connects from, is given only while it's connected and is never kept or logged. No key is in the answer.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15197,7 +15197,7 @@
       },
       "TunnelPeer": {
         "type": "object",
-        "required": ["address", "kind", "user", "device", "guest", "connected", "last_handshake", "rx_bytes", "tx_bytes", "connections", "activity", "last_request_at", "endpoint"],
+        "required": ["address", "kind", "user", "device", "guest", "connected", "last_handshake", "rx_bytes", "tx_bytes", "connections", "packets_sent", "packets_resent", "packets_dropped", "activity", "last_request_at", "endpoint"],
         "properties": {
           "address": {"type": "string", "description": "Its address in the tunnel, such as `10.73.0.2`."},
           "kind": {"type": "string", "enum": ["device", "guest"]},
@@ -15209,6 +15209,9 @@
           "rx_bytes": {"type": "integer", "description": "Bytes received from it through WireGuard since it was added or Melete started."},
           "tx_bytes": {"type": "integer", "description": "Bytes sent to it the same way."},
           "connections": {"type": "integer", "description": "Its TCP connections to Melete open now, at most 8."},
+          "packets_sent": {"type": "integer", "description": "Packets with data Melete sent it since it was added or Melete started, those sent again included."},
+          "packets_resent": {"type": "integer", "description": "Of those, the ones Melete sent again because it didn't acknowledge them in time: lost on the way, mostly on its own Wi-Fi or mobile link. A few in a hundred slows it down."},
+          "packets_dropped": {"type": "integer", "description": "Packets from it Melete dropped since it was added or Melete started, for being behind."},
           "activity": {"type": ["string", "null"], "enum": ["browsing", "watching", "listening", "in_party", "downloading", null], "description": "What it's doing, from its requests: see the operation."},
           "last_request_at": {"type": ["integer", "null"], "description": "When its last request came; null before its first."},
           "endpoint": {"type": ["string", "null"], "description": "The outside address and port it connects from, such as `192.168.1.10:51000`, while it's connected alone; never kept or logged."}

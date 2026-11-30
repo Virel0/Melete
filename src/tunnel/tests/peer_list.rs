@@ -114,6 +114,7 @@ async fn a_connected_peers_handshake_bytes_connections_activity_and_endpoint_sho
     assert!(after.connected());
     assert!(after.last_handshake.unwrap() < Duration::from_secs(60));
     assert!(after.rx_bytes > 0 && after.tx_bytes > 0);
+    assert!(after.packets.sent > 0, "{:?}", after.packets);
     // Where it connects from: this machine, as WireGuard saw it, kept out of `Debug`.
     let endpoint = after.endpoint.expect("it's connected");
     assert_eq!(endpoint.ip(), std::net::IpAddr::from(Ipv4Addr::LOCALHOST));
@@ -129,6 +130,8 @@ async fn a_connected_peers_handshake_bytes_connections_activity_and_endpoint_sho
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    // Its packets are forgotten too, for whoever has its address next.
+    assert_eq!(tunnel.health.of(address), crate::tunnel::Packets::default());
 }
 
 #[tokio::test]

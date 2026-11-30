@@ -121,7 +121,7 @@ impl Client {
         let device = gotatun::device::build()
             .with_default_udp()
             .with_ip_pair(
-                link::ToStack(to_stack),
+                link::ToStack(to_stack, Arc::default()),
                 link::FromStack {
                     packets,
                     mtu: netstack::MTU,
