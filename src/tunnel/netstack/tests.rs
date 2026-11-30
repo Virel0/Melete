@@ -99,6 +99,14 @@ impl Harness {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
 
+    /// Sends `packets` at once, as one burst the stack reads in one turn.
+    async fn send_all(&self, packets: Vec<Vec<u8>>) {
+        for packet in packets {
+            self.to_stack.try_send(packet).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
     /// What the stack has sent back since last asked.
     async fn replies(&mut self) -> Vec<Reply> {
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -198,4 +206,21 @@ async fn a_new_connection_sends_a_few_packets_first_not_its_whole_window() {
     let sent: usize = stack.replies().await.iter().map(|r| r.len).sum();
     assert!(sent > 0, "the answer starts");
     assert!(sent <= 4 * 1024, "{sent} bytes at once");
+}
+
+#[tokio::test]
+async fn a_burst_of_new_connections_beyond_the_sockets_listening_is_answered() {
+    let mut stack = Harness::start();
+    // As two devices opening a page at once: more than listen, fewer than each may have.
+    let burst = (0..6)
+        .flat_map(|port| [syn(GREEDY, 6000 + port), syn(OTHER, 6000 + port)])
+        .collect();
+    stack.send_all(burst).await;
+    let replies = stack.replies().await;
+    assert_eq!(
+        replies.iter().filter(|r| r.syn_ack).count(),
+        12,
+        "{replies:?}"
+    );
+    assert!(!replies.iter().any(|r| r.rst), "{replies:?}");
 }
