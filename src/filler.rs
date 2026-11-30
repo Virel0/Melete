@@ -5,11 +5,11 @@
 //!
 //! FillerLists numbers a show's episodes from the first, in broadcast order. Here that number
 //! is matched to TMDB's own order counted the same way (seasons in order, specials left out),
-//! and a mark is kept only when the two air dates agree, so a series TMDB numbers differently
+//! and a mark is kept only when both air dates are known and agree, so a series TMDB numbers differently
 //! gets no marks rather than wrong ones. Marks are keyed by TMDB's episode id, so they hold
 //! whichever episode order the series follows. An episode without a mark counts as story.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use serde::Deserialize;
@@ -110,6 +110,12 @@ pub(crate) fn read(shows: &str, episodes: &str) -> Result<Dataset, String> {
         .iter()
         .filter_map(|s| Some((s.show.as_str(), s.ids.tmdb?)))
         .collect();
+    // Two shows on one TMDB id, or one episode twice, would mix their marks.
+    let ids: HashSet<i64> = tmdb.values().copied().collect();
+    if ids.len() < tmdb.len() {
+        return Err("shows.json gives two shows one TMDB id".into());
+    }
+    let mut seen = HashSet::new();
     let mut rows = crate::playlist_import::rows(episodes).into_iter();
     let head = rows.next().ok_or("all.csv is empty")?;
     let column = |name: &str| {
@@ -135,6 +141,9 @@ pub(crate) fn read(shows: &str, episodes: &str) -> Result<Dataset, String> {
         let Some(&id) = tmdb.get(field(show)) else {
             continue;
         };
+        if !seen.insert((id, n)) {
+            return Err(format!("{}: episode {n} twice", field(show)));
+        }
         let list = lists.entry(id).or_default();
         if list.len() < n {
             list.resize(n, Listed::default());
@@ -196,10 +205,11 @@ pub(crate) async fn marks_in(
         .zip(listed)
         .filter_map(|((tmdb_id, aired), listed)| {
             let mark = listed.mark?;
-            let same = match (listed.aired, aired.as_deref().and_then(day)) {
-                (Some(theirs), Some(tmdbs)) => (theirs - tmdbs).abs() <= SAME_EPISODE_DAYS,
-                _ => true,
-            };
+            // A missing date can't show it's the same episode, so its mark is left out.
+            let same = matches!(
+                (listed.aired, aired.as_deref().and_then(day)),
+                (Some(theirs), Some(tmdbs)) if (theirs - tmdbs).abs() <= SAME_EPISODE_DAYS
+            );
             same.then_some((tmdb_id, mark))
         })
         .collect())

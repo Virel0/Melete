@@ -69,13 +69,9 @@ async fn marks_follow_tmdbs_order_counted_through_its_seasons_and_need_the_dates
     let data = read(SOME_INDEX, SOME_EPISODES).unwrap();
     let pool = pool().await;
     let marks = marks_in(&data, &pool, 100).await.unwrap();
-    // The special isn't counted; a day off is the same episode, and no date can't disagree;
+    // The special isn't counted; a day off is the same episode, and no date can't show it is;
     // "unknown" has no mark, and episode 5, a week off, is some other episode.
-    let want = HashMap::from([
-        (1001, Mark::Canon),
-        (1002, Mark::Filler),
-        (1003, Mark::Mixed),
-    ]);
+    let want = HashMap::from([(1001, Mark::Canon), (1002, Mark::Filler)]);
     assert_eq!(marks, want);
     assert!(
         marks_in(&data, &pool, 999).await.unwrap().is_empty(),
@@ -114,6 +110,17 @@ fn data_not_as_expected_is_refused() {
     let no_number = "show,n,airdate,type\nsome-anime,0,2020-01-05,canon\n";
     assert!(read(SOME_INDEX, no_number).is_err());
     assert!(read("{}", SOME_EPISODES).is_err());
+    let twice =
+        "show,n,airdate,type\nsome-anime,1,2020-01-05,canon\nsome-anime,1,2020-01-05,filler\n";
+    assert_eq!(
+        read(SOME_INDEX, twice).err().unwrap(),
+        "some-anime: episode 1 twice"
+    );
+    let one_id = SOME_INDEX.replace(r#""tvdb": 7"#, r#""tmdb": 100"#);
+    assert_eq!(
+        read(&one_id, SOME_EPISODES).err().unwrap(),
+        "shows.json gives two shows one TMDB id"
+    );
     assert_eq!(read(SOME_INDEX, "").err().unwrap(), "all.csv is empty");
 }
 

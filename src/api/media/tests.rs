@@ -706,13 +706,13 @@ async fn season_joins_episodes_and_files() {
 #[tokio::test]
 async fn a_series_in_the_filler_data_carries_its_marks_and_their_credit() {
     let f = fixture().await;
-    // One Piece by its TMDB id, without air dates, so none disagrees with the data's.
+    // One Piece by its TMDB id, its first two episodes on the days the data has them.
     exec(
         &f.pool,
         "
         INSERT INTO tmdb_series (tmdb_id, name, fetched_at) VALUES (37854, 'One Piece', 0);
-        INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id) VALUES
-            (37854, 1, 1, 5001), (37854, 1, 2, 5002);
+        INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id, air_date) VALUES
+            (37854, 1, 1, 5001, '1999-10-20'), (37854, 1, 2, 5002, '1999-11-17');
         INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation, match_status,
             match_tmdb_id) VALUES (5, 2, 'One Piece', 'One Piece', 1, 'matched', 37854);
     ",
