@@ -176,6 +176,8 @@ pub struct Stack {
     /// Where each turn's count of connections goes, and that count.
     open: Arc<Open>,
     counted: Vec<(Ipv4Addr, usize)>,
+    /// Sockets listening that no connection queued since they were counted has taken yet.
+    ready: usize,
 }
 
 /// The ends of the stack's queues, for WireGuard and the HTTP server.
@@ -213,6 +215,7 @@ impl Stack {
             started: std::time::Instant::now(),
             open: Arc::default(),
             counted: Vec::new(),
+            ready: 0,
         }
     }
 
@@ -292,10 +295,22 @@ impl Stack {
         }
     }
 
+    /// Queues a packet for the stack. A new connection with every listening socket already
+    /// taken by those queued before it would be refused, as a burst of them from one page is
+    /// otherwise: those queued are taken in first, and more sockets listen for it.
     fn take(&mut self, packet: Vec<u8>) {
-        if admits(self.own, &packet) && self.queues.incoming.len() < QUEUE {
-            self.queues.incoming.push_back(packet);
+        if !admits(self.own, &packet) || self.queues.incoming.len() >= QUEUE {
+            return;
         }
+        if opens(&packet) {
+            if self.ready == 0 && self.conns.len() < MAX_CONNECTIONS + LISTENING {
+                self.iface
+                    .poll(self.now(), &mut self.queues, &mut self.sockets);
+                self.listen();
+            }
+            self.ready = self.ready.saturating_sub(1);
+        }
+        self.queues.incoming.push_back(packet);
     }
 
     /// Keeps [`LISTENING`] sockets listening, within [`MAX_CONNECTIONS`].
@@ -305,6 +320,7 @@ impl Stack {
             .iter()
             .filter(|c| self.sockets.get::<tcp::Socket>(c.handle).is_listening())
             .count();
+        self.ready = listening;
         for _ in listening..LISTENING {
             if self.conns.len() >= MAX_CONNECTIONS + LISTENING {
                 return;
@@ -328,6 +344,7 @@ impl Stack {
                 peer: None,
                 since: None,
             });
+            self.ready += 1;
         }
     }
 
@@ -428,6 +445,18 @@ fn accept(
         return None;
     }
     Some((ip, ends))
+}
+
+/// Whether a packet the stack admits starts a connection: a SYN, not its answer.
+fn opens(packet: &[u8]) -> bool {
+    Ipv4Packet::new_checked(packet)
+        .ok()
+        .and_then(|ip| {
+            TcpPacket::new_checked(ip.payload())
+                .ok()
+                .map(|t| t.syn() && !t.ack())
+        })
+        .unwrap_or(false)
 }
 
 /// The peer's tunnel address, once a socket has one.
