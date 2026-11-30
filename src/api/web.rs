@@ -2700,4 +2700,10 @@ mod tests {
         assert!(people.contains("reload().catch((err) => {"));
         assert!(people.contains(r##"if (err.status === 404) location.hash = "#/collections";"##));
     }
+
+    #[test]
+    fn a_collection_made_but_not_added_to_is_offered_rather_than_made_again() {
+        let manage = module("manage-collections.js");
+        assert!(manage.contains(r##"if (made) draw("#collection-pick");"##));
+    }
 }

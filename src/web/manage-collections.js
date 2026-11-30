@@ -82,13 +82,16 @@ export function collectionsPanel(ctx, title) {
         return name.focus();
       }
       make.disabled = true;
+      let made = null;
       try {
-        const made = await api("/collections/made", { method: "POST", body: { name: name.value } });
+        made = await api("/collections/made", { method: "POST", body: { name: name.value } });
         await add({ ...made, made: true });
         draw("#collection-new");
       } catch (err) {
         make.disabled = false;
         failed(err);
+        // Made but not added: it's now among those to add to, rather than made again.
+        if (made) draw("#collection-pick");
       }
     });
     panel.replaceChildren(
