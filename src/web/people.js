@@ -1,7 +1,7 @@
 // Who's in a title and who made it, a person's titles in the library, the collections the
 // library has titles from, and one collection's films and series.
 
-import { SignedOut, announce, api, h, loading, metaRow, plural, show } from "/web/lib.js";
+import { SignedOut, announce, api, failure, h, loading, metaRow, plural, show } from "/web/lib.js";
 import { art, titleCard } from "/web/cards.js";
 import { generation, signIn } from "/web/page-state.js";
 import { hold, release } from "/web/page-parts.js";
@@ -172,7 +172,13 @@ export async function collectionPage(id, gen, { made = false, admin = false } = 
       try {
         await api(`${path}/titles?${which}=${item.library_id}`, { method: "DELETE" });
         announce(`Removed ${item.title} from ${c.name}`);
-        reload();
+        // A collection left with nothing in the library is gone: back to the list of them.
+        reload().catch((err) => {
+          if (gen !== generation) return;
+          if (err instanceof SignedOut) return signIn("Your session ended. Sign in again.");
+          if (err.status === 404) location.hash = "#/collections";
+          else show("Error", failure(err, reload));
+        });
       } catch (err) {
         if (err instanceof SignedOut) return signIn("Your session ended. Sign in again.");
         said.textContent = err.message;
