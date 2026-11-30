@@ -26,7 +26,7 @@ use crate::want::year_of;
 
 mod collections;
 
-use collections::collection;
+use collections::{collection, list as collections};
 
 #[derive(Clone)]
 struct DiscoverState {
@@ -47,6 +47,7 @@ pub fn routes(pool: SqlitePool, tmdb: Option<Arc<tmdb::Client>>) -> Router {
         .route("/api/v1/discover/search", get(search))
         .route("/api/v1/discover/similar/{id}", get(similar))
         .route("/api/v1/items/{id}", get(item))
+        .route("/api/v1/collections", get(collections))
         .route("/api/v1/collections/{id}", get(collection))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
         .with_state(DiscoverState { pool, tmdb })
@@ -874,6 +875,24 @@ mod tests {
             ],
             "in release order"
         );
+    }
+
+    #[tokio::test]
+    async fn the_collections_listed_are_those_with_a_film_in_the_library() {
+        let f = collected(false).await;
+        let (status, body) = get(&f, "/api/v1/collections").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body,
+            json!([{
+                "id": 2344,
+                "name": "The Matrix Collection",
+                "poster": "/api/v1/artwork/w342/coll.jpg",
+                "films": 1,
+            }]),
+            "not one whose films are all elsewhere"
+        );
+        assert!(f.fake.log.lock().unwrap().is_empty(), "TMDB isn't asked");
     }
 
     #[tokio::test]

@@ -13855,6 +13855,22 @@
         }
       }
     },
+    "/api/v1/collections": {
+      "get": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "The collections in the library",
+        "description": "Every franchise (TMDB's collection) one of the library's films the caller may see belongs to, by name, with its poster (else its earliest film's in the library) and how many of its films the caller may see. Nothing is asked of TMDB.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/CollectionSummary"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/collections/{id}": {
       "get": {
         "tags": ["Browse"],
@@ -24085,6 +24101,17 @@
               "additionalProperties": false
             }
           }
+        },
+        "additionalProperties": false
+      },
+      "CollectionSummary": {
+        "type": "object",
+        "required": ["id", "name", "poster", "films"],
+        "properties": {
+          "id": {"type": "integer", "description": "TMDB's collection id, for `/collections/{id}`."},
+          "name": {"type": "string"},
+          "poster": {"type": ["string", "null"], "description": "Artwork URL (w342): the collection's, else its earliest film's in the library."},
+          "films": {"type": "integer", "description": "How many of its films in the library the caller may see."}
         },
         "additionalProperties": false
       },

@@ -39,6 +39,7 @@ export function watchEntries(categories) {
     { key: "shows", name: "Shows", href: "#/shows", here: (route) => list(route, "shows") },
     categories.includes("anime") ? { key: "anime", name: "Anime", href: "#/anime", here: (route) => list(route, "anime") } : null,
     { key: "favourites", name: "My List", href: "#/favourites", here: (route) => list(route, "favourites") },
+    { key: "collections", name: "Collections", href: "#/collections", here: ({ parts }) => parts[0] === "collections" },
     { key: "together", name: "Watch parties", href: "#/together", here: ({ parts }) => parts[0] === "together" },
   ].filter(Boolean);
 }

@@ -1,4 +1,5 @@
-// Who's in a title and who made it, a person's titles in the library, and a franchise's films.
+// Who's in a title and who made it, a person's titles in the library, the collections the
+// library has films from, and a franchise's films.
 
 import { SignedOut, api, h, loading, metaRow, plural, show } from "/web/lib.js";
 import { art, titleCard } from "/web/cards.js";
@@ -86,6 +87,33 @@ export async function personPage(id, gen) {
 }
 
 const STATES = { requested: "Requested", requestable: "Not in the library" };
+
+// `#/collections`: each collection the library has a film from, as a poster card with how many
+// of its films are in, by name.
+export async function collectionsPage(gen) {
+  show("Collections", loading("the collections"));
+  const collections = await api("/collections");
+  if (gen !== generation) return;
+  const card = (c) =>
+    h(
+      "li",
+      {},
+      h(
+        "a",
+        { class: "card", href: `#/collections/${c.id}` },
+        art(c.poster, c.name),
+        h("div", { class: "title" }, c.name),
+        h("div", { class: "meta" }, plural(c.films, "film", "films")),
+      ),
+    );
+  show(
+    "Collections",
+    h("h1", {}, "Collections"),
+    collections.length
+      ? h("ul", { class: "grid" }, collections.map(card))
+      : h("p", { class: "note" }, "No collections yet. When a film in the library is part of a series of films, like a trilogy, its collection shows here."),
+  );
+}
 
 // A collection's page: its films in release order, those in the library linking to them, and
 // Ask for it under those it hasn't that nobody has asked for.
