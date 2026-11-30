@@ -1,6 +1,6 @@
 // A title's page in Manage's Movies, Series and Anime: its header (poster, monitoring, state,
 // profile, library, folder, size), what can be done with it (Search, Search and choose, Edit,
-// Fix match, Episode order, Open in Watch, Take off the list), its seasons and episodes for a series, its
+// Fix match, Episode order, Collections, Open in Watch, Take off the list), its seasons and episodes for a series, its
 // files, its downloads under way, its running-time checks and its history. Reached as `#/admin/<service>/title/<id>`,
 // the id a wanted entry's, or "f" and a folder's for a title in the library that isn't wanted.
 
@@ -10,6 +10,7 @@ import { emptyState, placeholders, stateLabel } from "/web/page-parts.js";
 import { KINDS, fileRows, monitorSwitch, profileOrPicker, profilesFor, stateOf } from "/web/manage-parts.js";
 import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
 import { historyPart } from "/web/manage-history.js";
+import { collectionsPanel } from "/web/manage-collections.js";
 import { seasonsPart } from "/web/manage-seasons.js";
 import { wantPanel } from "/web/manage-want.js";
 import { orderPanel, orderSaid } from "/web/manage-order.js";
@@ -160,6 +161,11 @@ function toolbar(v, panel, said) {
   if (t.wanted) buttons.push(h("button", { type: "button", class: "quiet", onclick: () => open(editPanel(v, said)) }, "Edit…"));
   if (v.folder) buttons.push(h("button", { type: "button", class: "quiet", onclick: () => open(matchPanel(v)) }, "Fix match…"));
   if (v.folder?.episode_order) buttons.push(h("button", { type: "button", class: "quiet", onclick: () => open(orderPanel(ctx, v.folder.id)) }, "Episode order…"));
+  // In the library and matched, it can join a collection.
+  if ((t.movie_id || t.series_id) && t.tmdb_id) {
+    const title = { title: t.title, movie_id: t.movie_id, series_id: t.series_id };
+    buttons.push(h("button", { type: "button", class: "quiet", onclick: () => open(collectionsPanel(ctx, title)) }, "Collections…"));
+  }
   const watch = kind.watch(t);
   if (watch) buttons.push(h("a", { class: "button quiet", href: watch }, "Open in Watch"));
   if (t.wanted) {
