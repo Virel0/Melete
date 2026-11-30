@@ -310,6 +310,10 @@ impl Stack {
                 tcp::SocketBuffer::new(vec![0; RX_BUFFER]),
                 tcp::SocketBuffer::new(vec![0; TX_BUFFER]),
             );
+            // Without it a connection sends its whole window at once, every time: a link with
+            // a queue, as Wi-Fi and mobile have, drops part of each burst, and every loss holds
+            // the connection for a second or more until it's sent again.
+            socket.set_congestion_control(tcp::CongestionControl::Cubic);
             socket.set_timeout(Some(TIMEOUT.into()));
             socket.set_keep_alive(Some(KEEP_ALIVE.into()));
             if socket.listen((IpAddress::Ipv4(self.own), PORT)).is_err() {

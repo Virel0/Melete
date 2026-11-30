@@ -76,8 +76,9 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["raw_value"] }
 sha1 = "=0.11.0"
 sha2 = "=0.11.1"
-# The tunnel's TCP/IP in userspace: IPv4 and TCP only, nothing routed or forwarded.
-smoltcp = { version = "=0.14.0", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp"] }
+# The tunnel's TCP/IP in userspace: IPv4 and TCP only, nothing routed or forwarded. Cubic, so
+# its connections slow down when packets are lost on the way.
+smoltcp = { version = "=0.14.0", default-features = false, features = ["std", "medium-ip", "proto-ipv4", "socket-tcp", "socket-tcp-cubic"] }
 sqlx = { version = "=0.9.1", default-features = false, features = ["runtime-tokio", "sqlite-bundled", "migrate", "macros"] }
 tokio = { version = "=1.54.1", features = ["macros", "rt-multi-thread", "net", "signal", "process", "time"] }
 tokio-rustls = { version = "=0.26.6", default-features = false }
