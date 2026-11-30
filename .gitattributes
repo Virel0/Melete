@@ -1,2 +1,5 @@
 # Migrations are SQLite; GitHub guesses PL/pgSQL from the syntax alone.
 *.sql linguist-language=SQL
+# FillerLists' data, kept byte for byte as downloaded.
+data/fillerlists/*.csv -text linguist-vendored
+data/fillerlists/*.json -text linguist-vendored

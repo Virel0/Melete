@@ -1,0 +1,98 @@
+name: FillerLists data
+
+# Offers a newer copy of the anime filler data in data/fillerlists/ as a pull request. The
+# download happens here, on GitHub's runners: Melete servers never fetch it.
+
+on:
+  schedule:
+    # Weekly, an hour after CI's own weekly run.
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fillerlists
+  cancel-in-progress: false
+
+env:
+  # The toolchain the Dockerfile builds with.
+  RUST_TOOLCHAIN: "1.99"
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  BRANCH: data/fillerlists
+
+jobs:
+  refresh:
+    name: refresh
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      # To push the branch and open its pull request.
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download
+        id: download
+        run: |
+          curl -fsSL --retry 3 --max-time 120 -o data/fillerlists/shows.json https://fillerlists.com/data/shows.json
+          curl -fsSL --retry 3 --max-time 120 -o data/fillerlists/all.csv https://fillerlists.com/data/all.csv
+          # shows.json's dates move every day; only a change to the episodes is worth a pull request.
+          if git diff --quiet -- data/fillerlists/all.csv; then
+            echo "No episode changed."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            git diff --stat -- data/fillerlists
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install Rust
+        if: steps.download.outputs.changed == 'true'
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+
+      - name: Restore CI's cargo cache
+        if: steps.download.outputs.changed == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: check-${{ runner.os }}-rust-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            check-${{ runner.os }}-rust-${{ env.RUST_TOOLCHAIN }}-
+
+      - name: Check Melete reads it
+        # A pull request this workflow opens doesn't start CI, so the filler tests run here.
+        if: steps.download.outputs.changed == 'true'
+        run: cargo test --locked --bin melete filler
+
+      - name: Open or update the pull request
+        if: steps.download.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          updated=$(python3 -c 'import json; print(json.load(open("data/fillerlists/shows.json"))["updated"])')
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git add data/fillerlists/shows.json data/fillerlists/all.csv
+          git commit -m "Refresh the FillerLists filler data to $updated" \
+            -m "Downloaded unchanged by the weekly FillerLists data workflow."
+          git push --force origin "$BRANCH"
+          open=$(gh pr list --head "$BRANCH" --state open --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh pr create --base main --head "$BRANCH" \
+              --title "Refresh the FillerLists filler data" \
+              --body "FillerLists' anime filler data as of $updated, downloaded unchanged by the weekly workflow; Melete's filler tests passed on it. A pull request opened by a workflow doesn't start CI: close and reopen this one to run it before merging."
+          else
+            echo "Updated the open pull request."
+          fi

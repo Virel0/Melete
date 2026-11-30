@@ -11,6 +11,8 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
 # Migrations are compiled into the binary.
 COPY migrations ./migrations
 COPY src ./src
+# The filler data is compiled in too.
+COPY data ./data
 RUN touch src/main.rs && cargo build --release --locked
 
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad

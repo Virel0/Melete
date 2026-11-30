@@ -20,7 +20,7 @@ pub(super) const LENGTH: &[&str] = &[
 pub(super) const ISRC: &[&str] = &["isrc"];
 
 /// RFC 4180's rows: quoted fields, doubled quotes, line breaks inside quotes.
-pub(super) fn rows(text: &str) -> Vec<Vec<String>> {
+pub(crate) fn rows(text: &str) -> Vec<Vec<String>> {
     let mut rows = Vec::new();
     let (mut row, mut field) = (Vec::new(), String::new());
     let (mut quoted, mut was_quoted) = (false, false);

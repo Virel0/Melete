@@ -15737,6 +15737,7 @@
           "match_status",
           "seasons",
           "episode_order",
+          "filler_source",
           "unparsed_files"
         ],
         "properties": {
@@ -15793,6 +15794,10 @@
           "episode_order": {
             "oneOf": [{"$ref": "#/components/schemas/SeriesEpisodeOrder"}, {"type": "null"}],
             "description": "The order its seasons and episodes follow; null when it isn't matched to TMDB."
+          },
+          "filler_source": {
+            "oneOf": [{"$ref": "#/components/schemas/FillerSource"}, {"type": "null"}],
+            "description": "Where its episodes' filler marks come from, with the credit to show beside them; null when the filler data shipped with Melete doesn't have the series."
           },
           "unparsed_files": {
             "type": "array",
@@ -15918,7 +15923,7 @@
       },
       "Episode": {
         "type": "object",
-        "required": ["episode", "name", "overview", "air_date", "runtime_minutes", "still", "files"],
+        "required": ["episode", "name", "overview", "air_date", "runtime_minutes", "still", "filler", "files"],
         "properties": {
           "episode": {"type": "integer"},
           "name": {"type": ["string", "null"]},
@@ -15926,11 +15931,33 @@
           "air_date": {"type": ["string", "null"], "description": "YYYY-MM-DD."},
           "runtime_minutes": {"type": ["integer", "null"]},
           "still": {"type": ["string", "null"], "description": "Artwork URL (w300)."},
+          "filler": {
+            "type": ["string", "null"],
+            "enum": ["filler", "mixed", "anime-canon", "canon", null],
+            "description": "What the series' filler data (its filler_source) says the episode is; null when it has no mark. Mixed and anime-canon episodes are story."
+          },
           "files": {
             "type": "array",
             "items": {"$ref": "#/components/schemas/File"},
             "description": "Empty when there is no file. A multi-episode file appears under each episode it covers."
           }
+        },
+        "additionalProperties": false
+      },
+      "FillerSource": {
+        "type": "object",
+        "required": ["name", "url", "credit", "licence", "updated"],
+        "properties": {
+          "name": {"type": "string", "description": "FillerLists."},
+          "url": {"type": "string", "description": "The dataset's page."},
+          "credit": {"type": "string", "description": "The credit the data asks for, to show where its marks are used."},
+          "licence": {
+            "type": "object",
+            "required": ["name", "url"],
+            "properties": {"name": {"type": "string"}, "url": {"type": "string"}},
+            "additionalProperties": false
+          },
+          "updated": {"type": "string", "description": "YYYY-MM-DD: when FillerLists last updated the copy Melete ships."}
         },
         "additionalProperties": false
       },
