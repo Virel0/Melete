@@ -282,7 +282,10 @@ impl Stack {
             let permit = match self.to_tunnel.try_reserve() {
                 Ok(permit) => permit,
                 Err(TrySendError::Full(())) => return,
-                Err(TrySendError::Closed(())) => return self.queues.outgoing.clear(),
+                Err(TrySendError::Closed(())) => {
+                    self.queues.outgoing.clear();
+                    return;
+                }
             };
             if let Some(packet) = self.queues.outgoing.pop_front() {
                 self.tally.sent(&packet);
@@ -299,7 +302,8 @@ impl Stack {
             return;
         }
         if self.queues.incoming.len() >= QUEUE {
-            return self.tally.health.dropped(&packet);
+            self.tally.health.dropped(&packet);
+            return;
         }
         if opens(&packet) {
             if self.ready == 0 && self.conns.len() < MAX_CONNECTIONS + LISTENING {
