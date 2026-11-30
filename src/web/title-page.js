@@ -146,7 +146,7 @@ export async function movie(id, gen, admin = false) {
     api(`/movies/${id}`),
     progressFor("movie", id),
     quiet(api(`/movies/${id}/extras`), []),
-    quiet(api(`/movies/${id}/credits`), { cast: [], crew: [], collection: null }),
+    quiet(api(`/movies/${id}/credits`), { cast: [], crew: [], collection: null, collections: [] }),
   ]);
   if (gen !== generation) return;
   const list = myListToggle();
@@ -221,7 +221,7 @@ export async function series(id, params, gen, admin = false) {
     api(`/series/${id}`),
     progressFor("series", id),
     quiet(api(`/series/${id}/extras`), []),
-    quiet(api(`/series/${id}/credits`), { cast: [], crew: [], collection: null }),
+    quiet(api(`/series/${id}/credits`), { cast: [], crew: [], collection: null, collections: [] }),
     quiet(api("/me/continue"), []),
     quiet(api("/me/next-up"), []),
   ]);

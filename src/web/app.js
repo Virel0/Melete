@@ -273,7 +273,8 @@ async function render() {
     if (kind === "search" && !id) return searchPage(params, gen);
     if (kind === "people" && /^\d+$/.test(id)) return personPage(id, gen);
     if (kind === "collections" && !id) return collectionsPage(gen);
-    if (kind === "collections" && /^\d+$/.test(id)) return collectionPage(id, gen);
+    if (kind === "collections" && /^\d+$/.test(id)) return collectionPage(id, gen, { admin: me.is_admin });
+    if (kind === "collections" && id === "made" && /^\d+$/.test(under)) return collectionPage(under, gen, { made: true, admin: me.is_admin });
     if (kind === "settings" || kind === "wanted" || kind === "requests") {
       const page = { settings: settingsPage, wanted: wantedPage, requests: requestsPage }[kind];
       return page(id, {

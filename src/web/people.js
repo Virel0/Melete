@@ -1,7 +1,7 @@
 // Who's in a title and who made it, a person's titles in the library, the collections the
-// library has films from, and a franchise's films.
+// library has titles from, and one collection's films and series.
 
-import { SignedOut, api, h, loading, metaRow, plural, show } from "/web/lib.js";
+import { SignedOut, announce, api, failure, h, loading, metaRow, plural, show } from "/web/lib.js";
 import { art, titleCard } from "/web/cards.js";
 import { generation, signIn } from "/web/page-state.js";
 import { hold, release } from "/web/page-parts.js";
@@ -34,17 +34,22 @@ function personItem(name, personId, what, profile) {
   );
 }
 
-// A title's collection, cast and crew, from its credits; null when there are none.
+// A collection's page: TMDB's by its id, one made in Melete under `made/`.
+export function collectionHref(c) {
+  return c.made ? `#/collections/made/${c.id}` : `#/collections/${c.id}`;
+}
+
+// A title's collections, cast and crew, from its credits; null when there are none.
 export function creditsSection(credits) {
-  const { cast, crew, collection } = credits;
-  if (!cast.length && !crew.length && !collection) return null;
+  const { cast, crew } = credits;
+  const collections = credits.collections ?? [];
+  if (!cast.length && !crew.length && !collections.length) return null;
+  const links = collections.flatMap((c, i) => [i ? ", " : "", h("a", { href: collectionHref(c) }, c.name)]);
   return h(
     "section",
     { "aria-labelledby": "credits-head" },
     h("h2", { id: "credits-head" }, "Cast and crew"),
-    collection
-      ? h("p", {}, "Part of ", h("a", { href: `#/collections/${collection.id}` }, collection.name), ".")
-      : null,
+    collections.length ? h("p", {}, "Part of ", ...links, ".") : null,
     crew.length ? h("h3", {}, "Made by") : null,
     crew.length ? h("ul", { class: "files credits" }, crew.map((c) => personItem(c.name, c.person_id, c.job, c.profile))) : null,
     cast.length ? h("h3", {}, "Cast") : null,
@@ -88,8 +93,15 @@ export async function personPage(id, gen) {
 
 const STATES = { requested: "Requested", requestable: "Not in the library" };
 
-// `#/collections`: each collection the library has a film from, as a poster card with how many
-// of its films are in, by name.
+// "3 films and a series": what a collection holds that's in the library.
+function holds(c) {
+  const films = c.films ? plural(c.films, "film", "films") : null;
+  const series = c.series === 1 ? "a series" : c.series ? `${c.series} series` : null;
+  return [films, series].filter(Boolean).join(" and ") || "Nothing in it yet";
+}
+
+// `#/collections`: each collection the library has a title from, as a poster card with how many
+// of its films and series are in, by name.
 export async function collectionsPage(gen) {
   show("Collections", loading("the collections"));
   const collections = await api("/collections");
@@ -100,10 +112,10 @@ export async function collectionsPage(gen) {
       {},
       h(
         "a",
-        { class: "card", href: `#/collections/${c.id}` },
+        { class: "card", href: collectionHref(c) },
         art(c.poster, c.name),
         h("div", { class: "title" }, c.name),
-        h("div", { class: "meta" }, plural(c.films, "film", "films")),
+        h("div", { class: "meta" }, holds(c)),
       ),
     );
   show(
@@ -115,12 +127,16 @@ export async function collectionsPage(gen) {
   );
 }
 
-// A collection's page: its films in release order, those in the library linking to them, and
-// Ask for it under those it hasn't that nobody has asked for.
-export async function collectionPage(id, gen) {
+// A collection's page: its films and series in release order, those in the library linking to
+// them, and Ask for it under the films it hasn't that nobody has asked for. TMDB's is
+// `#/collections/{id}`, one made in Melete `#/collections/made/{id}`. An admin can take out
+// what was added by hand: anything in one made in Melete, and a series in TMDB's.
+export async function collectionPage(id, gen, { made = false, admin = false } = {}) {
+  const path = made ? `/collections/made/${id}` : `/collections/${id}`;
   show("Collection", loading("the collection"));
-  const c = await api(`/collections/${id}`);
+  const c = await api(path);
   if (gen !== generation) return;
+  const reload = () => collectionPage(id, gen, { made, admin });
   // The outcome is said in place, the film's state follows, and focus goes to the link that
   // takes the button's place.
   const askFor = (item, state) => {
@@ -145,19 +161,49 @@ export async function collectionPage(id, gen) {
     });
     return h("div", { class: "card-ask" }, button, said);
   };
+  // Remove, for what an admin added: the title stays in the library.
+  const removeButton = (item) => {
+    if (!admin || !item.library_id || !(c.made || item.kind === "series")) return null;
+    const said = h("p", { class: "meta", role: "status" });
+    const button = h("button", { type: "button", class: "tertiary", "aria-label": `Remove ${item.title} from ${c.name}` }, "Remove");
+    button.addEventListener("click", async () => {
+      if (!hold(button)) return;
+      const which = item.kind === "series" ? "series_id" : "movie_id";
+      try {
+        await api(`${path}/titles?${which}=${item.library_id}`, { method: "DELETE" });
+        announce(`Removed ${item.title} from ${c.name}`);
+        // A collection left with nothing in the library is gone: back to the list of them.
+        reload().catch((err) => {
+          if (gen !== generation) return;
+          if (err instanceof SignedOut) return signIn("Your session ended. Sign in again.");
+          if (err.status === 404) location.hash = "#/collections";
+          else show("Error", failure(err, reload));
+        });
+      } catch (err) {
+        if (err instanceof SignedOut) return signIn("Your session ended. Sign in again.");
+        said.textContent = err.message;
+        release(button);
+      }
+    });
+    return h("div", { class: "card-ask" }, button, said);
+  };
   const film = (item) => {
     const facts = [h("div", { class: "title" }, item.title), item.year ? h("div", { class: "meta" }, String(item.year)) : null];
     if (item.state === "playable") {
-      return h("li", {}, h("a", { class: "card", href: `#/movies/${item.library_id}` }, art(item.poster), ...facts));
+      const href = `#/${item.kind === "series" ? "series" : "movies"}/${item.library_id}`;
+      return h("li", {}, h("a", { class: "card", href }, art(item.poster), ...facts), removeButton(item));
     }
     const state = h("div", { class: "meta" }, STATES[item.state] ?? "");
     const card = h("div", { class: "card" }, art(item.poster), ...facts, state);
     return h("li", {}, card, item.state === "requestable" ? askFor(item, state) : null);
   };
+  const note = c.made || c.all_films ? null : "Only the films in the library are shown.";
   show(
     c.name,
     h("h1", {}, c.name),
-    c.all_films ? null : h("p", { class: "note" }, "Only the films in the library are shown."),
-    h("ul", { class: "grid" }, c.items.map(film)),
+    note ? h("p", { class: "note" }, note) : null,
+    c.items.length
+      ? h("ul", { class: "grid" }, c.items.map(film))
+      : h("p", { class: "note" }, "Nothing in it yet. Add films and series to it from their pages under Manage."),
   );
 }

@@ -2688,4 +2688,12 @@ mod tests {
         assert_eq!(opening, "checking it's the right title");
         assert!(progress.contains(&format!("startsWith(\"{opening}\")")));
     }
+
+    #[test]
+    fn a_collection_emptied_from_its_page_goes_back_to_the_collections() {
+        let people = module("people.js");
+        // Its page answers 404 once nothing in it is in the library, so the list is shown.
+        assert!(people.contains("reload().catch((err) => {"));
+        assert!(people.contains(r##"if (err.status === 404) location.hash = "#/collections";"##));
+    }
 }
