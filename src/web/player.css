@@ -315,6 +315,10 @@ video.motion-cover.shown { opacity: 1; }
 .party-initial { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: var(--surface); color: var(--text); font-size: var(--step--1); font-weight: 700; }
 .party-code-line { margin: 0; font-size: var(--step-small); color: var(--muted); }
 .party-code-line .party-code { color: var(--text); font-size: var(--step-section); letter-spacing: 0.12em; }
+/* A party's page (watch-parties.js): its history as Watch's landscape tiles, each with Watch
+   this under it for who made the party. */
+.party-shelf > li { display: grid; align-content: start; gap: var(--space-2); }
+.party-shelf > li > button { justify-self: start; }
 /* The next episode's card: its still, what it is, and its buttons. */
 .up-next-still { width: 100%; aspect-ratio: 16 / 9; margin-block-end: var(--space-3); border-radius: var(--radius-m); object-fit: cover; }
 .up-next-card .up-next-note { margin-block-end: var(--space-3); color: var(--text-soft); font-size: var(--step-small); }

@@ -9,6 +9,9 @@
 
 import { SignedOut, announce, api, episodeLabel, failure, h, loading, metaRow, plural } from "/web/lib.js";
 import { askFirst } from "/web/manage-parts.js";
+import { art } from "/web/cards.js";
+import { wideTile } from "/web/watch-tiles.js";
+import { titleHref } from "/web/watch-play.js";
 import { followParty, joinForm, partyHref, pickUp, partyNow } from "/web/watch-together.js";
 
 // What an entry of the party's history or "next up" is: the film, or the series and episode.
@@ -18,13 +21,6 @@ function what(entry) {
 }
 
 const minutes = (seconds) => plural(Math.max(1, Math.round(seconds / 60)), "minute", "minutes");
-
-// Where an entry stands: partway, next, or watched.
-function where(entry) {
-  if (entry.kind === "next") return "Next";
-  if (entry.kind === "watched") return "Watched";
-  return `${minutes(entry.position_seconds)} in`;
-}
 
 // Where the party picks up, in a line.
 function placeLine(entry) {
@@ -75,15 +71,18 @@ function mainAction(party, ctx, said) {
   return button;
 }
 
+// A party in the list: the poster of where it picks up (art drawn from its name before it has
+// watched anything), its name, who's in it, and its main action.
 function partyRow(party, ctx) {
   const said = h("p", { class: "note", role: "status" });
   const place = party.place ? placeLine(party.place) : "Nothing watched together yet";
   const open = party.session ? `Open now, ${plural(party.session.devices, "device", "devices")} in it` : null;
   return h(
     "li",
-    {},
+    { class: "pictured" },
+    art(party.place?.poster, party.place ? party.place.title : party.name),
     h("div", {}, h("h2", {}, h("a", { href: `#/together/${party.id}` }, party.name)), metaRow([others(party, ctx.me), open]), h("p", {}, place), said),
-    h("div", { class: "form-actions" }, mainAction(party, ctx, said)),
+    h("div", { class: "row-actions" }, mainAction(party, ctx, said)),
   );
 }
 
@@ -137,10 +136,28 @@ export async function partiesPage(ctx, show) {
   );
 }
 
-function entryRows(entries, party, ctx, said) {
+// An entry as Watch's landscape tile draws it: the episode's still (else the backdrop or
+// poster) with its code, how far in the party got, and "Next" or "Watched" under it. It opens
+// the title's page; playing is the party's to do, not a tile's.
+function entryTile(entry) {
+  const kind = entry.series_id ? "series" : "movie";
+  const item = {
+    kind,
+    id: entry.series_id ?? entry.movie_id,
+    title: entry.title,
+    poster: entry.poster,
+    backdrop: entry.backdrop,
+    episode: entry.season !== null && entry.episode !== null ? { season: entry.season, episode: entry.episode, name: entry.episode_name, still: entry.still } : null,
+    progress: entry.kind === "resume" || entry.kind === "started" ? { position_seconds: entry.position_seconds, duration_seconds: entry.duration_seconds, watched: false } : null,
+  };
+  const badge = { next: "Next", watched: "Watched" }[entry.kind] ?? null;
+  return wideTile(item, item.id ? titleHref(item) : null, badge);
+}
+
+function entryShelf(entries, party, ctx, said) {
   return h(
     "ul",
-    { class: "rows" },
+    { class: "watch-shelf wide party-shelf" },
     entries.map((entry) => {
       // Who made it may open the party on any of these instead of where it picks up.
       const here = party.you_made_it && !party.session ? h("button", { type: "button", class: "quiet", "aria-label": `Watch ${what(entry)} together` }, "Watch this") : null;
@@ -155,7 +172,7 @@ function entryRows(entries, party, ctx, said) {
           here.disabled = false;
         }
       });
-      return h("li", {}, h("div", {}, h("p", {}, what(entry)), h("p", { class: "note" }, where(entry))), here ? h("div", { class: "form-actions" }, here) : null);
+      return h("li", {}, entryTile(entry), here);
     }),
   );
 }
@@ -254,8 +271,8 @@ export async function partyPage(id, ctx, show) {
     open ? h("p", { class: "note" }, open) : null,
     h("div", { class: "form-actions" }, party.place || party.session ? mainAction(party, ctx, said) : null, ...ownerActions(party, ctx, reload)),
     said,
-    party.up_next.length > 1 ? [h("h2", {}, "Up next"), entryRows(party.up_next, party, ctx, said)] : null,
+    party.up_next.length ? [h("h2", {}, "Up next"), entryShelf(party.up_next, party, ctx, said)] : null,
     h("h2", {}, "Watched together"),
-    party.history.length ? entryRows(party.history, party, ctx, said) : h("p", { class: "note" }, "Nothing yet. What you watch while the party is open shows here; what anyone watches alone doesn't."),
+    party.history.length ? entryShelf(party.history, party, ctx, said) : h("p", { class: "note" }, "Nothing yet. What you watch while the party is open shows here; what anyone watches alone doesn't."),
   );
 }
