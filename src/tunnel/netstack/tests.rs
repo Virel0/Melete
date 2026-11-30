@@ -266,3 +266,26 @@ async fn an_answer_waits_for_room_on_the_way_out_instead_of_losing_packets() {
     }
     assert_eq!(got, size);
 }
+
+#[tokio::test]
+async fn answers_wait_in_a_bounded_queue_while_wireguard_takes_nothing() {
+    // WireGuard takes nothing while a peer sends segments for no connection, each of which the
+    // stack answers with a reset straight away.
+    let mut stack = Harness::with_room(1);
+    let sent = 8 * QUEUE;
+    for port in 0..u16::try_from(sent).unwrap() {
+        let stray = segment(OTHER, 10_000 + port, TcpControl::None, (101, Some(5)), &[]);
+        while stack.to_stack.try_send(stray.clone()).is_err() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // What waited: no more than WireGuard's queue, the stack's own queue on the way out, and
+    // the packets still waiting to be read.
+    let mut waited = 0;
+    while stack.next(Duration::from_millis(200)).await.is_some() {
+        waited += 1;
+    }
+    assert!(waited > 0);
+    assert!(waited <= 1 + 3 * QUEUE, "{waited} answers waited");
+}

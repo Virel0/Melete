@@ -136,7 +136,8 @@ impl Device for Queues {
     type TxToken<'a> = Outgoing<'a>;
 
     fn receive(&mut self, _now: Instant) -> Option<(Incoming, Outgoing<'_>)> {
-        let packet = self.incoming.pop_front()?;
+        // A packet taken may be answered at once, so none is taken without room for the answer.
+        let packet = (self.outgoing.len() < QUEUE).then(|| self.incoming.pop_front())??;
         Some((Incoming(packet), Outgoing(&mut self.outgoing)))
     }
 
