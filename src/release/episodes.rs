@@ -90,12 +90,13 @@ fn anime_numbers(rest: &str, anime_style: bool) -> Option<Found> {
         let resolution_like =
             |n: i64| matches!(n, 480 | 576 | 720 | 1080 | 2160) || (1900..=2099).contains(&n);
         if let Some(caps) = BATCH.captures(rest) {
-            let number = |i: usize, j: usize| {
-                caps.get(i)
-                    .or(caps.get(j))
+            let number = |groups: [usize; 3]| {
+                groups
+                    .into_iter()
+                    .find_map(|i| caps.get(i))
                     .and_then(|m| m.as_str().parse::<i64>().ok())
             };
-            if let (Some(first), Some(last)) = (number(1, 3), number(2, 4))
+            if let (Some(first), Some(last)) = (number([1, 3, 5]), number([2, 4, 6]))
                 && last > first
                 && !resolution_like(first)
                 && !resolution_like(last)
