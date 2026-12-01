@@ -7,6 +7,100 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-30
+
+### Added
+
+- Auto quality, the new default in the player and for watch party guests: the video's quality
+  fits how fast it actually arrives. The player measures the start of the file for a moment
+  before playing, and each converted segment as it comes, and plays the file as it is when it
+  fits with room to spare, else holds it to the highest quality that does. A stall lowers it at
+  once to what the connection keeps up with, and says so; it goes back up at the next video.
+  The speed is measured rather than guessed from the kind of connection, which most browsers
+  don't say. In a watch party each device's quality is its own, so a slow phone lowers its own
+  stream rather than holding everyone. A quality chosen by hand stays as chosen, and Original
+  is still there. A lower quality is a conversion on the server, so several slow devices on
+  Auto use more of its conversions than playing the file as it is.
+- Collections that admins put together. A collection made in Melete has a name and holds films
+  and series, for a group TMDB doesn't make. A series can join TMDB's collection of films, so a
+  series and the films made from it share one collection. Collections list films and series
+  together in release order, a series by its first air date. A title's credits list every
+  collection it's in (`collections`), so a series' page can link to its collection as a film's
+  does. Taking a title out, or deleting a collection, never removes it from the library. The
+  API is `/api/v1/collections/made` and `/api/v1/collections/{id}/titles`, for admins; the
+  pages and the controls in Manage follow.
+- Manage's title page has Collections… for a film or series in the library that's matched. It
+  lists the collections the title is in, each with Remove, and adds it to one, or to a new one
+  made by name. A film joins collections made in Melete; a series can also join TMDB's
+  collection of its films. A collection made in Melete has Rename and Delete… on its page for
+  admins; deleting it keeps its films and series in the library.
+- A Collections page under Watch, after My List. It shows each collection the library has a film
+  from, by name, as a poster card with how many of its films are in the library. The poster is
+  the collection's own, else its earliest film's. A card opens the collection's page, as a
+  film's "Part of …" link does. Only collections with a film you may see are listed, and the
+  count is of those films. `GET /api/v1/collections` lists them; nothing is asked of TMDB.
+- Collections' pages show series beside films, in release order, and Collections counts them
+  ("3 films and a series"). A collection made in Melete has its own page. A series' page links
+  to each collection it's in with "Part of …", as a film's does, and a title in several links
+  to each. On a collection's page an admin can remove what was added by hand: anything in one
+  made in Melete, and a series in TMDB's. The title stays in the library.
+- Filler marks for long anime, from FillerLists' open dataset shipped with Melete: a season's
+  episodes say whether each is filler, mixed, anime canon or canon, and a series says where
+  the marks come from with their credit. 19 shows so far, among them One Piece, Naruto,
+  Bleach and Dragon Ball Z. Nothing is fetched while Melete runs; a newer copy comes with a
+  release. A mark is used only when its air date agrees with TMDB's, so a series TMDB numbers
+  differently gets none.
+- The tunnel page shows, for each peer, how many of the packets Melete sent it had to be sent
+  again because they were lost on the way, and any of its own Melete dropped for being behind.
+  A few in a hundred sent again means a link, mostly the device's own Wi-Fi or mobile, that
+  slows everything through the tunnel down. The tunnel's peer list in the API has them too.
+
+### Changed
+
+- A watch party's page shows what it watched as pictures. Up next and Watched together are rows
+  of landscape tiles like Home's: the episode's still, else the backdrop or poster, with the
+  episode's code and how far in the party got, and "Next" or "Watched" under each. A tile opens
+  the title's page, and "Watch this" stays under it for whoever made the party. The Watch
+  parties list shows the poster of where each party picks up beside its name. Up next now shows
+  whenever there's something to pick up, not only when there's more than one.
+
+### Fixed
+
+- HTTPS set up before Certificates is on (`MELETE_TLS_BIND` with no certificate files, as
+  `compose.tls-acme.yaml` sets it) no longer stops Melete starting. HTTPS starts with a
+  stand-in certificate no browser trusts, says so in the log, and takes up the one
+  Certificates gets with no restart. That's the order the TLS-ALPN challenge needs, as it
+  can't be saved until HTTPS is set. One certificate file without the other is still refused.
+- Files named from the first episode now follow the episode order a series follows, so a long
+  series switched to a one-season episode group no longer shows most of its files outside that
+  season. That covers names that also give a season and episode in another order ("Show -
+  S06E05 - 120 - Title"), and names whose episode is numbered from the first in seasons split
+  another way ("Show - S21E481"): one that's no episode of the order, in a season whose names
+  carry on from the earlier seasons', is counted by its episode number, under TMDB's own order
+  too. The episode order picker's "holds N of the files' episodes" counts those files as a
+  switch would number them. On Manage, a season the chosen order doesn't have says its files
+  are on disk but not in this episode order, rather than looking complete.
+- Searches for upgrades search a season first when two or more of its episodes are below their
+  profile's cutoff, so a season pack can upgrade them in one download. Each copy in the pack is
+  judged against the file it would replace, as packs already are in searches for what's missing:
+  a file as good is kept, and what's missing from the season comes too. The episodes the pack
+  doesn't take are then searched for one by one, as before.
+- A batch of episodes numbered from the first with no brackets and no spaces around its dash,
+  as in "[Group] Show 001-574 [1080p]", is read as that range of episodes rather than as part of
+  the show's name.
+- Melete's own tunnel is much faster over Wi-Fi and mobile data. It sent each answer as fast
+  as it could, all at once, and a link that dropped part of it held that answer for a second or
+  more each time until it was sent again. It now slows down when packets are lost, as the
+  devices' own TCP does.
+- A device opening several connections at once through Melete's own tunnel, as an app's page
+  of covers does, no longer has some of them refused. Melete kept four ready for new
+  connections and made more only once it had read every packet waiting, so the fifth and later
+  of a burst were turned away and their requests failed.
+- Melete's own tunnel no longer drops its own packets when it sends faster than WireGuard
+  encrypts them, as several downloads at once can. It dropped what didn't fit in the queue,
+  and each connection that lost a packet that way waited a second or more to send it again;
+  it now holds them until there's room.
+
 ## [0.11.2] - 2026-11-29
 
 ### Fixed
@@ -1598,7 +1692,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Virel0/Melete/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/Virel0/Melete/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/Virel0/Melete/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Virel0/Melete/compare/v0.10.0...v0.11.0
