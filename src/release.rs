@@ -564,6 +564,16 @@ mod tests {
         assert_eq!(complete.title, "Naruto");
         assert_eq!(complete.episodes, Episodes::Absolute((1..=220).collect()));
         assert_eq!(complete.quality(), "Bluray-1080p");
+        // A range with no brackets and no spaces around its dash.
+        let bare = parse(
+            "[Judas] One Piece 001-574 [1080p][HEVC x265 10bit][Dual-Audio][Eng-Subs] (Batch)",
+        );
+        assert_eq!(
+            (bare.title.as_str(), bare.episodes.clone()),
+            ("One Piece", Episodes::Absolute((1..=574).collect()))
+        );
+        let years = parse("[Group] Some Anime 2019-2020 [1080p]");
+        assert_eq!(years.episodes, Episodes::None, "two years are no batch");
         let batch = parse("[Group] Some Anime Batch [01~26 + OVA][1080p]");
         assert_eq!(
             (batch.title.as_str(), batch.episodes.clone()),
