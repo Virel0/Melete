@@ -101,59 +101,48 @@ fn offer(group: &Group, files: &Seasons) -> Offered {
     }
 }
 
-/// The series' files as a group would number them: by the season and episode their names give,
-/// and those numbered from the first episode as a switch to it would count them
-/// ([`crate::library::absolute::place`]).
+/// The series' files as a group would number them, as a switch to it would
+/// ([`crate::library::absolute::place`]): the season and episode each one's name gives, and the
+/// number from the first episode it gives; and the seasons its names number from the first.
 struct Numbered {
-    /// Files named by season and episode alone.
-    named: Seasons,
-    /// Files numbered from the first episode: the season and episode their names give too, and
-    /// the number.
-    absolute: Vec<(Option<crate::library::parse::EpisodeNumber>, i64)>,
+    files: Vec<(Option<crate::library::parse::EpisodeNumber>, Option<i64>)>,
+    continuing: BTreeSet<i64>,
 }
 
-/// A file's season, episode, last episode, number from the first episode, and path.
-type FileRow = (Option<i64>, Option<i64>, Option<i64>, Option<i64>, String);
-
 async fn numbered(conn: &mut sqlx::SqliteConnection, tmdb_id: i64) -> sqlx::Result<Numbered> {
-    let rows: Vec<FileRow> = sqlx::query_as(
-        "SELECT f.season, f.episode, f.episode_end, f.absolute_episode, f.rel_path
-         FROM media_files f JOIN series s ON s.id = f.series_id
-         WHERE s.match_tmdb_id = ? AND s.missing_since IS NULL AND f.missing_since IS NULL
-           AND (f.absolute_episode IS NOT NULL OR f.season > 0)",
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT f.rel_path FROM media_files f JOIN series s ON s.id = f.series_id
+         WHERE s.match_tmdb_id = ? AND s.missing_since IS NULL AND f.missing_since IS NULL",
     )
     .bind(tmdb_id)
     .fetch_all(&mut *conn)
     .await?;
-    let mut files = Numbered {
-        named: Seasons::new(),
-        absolute: Vec::new(),
-    };
-    for (season, episode, end, absolute, rel_path) in rows {
-        match (absolute, season, episode) {
-            (Some(absolute), _, _) => files
-                .absolute
-                .push((crate::library::absolute::named(&rel_path), absolute)),
-            (None, Some(season), Some(first)) => {
-                let last = end.unwrap_or(first).min(first + 99);
-                files.named.entry(season).or_default().extend(first..=last);
-            }
-            _ => {}
-        }
-    }
-    Ok(files)
+    let files: Vec<_> = paths
+        .iter()
+        .map(|path| crate::library::absolute::named(path))
+        .filter(|(named, given)| named.is_some() || given.is_some())
+        .collect();
+    let continuing = crate::library::absolute::continuing(files.iter().filter_map(|(n, _)| {
+        n.as_ref()
+            .map(|n| (n.season, n.episode, n.episode_end.unwrap_or(n.episode)))
+    }));
+    Ok(Numbered { files, continuing })
 }
 
 /// The episodes the files would be in the group, specials left out.
-fn in_group(files: &Numbered, group: &Group) -> Seasons {
+fn in_group(numbered: &Numbered, group: &Group) -> Seasons {
     let list: Vec<(i64, i64)> = group
         .seasons
         .iter()
         .flat_map(|(s, episodes)| episodes.iter().map(move |e| (*s, *e)))
         .collect();
-    let mut seasons = files.named.clone();
-    for (named, absolute) in &files.absolute {
-        let placed = crate::library::absolute::place(named.as_ref(), *absolute, true, &list);
+    let mut seasons = Seasons::new();
+    for (named, given) in &numbered.files {
+        let continues = named
+            .as_ref()
+            .is_some_and(|n| numbered.continuing.contains(&n.season));
+        let (placed, _) =
+            crate::library::absolute::place(named.as_ref(), *given, (true, continues), &list);
         if let Some((season, first, last, _)) = placed.filter(|p| p.0 > 0) {
             let last = last.unwrap_or(first).min(first + 99);
             seasons.entry(season).or_default().extend(first..=last);

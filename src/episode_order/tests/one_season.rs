@@ -4,13 +4,11 @@
 use super::*;
 use crate::library::{Library, LibraryKind, scan};
 
-/// "Long Anime" (TMDB 100) as TMDB lists it: seasons of 10, 12 and 8 episodes (TMDB ids 1001 to
-/// 1030); and a group "All" that has every episode in one season. Its folder, scanned and
-/// matched, holds the first three named S01E01 to S01E03, the 4th to the 16th named from the
-/// first episode ("Long Anime - 04"), and the rest named both ways, by TMDB's seasons ("Long
-/// Anime - S02E07 - 017 - Title"). Returns the pool and the folder, which must outlive it.
+/// "Long Anime" with TMDB's seasons of 10, 12 and 8 episodes ([`scanned`]). Its folder holds the
+/// first three named S01E01 to S01E03, the 4th to the 16th named from the first episode ("Long
+/// Anime - 04"), and the rest named both ways, by TMDB's seasons ("Long Anime - S02E07 - 017 -
+/// Title").
 async fn long_anime() -> (SqlitePool, tempfile::TempDir) {
-    let dir = tempfile::tempdir().unwrap();
     let mut names: Vec<String> = (1..=3)
         .map(|e| format!("Long Anime/Long Anime - S01E{e:02}.mkv"))
         .collect();
@@ -19,7 +17,16 @@ async fn long_anime() -> (SqlitePool, tempfile::TempDir) {
         let (season, episode) = if n <= 22 { (2, n - 10) } else { (3, n - 22) };
         format!("Long Anime/Long Anime - S{season:02}E{episode:02} - {n:03} - Title.mkv")
     }));
-    for name in &names {
+    scanned(&names, &[10, 12, 8]).await
+}
+
+/// A library holding `names` (each under the show's folder), scanned, and matched to TMDB 100,
+/// whose own seasons have `seasons` episodes (TMDB ids from 1001 on), and which has a group
+/// "All" of every episode in one season; wanted, every season monitored; numbered from the first
+/// where it can be. Returns the pool and the folder, which must outlive it.
+async fn scanned(names: &[String], seasons: &[i64]) -> (SqlitePool, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    for name in names {
         let path = dir.path().join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, b"x").unwrap();
@@ -33,22 +40,38 @@ async fn long_anime() -> (SqlitePool, tempfile::TempDir) {
     scan(&pool, &library(&dir)).await.unwrap();
     sqlx::query(
         "INSERT INTO tmdb_series (tmdb_id, tvdb_id, name, fetched_at) VALUES (100, 200, 'Long Anime', 10);
-         INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id)
-             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 30)
-             SELECT 100, CASE WHEN i <= 10 THEN 1 WHEN i <= 22 THEN 2 ELSE 3 END,
-                    CASE WHEN i <= 10 THEN i WHEN i <= 22 THEN i - 10 ELSE i - 22 END, 1000 + i
-             FROM n;
          UPDATE series SET match_tmdb_id = 100;
          INSERT INTO wanted_series (id, tvdb_id, tmdb_id, title, monitored, series_type, source,
                  added_at, series_id)
-             VALUES (1, 200, 100, 'Long Anime', 1, 'anime', 'manual', 0, 1);
-         INSERT INTO wanted_seasons (wanted_series_id, season, monitored)
-             VALUES (1, 1, 1), (1, 2, 1), (1, 3, 1);",
+             VALUES (1, 200, 100, 'Long Anime', 1, 'anime', 'manual', 0, 1);",
     )
     .execute(&pool)
     .await
     .unwrap();
-    add_group(&pool, "all", "All", &[30]).await;
+    let mut id = 1001;
+    for (season, count) in (1..).zip(seasons) {
+        sqlx::query(
+            "INSERT INTO wanted_seasons (wanted_series_id, season, monitored) VALUES (1, ?, 1)",
+        )
+        .bind(season)
+        .execute(&pool)
+        .await
+        .unwrap();
+        for episode in 1..=*count {
+            sqlx::query(
+                "INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id)
+                 VALUES (100, ?, ?, ?)",
+            )
+            .bind(season)
+            .bind(episode)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+            id += 1;
+        }
+    }
+    add_group(&pool, "all", "All", &[seasons.iter().sum()]).await;
     crate::library::absolute::number(&pool).await.unwrap();
     (pool, dir)
 }
@@ -123,4 +146,70 @@ async fn a_group_holds_the_files_numbered_from_the_first_as_it_would_number_them
     // "All" numbers all 30 files; "Half" has the first 15 episodes only, and would leave the
     // 16th without a number and the rest named for seasons it doesn't have.
     assert_eq!(holds, vec![("all".into(), 30), ("half".into(), 15)]);
+}
+
+/// Names whose episode is numbered from the first, in seasons split otherwise than TMDB's
+/// ("Long_Show_-_S02E04_-_Title", seasons of 3, 4 and 5 here).
+fn split_otherwise() -> Vec<String> {
+    [(1, 1..=3), (2, 4..=7), (3, 8..=12)]
+        .into_iter()
+        .flat_map(|(season, episodes)| {
+            episodes.map(move |e| {
+                format!("Long_Shōw_(2007)/Season_{season:02}/Long_Shōw_-_S{season:02}E{e:02}_-_Long_Shōw.mkv")
+            })
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn episodes_numbered_from_the_first_in_seasons_split_otherwise_follow_any_order() {
+    // TMDB's own seasons have 6, 3 and 3: "S02E04" is no episode of it, and its 4th is S01E04.
+    let (pool, dir) = scanned(&split_otherwise(), &[6, 3, 3]).await;
+    assert_eq!(file_seasons(&pool).await, vec![(1, 6), (2, 3), (3, 3)]);
+    assert_eq!(numbered_as(&pool, "S01E02_").await, (Some(1), Some(2)));
+    assert_eq!(numbered_as(&pool, "S02E04_").await, (Some(1), Some(4)));
+    assert_eq!(numbered_as(&pool, "S03E10_").await, (Some(3), Some(1)));
+    // A rescan keeps it, with nothing new to number.
+    scan(&pool, &library(&dir)).await.unwrap();
+    assert_eq!(numbered_as(&pool, "S02E04_").await, (Some(1), Some(4)));
+    assert_eq!(crate::library::absolute::number(&pool).await.unwrap(), 0);
+    // A switch to one season counts them through it, and a rescan keeps that too.
+    choose(&pool, 100, Some("all"), ChosenBy::Admin, 50)
+        .await
+        .unwrap();
+    assert_eq!(file_seasons(&pool).await, vec![(1, 12)]);
+    assert_eq!(numbered_as(&pool, "S03E10_").await, (Some(1), Some(10)));
+    scan(&pool, &library(&dir)).await.unwrap();
+    assert_eq!(file_seasons(&pool).await, vec![(1, 12)]);
+    assert_eq!(crate::library::absolute::number(&pool).await.unwrap(), 0);
+    let holds: Vec<usize> = offered(&pool, 100)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|g| g.covered)
+        .collect();
+    assert_eq!(holds, vec![12]);
+    // Back to TMDB's own order.
+    choose(&pool, 100, None, ChosenBy::Admin, 60).await.unwrap();
+    assert_eq!(file_seasons(&pool).await, vec![(1, 6), (2, 3), (3, 3)]);
+    assert_eq!(numbered_as(&pool, "S02E04_").await, (Some(1), Some(4)));
+}
+
+#[tokio::test]
+async fn a_real_episode_or_a_season_numbered_within_itself_is_never_counted_from_the_first() {
+    // TMDB's own seasons have 3, 6 and 3: "S02E04" to "S02E06" are its episodes and stay so,
+    // though S02E07 is counted from the first.
+    let (pool, _dir) = scanned(&split_otherwise(), &[3, 6, 3]).await;
+    assert_eq!(numbered_as(&pool, "S02E04_").await, (Some(2), Some(4)));
+    assert_eq!(numbered_as(&pool, "S02E06_").await, (Some(2), Some(6)));
+    assert_eq!(numbered_as(&pool, "S02E07_").await, (Some(2), Some(4)));
+    // Seasons numbered within themselves ("S02E05" after "S01E12"), past TMDB's season 2: left
+    // as named.
+    let names: Vec<String> = (1..=12)
+        .map(|e| format!("Long Anime/Long Anime - S01E{e:02}.mkv"))
+        .chain((1..=5).map(|e| format!("Long Anime/Long Anime - S02E{e:02}.mkv")))
+        .collect();
+    let (pool, _dir) = scanned(&names, &[12, 3]).await;
+    assert_eq!(numbered_as(&pool, "S02E05").await, (Some(2), Some(5)));
+    assert_eq!(file_seasons(&pool).await, vec![(1, 12), (2, 5)]);
 }
