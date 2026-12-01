@@ -302,16 +302,19 @@ async fn upsert_file(
                  size = excluded.size, modified_at = excluded.modified_at,
                  movie_id = excluded.movie_id, series_id = excluded.series_id,
                  -- A season and episode mapped from the absolute number stay while the name
-                 -- still gives that number.
-                 mapped = (excluded.season IS NULL AND media_files.mapped = 1
+                 -- still gives that number, even beside a season and episode of its own.
+                 mapped = (excluded.absolute_episode IS NOT NULL AND media_files.mapped = 1
                            AND media_files.absolute_episode IS excluded.absolute_episode),
-                 season = CASE WHEN excluded.season IS NULL AND media_files.mapped = 1
+                 season = CASE WHEN excluded.absolute_episode IS NOT NULL AND media_files.mapped = 1
                                     AND media_files.absolute_episode IS excluded.absolute_episode
                                THEN media_files.season ELSE excluded.season END,
-                 episode = CASE WHEN excluded.season IS NULL AND media_files.mapped = 1
+                 episode = CASE WHEN excluded.absolute_episode IS NOT NULL AND media_files.mapped = 1
                                      AND media_files.absolute_episode IS excluded.absolute_episode
                                 THEN media_files.episode ELSE excluded.episode END,
-                 episode_end = excluded.episode_end,
+                 episode_end = CASE WHEN excluded.absolute_episode IS NOT NULL
+                                         AND media_files.mapped = 1
+                                         AND media_files.absolute_episode IS excluded.absolute_episode
+                                    THEN media_files.episode_end ELSE excluded.episode_end END,
                  absolute_episode = excluded.absolute_episode,
                  seen_generation = excluded.seen_generation, missing_since = NULL,
                  added_at = coalesce(media_files.added_at, excluded.added_at)
@@ -424,19 +427,21 @@ async fn upsert_title(
 }
 
 /// The file name of the last path component, without its extension.
-fn stem(rel_path: &str) -> &str {
+pub(super) fn stem(rel_path: &str) -> &str {
     Path::new(rel_path)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(rel_path)
 }
 
-/// An episode file's season and episode, or failing those, the number it's given counting from
-/// the first episode ("Frieren - 05"). Names without "S01E05" are read as release names, which
-/// also understand an anime season in the title ("Spy x Family Season 2 - 05").
-fn episode_of(stem: &str) -> (Option<super::parse::EpisodeNumber>, Option<i64>) {
+/// An episode file's season and episode, and the number it's given counting from the first
+/// episode ("Frieren - 05"), either or both ("Frieren - S01E05 - 005"). Names without "S01E05"
+/// are read as release names, which also understand an anime season in the title ("Spy x Family
+/// Season 2 - 05").
+pub(super) fn episode_of(stem: &str) -> (Option<super::parse::EpisodeNumber>, Option<i64>) {
     if let Some(episode) = parse_episode(stem) {
-        return (Some(episode), None);
+        let absolute = super::absolute::beside(stem, &episode);
+        return (Some(episode), absolute);
     }
     match crate::release::parse(stem).episodes {
         crate::release::Episodes::Standard { season, episodes } => {

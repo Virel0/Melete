@@ -1,0 +1,5 @@
+Decision: A file name that gives both a season and episode and a number from the first episode ("Show - S06E05 - 120 - Title", "Show - 120 (S06E05)") keeps both. Under TMDB's own order the file is numbered by its season and episode, as before; under an episode group, by its number counted through the group, as a name with only that number is, or by its season and episode when the number has no place there. Specials and names of several episodes keep their own season and episode. The number counts only when it's no smaller than the episode's own and isn't a resolution or a year. A group's "holds N of the files' episodes" counts the files as a switch to it would number them.
+
+Why: Such names follow the seasons of the order they were named in. A group renumbers seasons, so there the season and episode name another episode or none, while the number from the first episode is the same in every order. A switch to a one-season group left most of a long series' files in seasons the group doesn't have.
+
+Date: 2026-11-30

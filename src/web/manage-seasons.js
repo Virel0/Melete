@@ -4,10 +4,11 @@
 // the files on disk, so they're listed once something of the series is in the library. An anime
 // episode without styled subtitles says so, with a search that turns down its copy's group.
 
-import { SignedOut, airDate, api, append, h, plural, seasonName, size } from "/web/lib.js";
+import { SignedOut, airDate, api, append, h, seasonName, size } from "/web/lib.js";
 import { emptyState, failed, placeholders, stateLabel } from "/web/page-parts.js";
 import { fileRows, monitorSwitch } from "/web/manage-parts.js";
 import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
+import { hasOrder, seasonCount } from "/web/season-count.js";
 
 export function seasonsPart(v) {
   const wanted = new Map((v.wanted?.seasons ?? []).map((s) => [s.season, s.monitored]));
@@ -40,8 +41,8 @@ function season(v, n, monitored, here) {
         change: (on) => api(`/wanted/series/${t.wanted_id}/seasons/${n}`, { method: "PUT", body: { monitored: on } }),
       })
     : null;
-  const count = here ? `${here.available} of ${plural(here.episodes || here.available, "episode", "episodes")}` : "Nothing on disk";
-  const mark = !monitored && t.wanted ? "off" : here && here.available >= here.episodes ? "have" : "missing";
+  const { words: count, state } = seasonCount(here, hasOrder(v.folder));
+  const mark = !monitored && t.wanted ? "off" : state;
   const ask = { path: `/wanted/series/${t.wanted_id}/search`, body: { season: n }, label: `${t.title}, ${name}` };
   const buttons = [];
   if (t.wanted) {
