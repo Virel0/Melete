@@ -267,6 +267,18 @@ async fn store(
 
 /// Records a found file under its movie or series, with the episode its name gives; returns
 /// the generation it was first seen in.
+/// In the scan's upsert: whether a file keeps the season and episode worked out from its number
+/// from the first episode ([`super::absolute`]), as the name still gives that number.
+macro_rules! kept_mapping {
+    () => {
+        "(media_files.mapped = 1 AND media_files.absolute_episode IS NOT NULL
+          AND (media_files.absolute_episode IS excluded.absolute_episode
+               OR (excluded.absolute_episode IS NULL AND excluded.season > 0
+                   AND excluded.episode_end IS NULL
+                   AND media_files.absolute_episode = excluded.episode)))"
+    };
+}
+
 async fn upsert_file(
     tx: &mut SqliteConnection,
     library: &Library,
@@ -286,7 +298,7 @@ async fn upsert_file(
         }
         LibraryKind::Music => bail!("music libraries are scanned by music.rs"),
     };
-    let first_seen: i64 = sqlx::query_scalar(
+    let first_seen: i64 = sqlx::query_scalar(concat!(
             "INSERT INTO media_files (library_id, rel_path, size, modified_at, movie_id, series_id,
                  season, episode, episode_end, absolute_episode, first_seen_generation, seen_generation,
                  first_seen_at, added_at)
@@ -302,21 +314,22 @@ async fn upsert_file(
                  size = excluded.size, modified_at = excluded.modified_at,
                  movie_id = excluded.movie_id, series_id = excluded.series_id,
                  -- A season and episode mapped from the absolute number stay while the name
-                 -- still gives that number.
-                 mapped = (excluded.season IS NULL AND media_files.mapped = 1
-                           AND media_files.absolute_episode IS excluded.absolute_episode),
-                 season = CASE WHEN excluded.season IS NULL AND media_files.mapped = 1
-                                    AND media_files.absolute_episode IS excluded.absolute_episode
-                               THEN media_files.season ELSE excluded.season END,
-                 episode = CASE WHEN excluded.season IS NULL AND media_files.mapped = 1
-                                     AND media_files.absolute_episode IS excluded.absolute_episode
-                                THEN media_files.episode ELSE excluded.episode END,
-                 episode_end = excluded.episode_end,
-                 absolute_episode = excluded.absolute_episode,
+                 -- still gives that number (beside a season and episode of its own, or as the
+                 -- episode of one that's no episode of the order: \"S21E481\").
+                 mapped = ", kept_mapping!(), ",
+                 season = CASE WHEN ", kept_mapping!(), " THEN media_files.season
+                               ELSE excluded.season END,
+                 episode = CASE WHEN ", kept_mapping!(), " THEN media_files.episode
+                                ELSE excluded.episode END,
+                 episode_end = CASE WHEN ", kept_mapping!(), " THEN media_files.episode_end
+                                    ELSE excluded.episode_end END,
+                 absolute_episode = CASE WHEN ", kept_mapping!(), "
+                                         THEN media_files.absolute_episode
+                                         ELSE excluded.absolute_episode END,
                  seen_generation = excluded.seen_generation, missing_since = NULL,
                  added_at = coalesce(media_files.added_at, excluded.added_at)
              RETURNING first_seen_generation",
-        )
+        ))
         .bind(library.id)
         .bind(&file.rel_path)
         .bind(file.size)
@@ -424,19 +437,21 @@ async fn upsert_title(
 }
 
 /// The file name of the last path component, without its extension.
-fn stem(rel_path: &str) -> &str {
+pub(super) fn stem(rel_path: &str) -> &str {
     Path::new(rel_path)
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or(rel_path)
 }
 
-/// An episode file's season and episode, or failing those, the number it's given counting from
-/// the first episode ("Frieren - 05"). Names without "S01E05" are read as release names, which
-/// also understand an anime season in the title ("Spy x Family Season 2 - 05").
-fn episode_of(stem: &str) -> (Option<super::parse::EpisodeNumber>, Option<i64>) {
+/// An episode file's season and episode, and the number it's given counting from the first
+/// episode ("Frieren - 05"), either or both ("Frieren - S01E05 - 005"). Names without "S01E05"
+/// are read as release names, which also understand an anime season in the title ("Spy x Family
+/// Season 2 - 05").
+pub(super) fn episode_of(stem: &str) -> (Option<super::parse::EpisodeNumber>, Option<i64>) {
     if let Some(episode) = parse_episode(stem) {
-        return (Some(episode), None);
+        let absolute = super::absolute::beside(stem, &episode);
+        return (Some(episode), absolute);
     }
     match crate::release::parse(stem).episodes {
         crate::release::Episodes::Standard { season, episodes } => {

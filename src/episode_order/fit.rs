@@ -101,12 +101,74 @@ fn offer(group: &Group, files: &Seasons) -> Offered {
     }
 }
 
+/// The series' files as a group would number them, as a switch to it would
+/// ([`crate::library::absolute::place`]): the season and episode each one's name gives, and the
+/// number from the first episode it gives; and the seasons its names number from the first.
+struct Numbered {
+    files: Vec<(Option<crate::library::parse::EpisodeNumber>, Option<i64>)>,
+    continuing: BTreeSet<i64>,
+}
+
+async fn numbered(conn: &mut sqlx::SqliteConnection, tmdb_id: i64) -> sqlx::Result<Numbered> {
+    let paths: Vec<String> = sqlx::query_scalar(
+        "SELECT f.rel_path FROM media_files f JOIN series s ON s.id = f.series_id
+         WHERE s.match_tmdb_id = ? AND s.missing_since IS NULL AND f.missing_since IS NULL",
+    )
+    .bind(tmdb_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let files: Vec<_> = paths
+        .iter()
+        .map(|path| crate::library::absolute::named(path))
+        .filter(|(named, given)| named.is_some() || given.is_some())
+        .collect();
+    let continuing = crate::library::absolute::continuing(files.iter().filter_map(|(n, _)| {
+        n.as_ref()
+            .map(|n| (n.season, n.episode, n.episode_end.unwrap_or(n.episode)))
+    }));
+    Ok(Numbered { files, continuing })
+}
+
+/// The episodes the files would be in the group, specials left out.
+fn in_group(numbered: &Numbered, group: &Group) -> Seasons {
+    let list: Vec<(i64, i64)> = group
+        .seasons
+        .iter()
+        .flat_map(|(s, episodes)| episodes.iter().map(move |e| (*s, *e)))
+        .collect();
+    let mut seasons = Seasons::new();
+    for (named, given) in &numbered.files {
+        let continues = named
+            .as_ref()
+            .is_some_and(|n| numbered.continuing.contains(&n.season));
+        let (placed, _) =
+            crate::library::absolute::place(named.as_ref(), *given, (true, continues), &list);
+        if let Some((season, first, last, _)) = placed.filter(|p| p.0 > 0) {
+            let last = last.unwrap_or(first).min(first + 99);
+            seasons.entry(season).or_default().extend(first..=last);
+        }
+    }
+    seasons
+}
+
+/// [`offer`], with how many of the files' episodes the group holds as it would number them.
+fn offer_numbered(group: &Group, files: &Seasons, numbered: &Numbered) -> Offered {
+    Offered {
+        covered: covered(&in_group(numbered, group), &group.seasons),
+        ..offer(group, files)
+    }
+}
+
 /// The series' fetched groups, each with how it fits the files.
 pub async fn offered(pool: &SqlitePool, tmdb_id: i64) -> sqlx::Result<Vec<Offered>> {
     let mut conn = pool.acquire().await?;
     let files = file_episodes(&mut conn, tmdb_id).await?;
+    let numbered = numbered(&mut conn, tmdb_id).await?;
     let groups = groups(&mut conn, tmdb_id).await?;
-    Ok(groups.iter().map(|g| offer(g, &files)).collect())
+    Ok(groups
+        .iter()
+        .map(|g| offer_numbered(g, &files, &numbered))
+        .collect())
 }
 
 /// The group closest to the files: the one holding most of their episodes (more than TMDB's own
@@ -140,7 +202,8 @@ pub async fn suggestion(pool: &SqlitePool, tmdb_id: i64) -> sqlx::Result<Option<
         return Ok(None);
     }
     let groups = groups(&mut conn, tmdb_id).await?;
-    Ok(closest(&files, &tmdb, &groups).map(|g| offer(g, &files)))
+    let numbered = numbered(&mut conn, tmdb_id).await?;
+    Ok(closest(&files, &tmdb, &groups).map(|g| offer_numbered(g, &files, &numbered)))
 }
 
 /// Switches each series nobody chose an order for whose files use seasons TMDB's own order

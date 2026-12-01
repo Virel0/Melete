@@ -1,15 +1,127 @@
 //! Episodes numbered from the first ("Frieren - 05"): the scanner records the number, and
-//! once a show is matched, this works out its season and episode by counting through TMDB's
-//! episode list, seasons in order and specials (season 0) left out.
+//! once a show is matched, this works out its season and episode by counting through the
+//! episode list of the order the show follows, seasons in order and specials (season 0) left
+//! out. A name that gives a season and episode as well ("Show - S06E05 - 120") keeps them under
+//! TMDB's own order while they're one of its episodes, and is counted by its number under an
+//! episode group, whose seasons aren't the ones the name was written for. A name whose season and
+//! episode are no episode of the order, with an episode number past that season's end
+//! ("Show - S21E481": seasons split another way, episodes numbered from the first), is counted
+//! by its episode number.
 
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use sqlx::SqlitePool;
 
-/// Gives season and episode numbers to files that only have an absolute one, for matched
-/// shows. A number past the end of TMDB's list is left alone. Returns how many files it
-/// numbered (or renumbered, when TMDB's list changed).
+use super::parse::EpisodeNumber;
+
+/// A number from the first episode after a season and episode ("S06E05 - 120 - Title").
+static AFTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bS\d{1,4}E\d{1,4}\s*-\s*(\d{2,4})(?:v\d)?\s*(?:-|\[|\(|$)")
+        .expect("the pattern is valid")
+});
+
+/// A number from the first episode before a season and episode ("Show - 120 (S06E05)").
+static BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)-\s*(\d{2,4})(?:v\d)?\s*(?:-\s*|\(|\[)\s*S\d{1,4}E\d{1,4}\b")
+        .expect("the pattern is valid")
+});
+
+/// The number from the first episode a name gives beside its season and episode, as Sonarr names
+/// anime ("Show - S06E05 - 120 - Title"): for one episode only, and only a number that could
+/// count to it (no smaller than the episode's own, not a resolution or a year).
+pub(super) fn beside(stem: &str, named: &EpisodeNumber) -> Option<i64> {
+    if named.episode_end.is_some() {
+        return None;
+    }
+    let caps = AFTER.captures(stem).or_else(|| BEFORE.captures(stem))?;
+    let number: i64 = caps[1].parse().ok()?;
+    let resolution_like =
+        matches!(number, 480 | 576 | 720 | 1080 | 2160) || (1900..=2099).contains(&number);
+    (number >= named.episode.max(1) && !resolution_like).then_some(number)
+}
+
+/// The season and episode a file's name gives, and the number from the first episode it gives.
+pub(crate) fn named(rel_path: &str) -> (Option<EpisodeNumber>, Option<i64>) {
+    super::scan::episode_of(super::scan::stem(rel_path))
+}
+
+/// Season, episode, last episode, and whether they were worked out from the absolute number.
+pub(crate) type Placed = (i64, i64, Option<i64>, bool);
+
+/// The seasons a show's names (season, first and last episode) number from the first episode
+/// rather than within the season: each of their episodes comes after every earlier season's
+/// ("S02E33" after "S01E32"). The first season is never one.
+pub(crate) fn continuing(names: impl IntoIterator<Item = (i64, i64, i64)>) -> BTreeSet<i64> {
+    let mut spans: BTreeMap<i64, (i64, i64)> = BTreeMap::new();
+    for (season, first, last) in names.into_iter().filter(|n| n.0 > 0) {
+        let span = spans.entry(season).or_insert((first, last));
+        *span = (span.0.min(first), span.1.max(last));
+    }
+    let mut seasons = BTreeSet::new();
+    let mut before: Option<i64> = None;
+    for (season, (first, last)) in spans {
+        if before.is_some_and(|b| first > b) {
+            seasons.insert(season);
+        }
+        before = Some(before.map_or(last, |b| b.max(last)));
+    }
+    seasons
+}
+
+/// The number from the first episode a name's season and episode stand for in the order (`list`,
+/// its episodes in order, specials left out) when they're none of its episodes: a single
+/// episode, in a season the show's names number from the first ([`continuing`]), whose number
+/// is past its season's last in the order and within the order's count ("S21E481").
+fn counted_from_first(named: &EpisodeNumber, list: &[(i64, i64)]) -> Option<i64> {
+    if named.season <= 0 || named.episode_end.is_some() {
+        return None;
+    }
+    if list.contains(&(named.season, named.episode)) {
+        return None;
+    }
+    let in_season = list.iter().filter(|(s, _)| *s == named.season).count();
+    let episode = usize::try_from(named.episode).ok()?;
+    (episode > in_season && episode <= list.len()).then_some(named.episode)
+}
+
+/// Where a file goes in the order a show follows (`list`, its episodes in order, specials left
+/// out; `group`, whether it's an episode group), from the season and episode its name gives
+/// (`named`, in a season the show's names number from the first when `continues`) and the
+/// number from the first episode it gives (`given`): the place, and the number from the first
+/// it goes by. The name's season and episode stand for specials, under TMDB's own order while
+/// they're one of its episodes, and when there's no number or it has no place in the list.
+/// None: nowhere.
+pub(crate) fn place(
+    named: Option<&EpisodeNumber>,
+    given: Option<i64>,
+    (group, continues): (bool, bool),
+    list: &[(i64, i64)],
+) -> (Option<Placed>, Option<i64>) {
+    let absolute = given.or_else(|| {
+        named
+            .filter(|_| continues)
+            .and_then(|n| counted_from_first(n, list))
+    });
+    let by_name = named.map(|n| (n.season, n.episode, n.episode_end, false));
+    let name_stands =
+        named.is_some_and(|n| n.season == 0 || (!group && list.contains(&(n.season, n.episode))));
+    if name_stands {
+        return (by_name, absolute);
+    }
+    let counted = absolute
+        .and_then(|a| usize::try_from(a - 1).ok())
+        .and_then(|i| list.get(i))
+        .map(|&(season, episode)| (season, episode, None, true));
+    (counted.or(by_name), absolute)
+}
+
+/// Gives season and episode numbers to files numbered from the first episode, for matched shows,
+/// and to files whose season and episode are none of the order's ([`place`]). A number past the
+/// end of the list is left alone. Returns how many files it numbered (or renumbered, when the
+/// list or the order changed).
 pub async fn number(pool: &SqlitePool) -> anyhow::Result<usize> {
     let mut tx = crate::db::write(pool).await?;
     let numbered = number_in(&mut tx).await?;
@@ -17,29 +129,73 @@ pub async fn number(pool: &SqlitePool) -> anyhow::Result<usize> {
     Ok(numbered)
 }
 
+/// The seasons a show's names number from the first ([`continuing`]): those of its files named by
+/// season and episode alone, as the scan read them, and the names of `more`.
+async fn continuing_in<'a>(
+    conn: &mut sqlx::SqliteConnection,
+    show: i64,
+    more: impl Iterator<Item = &'a Option<EpisodeNumber>>,
+) -> sqlx::Result<BTreeSet<i64>> {
+    let mut names: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT f.season, f.episode, coalesce(f.episode_end, f.episode)
+         FROM media_files f JOIN series s ON s.id = f.series_id
+         WHERE s.match_tmdb_id = ? AND f.missing_since IS NULL AND f.season > 0
+           AND f.mapped = 0 AND f.absolute_episode IS NULL",
+    )
+    .bind(show)
+    .fetch_all(conn)
+    .await?;
+    names.extend(
+        more.flatten()
+            .map(|n| (n.season, n.episode, n.episode_end.unwrap_or(n.episode))),
+    );
+    Ok(continuing(names))
+}
+
+/// A file [`number_in`] may number.
+#[derive(sqlx::FromRow)]
+struct File {
+    id: i64,
+    show: i64,
+    rel_path: String,
+    absolute: Option<i64>,
+    group: bool,
+    season: Option<i64>,
+    episode: Option<i64>,
+    episode_end: Option<i64>,
+    mapped: bool,
+}
+
 /// [`number`], in a transaction already open: a switch of order's, so files are counted through
 /// the new order with it. A file numbered before whose number has no place in the list now loses
-/// its season and episode, which would be another episode's.
+/// its season and episode, which would be another episode's (or gets its name's back).
 pub(crate) async fn number_in(conn: &mut sqlx::SqliteConnection) -> anyhow::Result<usize> {
-    #[derive(sqlx::FromRow)]
-    struct File {
-        id: i64,
-        show: i64,
-        absolute: i64,
-        season: Option<i64>,
-        episode: Option<i64>,
-    }
     let files: Vec<File> = sqlx::query_as(
-        "SELECT f.id, s.match_tmdb_id AS show, f.absolute_episode AS absolute, f.season, f.episode
+        "SELECT f.id, s.match_tmdb_id AS show, f.rel_path, f.absolute_episode AS absolute,
+             EXISTS (SELECT 1 FROM series_orders o WHERE o.series_tmdb_id = s.match_tmdb_id
+                     AND o.group_id IS NOT NULL) AS \"group\",
+             f.season, f.episode, f.episode_end, f.mapped = 1 AS mapped
          FROM media_files f JOIN series s ON s.id = f.series_id
-         WHERE f.absolute_episode IS NOT NULL AND (f.season IS NULL OR f.mapped = 1)
-           AND f.missing_since IS NULL AND s.match_tmdb_id IS NOT NULL",
+         WHERE f.missing_since IS NULL AND s.match_tmdb_id IS NOT NULL
+           AND (f.absolute_episode IS NOT NULL
+                OR (f.season > 0 AND f.episode_end IS NULL
+                    AND NOT EXISTS (SELECT 1 FROM episodes_in_order e
+                                    WHERE e.series_tmdb_id = s.match_tmdb_id
+                                      AND e.season = f.season AND e.episode = f.episode)))",
     )
     .fetch_all(&mut *conn)
     .await?;
+    let parsed: Vec<_> = files.iter().map(|f| named(&f.rel_path)).collect();
     let mut lists: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
+    let mut continuing: HashMap<i64, BTreeSet<i64>> = HashMap::new();
+    for show in files.iter().map(|f| f.show) {
+        if let Entry::Vacant(new) = continuing.entry(show) {
+            let names = files.iter().zip(&parsed).filter(|(f, _)| f.show == show);
+            new.insert(continuing_in(&mut *conn, show, names.map(|(_, p)| &p.0)).await?);
+        }
+    }
     let mut numbered = 0;
-    for file in files {
+    for (file, (named, given)) in files.into_iter().zip(parsed) {
         let list = match lists.entry(file.show) {
             Entry::Occupied(known) => known.into_mut(),
             Entry::Vacant(new) => new.insert(
@@ -52,32 +208,39 @@ pub(crate) async fn number_in(conn: &mut sqlx::SqliteConnection) -> anyhow::Resu
                 .await?,
             ),
         };
-        let Some(&(season, episode)) = usize::try_from(file.absolute - 1)
-            .ok()
-            .and_then(|i| list.get(i))
-        else {
-            if file.season.is_some() {
-                sqlx::query(
-                    "UPDATE media_files SET season = NULL, episode = NULL, episode_end = NULL,
-                         mapped = 0 WHERE id = ?",
-                )
-                .bind(file.id)
-                .execute(&mut *conn)
-                .await?;
-                numbered += 1;
-            }
-            continue;
-        };
-        if (file.season, file.episode) == (Some(season), Some(episode)) {
+        let continues = named
+            .as_ref()
+            .is_some_and(|n| continuing[&file.show].contains(&n.season));
+        let (placed, absolute) = place(named.as_ref(), given, (file.group, continues), list);
+        let now = file
+            .season
+            .zip(file.episode)
+            .map(|(s, e)| (s, e, file.episode_end, file.mapped));
+        if (placed, absolute) == (now, file.absolute) {
             continue;
         }
-        sqlx::query("UPDATE media_files SET season = ?, episode = ?, episode_end = NULL, mapped = 1 WHERE id = ?")
-            .bind(season)
-            .bind(episode)
-            .bind(file.id)
-            .execute(&mut *conn)
-            .await?;
-        numbered += 1;
+        let (season, episode, episode_end, mapped) = placed
+            .map_or((None, None, None, false), |p| {
+                (Some(p.0), Some(p.1), p.2, p.3)
+            });
+        sqlx::query(
+            "UPDATE media_files SET season = ?, episode = ?, episode_end = ?, mapped = ?,
+                 absolute_episode = ?
+             WHERE id = ?",
+        )
+        .bind(season)
+        .bind(episode)
+        .bind(episode_end)
+        .bind(mapped)
+        .bind(absolute)
+        .bind(file.id)
+        .execute(&mut *conn)
+        .await?;
+        if (season, episode, episode_end, mapped)
+            != (file.season, file.episode, file.episode_end, file.mapped)
+        {
+            numbered += 1;
+        }
     }
     Ok(numbered)
 }
@@ -86,6 +249,36 @@ pub(crate) async fn number_in(conn: &mut sqlx::SqliteConnection) -> anyhow::Resu
 mod tests {
     use super::*;
     use crate::library::{Library, LibraryKind, scan};
+
+    #[test]
+    fn a_number_from_the_first_is_read_beside_a_season_and_episode() {
+        let read = |stem: &str| {
+            let (named, absolute) = super::super::scan::episode_of(stem);
+            (named.map(|n| (n.season, n.episode)), absolute)
+        };
+        for (stem, episode, absolute) in [
+            ("Show - S06E05 - 120 - Title", 5, Some(120)),
+            ("Show - S06E05 - 120 [1080p]", 5, Some(120)),
+            ("Show - S06E05 - 120v2", 5, Some(120)),
+            ("Show - 120 (S06E05)", 5, Some(120)),
+            ("Show - S06E05", 5, None),
+            // An episode title, a resolution, or a number too small to count to it.
+            ("Show - S06E05 - 24 Hours", 5, None),
+            ("Show - S06E05 - 1080p", 5, None),
+            ("Show - S06E05 - 1080 - Title", 5, None),
+            ("Show - S06E25 - 12 - Title", 25, None),
+        ] {
+            assert_eq!(read(stem), (Some((6, episode)), absolute), "{stem}");
+        }
+        // Several episodes: one number can't say which.
+        assert_eq!(read("Show - S06E05-E06 - 120 - Title").1, None);
+        assert_eq!(read("Frieren - 05"), (None, Some(5)));
+        // Underscores for spaces, and an episode numbered from the first.
+        assert_eq!(
+            read("Long_Shōw_-_S21E481_-_Long_Shōw"),
+            (Some((21, 481)), None)
+        );
+    }
 
     #[tokio::test]
     async fn numbers_anime_through_tmdbs_episode_list_and_keeps_it_across_scans() {
