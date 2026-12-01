@@ -5,6 +5,7 @@ import { SignedOut, announce, api, failure, h, loading, metaRow, plural, show } 
 import { art, titleCard } from "/web/cards.js";
 import { generation, signIn } from "/web/page-state.js";
 import { hold, release } from "/web/page-parts.js";
+import { madeActions } from "/web/manage-collections.js";
 
 // "Erin Van Der Test" → "ET", "Dee" → "D": the letters standing in for a missing picture.
 function initials(name) {
@@ -201,6 +202,7 @@ export async function collectionPage(id, gen, { made = false, admin = false } = 
   show(
     c.name,
     h("h1", {}, c.name),
+    admin && c.made ? madeActions(c, () => signIn("Your session ended. Sign in again."), reload) : null,
     note ? h("p", { class: "note" }, note) : null,
     c.items.length
       ? h("ul", { class: "grid" }, c.items.map(film))
