@@ -43,7 +43,7 @@ mod status;
 
 pub use devices::{DevicePeer, MAX_PER_USER, NewDevice, device_parts, part_name, stored_address};
 pub use guests::Arrival;
-pub use netstack::PORT;
+pub use netstack::{PORT, Packets};
 pub use settings::Settings;
 pub use status::{Activity, PeerNow};
 
@@ -158,6 +158,8 @@ pub struct Tunnel {
     forget: Arc<netstack::Forget>,
     /// Each peer's connections open now, as the stack counts them.
     open: Arc<netstack::Open>,
+    /// How each peer's packets fare, as the stack and WireGuard's side of it count them.
+    health: Arc<netstack::Health>,
 }
 
 /// The tunnel once it's started, for the API; empty while it's off.
@@ -190,7 +192,9 @@ impl Tunnel {
         let (accepted, connections) = mpsc::channel(netstack::MAX_CONNECTIONS);
         let secret = keys::own(pool).await?;
         let own_public = PublicKey::from(&secret);
-        let device = open(settings.port, secret, (link::ToStack(to_stack), packets)).await?;
+        let health = Arc::new(netstack::Health::default());
+        let to_stack = link::ToStack(to_stack, health.clone());
+        let device = open(settings.port, secret, (to_stack, packets)).await?;
         let forget = Arc::new(netstack::Forget::default());
         let joins = netstack::Joins {
             from_tunnel,
@@ -199,7 +203,7 @@ impl Tunnel {
         };
         let open = Arc::new(netstack::Open::default());
         let stack = netstack::Stack::new(own, settings.net.1, joins, forget.clone());
-        tokio::spawn(stack.counting(open.clone()).run());
+        tokio::spawn(stack.counting(open.clone(), health.clone()).run());
         let peers = Arc::new(Peers::default());
         let tunnel = Arc::new(Tunnel {
             settings,
@@ -208,6 +212,7 @@ impl Tunnel {
             peers: peers.clone(),
             forget,
             open,
+            health,
         });
         let listener = link::Listener {
             accepted: connections,

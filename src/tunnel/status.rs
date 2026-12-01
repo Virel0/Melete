@@ -1,13 +1,13 @@
 //! What the tunnel's peers are doing now, for the admins' tunnel page: each peer's last
-//! handshake and bytes from WireGuard, its connections open now from the stack, and what its
-//! requests are for, which the gate notes. Where a peer connects from, its outside address, is
-//! read from WireGuard when asked, given only while the peer is connected, and never kept or
-//! logged.
+//! handshake and bytes from WireGuard, its connections open now and how its packets fare from
+//! the stack, and what its requests are for, which the gate notes. Where a peer connects from,
+//! its outside address, is read from WireGuard when asked, given only while the peer is
+//! connected, and never kept or logged.
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-use super::{Kind, Peers, Tunnel};
+use super::{Kind, Packets, Peers, Tunnel};
 use crate::ways_in::{Part, part};
 
 /// How recent a peer's last handshake is while it's connected: WireGuard makes a new one every
@@ -116,6 +116,8 @@ pub struct PeerNow {
     pub tx_bytes: u64,
     /// Its connections open now.
     pub connections: usize,
+    /// Its packets since it was added or Melete started: sent, sent again and dropped.
+    pub packets: Packets,
     pub activity: Option<Activity>,
     /// When its last request came, Unix seconds.
     pub last_request_at: Option<i64>,
@@ -200,6 +202,7 @@ impl Tunnel {
                     rx_bytes: found.map_or(0, |s| bytes(s.stats.rx_bytes)),
                     tx_bytes: found.map_or(0, |s| bytes(s.stats.tx_bytes)),
                     connections: self.open.of(address),
+                    packets: self.health.of(address),
                     activity: seen.doing(now),
                     last_request_at: seen.last,
                     endpoint: while_connected(live, endpoint),

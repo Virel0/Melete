@@ -15,12 +15,23 @@ fn segment(
     from: Ipv4Addr,
     port: u16,
     control: TcpControl,
+    numbers: (u32, Option<u32>),
+    payload: &[u8],
+) -> Vec<u8> {
+    build((from, OWN), (port, PORT), control, numbers, payload)
+}
+
+/// A segment between the addresses and ports given, from and to.
+fn build(
+    (from, to): (Ipv4Addr, Ipv4Addr),
+    (src_port, dst_port): (u16, u16),
+    control: TcpControl,
     (seq, ack): (u32, Option<u32>),
     payload: &[u8],
 ) -> Vec<u8> {
     let tcp = TcpRepr {
-        src_port: port,
-        dst_port: PORT,
+        src_port,
+        dst_port,
         control,
         seq_number: TcpSeqNumber(seq.cast_signed()),
         ack_number: ack.map(|a| TcpSeqNumber(a.cast_signed())),
@@ -34,7 +45,7 @@ fn segment(
     };
     let ip = Ipv4Repr {
         src_addr: from,
-        dst_addr: OWN,
+        dst_addr: to,
         next_header: IpProtocol::Tcp,
         payload_len: tcp.buffer_len(),
         hop_limit: 64,
@@ -46,7 +57,7 @@ fn segment(
     tcp.emit(
         &mut TcpPacket::new_unchecked(ip_packet.payload_mut()),
         &IpAddress::Ipv4(from),
-        &IpAddress::Ipv4(OWN),
+        &IpAddress::Ipv4(to),
         &caps,
     );
     packet
@@ -72,6 +83,7 @@ struct Harness {
     to_stack: mpsc::Sender<Vec<u8>>,
     from_stack: mpsc::Receiver<Vec<u8>>,
     accepted: mpsc::Receiver<(Stream, SocketAddr)>,
+    health: Arc<Health>,
 }
 
 /// What the stack sent: `packet` read as a [`Reply`].
@@ -103,12 +115,14 @@ impl Harness {
             to_tunnel,
             accepted: accepted_tx,
         };
+        let health = Arc::new(Health::default());
         let stack = Stack::new(OWN, 24, joins, Arc::new(Forget::default()));
-        tokio::spawn(stack.run());
+        tokio::spawn(stack.counting(Arc::default(), health.clone()).run());
         Harness {
             to_stack,
             from_stack,
             accepted,
+            health,
         }
     }
 
@@ -288,4 +302,45 @@ async fn answers_wait_in_a_bounded_queue_while_wireguard_takes_nothing() {
     }
     assert!(waited > 0);
     assert!(waited <= 1 + 3 * QUEUE, "{waited} answers waited");
+}
+
+#[tokio::test]
+async fn a_packet_the_peer_does_not_acknowledge_in_time_counts_as_sent_again() {
+    let mut stack = Harness::start();
+    let (mut stream, _) = stack.connect(OTHER, 8000).await;
+    tokio::spawn(async move { stream.write_all(&[7; 1000]).await });
+    stack.replies().await;
+    let first = stack.health.of(OTHER);
+    assert!(first.sent > 0 && first.resent == 0, "{first:?}");
+    // Never acknowledged, it goes again once smoltcp stops waiting: after a second at least.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let later = stack.health.of(OTHER);
+    assert!(later.resent > 0, "{later:?}");
+    assert_eq!(later.sent, first.sent + later.resent);
+}
+
+#[test]
+fn a_keep_alive_is_not_sent_again_and_a_new_connection_on_a_port_starts_afresh() {
+    let mut tally = Tally::default();
+    let out = |control, seq, payload: &[u8]| {
+        build((OWN, OTHER), (PORT, 9000), control, (seq, Some(1)), payload)
+    };
+    tally.sent(&out(TcpControl::Syn, 1000, &[]));
+    tally.sent(&out(TcpControl::None, 1001, &[1; 100]));
+    tally.sent(&out(TcpControl::None, 1001, &[1; 100]));
+    // smoltcp's keep-alive, once all is acknowledged: the byte before the next.
+    tally.sent(&out(TcpControl::None, 1100, &[0]));
+    tally.sent(&out(TcpControl::None, 1101, &[1; 100]));
+    let counted = Packets {
+        sent: 3,
+        resent: 1,
+        dropped: 0,
+    };
+    assert_eq!(tally.health.of(OTHER), counted);
+    // The port again, for a new connection whose numbers start anywhere.
+    tally.sent(&out(TcpControl::Syn, 5, &[]));
+    tally.sent(&out(TcpControl::None, 6, &[1; 100]));
+    assert_eq!(tally.health.of(OTHER).resent, 1);
+    tally.health.dropped(&syn(OTHER, 9001));
+    assert_eq!(tally.health.of(OTHER).dropped, 1);
 }
