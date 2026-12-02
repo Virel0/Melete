@@ -70,11 +70,11 @@ struct Imported {
     decision: String,
 }
 
-/// Opens again each imported pack of several seasons brought home for one season only (none
-/// noted in `seasons`), while its files are still on the seedbox: the other monitored seasons
-/// it holds missing episodes of are noted and it's queued for the first, as a pack grabbed now
-/// would be; one with none is noted as looked at (`{}`), so it isn't looked at again. How many
-/// were opened again.
+/// Opens again each imported pack of several seasons ("S01-S05", or episodes numbered from the
+/// first across seasons) brought home for one season only (none noted in `seasons`), while its
+/// files are still on the seedbox: the other monitored seasons it holds missing episodes of are
+/// noted and it's queued for the first, as a pack grabbed now would be; one with none is noted
+/// as looked at (`{}`), so it isn't looked at again. How many were opened again.
 pub async fn reopen_packs(pool: &SqlitePool) -> anyhow::Result<usize> {
     let rows: Vec<Imported> = sqlx::query_as(
         "SELECT id, title, wanted_series_id, season, decision FROM downloads
@@ -88,10 +88,11 @@ pub async fn reopen_packs(pool: &SqlitePool) -> anyhow::Result<usize> {
     let mut opened = 0;
     for row in rows {
         let release = crate::release::parse(&row.title);
-        let crate::release::Episodes::Seasons(in_it) = &release.episodes else {
-            continue;
-        };
-        if in_it.len() < 2 {
+        use crate::release::Episodes;
+        if !matches!(
+            release.episodes,
+            Episodes::Seasons(_) | Episodes::Absolute(_)
+        ) {
             continue;
         }
         let target = Target::Series {
@@ -102,12 +103,18 @@ pub async fn reopen_packs(pool: &SqlitePool) -> anyhow::Result<usize> {
         let Some(wanted) = crate::search::load_wanted(pool, target).await? else {
             continue;
         };
+        // "S01-S05", or episodes numbered from the first across seasons ("0001-1071").
+        let in_it = match crate::search::numbered_in_order(pool, &wanted, &release.episodes).await?
+        {
+            Ok(Episodes::Seasons(in_it)) if in_it.len() > 1 => in_it,
+            _ => continue,
+        };
         let decision: serde_json::Value = serde_json::from_str(&row.decision).unwrap_or_default();
         let others = crate::rss::others_of(
             pool,
             row.wanted_series_id,
             row.season,
-            in_it,
+            &in_it,
             &wanted,
             &release,
             &decision,

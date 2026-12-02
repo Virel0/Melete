@@ -1,5 +1,6 @@
 //! Downloads (admins only): grabbing an accepted search result, taking a season's search as a
-//! sync would (`season`), the list of downloads, and testing the seedbox connection.
+//! sync would (`season`), the list of downloads, trying a failed one again, and testing the
+//! seedbox connection.
 
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ use sqlx::SqlitePool;
 
 use super::ApiError;
 use super::auth::{AppState, require_admin};
-use crate::downloads::{self, Download, NotRemoved, Pipeline, Refused};
+use crate::downloads::{self, Download, NotRemoved, NotRetried, Pipeline, Refused};
 use crate::seedbox::TestReport;
 use crate::upgrades::{self, Deletion, Emptied, Emptying, NotRestored, Trashed};
 
@@ -46,6 +47,7 @@ pub fn routes(
         )
         .route("/api/v1/downloads", get(list))
         .route("/api/v1/downloads/{id}", delete(remove))
+        .route("/api/v1/downloads/{id}/retry", post(retry))
         .route("/api/v1/downloads/clear-failed", post(clear_failed))
         .route("/api/v1/seedbox/test", post(test_seedbox))
         .route("/api/v1/trash", get(trash).delete(empty_trash))
@@ -188,6 +190,53 @@ async fn remove(
             "it moved on while being removed; look again",
         ))
     }
+}
+
+/// Tries a failed download again: a torrent that finished on the seedbox, still in Deluge (or
+/// removed there with its files kept), is handed back to the transfer, which brings it home
+/// from the seedbox without downloading it again. One whose release is blocklisted (judged not
+/// the title, or unsuitable) isn't.
+async fn retry(
+    State(state): State<DownloadState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Download>, ApiError> {
+    let retryable = match downloads::retryable(&state.pool, id).await? {
+        Ok(retryable) => retryable,
+        Err(NotRetried::NotFound) => {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "no such download"));
+        }
+        Err(not) => return Err(ApiError::new(StatusCode::CONFLICT, not.to_string())),
+    };
+    let Some(pipeline) = &state.pipeline else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "downloads are off, so nothing is copied home; MELETE_DOWNLOADS=on with Deluge's URL and password turns them on",
+        ));
+    };
+    if retryable.in_deluge {
+        let hashes = [retryable.infohash.clone()];
+        let found = pipeline
+            .deluge
+            .statuses(&hashes)
+            .await
+            .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, format!("Deluge: {err}")))?;
+        if !found.contains_key(&retryable.infohash) {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "Deluge no longer has it, so what it downloaded may be gone from the seedbox; search again instead",
+            ));
+        }
+    }
+    if !downloads::retry(&state.pool, id).await? {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "it moved on meanwhile; look again",
+        ));
+    }
+    downloads::get(&state.pool, id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such download"))
 }
 
 #[derive(serde::Serialize)]
@@ -646,6 +695,129 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT);
         let (_, listed) = send(&app, "GET", "/api/v1/downloads", &token).await;
         assert_eq!(ids(&listed), [5, 2]);
+    }
+
+    #[tokio::test]
+    async fn a_failed_torrent_still_on_the_seedbox_is_tried_again() {
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        let hash = |n: u8| format!("{:040x}", n);
+        sqlx::query("INSERT INTO wanted_movies (id, tmdb_id, title, monitored, source, added_at) VALUES (1, 1, 'M', 1, 'manual', 0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (url, fake) = testing::start().await;
+        fake.lock().unwrap().connected = true;
+        // (id, state, title, finished, removed from Deluge, in Deluge)
+        for (id, state, title, finished, removed, in_deluge) in [
+            (1, "failed", "M.2024.A", true, None, true),
+            (2, "imported", "M.2024.B", true, None, true),
+            (3, "failed", "M.2024.C", true, None, true),
+            (4, "failed", "M.2024.D", false, None, true),
+            (5, "failed", "M.2024.E", true, None, false),
+            (6, "failed", "M.2024.F", true, Some("with_data"), false),
+            (7, "failed", "M.2024.G", true, Some("kept_data"), false),
+        ] {
+            sqlx::query(
+                "INSERT INTO downloads (id, infohash, title, wanted_movie_id, decision, state, added_at,
+                     updated_at, completed_at, deluge_removed, attempts, next_attempt_at, message)
+                 VALUES (?, ?, ?, 1, '{}', ?, 0, 0, ?, ?, 11, 99, 'gave up after 12 tries')",
+            )
+            .bind(id)
+            .bind(hash(id))
+            .bind(title)
+            .bind(state)
+            .bind(finished.then_some(0))
+            .bind(removed)
+            .execute(&pool)
+            .await
+            .unwrap();
+            if in_deluge {
+                fake.lock()
+                    .unwrap()
+                    .torrents
+                    .insert(hash(id), testing::status("M", "Seeding", 100.0, true));
+            }
+        }
+        // Judged not the title: its release was blocklisted.
+        crate::blocklist::add(&pool, crate::blocklist::From::Download(3))
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO downloads (id, source, soulseek, title, decision, state, added_at,
+                 updated_at, completed_at)
+             VALUES (8, 'soulseek', '{}', 'A - One', '{}', 'failed', 0, 0, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let pipeline = Arc::new(Pipeline {
+            deluge: deluge::Client::new(&url, Secret::for_tests("pw")).unwrap(),
+            fetcher: downloads::Fetcher::new().unwrap(),
+            seedbox: None,
+        });
+        let app = routes(pool.clone(), Some(pipeline), None);
+        let retry = |id: i64| format!("/api/v1/downloads/{id}/retry");
+
+        // Not for a guest.
+        let guest = crate::auth::testing::user(&pool, "alice", false).await;
+        let guest = auth::issue_token(&pool, guest.id, TokenKind::Session, "t")
+            .await
+            .unwrap()
+            .1;
+        assert_eq!(
+            send(&app, "POST", &retry(1), &guest).await.0,
+            StatusCode::FORBIDDEN
+        );
+
+        for (id, why) in [
+            (2, "only a failed download"),
+            (3, "its release is blocklisted"),
+            (4, "never finished downloading"),
+            (5, "Deluge no longer has it"),
+            (6, "no longer on the seedbox"),
+            (8, "only a torrent"),
+        ] {
+            let (status, body) = send(&app, "POST", &retry(id), &token).await;
+            assert_eq!(status, StatusCode::CONFLICT, "{id}: {body}");
+            assert!(
+                body["error"].as_str().unwrap().contains(why),
+                "{id}: {body}"
+            );
+        }
+        assert_eq!(
+            send(&app, "POST", &retry(99), &token).await.0,
+            StatusCode::NOT_FOUND
+        );
+        // Downloads off: nothing would copy it home.
+        let off = routes(pool.clone(), None, None);
+        assert_eq!(
+            send(&off, "POST", &retry(1), &token).await.0,
+            StatusCode::CONFLICT
+        );
+
+        // In Deluge, or removed there with its files kept: handed back to the transfer.
+        for id in [1, 7] {
+            let (status, body) = send(&app, "POST", &retry(id), &token).await;
+            assert_eq!(status, StatusCode::OK, "{id}: {body}");
+            assert_eq!(body["state"], "completed");
+            assert_eq!(body["message"], downloads::TRYING_AGAIN);
+        }
+        let rows: Vec<(i64, String, i64, Option<i64>)> = sqlx::query_as(
+            "SELECT id, state, attempts, next_attempt_at FROM downloads ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let state = |id: i64| rows.iter().find(|r| r.0 == id).unwrap().clone();
+        assert_eq!(state(1), (1, "completed".into(), 0, None));
+        assert_eq!(state(7), (7, "completed".into(), 0, None));
+        for id in [3, 4, 5, 6, 8] {
+            assert_eq!(state(id).1, "failed", "{id}");
+        }
+        // Once handed back, it isn't failed any more.
+        let (status, _) = send(&app, "POST", &retry(1), &token).await;
+        assert_eq!(status, StatusCode::CONFLICT);
     }
 
     #[tokio::test]

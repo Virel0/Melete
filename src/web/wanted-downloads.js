@@ -1,5 +1,6 @@
 // Downloads, for admins: what was grabbed and how far it has got, removing one (and maybe its
-// torrent and files on the seedbox), searching again for a failed one, and testing the seedbox.
+// torrent and files on the seedbox), searching again for a failed one or trying a failed torrent
+// again, and testing the seedbox.
 
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
@@ -77,13 +78,19 @@ function draw(page, items) {
   page.clearBox.hidden = !items.some((d) => d.state === "failed");
 }
 
-// A row's buttons: Search again for a failed one, and Remove for one that can be.
+// A row's buttons: Search again for a failed one, Try again for a failed torrent, and Remove
+// for one that can be.
 function rowActions(page, d) {
   const actions = h("div", { class: "row-actions" });
   if (d.state === "failed" && (d.wanted_movie_id || (d.wanted_series_id && d.season !== null))) {
     const again = h("button", { type: "button", class: "quiet", "aria-label": `Search again for ${d.title}` }, "Search again");
     again.addEventListener("click", () => searchAgain(page, d, again));
     actions.append(again);
+  }
+  if (d.state === "failed" && d.source !== "soulseek") {
+    const retry = h("button", { type: "button", class: "quiet", "aria-label": `Try ${d.title} again` }, "Try again");
+    retry.addEventListener("click", () => tryAgain(page, d, retry));
+    actions.append(retry);
   }
   if (removable(d)) {
     const remove = h("button", { type: "button", class: "quiet", "aria-label": `Remove ${d.title}` }, "Remove");
@@ -217,6 +224,23 @@ async function searchAgain(page, d, button) {
     found.set(d.id, h("p", { class: "error" }, err.message));
   }
   draw(page, page.current);
+}
+
+// Trying a failed torrent again: it's copied home from the seedbox once more, without
+// downloading it again. Why not, when it can't be, goes in its row.
+async function tryAgain(page, d, button) {
+  const { ctx, found } = page;
+  button.disabled = true;
+  try {
+    await api(`/downloads/${d.id}/retry`, { method: "POST" });
+    found.delete(d.id);
+    announce(`Trying ${d.title} again`);
+    await refresh(page);
+  } catch (err) {
+    if (err instanceof SignedOut) return ctx.signedOut();
+    found.set(d.id, h("p", { class: "error" }, err.message));
+    draw(page, page.current);
+  }
 }
 
 // Clear failed (N), which asks first; hidden while nothing has failed.

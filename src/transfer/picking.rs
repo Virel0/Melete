@@ -57,13 +57,13 @@ pub(super) async fn plan(
         Ok(only) => only,
         Err(stop) => return Ok(Err(stop)),
     };
+    // A pack taken for its season brings home one copy of each of its episodes.
+    let kept = only.as_ref().map(|only| only.kept(&paths));
     let mut planned: Vec<Planned> = Vec::new();
-    for (file, parts) in &paths {
+    for (i, (file, parts)) in paths.iter().enumerate() {
         let (folders, name) = parts.split_at(parts.len() - 1);
         let name = name[0];
-        if let Some(only) = &only
-            && !only.holds(pool, parts).await?
-        {
+        if kept.as_ref().is_some_and(|kept| !kept.contains(&i)) {
             continue;
         }
         let folder = match shared {
@@ -128,19 +128,22 @@ fn shared_folder<'a>(
 /// was taken for, or every episode of it from a pack of several seasons.
 struct Taken {
     wanted: crate::search::Wanted,
+    /// The series' episodes in the order it follows, for names numbered from the first.
+    order: Vec<(i64, i64)>,
     season: i64,
     /// None: any episode of the season (a pack of several seasons, recorded for this one).
     episodes: Option<Vec<i64>>,
 }
 
 /// What a season pack taken in part, or a pack of several seasons, is brought home for; None
-/// for any other download, all of whose files are brought home. A pack of several seasons is
+/// for any other download, all of whose files are brought home. A pack of several seasons
+/// ("S01-S03", the complete series, or episodes numbered from the first across seasons) is
 /// recorded for the season it was searched for, and only that season's files come home (each
 /// is checked against that season's runtimes); the rest stay on the seedbox.
 async fn taken(pool: &SqlitePool, row: &Row) -> anyhow::Result<Result<Option<Taken>, Stop>> {
     let episodes: Option<Vec<i64>> = match row.episodes.as_deref() {
         Some(episodes) => Some(serde_json::from_str(episodes)?),
-        None if row.wanted_series_id.is_some() && several_seasons(&row.title) => None,
+        None if row.wanted_series_id.is_some() => None,
         None => return Ok(Ok(None)),
     };
     let target = row.target();
@@ -148,6 +151,13 @@ async fn taken(pool: &SqlitePool, row: &Row) -> anyhow::Result<Result<Option<Tak
         Some(target @ Target::Series { .. }) => crate::search::load_wanted(pool, target).await?,
         _ => None,
     };
+    let order = match &wanted {
+        Some(wanted) => crate::search::episode_order(pool, wanted).await?,
+        None => Vec::new(),
+    };
+    if episodes.is_none() && !several_seasons(&order, &row.title) {
+        return Ok(Ok(None));
+    }
     let (Some(wanted), Some(Target::Series { season, .. })) = (wanted, target) else {
         return Ok(Err(Stop::Fail(
             "it was taken for part of a series that isn't wanted any more".into(),
@@ -155,37 +165,51 @@ async fn taken(pool: &SqlitePool, row: &Row) -> anyhow::Result<Result<Option<Tak
     };
     Ok(Ok(Some(Taken {
         wanted,
+        order,
         season,
         episodes,
     })))
 }
 
 impl Taken {
-    /// Whether a file is one of the episodes taken, for certain: its own name gives the season
-    /// and episodes (or numbers from the first episode that map to them), every one of them
-    /// taken (any, from a pack of several seasons). Extras, anything in an extras folder whatever its name, and anything else stay
-    /// behind.
-    async fn holds(&self, pool: &SqlitePool, parts: &[&str]) -> anyhow::Result<bool> {
-        let Some((name, folders)) = parts.split_last() else {
-            return Ok(false);
-        };
-        if is_extra(parts) || in_extras_folder(folders) || a_film(name, &self.wanted.titles) {
-            return Ok(false);
+    /// The season and episodes a file is, when it's one of the episodes taken, for certain: its
+    /// own name gives them (or numbers from the first episode that map to them), every one of
+    /// them taken (any, from a pack of several seasons). Extras, anything in an extras or
+    /// specials folder whatever its name, films and anything else stay behind (None).
+    fn holds(&self, parts: &[&str]) -> Option<copies::Episode> {
+        let (name, folders) = parts.split_last()?;
+        if is_extra(parts)
+            || in_extras_folder(folders)
+            || (self.season > 0 && copies::in_specials_folder(folders))
+            || a_film(name, &self.wanted.titles)
+        {
+            return None;
         }
         let named = crate::release::parse(name).episodes;
-        Ok(
-            match crate::search::numbered_in_order(pool, &self.wanted, &named).await? {
-                Ok(crate::release::Episodes::Standard { season, episodes }) => {
-                    season == self.season
-                        && !episodes.is_empty()
-                        && self
-                            .episodes
-                            .as_ref()
-                            .is_none_or(|taken| episodes.iter().all(|e| taken.contains(e)))
-                }
-                _ => false,
-            },
-        )
+        match crate::search::in_order(&self.order, &named) {
+            Ok(crate::release::Episodes::Standard { season, episodes })
+                if season == self.season
+                    && !episodes.is_empty()
+                    && self
+                        .episodes
+                        .as_ref()
+                        .is_none_or(|taken| episodes.iter().all(|e| taken.contains(e))) =>
+            {
+                Some((season, episodes))
+            }
+            _ => None,
+        }
+    }
+
+    /// Which of a download's files (by their place in `paths`) come home: those it
+    /// [holds](Self::holds), one copy of each episode ([`copies::one_each`]).
+    fn kept(&self, paths: &[(&TorrentFile, Vec<&str>)]) -> std::collections::HashSet<usize> {
+        let held = paths
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, parts))| Some((i, self.holds(parts)?)))
+            .collect();
+        copies::one_each(paths, held)
     }
 }
 
@@ -202,11 +226,18 @@ fn a_film(name: &str, series: &[String]) -> bool {
     !in_series && crate::search::comparable(&title).split(' ').any(film_word)
 }
 
-/// Whether a release's name says it holds several seasons ("S01-S03", "Complete Series").
-fn several_seasons(title: &str) -> bool {
+/// Whether a release's name says it holds several seasons ("S01-S03", "Complete Series"), or
+/// numbers episodes from the first across several, as `order`, the order its series follows,
+/// maps them ("0001-1071"). A batch within one season isn't.
+fn several_seasons(order: &[(i64, i64)], title: &str) -> bool {
+    use crate::release::Episodes;
     match crate::release::parse(title).episodes {
-        crate::release::Episodes::Seasons(seasons) => seasons.len() > 1,
-        crate::release::Episodes::CompleteSeries => true,
+        Episodes::Seasons(seasons) => seasons.len() > 1,
+        Episodes::CompleteSeries => true,
+        numbered @ Episodes::Absolute(_) => matches!(
+            crate::search::in_order(order, &numbered),
+            Ok(Episodes::Seasons(seasons)) if seasons.len() > 1
+        ),
         _ => false,
     }
 }
