@@ -616,3 +616,47 @@ async fn a_link_lets_in_as_many_as_its_maker_chose_and_the_party_shows_who_came_
     assert_eq!(guests.len(), 2);
     assert!(guests.iter().all(|g| g["link"] == link["id"]));
 }
+
+// Adversarial review: edge cases found to fail on main.
+
+#[tokio::test]
+async fn a_guests_absurd_seek_leaves_the_party_working_for_the_household() {
+    let f = fixture(None).await;
+    let (pass, _) = guest_in(&f, "Sam").await;
+    let guest = format!("Bearer {pass}");
+    // The party plays (version 1); the guest seeks it to the end of time. Refusing that is
+    // fine; taking it must leave the party working.
+    let seek = json!({"version": 1, "position_ms": i64::MAX, "playing": true});
+    let (status, _, body) = send(
+        &f,
+        json_request(
+            "PUT",
+            "/api/v1/party",
+            Some(("authorization", &guest)),
+            seek,
+        ),
+    )
+    .await;
+    assert!(
+        status == StatusCode::OK || status == StatusCode::BAD_REQUEST,
+        "{status} {body}"
+    );
+    // Past the moment the seek starts playing.
+    tokio::time::sleep(Duration::from_millis(
+        crate::watch_party::START_LEAD_MS as u64 + 200,
+    ))
+    .await;
+    let host = format!("Bearer {}", f.host);
+    let uri = format!("/api/v1/watch-parties/{}/waiting", f.party);
+    let (status, _, body) = send(
+        &f,
+        json_request(
+            "PUT",
+            &uri,
+            Some(("authorization", &host)),
+            json!({"waiting": true}),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the host's player buffers: {body}");
+}
