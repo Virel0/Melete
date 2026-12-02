@@ -14446,6 +14446,42 @@
         }
       }
     },
+    "/api/v1/me/playback/recaps": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What's done about your recaps",
+        "description": "Kept per user, apart from `auto_skip` (which covers intros and previews), so every app does the same for them. Off for someone who hasn't set it. The recaps are the ones `/files/{id}/segments` gives.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecapPreference"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      },
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Set what's done about your recaps",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecapPreference"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "As kept",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecapPreference"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
     "/api/v1/ai/picks": {
       "get": {
         "tags": ["Browse"],
@@ -15760,12 +15796,12 @@
               "start_seconds": {"type": "number", "minimum": 0},
               "end_seconds": {"type": "number"},
               "source": {
-                "enum": ["chapter"],
-                "description": "Only a chapter of the file names a recap (Recap, Previously, Previously on…, Last Time, The Story So Far): the first one so named."
+                "enum": ["chapter", "audio"],
+                "description": "How it was found. chapter: the first chapter of the file named as a recap (Recap, Previously, Previously on…, Last Time, The Story So Far, Summary, or one of those with more after it, such as Recap - Episode 3), which counts ahead of the rest. audio: clips the episode shares with the two episodes before it, close together before its intro or right after it; never overlapping the intro given here."
               }
             },
             "additionalProperties": false,
-            "description": "Null when no chapter is named as one; listening finds none."
+            "description": "Null when none was found (or it hasn't been looked at). Never new: a recap isn't told apart, and isn't reported seen."
           },
           "preview": {
             "type": ["object", "null"],
@@ -24661,6 +24697,17 @@
         },
         "additionalProperties": false
       },
+      "RecapPreference": {
+        "type": "object",
+        "required": ["recaps"],
+        "properties": {
+          "recaps": {
+            "enum": ["off", "manual", "automatic"],
+            "description": "off (default): nothing about recaps is shown or done. manual: a Skip recap button shows while a recap plays. automatic: the player skips a recap by itself as it starts, once a play; going back into it plays it, with its button. In a watch party nothing is skipped by itself, and the button moves everyone. One skip, not two: when a recap ends within a few seconds of the intro's start, manual offers one Skip recap and intro button (to the intro's end), and automatic, with `auto_skip` on too, jumps from the recap's start to the intro's end in one go; an intro new to the user (`new`) is still left alone, so the jump stops at its start."
+          }
+        },
+        "additionalProperties": false
+      },
       "PlaybackPreferences": {
         "type": "object",
         "required": ["autoplay_next", "countdown_seconds", "hero_trailers", "auto_skip"],
@@ -24681,7 +24728,7 @@
           },
           "auto_skip": {
             "type": "boolean",
-            "description": "The player passes over a recap, an intro or a preview by itself as it starts (the parts `/files/{id}/segments` gives), once each a play: going back into one plays it, with its Skip button. An intro new to the user (`new`: an opening they haven't played through) plays, with its Skip button, until they have. Credits are never skipped this way; the next episode is offered then. Default false."
+            "description": "The player passes over an intro or a preview by itself as it starts (the parts `/files/{id}/segments` gives), once each a play: going back into one plays it, with its Skip button. An intro new to the user (`new`: an opening they haven't played through) plays, with its Skip button, until they have. Credits are never skipped this way; the next episode is offered then. Recaps follow `/me/playback/recaps` instead. Default false."
           }
         },
         "additionalProperties": false

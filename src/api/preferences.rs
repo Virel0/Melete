@@ -1,7 +1,7 @@
 //! A user's playback preferences, kept per user so they follow them to every app: whether the
 //! next episode starts by itself, how long the countdown before it lasts, where the Watch home's
-//! hero plays its picks' trailers, and whether recaps, intros and previews are skipped by
-//! themselves.
+//! hero plays its picks' trailers, whether intros and previews are skipped by themselves, and,
+//! on a route of its own, what's done about recaps.
 
 use std::sync::Arc;
 
@@ -29,7 +29,8 @@ pub struct Playback {
     pub countdown_seconds: i64,
     /// Where the hero plays trailers: `off`, `large_screens` (not on a phone) or `everywhere`.
     pub hero_trailers: String,
-    /// A recap, intro or preview is passed over by itself, once a play; credits never are.
+    /// An intro or preview is passed over by itself, once a play; credits never are. Recaps
+    /// follow [`Recaps`].
     pub auto_skip: bool,
 }
 
@@ -52,6 +53,10 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/me/playback", get(show).put(change))
+        .route(
+            "/api/v1/me/playback/recaps",
+            get(show_recaps).put(change_recaps),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_user))
         .with_state(pool)
 }
@@ -148,6 +153,61 @@ async fn change(
     }
     set_playback(&pool, current.user.id, &kept).await?;
     Ok(Json(kept))
+}
+
+/// What the players do about a user's recaps: nothing (`off`, the default), offer Skip recap
+/// while one plays (`manual`), or skip it by themselves (`automatic`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Recaps {
+    /// `off`, `manual` or `automatic`.
+    pub recaps: String,
+}
+
+/// The ways with recaps, as kept and given.
+const RECAPS: [&str; 3] = ["off", "manual", "automatic"];
+
+/// A user's way with recaps; `off` for one who hasn't set it.
+pub async fn recaps(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Recaps> {
+    let kept: Option<String> =
+        sqlx::query_scalar("SELECT recaps FROM user_playback WHERE user_id = ?")
+            .bind(user_id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(Recaps {
+        recaps: kept.unwrap_or_else(|| RECAPS[0].into()),
+    })
+}
+
+async fn show_recaps(
+    State(pool): State<SqlitePool>,
+    Extension(current): Extension<CurrentUser>,
+) -> Result<Json<Recaps>, ApiError> {
+    Ok(Json(recaps(&pool, current.user.id).await?))
+}
+
+async fn change_recaps(
+    State(pool): State<SqlitePool>,
+    Extension(current): Extension<CurrentUser>,
+    Json(body): Json<Recaps>,
+) -> Result<Json<Recaps>, ApiError> {
+    if !RECAPS.contains(&body.recaps.as_str()) {
+        return Err(bad_request(&format!(
+            "recaps is one of {}",
+            RECAPS.join(", ")
+        )));
+    }
+    sqlx::query(
+        "INSERT INTO user_playback (user_id, recaps, updated_at) VALUES (?, ?, ?)
+         ON CONFLICT (user_id) DO UPDATE SET recaps = excluded.recaps,
+             updated_at = excluded.updated_at",
+    )
+    .bind(current.user.id)
+    .bind(&body.recaps)
+    .bind(crate::db::unix_now())
+    .execute(&pool)
+    .await?;
+    Ok(Json(recaps(&pool, current.user.id).await?))
 }
 
 #[cfg(test)]

@@ -125,6 +125,22 @@ fn recaps_and_previews_are_known_by_their_names() {
 }
 
 #[test]
+fn a_summary_and_a_recap_with_more_after_its_name_are_recaps_too() {
+    for recap in [
+        "Summary",
+        "SUMMARY",
+        "Recap - Episode 3",
+        "Recap: what happened",
+        "Summary - Part 1",
+    ] {
+        assert!(is_recap(recap), "{recap}");
+    }
+    for neither in ["Recaps Done", "Summarised", "Episode Recap Song", "Part A"] {
+        assert!(!is_recap(neither), "{neither}");
+    }
+}
+
+#[test]
 fn the_first_recap_and_the_last_preview_count() {
     let chapters = vec![
         chapter(0.0, 40.0, Some("Previously on Show")),

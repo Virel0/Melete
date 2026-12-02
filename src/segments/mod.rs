@@ -1,5 +1,4 @@
-//! Intros and credits in episodes, and credits in movies, so apps can offer to
-//! skip them.
+//! Intros, credits and recaps in episodes, and credits in movies, so apps can offer to skip them.
 //!
 //! An intro is audio an episode shares with other episodes of its season near its start, and
 //! credits are audio it shares with them near its end (an ending song). Each episode's first
@@ -19,9 +18,11 @@
 //!
 //! Each intro and credits found by matching is told apart as one of the series' openings or
 //! endings ([`themes`]), so a player can leave alone, the first time, one a user hasn't heard.
+//! Recaps are looked for after them ([`recaps`]).
 
 pub mod ending;
 pub mod fingerprint;
+pub mod recaps;
 mod served;
 pub mod themes;
 
@@ -133,13 +134,13 @@ pub async fn run(pool: &SqlitePool, ffmpeg: &Path) -> anyhow::Result<Report> {
 }
 
 /// Looks for intros and credits as [`find_pending`] does, then for credits in files alone as
-/// [`ending::find_pending`] does, while that's turned on.
-pub async fn run_both(pool: &SqlitePool, ffmpeg: &Path) -> anyhow::Result<(Report, ending::Found)> {
+/// [`ending::find_pending`] does and recaps as [`recaps::find_pending`] does, while it's on.
+pub async fn run_both(pool: &SqlitePool, ffmpeg: &Path) -> anyhow::Result<recaps::Passes> {
     if !crate::settings::intro_detection(pool).await? {
-        return Ok((Report::default(), ending::Found::default()));
+        return Ok(Default::default());
     }
     let matched = find_pending(pool, ffmpeg).await?;
-    Ok((matched, ending::find_pending(pool, ffmpeg).await?))
+    recaps::after(pool, ffmpeg, matched).await
 }
 
 /// Looks for intros and credits in every episode not yet looked at in its current version.
@@ -399,7 +400,7 @@ async fn record(
     .bind(DETECTION)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM media_segments WHERE file_id = ?")
+    sqlx::query("DELETE FROM media_segments WHERE file_id = ? AND kind != 'recap'")
         .bind(row.id)
         .execute(&mut *tx)
         .await?;

@@ -179,3 +179,94 @@ async fn recaps_intros_and_previews_are_skipped_by_themselves_only_once_a_user_a
     send(&app, &viewer, "PUT", Some(json!({ "auto_skip": false }))).await;
     assert_eq!(send(&app, &viewer, "GET", None).await.1["auto_skip"], false);
 }
+
+#[tokio::test]
+async fn recaps_are_left_alone_until_each_user_says_otherwise() {
+    let pool = db::open_in_memory().await;
+    let app = routes(pool.clone());
+    let viewer = token(&pool, "viewer").await;
+    let other = token(&pool, "other").await;
+    let recaps = |token: String, body: Option<Value>| {
+        let app = app.clone();
+        async move {
+            let method = if body.is_some() { "PUT" } else { "GET" };
+            let request = Request::builder()
+                .method(method)
+                .uri("/api/v1/me/playback/recaps")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+                .unwrap();
+            let response = app.oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let off = json!({ "recaps": "off" });
+    assert_eq!(
+        recaps(viewer.clone(), None).await,
+        (StatusCode::OK, off.clone())
+    );
+    for way in ["manual", "automatic"] {
+        let body = json!({ "recaps": way });
+        assert_eq!(
+            recaps(viewer.clone(), Some(body.clone())).await,
+            (StatusCode::OK, body.clone())
+        );
+        assert_eq!(recaps(viewer.clone(), None).await.1, body);
+    }
+    // Each user's own, and apart from the rest of the playback preferences.
+    assert_eq!(recaps(other.clone(), None).await.1, off);
+    let playback = send(&app, &viewer, "GET", None).await.1;
+    assert_eq!(playback["auto_skip"], false);
+    assert_eq!(playback.get("recaps"), None);
+    recaps(viewer.clone(), Some(json!({ "recaps": "manual" }))).await;
+    send(&app, &viewer, "PUT", Some(json!({ "auto_skip": true }))).await;
+    assert_eq!(
+        recaps(viewer.clone(), None).await.1,
+        json!({ "recaps": "manual" })
+    );
+    // Anything else is refused, and nothing changes.
+    for wrong in [
+        json!({ "recaps": "always" }),
+        json!({ "recaps": "manual", "x": 1 }),
+    ] {
+        let (status, _) = recaps(viewer.clone(), Some(wrong)).await;
+        assert!(status.is_client_error(), "{status}");
+    }
+    let (_, body) = recaps(viewer.clone(), Some(json!({ "recaps": "sometimes" }))).await;
+    assert!(
+        body["error"]
+            .as_str()
+            .unwrap()
+            .contains("off, manual, automatic"),
+        "{body}"
+    );
+    assert_eq!(recaps(viewer, None).await.1, json!({ "recaps": "manual" }));
+    // A user who only ever set this one keeps the other defaults.
+    recaps(other.clone(), Some(json!({ "recaps": "manual" }))).await;
+    assert_eq!(
+        send(&app, &other, "GET", None).await.1,
+        json!({ "autoplay_next": true, "countdown_seconds": 10,
+                "hero_trailers": "large_screens", "auto_skip": false })
+    );
+}
+
+#[test]
+fn the_recaps_answer_carries_exactly_the_documented_fields() {
+    let spec: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let schema = &spec["components"]["schemas"]["RecapPreference"]["properties"];
+    let documented: Vec<&String> = schema.as_object().unwrap().keys().collect();
+    let answer = serde_json::to_value(Recaps {
+        recaps: "off".into(),
+    })
+    .unwrap();
+    let given: Vec<&String> = answer.as_object().unwrap().keys().collect();
+    assert_eq!(given, documented);
+    let ways = &spec["components"]["schemas"]["RecapPreference"]["properties"]["recaps"]["enum"];
+    assert_eq!(ways, &json!(RECAPS));
+}

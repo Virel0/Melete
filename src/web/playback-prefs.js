@@ -1,6 +1,6 @@
 // Your playback preferences, which every app follows: whether the next episode starts by itself,
-// how long the countdown before it lasts, whether recaps, intros and previews are skipped by
-// themselves, and where the Watch home's hero plays trailers. And two this browser keeps: whether
+// how long the countdown before it lasts, whether intros and previews are skipped by themselves,
+// what's done about recaps, and where the Watch home's hero plays trailers. And two this browser keeps: whether
 // those previews start with sound, and how far before where you stopped the player picks up. A
 // part of Your account.
 
@@ -9,6 +9,13 @@ import { api, h } from "/web/lib.js";
 
 const MIN = 5;
 const MAX = 30;
+
+// What's done about recaps (GET and PUT /me/playback/recaps).
+const RECAPS = [
+  ["off", "Off"],
+  ["manual", "Manual: a Skip recap button"],
+  ["automatic", "Automatic: skipped by themselves"],
+];
 
 const HERO_TRAILERS = [
   ["large_screens", "On screens larger than a phone"],
@@ -80,13 +87,23 @@ function checkField(id, label, checked, hint) {
 }
 
 export async function playbackGroup() {
-  const saved = await api("/me/playback");
+  const [saved, recapsSaved] = await Promise.all([api("/me/playback"), api("/me/playback/recaps")]);
   const autoplay = checkField("autoplay-next", "Start the next episode by itself", saved.autoplay_next);
   const skipping = checkField(
     "auto-skip",
-    "Skip recaps, intros and previews by themselves",
+    "Skip intros and previews by themselves",
     saved.auto_skip,
     "Each once a play, as it starts. Never the credits: the next episode is offered then. A new opening plays the first time you meet it.",
+  );
+  const recaps = field(
+    "recaps",
+    "Recaps",
+    h(
+      "select",
+      {},
+      RECAPS.map(([value, label]) => h("option", { value, selected: value === recapsSaved.recaps }, label)),
+    ),
+    "The recap of earlier episodes some open with. Off shows nothing. Automatic skips each once a play, and with intros skipped too, a recap running straight into the intro is skipped with it in one go.",
   );
   const countdown = field(
     "countdown-seconds",
@@ -121,7 +138,7 @@ export async function playbackGroup() {
     ),
     "Where a video you stopped starts again, so a sentence cut off isn't missed. Kept by this browser only.",
   );
-  const saving = form([autoplay, countdown, skipping, trailers, sound, resume], "Save playback", async () => {
+  const saving = form([autoplay, countdown, skipping, recaps, trailers, sound, resume], "Save playback", async () => {
     const seconds = Number(countdown.input.value);
     if (!Number.isInteger(seconds) || seconds < MIN || seconds > MAX) {
       countdown.fail(`Enter a whole number of seconds from ${MIN} to ${MAX}.`);
@@ -131,6 +148,7 @@ export async function playbackGroup() {
       method: "PUT",
       body: { autoplay_next: autoplay.input.checked, countdown_seconds: seconds, auto_skip: skipping.input.checked, hero_trailers: trailers.input.value },
     });
+    await api("/me/playback/recaps", { method: "PUT", body: { recaps: recaps.input.value } });
     countdown.input.value = kept.countdown_seconds;
     const said = kept.autoplay_next
       ? `Saved. The next episode starts after ${kept.countdown_seconds} seconds.`

@@ -4,12 +4,13 @@
 // 20 seconds from the end when the episode has no credits marked), which starts the next one
 // when it reaches nothing, with Play now and Cancel. Cancelling keeps it away for this episode.
 // The user's playback preferences set the countdown's length, or turn it off: the card then
-// offers the next episode without starting it. With automatic skipping on, the recap, intro and
+// offers the next episode without starting it. With automatic skipping on, the intro and
 // preview are passed over by themselves, once a play; the credits never are, nor an opening the
-// user hasn't heard yet.
+// user hasn't heard yet. The recap follows the user's own way with recaps (recap-skip.js).
 
 import { announce, api, episodeLabel, h } from "/web/lib.js";
 import { nearEpisode } from "/web/filler-skip.js";
+import { recapAction, recapWay } from "/web/recap-skip.js";
 import { episodeCode } from "/web/watch-play.js";
 import { partyNow, partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
 
@@ -26,6 +27,13 @@ const asked = new WeakMap();
 function preferences(video) {
   if (!asked.has(video)) asked.set(video, api("/me/playback").catch(() => DEFAULT_PLAYBACK));
   return asked.get(video);
+}
+
+// The user's way with recaps, asked once for each video; off when it can't be read.
+const recapsAsked = new WeakMap();
+function recapPreference(video) {
+  if (!recapsAsked.has(video)) recapsAsked.set(video, api("/me/playback/recaps").catch(() => ({ recaps: "off" })));
+  return recapsAsked.get(video);
 }
 
 // The episode with a file just after (or before) this one, crossing into the next (or
@@ -58,8 +66,9 @@ function skipsFiller(where) {
 
 // A Skip button for the recap, the intro, the credits and the preview, each shown while its
 // part plays (over the picture, so in full screen too); null when the episode has none of them.
-// With automatic skipping on, the recap, intro and preview are passed over as they start, each
-// once a play: going back into one plays it, with its button. An opening or ending new to the
+// The recap's follows the user's way with recaps (`recapButton`). With automatic skipping on,
+// the intro and preview are passed over as they start, each once a play: going back into one
+// plays it, with its button. An opening or ending new to the
 // user (`new`) is never passed over by itself: it plays, with its button, and once it has played
 // through the server is told, so it's passed over from then on.
 // In a watch party (`together()`) nothing is passed over by itself, as that would move everyone
@@ -69,13 +78,15 @@ function skipsFiller(where) {
 export function skipButtons(video, segments, fileId, { together = () => partyRole() !== null } = {}) {
   const skip = h("div", { class: "skip-parts" });
   const skippable = [
-    ["Skip recap", segments?.recap, "recap"],
     ["Skip intro", segments?.intro, "intro"],
     ["Skip credits", segments?.credits, null],
     ["Skip preview", segments?.preview, "preview"],
   ].filter(([, part]) => part);
   let auto = false;
-  if (skippable.length && fileId) preferences(video).then((prefs) => (auto = Boolean(prefs.auto_skip)));
+  if ((skippable.length || segments?.recap) && fileId) preferences(video).then((prefs) => (auto = Boolean(prefs.auto_skip)));
+  // Parts already passed over this play by the recap's one jump.
+  const passed = new Set();
+  if (segments?.recap) skip.append(recapButton(video, segments, fileId, together, passed, () => auto));
   for (const [label, part, passedOver] of skippable) {
     let skipped = !passedOver;
     // New to this user: heard in full the first time, unless they press Skip.
@@ -94,6 +105,7 @@ export function skipButtons(video, segments, fileId, { together = () => partyRol
       heard?.(at);
       const within = at >= part.start_seconds && at < part.end_seconds - 1;
       const party = within && together();
+      if (passed.has(part)) skipped = true;
       // In a party nothing is passed over by itself: that would move everyone unasked.
       if (party) skipped = true;
       if (within && auto && !skipped) {
@@ -108,7 +120,46 @@ export function skipButtons(video, segments, fileId, { together = () => partyRol
     });
     skip.append(button);
   }
-  return skippable.length ? skip : null;
+  return skip.childElementCount ? skip : null;
+}
+
+// The recap's one button, or its one jump, as recap-skip.js decides by the user's way with
+// recaps and whether their intros are skipped by themselves (`autoIntro()`); a guest, who has
+// no way of their own, is offered it by hand, as everything is in a party. An intro the jump
+// carries past counts as passed over this play (`passed`).
+function recapButton(video, segments, fileId, together, passed, autoIntro) {
+  let way = fileId ? "off" : "manual";
+  if (fileId) recapPreference(video).then((p) => (way = recapWay(p.recaps)));
+  let skipped = false;
+  let to = null;
+  const past = (at) => {
+    if (segments.intro && at >= segments.intro.end_seconds) passed.add(segments.intro);
+  };
+  const button = h("button", { type: "button", hidden: true }, "Skip recap");
+  button.addEventListener("click", () => {
+    if (to === null) return;
+    past(to);
+    video.currentTime = to;
+    button.hidden = true;
+    video.focus();
+  });
+  video.addEventListener("timeupdate", () => {
+    const party = together();
+    const action = recapAction(segments, video.currentTime, { way, autoIntro: autoIntro(), together: party, skipped });
+    // In a party nothing is passed over by itself: that would move everyone unasked.
+    if (action && party) skipped = true;
+    if (action?.jump !== undefined) {
+      skipped = true;
+      past(action.jump);
+      video.currentTime = action.jump;
+      announce(action.said);
+    }
+    to = action?.offer ? action.to : null;
+    const words = action?.offer ? (party ? `${action.offer} for everyone` : action.offer) : null;
+    if (words && button.textContent !== words) button.textContent = words;
+    button.hidden = !words;
+  });
+  return button;
 }
 
 // Calls `done` once `part` has played through: playing carried the picture past its end (a

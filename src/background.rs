@@ -124,15 +124,13 @@ pub(crate) async fn analyse_music(pool: sqlx::SqlitePool, tools: sound::Tools) {
     .await;
 }
 
-/// Looks for intros and credits in episodes, and for credits in movies and episodes
+/// Looks for intros, credits and recaps in episodes, and for credits in movies and episodes
 /// alone, woken after each scan and probe.
 pub(crate) async fn find_segments(pool: sqlx::SqlitePool, ffmpeg: std::path::PathBuf) {
     jobs::repeat_task("segments", jobs::EVERY, &jobs::SEGMENTS, || async {
         match segments::run_both(&pool, &ffmpeg).await {
-            Ok((report, ends))
-                if report == segments::Report::default()
-                    && ends == segments::ending::Found::default() => {}
-            Ok((report, ends)) => tracing::info!(
+            Ok(passes) if passes == Default::default() => {}
+            Ok((report, ends, recaps)) => tracing::info!(
                 scanned = report.scanned,
                 intros = report.intros,
                 credits = report.credits,
@@ -140,6 +138,9 @@ pub(crate) async fn find_segments(pool: sqlx::SqlitePool, ffmpeg: std::path::Pat
                 ends_scanned = ends.scanned,
                 ends_credits = ends.credits,
                 ends_failed = ends.failed,
+                recaps_scanned = recaps.scanned,
+                recaps = recaps.recaps,
+                recaps_failed = recaps.failed,
                 "looking for intros and credits finished"
             ),
             Err(err) => tracing::error!(

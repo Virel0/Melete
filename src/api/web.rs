@@ -31,7 +31,7 @@ const HEADING_FONT: &[u8] =
     include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
 const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 192] = [
+const MODULES: [(&str, &str); 193] = [
     ("app.js", include_str!("../web/app.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
@@ -92,6 +92,7 @@ const MODULES: [(&str, &str); 192] = [
     ("title-order.js", include_str!("../web/title-order.js")),
     ("title-filler.js", include_str!("../web/title-filler.js")),
     ("filler-skip.js", include_str!("../web/filler-skip.js")),
+    ("recap-skip.js", include_str!("../web/recap-skip.js")),
     ("title-preview.js", include_str!("../web/title-preview.js")),
     ("people.js", include_str!("../web/people.js")),
     ("lib.js", include_str!("../web/lib.js")),
@@ -1047,6 +1048,23 @@ mod tests {
         assert!(next.contains("auto_skip: false };"));
         assert!(next.contains("(auto = Boolean(prefs.auto_skip))"));
         assert!(module("playback-prefs.js").contains("auto_skip: skipping.input.checked"));
+    }
+
+    #[test]
+    fn a_recap_follows_the_users_own_way_with_recaps() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let next = module("player-next.js");
+        // Decided in recap-skip.js (tested under Node in tests/web/recap-skip.test.mjs), with
+        // the user's own way, off when it can't be read; a guest is offered it by hand.
+        assert!(next.contains("import { recapAction, recapWay } from \"/web/recap-skip.js\";"));
+        assert!(next.contains("api(\"/me/playback/recaps\").catch(() => ({ recaps: \"off\" }))"));
+        assert!(next.contains("let way = fileId ? \"off\" : \"manual\";"));
+        assert!(!next.contains("[\"Skip recap\", segments?.recap, \"recap\"]"));
+        assert!(!module("recap-skip.js").contains("import "));
+        let prefs = module("playback-prefs.js");
+        assert!(prefs.contains(
+            "api(\"/me/playback/recaps\", { method: \"PUT\", body: { recaps: recaps.input.value } })"
+        ));
     }
 
     #[test]
