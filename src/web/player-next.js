@@ -11,7 +11,7 @@
 import { announce, api, episodeLabel, h } from "/web/lib.js";
 import { nearEpisode } from "/web/filler-skip.js";
 import { episodeCode } from "/web/watch-play.js";
-import { partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
+import { partyNow, partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
 
 // What the server's playback preferences say when they can't be read.
 const DEFAULT_PLAYBACK = { autoplay_next: true, countdown_seconds: 10, auto_skip: false };
@@ -45,10 +45,12 @@ async function neighbour(where, later, skipping = false) {
   return null;
 }
 
-// Whether the viewer skips filler in the series playing: asked only of a series with filler
-// data, and never in a watch party, where the next episode is everyone's.
+// Whether filler is skipped in the series playing: in a watch party, as the party's own switch
+// says (set by whoever made it; a session started on its own has none), as the next episode
+// is everyone's; otherwise as the viewer's own, asked only of a series with filler data.
 function skipsFiller(where) {
-  if (!where.title?.filler_source || partyRole() !== null) return Promise.resolve(false);
+  if (partyRole() !== null) return Promise.resolve(Boolean(partyNow()?.party?.skip_filler));
+  if (!where.title?.filler_source) return Promise.resolve(false);
   return api(`/me/skip-filler/series/${where.seriesId}`)
     .then((state) => Boolean(state.skip_filler))
     .catch(() => false);

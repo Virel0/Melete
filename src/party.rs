@@ -4,7 +4,7 @@
 //! watching a series over several evenings come back to where they got to together, whoever
 //! watched ahead alone in between.
 //!
-//! Only who made a party renames or deletes it. Deleting it removes its history, never anyone's
+//! Only who made a party renames or deletes it, or turns its "Skip filler" on or off. Deleting it removes its history, never anyone's
 //! own. The times a party is open, with what plays and who's in, are `crate::watch_party`'s.
 
 use sqlx::SqlitePool;
@@ -51,6 +51,8 @@ pub struct Party {
     pub updated_at: i64,
     /// When it last watched anything together, in Unix seconds; None before it has.
     pub last_watched_at: Option<i64>,
+    /// Whether its "next up" passes over filler; set by who made it.
+    pub skip_filler: bool,
 }
 
 /// Makes a party named `name`, made by `user_id` and listed for them.
@@ -88,7 +90,7 @@ pub async fn create(
 
 const PARTY_COLUMNS: &str = "p.id, p.name, p.owner_user_id, u.username AS owner, p.created_at,
      p.updated_at, (SELECT max(h.updated_at) FROM party_progress h WHERE h.party_id = p.id)
-     AS last_watched_at";
+     AS last_watched_at, p.skip_filler";
 
 /// The parties listed for `user_id`, the one watched or changed most recently first.
 pub async fn list(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Vec<Party>> {
@@ -165,6 +167,31 @@ pub async fn rename(
         .execute(pool)
         .await?;
     tracing::info!(party = id, user = user_id, "watch party renamed");
+    Ok(Ok(()))
+}
+
+/// Turns party `id`'s "Skip filler" on or off, when `user_id` made it.
+pub async fn set_skip_filler(
+    pool: &SqlitePool,
+    user_id: i64,
+    id: i64,
+    on: bool,
+) -> anyhow::Result<Result<(), Refused>> {
+    if let Err(refused) = owned(pool, user_id, id).await? {
+        return Ok(Err(refused));
+    }
+    sqlx::query("UPDATE parties SET skip_filler = ?, updated_at = ? WHERE id = ?")
+        .bind(on)
+        .bind(now_ms())
+        .bind(id)
+        .execute(pool)
+        .await?;
+    tracing::info!(
+        party = id,
+        user = user_id,
+        on,
+        "watch party's skip filler set"
+    );
     Ok(Ok(()))
 }
 

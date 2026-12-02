@@ -1,6 +1,6 @@
 // Watch parties that last (`/parties*`): `#/together` lists the parties you're in, makes one,
 // and joins a watch party by its code; `#/together/{id}` is one party: where it picks up, its
-// history, and opening, joining, renaming and deleting it.
+// history, its Skip filler, and opening, joining, renaming and deleting it.
 //
 // A party has its own history, kept apart from each member's: what it watches while it's open
 // moves it on, and watching alone never does. Only who made a party opens, renames or deletes
@@ -242,6 +242,30 @@ function ownerActions(party, ctx, reload) {
   return [close, rename, remove, more];
 }
 
+// The party's own Skip filler: a switch for who made it, and a line saying how it's set for
+// everyone else. While it's on, the party's "next up" and the next episode its player offers
+// pass over episodes marked filler; members' own switches play no part in it.
+function fillerSwitch(party, ctx, reload) {
+  const how = "Up next passes over episodes marked filler (mixed ones and any without a mark still play).";
+  if (!party.you_made_it) return h("p", { class: "note" }, party.skip_filler ? `Skips filler, as ${party.owner} set it. ${how}` : `Doesn't skip filler. ${party.owner} can turn it on.`);
+  const said = h("span", { class: "form-result", role: "status" });
+  const button = h("button", { type: "button", role: "switch", class: "switch", "aria-checked": String(party.skip_filler) }, h("span", { class: "switch-track", "aria-hidden": "true" }), "Skip filler");
+  button.addEventListener("click", async () => {
+    const on = !party.skip_filler;
+    button.disabled = true;
+    try {
+      await api(`/parties/${party.id}/skip-filler`, { method: "PUT", body: { skip_filler: on } });
+      announce(on ? `${party.name} skips filler now.` : `${party.name} doesn't skip filler now.`);
+      reload();
+    } catch (err) {
+      if (err instanceof SignedOut) return ctx.signedOut();
+      said.textContent = err.message;
+      button.disabled = false;
+    }
+  });
+  return h("div", { class: "note" }, h("p", {}, h("span", { class: "switch-box" }, button), " ", said), h("p", {}, `For everyone in the party. ${how}`));
+}
+
 // `#/together/{id}`: one party, where it picks up, and its history.
 export async function partyPage(id, ctx, show) {
   const reload = () => partyPage(id, ctx, show);
@@ -269,6 +293,7 @@ export async function partyPage(id, ctx, show) {
     metaRow([party.you_made_it ? "You made it" : `Made by ${party.owner}`, others(party, ctx.me)]),
     h("p", {}, picksUp),
     open ? h("p", { class: "note" }, open) : null,
+    fillerSwitch(party, ctx, reload),
     h("div", { class: "form-actions" }, party.place || party.session ? mainAction(party, ctx, said) : null, ...ownerActions(party, ctx, reload)),
     said,
     party.up_next.length ? [h("h2", {}, "Up next"), entryShelf(party.up_next, party, ctx, said)] : null,

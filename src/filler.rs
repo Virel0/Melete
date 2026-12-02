@@ -215,6 +215,50 @@ pub(crate) async fn marks_in(
         .collect())
 }
 
+/// The files on disk of each series in `series` (its id in the library, and its TMDB id) that
+/// skipping filler passes over: those whose episodes, in the order the series follows, are all
+/// marked "filler". A file holding a filler episode and a story one is story, and so is an
+/// episode without a mark, so data out of date can only mean filler plays.
+pub async fn files(pool: &SqlitePool, series: &[(i64, i64)]) -> sqlx::Result<Vec<i64>> {
+    let mut skipped = Vec::new();
+    for &(series_id, tmdb_id) in series {
+        let filler: HashSet<i64> = marks(pool, tmdb_id)
+            .await?
+            .into_iter()
+            .filter_map(|(episode, mark)| (mark == Mark::Filler).then_some(episode))
+            .collect();
+        if filler.is_empty() {
+            continue;
+        }
+        let numbered: Vec<(i64, i64, i64)> = sqlx::query_as(
+            "SELECT season, episode, tmdb_id FROM episodes_in_order WHERE series_tmdb_id = ?",
+        )
+        .bind(tmdb_id)
+        .fetch_all(pool)
+        .await?;
+        let episodes: HashSet<(i64, i64)> = numbered
+            .into_iter()
+            .filter(|(_, _, id)| filler.contains(id))
+            .map(|(season, episode, _)| (season, episode))
+            .collect();
+        let on_disk: Vec<(i64, i64, i64, Option<i64>)> = sqlx::query_as(
+            "SELECT id, season, episode, episode_end FROM media_files
+             WHERE series_id = ? AND season IS NOT NULL AND episode IS NOT NULL
+               AND missing_since IS NULL",
+        )
+        .bind(series_id)
+        .fetch_all(pool)
+        .await?;
+        // Stops at a file's first episode that isn't filler, so a bad range costs nothing.
+        skipped.extend(on_disk.into_iter().filter_map(|(id, season, first, last)| {
+            (first..=last.unwrap_or(first))
+                .all(|n| episodes.contains(&(season, n)))
+                .then_some(id)
+        }));
+    }
+    Ok(skipped)
+}
+
 /// YYYY-MM-DD as a day since 1970 (Howard Hinnant's days-from-civil, the inverse of
 /// [`crate::follow::date`]); None for anything else.
 fn day(date: &str) -> Option<i64> {

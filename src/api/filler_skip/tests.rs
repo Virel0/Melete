@@ -7,6 +7,7 @@ use tower::ServiceExt;
 
 use super::*;
 use crate::auth::{self, TokenKind};
+use crate::filler::Mark;
 
 /// How many of One Piece's episodes the fixture has: enough for its first runs of filler.
 const EPISODES: i64 = 70;
@@ -102,7 +103,9 @@ async fn fixture() -> Fixture {
         users.push((user.id, token));
     }
     Fixture {
-        app: routes(pool.clone()).merge(super::super::next_up::routes(pool.clone())),
+        app: routes(pool.clone())
+            .merge(super::super::next_up::routes(pool.clone()))
+            .merge(super::super::parties::routes(pool.clone())),
         pool,
         users: users.try_into().ok().unwrap(),
         marks,
@@ -296,4 +299,112 @@ async fn the_switch_is_each_viewers_own_per_series_and_as_visible_as_the_series(
         .body(Body::empty())
         .unwrap();
     assert_eq!(f.app.clone().oneshot(request).await.unwrap().status(), 401);
+}
+
+/// Records file `file` as watched by party `party` at `at`.
+async fn party_watched(f: &Fixture, party: i64, file: i64, at: i64) {
+    sqlx::query(
+        "INSERT INTO party_progress (party_id, file_id, position_seconds, watched, updated_at)
+         VALUES (?, ?, 0, 1, ?)",
+    )
+    .bind(party)
+    .bind(file)
+    .bind(at)
+    .execute(&f.pool)
+    .await
+    .unwrap();
+}
+
+/// Where party `party` picks up, as user `who` sees it, with its switch.
+async fn party_place(f: &Fixture, who: usize, party: i64) -> (Option<i64>, Value) {
+    let (status, body) = send(f, who, "GET", &format!("/api/v1/parties/{party}"), None).await;
+    assert_eq!(status, 200, "{body}");
+    (
+        body["place"]["file_id"].as_i64(),
+        body["skip_filler"].clone(),
+    )
+}
+
+#[tokio::test]
+async fn a_partys_up_next_passes_over_filler_only_with_its_own_switch() {
+    let f = fixture().await;
+    let start = f.filler_start();
+    let story = f.story_from(start);
+    // Alice makes a party Bob is in; it has watched up to just before the filler run.
+    let (status, made) = send(
+        &f,
+        0,
+        "POST",
+        "/api/v1/parties",
+        Some(json!({"name": "Us"})),
+    )
+    .await;
+    assert_eq!(status, 201);
+    assert_eq!(made["skip_filler"], false, "off as a party starts");
+    let party = made["id"].as_i64().unwrap();
+    sqlx::query("INSERT INTO party_people (party_id, user_id, added_at) VALUES (?, ?, 0)")
+        .bind(party)
+        .bind(f.users[1].0)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    party_watched(&f, party, start - 1, 10).await;
+    assert_eq!(party_place(&f, 1, party).await, (Some(start), json!(false)));
+
+    // A member's own switch plays no part in the party.
+    skip(&f, 0, 1, true).await;
+    skip(&f, 1, 1, true).await;
+    assert_eq!(party_place(&f, 0, party).await.0, Some(start));
+
+    // Only whoever made it sets the party's.
+    let uri = format!("/api/v1/parties/{party}/skip-filler");
+    let on = Some(json!({ "skip_filler": true }));
+    let (status, body) = send(&f, 1, "PUT", &uri, on.clone()).await;
+    assert_eq!(status, 403);
+    assert_eq!(
+        body["error"],
+        "only whoever made the party turns Skip filler on or off"
+    );
+    assert_eq!(party_place(&f, 1, party).await, (Some(start), json!(false)));
+    let (status, body) = send(&f, 0, "PUT", &uri, on.clone()).await;
+    assert_eq!(status, 200);
+    assert_eq!(body["skip_filler"], true);
+    assert_eq!(body["up_next"][0]["file_id"], story);
+    // Everyone in it sees it on, and where it picks up past the filler.
+    assert_eq!(party_place(&f, 1, party).await, (Some(story), json!(true)));
+    let (status, _) = send(&f, 0, "PUT", "/api/v1/parties/99/skip-filler", on).await;
+    assert_eq!(status, 404);
+
+    // The party's session says so too, for its host's player.
+    let session = format!("/api/v1/parties/{party}/session");
+    let body = Some(json!({ "file_id": start - 1 }));
+    let (status, opened) = send(&f, 0, "POST", &session, body).await;
+    assert_eq!(status, 200, "{opened}");
+    assert_eq!(opened["party"]["party"]["skip_filler"], true);
+
+    // Off again, the filler is next.
+    let off = Some(json!({ "skip_filler": false }));
+    assert_eq!(send(&f, 0, "PUT", &uri, off).await.0, 200);
+    assert_eq!(party_place(&f, 1, party).await, (Some(start), json!(false)));
+}
+
+#[tokio::test]
+async fn a_party_skipping_filler_still_plays_mixed_episodes() {
+    let f = fixture().await;
+    let mixed = (2..=EPISODES)
+        .find(|&n| f.marks.get(&n) == Some(&Mark::Mixed) && f.filler(n - 1))
+        .expect("the data has a mixed episode right after filler");
+    let (_, made) = send(
+        &f,
+        0,
+        "POST",
+        "/api/v1/parties",
+        Some(json!({"name": "Us"})),
+    )
+    .await;
+    let party = made["id"].as_i64().unwrap();
+    let uri = format!("/api/v1/parties/{party}/skip-filler");
+    send(&f, 0, "PUT", &uri, Some(json!({ "skip_filler": true }))).await;
+    party_watched(&f, party, mixed - 1, 10).await;
+    assert_eq!(party_place(&f, 0, party).await, (Some(mixed), json!(true)));
 }

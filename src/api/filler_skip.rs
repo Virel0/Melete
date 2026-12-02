@@ -8,7 +8,6 @@
 //! filler episode plays, never that a story episode is skipped. Filler episodes stay listed and
 //! playable; the switch changes only what comes next.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
@@ -22,7 +21,6 @@ use sqlx::SqlitePool;
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 use crate::db::unix_now;
-use crate::filler::Mark;
 
 /// The switch's route, for everyone signed in.
 pub fn routes(pool: SqlitePool) -> Router {
@@ -107,9 +105,8 @@ async fn change(
     Ok(state(body.skip_filler))
 }
 
-/// The files Next Up passes over for the user: in each series they skip filler in, every file
-/// whose episodes (all of them, for a file holding several) the series' filler data marks as
-/// filler, in the episode order the series follows.
+/// The files Next Up passes over for the user: the filler files ([`crate::filler::files`]) of
+/// each series they skip filler in.
 pub(super) async fn skipped_files(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Vec<i64>> {
     let series: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT s.id, s.match_tmdb_id FROM filler_skips k JOIN series s ON s.id = k.series_id
@@ -118,43 +115,7 @@ pub(super) async fn skipped_files(pool: &SqlitePool, user_id: i64) -> sqlx::Resu
     .bind(user_id)
     .fetch_all(pool)
     .await?;
-    let mut skipped = Vec::new();
-    for (series_id, tmdb_id) in series {
-        let filler: HashSet<i64> = crate::filler::marks(pool, tmdb_id)
-            .await?
-            .into_iter()
-            .filter_map(|(episode, mark)| (mark == Mark::Filler).then_some(episode))
-            .collect();
-        if filler.is_empty() {
-            continue;
-        }
-        let numbered: Vec<(i64, i64, i64)> = sqlx::query_as(
-            "SELECT season, episode, tmdb_id FROM episodes_in_order WHERE series_tmdb_id = ?",
-        )
-        .bind(tmdb_id)
-        .fetch_all(pool)
-        .await?;
-        let episodes: HashSet<(i64, i64)> = numbered
-            .into_iter()
-            .filter(|(_, _, id)| filler.contains(id))
-            .map(|(season, episode, _)| (season, episode))
-            .collect();
-        let files: Vec<(i64, i64, i64, Option<i64>)> = sqlx::query_as(
-            "SELECT id, season, episode, episode_end FROM media_files
-             WHERE series_id = ? AND season IS NOT NULL AND episode IS NOT NULL
-               AND missing_since IS NULL",
-        )
-        .bind(series_id)
-        .fetch_all(pool)
-        .await?;
-        // Stops at a file's first episode that isn't filler, so a bad range costs nothing.
-        skipped.extend(files.into_iter().filter_map(|(id, season, first, last)| {
-            (first..=last.unwrap_or(first))
-                .all(|n| episodes.contains(&(season, n)))
-                .then_some(id)
-        }));
-    }
-    Ok(skipped)
+    crate::filler::files(pool, &series).await
 }
 
 #[cfg(test)]

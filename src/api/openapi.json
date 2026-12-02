@@ -7860,6 +7860,76 @@
         }
       }
     },
+    "/api/v1/parties/{id}/skip-filler": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Turn a watch party's Skip filler on or off",
+        "description": "Only whoever made it. While it's on, the party's `up_next` (and the next episode its host's player offers) passes over episodes the series' filler data marks as filler; mixed, anime-canon, canon and unmarked episodes are story. Each member's own Skip filler plays no part in a party.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkipFillerState"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You're in the party but didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, or not one you're in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/parties/{id}": {
       "get": {
         "tags": [
@@ -20398,6 +20468,7 @@
           "created_at",
           "updated_at",
           "last_watched_at",
+          "skip_filler",
           "people",
           "place",
           "session"
@@ -20430,6 +20501,10 @@
               "null"
             ],
             "description": "When it last watched anything together, in Unix seconds."
+          },
+          "skip_filler": {
+            "type": "boolean",
+            "description": "Whether its `up_next` passes over filler; off until whoever made it turns it on (PUT /api/v1/parties/{id}/skip-filler)."
           },
           "people": {
             "type": "array",
@@ -20507,6 +20582,7 @@
           "created_at",
           "updated_at",
           "last_watched_at",
+          "skip_filler",
           "people",
           "place",
           "up_next",
@@ -20541,6 +20617,10 @@
               "null"
             ],
             "description": "When it last watched anything together, in Unix seconds."
+          },
+          "skip_filler": {
+            "type": "boolean",
+            "description": "Whether its `up_next` passes over filler; off until whoever made it turns it on (PUT /api/v1/parties/{id}/skip-filler)."
           },
           "people": {
             "type": "array",
@@ -20938,6 +21018,10 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "skip_filler": {
+                    "type": "boolean",
+                    "description": "Whether the party passes over filler: its host's player offers the next episode that isn't filler."
                   }
                 }
               },

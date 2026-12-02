@@ -51,7 +51,8 @@ const TITLE_JOINS: &str = "LEFT JOIN movies m ON m.id = f.movie_id
 
 /// What party `party_id` would watch next, of what `access` sees, most recent first: files it's
 /// partway through, and for each series it has watched the first episode on disk after the
-/// furthest it watched that it hasn't watched or started. The first is where reopening the party picks up.
+/// furthest it watched that it hasn't watched or started (with its "Skip filler" on, the first
+/// that isn't filler). The first is where reopening the party picks up.
 pub async fn up_next(
     pool: &SqlitePool,
     party_id: i64,
@@ -59,6 +60,8 @@ pub async fn up_next(
     limit: i64,
 ) -> sqlx::Result<Vec<Entry>> {
     let sees = access.file_sql("f");
+    let skipped = serde_json::to_string(&skipped_files(pool, party_id).await?)
+        .expect("a list of numbers is JSON");
     // Episode numbers stay far below the multiplier, so season * it + episode orders episodes.
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH furthest AS (
@@ -80,6 +83,7 @@ pub async fn up_next(
              WHERE f.missing_since IS NULL AND f.season > 0 AND f.episode IS NOT NULL
                AND f.season * 1000000 + f.episode > w.mark
                AND COALESCE(p.watched, 0) = 0
+               AND f.id NOT IN (SELECT value FROM json_each(?3))
                AND {sees}
          ),
          picks AS (
@@ -103,8 +107,27 @@ pub async fn up_next(
     )))
     .bind(party_id)
     .bind(limit)
+    .bind(skipped)
     .fetch_all(pool)
     .await
+}
+
+/// The files the party's "next up" passes over: none while its "Skip filler" is off, else the
+/// filler files ([`crate::filler::files`]) of each series it has watched together. Only the
+/// party's switch counts, never a member's own.
+async fn skipped_files(pool: &SqlitePool, party_id: i64) -> sqlx::Result<Vec<i64>> {
+    let series: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT DISTINCT s.id, s.match_tmdb_id
+         FROM parties y
+         JOIN party_progress p ON p.party_id = y.id
+         JOIN media_files f ON f.id = p.file_id
+         JOIN series s ON s.id = f.series_id
+         WHERE y.id = ? AND y.skip_filler = 1 AND s.match_tmdb_id IS NOT NULL",
+    )
+    .bind(party_id)
+    .fetch_all(pool)
+    .await?;
+    crate::filler::files(pool, &series).await
 }
 
 /// What party `party_id` has watched together, of what `access` sees, most recent first.

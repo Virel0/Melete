@@ -6,3 +6,7 @@
   playable, and a season's episodes are tagged "Filler" or "Mixed" whether the switch is on or
   not, with the filler data's credit beside the switch. The switch is read and set with
   `GET` and `PUT /api/v1/me/skip-filler/series/{id}`.
+- "Skip filler" for a watch party: its own switch, off until whoever made the party turns it
+  on, shown to everyone in it. While it's on, the party's up next and the next episode its
+  host's player offers pass over filler; members' own switches play no part in a party. Set
+  with `PUT /api/v1/parties/{id}/skip-filler`; a party's answers carry `skip_filler`.
