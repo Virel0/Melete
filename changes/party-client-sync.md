@@ -39,3 +39,6 @@
   pauses the party as it goes.
 - A player loading its video again (after a decode error, a stuck seek, another quality) no
   longer sends the pause a new source makes to the party.
+- A page that couldn't load because the connection dropped (the next episode's player, as a
+  watch party moved on, say) loads by itself once the connection is back, instead of staying
+  on the error; a party's host stuck there had left everyone at the end of the episode.

@@ -32,6 +32,7 @@ import { placeShell, startShell, stopShell } from "/web/shell.js";
 import { tint, titlePage } from "/web/title-page.js";
 import { collectionPage, collectionsPage, personPage } from "/web/people.js";
 import { wantedPage } from "/web/wanted-page.js";
+import { retrier } from "/web/party-intent.js";
 
 const main = document.getElementById("main");
 const bar = document.getElementById("bar");
@@ -251,6 +252,9 @@ function route() {
   return { parts: path.split("/").filter(Boolean), params: new URLSearchParams(query ?? "") };
 }
 
+// A page that failed for want of a connection, asked for again (render, below).
+const loadAgain = retrier(() => render());
+
 async function render() {
   if (!me) return;
   const gen = nextGeneration();
@@ -322,6 +326,8 @@ async function render() {
   };
   try {
     await page();
+    loadAgain.stop();
+    loadAgain.reset();
   } catch (err) {
     if (gen !== generation) return;
     if (err instanceof SignedOut) return signIn("Your session ended. Sign in again.");
@@ -329,6 +335,9 @@ async function render() {
       show("Not found", h("h1", {}, "Not found"), h("p", {}, "Melete has no such title. It may have left the library."));
     } else {
       show("Error", failure(err, () => render()));
+      // No answer at all (the connection dropped, as a watch party moved on to the next
+      // episode, say): the page is asked for again by itself, sooner once the browser is online.
+      if (err.status == null) loadAgain.soon();
     }
   }
   if (gen !== generation) return;
