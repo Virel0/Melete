@@ -62,7 +62,7 @@ lettre = { version = "=0.11.24", default-features = false, features = ["smtp-tra
 qrcode = { version = "=0.14.1", default-features = false, features = ["svg"] }
 russh = { version = "=0.65.2", default-features = false, features = ["aws-lc-rs"] }
 russh-sftp = "=3.0.1"
-rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rustls-platform-verifier = "=0.7.1"
 scraper = { version = "=0.29.0", default-features = false }
 # Reads music tags and audio properties in-process (ID3, Vorbis comments, MP4 atoms, APE).
