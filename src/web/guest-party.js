@@ -216,10 +216,10 @@ function enter(answer) {
 async function load() {
   const p = g.party;
   // Another file (the first, or the next episode) is waited for; the guest's own reload of this
-  // one (another quality or audio track) catches up instead, until it plays, as a household
-  // member's does.
+  // one (another quality or audio track) catches up instead, as a household member's does. Until
+  // it plays, its stalls and the pause a new source makes aren't the guest's.
   const fresh = g.file?.id !== p?.file_id;
-  g.reloading = !fresh;
+  g.reloading = true;
   try {
     g.file = await api("/party/file");
     const tracks = await api("/party/subtitles").catch(() => []);
@@ -394,7 +394,7 @@ function local(event) {
   } else {
     const heard = ours(g.made, kind, Date.now());
     g.made = heard.list;
-    if (heard.ours || browsersOwn(kind)) return;
+    if (heard.ours || browsersOwn(kind) || (kind === "pause" && g.reloading)) return;
   }
   if (kind === "play") g.blockedPlay = false;
   if (kind === "play" && g.party.playing && !g.intent) return follow(g.party);

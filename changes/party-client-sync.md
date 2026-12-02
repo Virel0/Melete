@@ -37,3 +37,5 @@
   itself: a muted video in a background tab, or a tab the browser froze.
 - A guest's player taken off the page (another invite link opened in the same tab) no longer
   pauses the party as it goes.
+- A player loading its video again (after a decode error, a stuck seek, another quality) no
+  longer sends the pause a new source makes to the party.

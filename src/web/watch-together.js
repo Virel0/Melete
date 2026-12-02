@@ -317,7 +317,8 @@ function local(event) {
   } else {
     const heard = ours(made, kind, Date.now());
     made = heard.list;
-    if (heard.ours || browsersOwn(kind)) return;
+    // A new source pauses the player as it goes in: not the viewer's pause.
+    if (heard.ours || browsersOwn(kind) || (kind === "pause" && !player.ready)) return;
   }
   if (kind === "play") blockedPlay = false;
   // Play while the party plays, with nothing else pressed (the browser stopped it playing by
@@ -390,7 +391,7 @@ export function attachParty(s, ctx) {
   watchPlayer(video);
   // A new source (another quality or audio track) seeks to its place by itself, and catches up,
   // before it's ready again (keepInStep).
-  video.addEventListener("loadstart", () => player?.s === s && Object.assign(player, { ready: false, loadedAt: Date.now() }));
+  for (const event of ["emptied", "loadstart"]) video.addEventListener(event, () => player?.s === s && Object.assign(player, { ready: false, loadedAt: Date.now() }));
   const events = ["play", "pause", "seeked"];
   events.forEach((e) => video.addEventListener(e, local));
   video.addEventListener("waiting", onWaiting);
