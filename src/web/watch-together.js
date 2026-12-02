@@ -146,6 +146,8 @@ function here() {
 function follow(p) {
   if (!player) return;
   if (Number(player.fileId) !== p.file_id) {
+    // The host's own move to this file still on its way: not followed back to the one before.
+    if (movingTo === Number(player.fileId)) return;
     location.hash = partyHref(p);
     return;
   }
@@ -249,14 +251,30 @@ async function sendPressed() {
   await put({ file_id: Number(player.fileId), ...body });
 }
 
-async function put(body) {
+// `moving`: the host taking the party to another file, which a press on the file before (Skip
+// credits as the next episode starts, say) mustn't undo: refused for it, it's made again
+// against the newer version, rather than the player following the party back.
+// The file the host is taking the party to, until the party plays it.
+let movingTo = null;
+
+async function put(body, moving = false) {
   if (!party) return;
   try {
-    took(await timed(clock, () => api(`/watch-parties/${party.id}`, { method: "PUT", body: { version: party.version, ...body } })));
+    for (let tries = moving ? 3 : 1; ; tries--) {
+      try {
+        took(await timed(clock, () => api(`/watch-parties/${party.id}`, { method: "PUT", body: { version: party.version, ...body } })));
+        break;
+      } catch (err) {
+        if (err.status !== 409 || tries <= 1) throw err;
+        took(await timed(clock, () => api(`/watch-parties/${party.id}`)));
+      }
+    }
+    if (moving) movingTo = null;
     // The change as the server made it: a play starts with everyone, after the count. Its own
     // answer is the newest version, so the event stream won't bring it again.
     follow(party);
   } catch (err) {
+    if (moving) movingTo = null;
     if (err.status === 409) return refresh();
     if (err.status === 404) return ended("The watch party has ended.");
     if (err instanceof SignedOut) return;
@@ -387,6 +405,7 @@ export function attachParty(s, ctx) {
   // `ready`: the video has played or followed the party here once; before that a seek is its
   // own start (where the viewer left off), not theirs.
   player = { s, fileId: s.fileId, ready: false, loadedAt: Date.now() };
+  movingTo = party && hostHere() && party.file_id !== Number(s.fileId) ? Number(s.fileId) : null;
   const video = s.video;
   watchPlayer(video);
   // A new source (another quality or audio track) seeks to its place by itself, and catches up,
@@ -415,7 +434,7 @@ export function attachParty(s, ctx) {
       if (!party || player?.s !== s) return;
       ready();
       if (onParty()) follow(party);
-      else if (hostHere()) put({ file_id: Number(s.fileId), position_ms: 0, playing: !video.paused });
+      else if (hostHere()) put({ file_id: Number(s.fileId), position_ms: 0, playing: !video.paused }, true);
       changed();
     },
     { once: true },
@@ -441,7 +460,7 @@ export function attachParty(s, ctx) {
       if (video.playbackRate !== 1) video.playbackRate = 1;
       watchers.delete(draw);
       watchers.delete(sayOnPicture);
-      if (player?.s === s) player = null;
+      if (player?.s === s) (player = null), (movingTo = null);
     },
   };
 }

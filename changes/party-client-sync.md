@@ -44,3 +44,5 @@
   on the error; a party's host stuck there had left everyone at the end of the episode.
 - Someone seeking to the very end while the next episode counts down no longer stops the
   countdown: the host's player, stopped at the end, counts on and the party moves on.
+- Someone pressing Skip credits (or seeking) just as the host's player moves the party on to the
+  next episode no longer takes the host back to the episode before, leaving everyone at its end.
