@@ -1,7 +1,11 @@
 -- Recaps found by listening, beside intros and credits: a new kind of segment, 'recap'. SQLite
--- can't widen a check, so the segments table is rebuilt with it; nothing points at it, so it's
--- dropped and renamed in place. A recap is never told apart as an opening or ending.
-CREATE TABLE media_segments_new (
+-- can't widen a check, so the segments table is rebuilt with it: its rows are copied aside, and
+-- it's made again under its own name. Nothing points at it. Not renamed, as a rename has SQLite
+-- check every trigger in the database again. A recap is never told apart as an opening or ending.
+CREATE TEMP TABLE media_segments_before AS
+SELECT file_id, kind, start_seconds, end_seconds, theme_id FROM media_segments;
+DROP TABLE media_segments;
+CREATE TABLE media_segments (
     file_id INTEGER NOT NULL REFERENCES media_files (id),
     kind TEXT NOT NULL CHECK (kind IN ('intro', 'credits', 'recap')),
     start_seconds REAL NOT NULL CHECK (start_seconds >= 0),
@@ -11,10 +15,9 @@ CREATE TABLE media_segments_new (
     CHECK (end_seconds > start_seconds),
     CHECK (kind != 'recap' OR theme_id IS NULL)
 ) STRICT;
-INSERT INTO media_segments_new (file_id, kind, start_seconds, end_seconds, theme_id)
-SELECT file_id, kind, start_seconds, end_seconds, theme_id FROM media_segments;
-DROP TABLE media_segments;
-ALTER TABLE media_segments_new RENAME TO media_segments;
+INSERT INTO media_segments (file_id, kind, start_seconds, end_seconds, theme_id)
+SELECT file_id, kind, start_seconds, end_seconds, theme_id FROM media_segments_before;
+DROP TABLE media_segments_before;
 
 -- Which version of an episode was looked at for a recap, the way it was done then, and the
 -- end of the intro it was looked for around (NULL when it had none): a file whose intro has
