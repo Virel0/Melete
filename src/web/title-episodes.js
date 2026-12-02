@@ -15,6 +15,7 @@ import { failed, placeholders } from "/web/page-parts.js";
 import { episodeCode, partway, timeLeft } from "/web/watch-play.js";
 import { fileItem } from "/web/title-more.js";
 import { icon } from "/web/music-controls.js";
+import { fillerTag } from "/web/filler-skip.js";
 
 // Numbered seasons first, Specials last.
 export function seasonOrder(seasons) {
@@ -164,7 +165,7 @@ export async function markFiles(files, watched, progress, button) {
 }
 
 // One episode: a link that plays it (its still with how far through drawn on it, its number and
-// name, air date, length and overview), and Mark watched as a toggle at its end, and for an
+// name, a "Filler" or "Mixed" tag, air date, length and overview), and Mark watched as a toggle at its end, and for an
 // admin its file under them; without a file, a plain row. The one partway through has a fill.
 function episodeRow(series, seasonNumber, e, progress, redraw, admin) {
   const file = e.files[0];
@@ -177,18 +178,19 @@ function episodeRow(series, seasonNumber, e, progress, redraw, admin) {
   const still = h("span", { class: "episode-still" }, e.still ? h("img", { src: e.still, alt: "", loading: "lazy" }) : null, bar);
   const name = e.name ?? `Episode ${e.episode}`;
   const facts = [going ? timeLeft(p) : p?.watched ? "Watched" : null, e.air_date ? `Aired ${airDate(e.air_date)}` : null, runtime(e.runtime_minutes)];
+  const tag = fillerTag(e);
   const words = h(
     "span",
     { class: "episode-words" },
     h("span", { class: "episode-name" }, h("span", { class: "episode-number" }, seasonNumber === 0 ? code : String(e.episode)), name),
-    h("span", { class: "episode-facts" }, facts.filter(Boolean).join(" · ")),
+    h("span", { class: "episode-facts" }, tag ? [h("span", { class: "badge" }, tag), " "] : null, facts.filter(Boolean).join(" · ")),
     e.overview ? h("span", { class: "episode-overview" }, e.overview) : null,
   );
   if (!file) {
     return h("li", { class: "episode-row missing" }, h("div", { class: "episode-play" }, still, words, h("span", { class: "note" }, "Not in the library")));
   }
   const href = playHref(file.id, { series: series.id, season: seasonNumber, episode: e.episode });
-  const label = `${going ? "Resume" : "Play"} ${code}: ${name}`;
+  const label = `${going ? "Resume" : "Play"} ${code}: ${name}${tag ? ` (${tag})` : ""}`;
   const mark = h("button", { type: "button", class: "icon filled tip-end episode-mark", "aria-pressed": String(Boolean(p?.watched)), "aria-label": `Watched: ${code}` }, icon("check"));
   mark.addEventListener("click", () => markFiles(e.files, !p?.watched, progress, mark).then(redraw));
   return h("li", { class: `episode-row${going ? " going" : ""}` }, h("a", { class: "episode-play", href, "aria-label": label }, still, words), mark, admin ? episodeFiles(e.files, code) : null);

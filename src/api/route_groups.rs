@@ -115,6 +115,7 @@ pub(super) fn account_routes(
         .merge(languages::routes(pool.clone()))
         .merge(preferences::routes(pool.clone()))
         .merge(favourites::routes(pool.clone()))
+        .merge(filler_skip::routes(pool.clone()))
         .merge(access::routes(pool.clone()))
         .merge(playlists::routes(pool.clone()))
         .merge(avatars::routes(pool.clone()))

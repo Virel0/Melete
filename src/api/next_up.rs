@@ -57,8 +57,8 @@ pub(super) struct NextRow {
 
 /// For each series with an episode the user has watched, the first episode on disk after the
 /// furthest one watched (by season and episode; specials aside) that they haven't watched,
-/// series watched most recently first. An episode already started is left out: it's in
-/// `/me/continue`.
+/// series watched most recently first; in a series they skip filler in, the first that isn't
+/// filler. An episode already started is left out: it's in `/me/continue`.
 async fn next_up(
     State(pool): State<SqlitePool>,
     Extension(current): Extension<CurrentUser>,
@@ -96,7 +96,7 @@ async fn next_up(
 }
 
 /// Up to `limit` next episodes for `user_id`, as `/me/next-up` lists them, of what `access`
-/// sees, leaving out what `excluded` names.
+/// sees, leaving out what `excluded` names and the filler they skip.
 pub(super) async fn rows(
     pool: &SqlitePool,
     user_id: i64,
@@ -104,6 +104,8 @@ pub(super) async fn rows(
     excluded: &Exclusions,
     limit: i64,
 ) -> sqlx::Result<Vec<NextRow>> {
+    let skipped = serde_json::to_string(&super::filler_skip::skipped_files(pool, user_id).await?)
+        .expect("a list of numbers is JSON");
     // Episode numbers stay far below the multiplier, so season * it + episode orders episodes.
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH furthest AS (
@@ -127,6 +129,7 @@ pub(super) async fn rows(
              WHERE f.missing_since IS NULL AND f.season > 0 AND f.episode IS NOT NULL
                AND f.season * 1000000 + f.episode > w.mark
                AND COALESCE(p.watched, 0) = 0
+               AND f.id NOT IN (SELECT value FROM json_each(?6))
                AND {} AND {}
          )
          SELECT n.id AS file_id, n.series_id, n.season, n.episode,
@@ -155,6 +158,7 @@ pub(super) async fn rows(
     .bind(&excluded.series)
     .bind(&excluded.libraries)
     .bind(&excluded.categories)
+    .bind(skipped)
     .fetch_all(pool)
     .await
 }

@@ -394,6 +394,7 @@ struct Row {
     held: bool,
     party_id: Option<i64>,
     party_name: Option<String>,
+    party_skips_filler: Option<bool>,
 }
 
 /// The parties the device is in, as the API shows them, oldest first.
@@ -421,7 +422,7 @@ pub async fn for_device(pool: &SqlitePool, token_id: i64) -> anyhow::Result<Vec<
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.id, p.code, u.username AS host, p.file_id, f.movie_id, f.series_id, f.season,
              f.episode, p.position_ms, p.position_at, p.playing, p.version, p.guest_max_bitrate,
-             p.held, p.party_id, lp.name AS party_name
+             p.held, p.party_id, lp.name AS party_name, lp.skip_filler AS party_skips_filler
          FROM watch_parties p
          LEFT JOIN parties lp ON lp.id = p.party_id
          JOIN watch_party_members m ON m.party_id = p.id AND m.token_id = ?
@@ -460,7 +461,10 @@ pub async fn for_device(pool: &SqlitePool, token_id: i64) -> anyhow::Result<Vec<
             "version": row.version,
             "guest_max_bitrate": row.guest_max_bitrate,
             "held": row.held,
-            "party": row.party_id.map(|id| json!({ "id": id, "name": row.party_name })),
+            "party": row.party_id.map(|id| json!({
+                "id": id, "name": row.party_name,
+                "skip_filler": row.party_skips_filler.unwrap_or(false),
+            })),
             "waiting": waits_of.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
             "up_next": up_next::view(pool, row.id).await?,
             "waits": waits::view(&waits_of, viewer),
