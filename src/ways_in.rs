@@ -85,7 +85,8 @@ pub fn part(path: &str) -> Part {
         "me" if api.starts_with("me/continue")
             || api.starts_with("me/progress")
             || api.starts_with("me/next-up")
-            || api.starts_with("me/favourites") =>
+            || api.starts_with("me/favourites")
+            || api.starts_with("me/skip-filler") =>
         {
             Part::Video
         }
