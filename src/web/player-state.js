@@ -24,7 +24,7 @@ import { atEnd } from "/web/party-intent.js";
 // How long the picture may stall while playing before the card offers a lower quality.
 const SLOW_AFTER_MS = 5000;
 
-export function stateCard(s, { lowered = null, lowerQuality = null } = {}) {
+export function stateCard(s, { lowered = null, lowerQuality = null, stuck = null } = {}) {
   const mark = h("span", { class: "state-icon", "aria-hidden": "true" });
   const heading = h("h2", { class: "state-heading" });
   const text = h("p", { class: "state-text" });
@@ -47,8 +47,10 @@ export function stateCard(s, { lowered = null, lowerQuality = null } = {}) {
     el.hidden = true;
     s.video.closest(".stage")?.classList.remove("stated");
   };
-  watchVideo(s.video, { show, clear, lowered, lowerQuality });
-  return { el, show, clear, kind: () => shown, video: s.video };
+  // `onStuck`, set later, stands in for `stuck` (a guest's player sets it once it loads).
+  const card = { el, show, clear, kind: () => shown, video: s.video, onStuck: null };
+  watchVideo(s.video, { show, clear, lowered, lowerQuality, stuck: () => (stuck ?? card.onStuck)?.() });
+  return card;
 }
 
 // A button for the card: the main one filled, the others secondary.
@@ -56,8 +58,32 @@ export function stateButton(label, onclick, main = false) {
   return h("button", { type: "button", class: main ? "" : "quiet", onclick }, label);
 }
 
+// A seek that never ends, though what it seeks to may be buffered (the browser's player left
+// suspended after the tab was frozen in the background, say): asked again once, then the
+// source is loaded again (`stuck()`), rather than leaving the picture loading for good.
+const STUCK_SEEK_MS = 6000;
+function watchSeeks(video, stuck) {
+  let timer = null;
+  let again = false;
+  video.addEventListener("seeking", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!video.seeking) return;
+      if (!again) {
+        again = true;
+        video.currentTime = video.currentTime;
+        return;
+      }
+      again = false;
+      stuck();
+    }, STUCK_SEEK_MS);
+  });
+  for (const event of ["seeked", "emptied"]) video.addEventListener(event, () => ((again = false), clearTimeout(timer)));
+}
+
 // The stalls and refusals the video itself shows.
-function watchVideo(video, { show, clear, lowered, lowerQuality }) {
+function watchVideo(video, { show, clear, lowered, lowerQuality, stuck }) {
+  watchSeeks(video, stuck);
   let slow = null;
   video.addEventListener("waiting", () => {
     clearTimeout(slow);

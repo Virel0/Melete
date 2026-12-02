@@ -257,9 +257,11 @@ export function upNextPanel(video, where, links, { ctx, report, backHref, headin
     if (video.currentTime >= startsAt()) {
       if (card.hidden && asked?.fresh) offer(card, s, hide, false);
     } else if (!card.hidden) {
-      // Gone back before the credits: put it away until they come round again.
+      // Gone back before the credits: put it away until they come round again, and the host's
+      // countdown with it, which everyone's card shows.
       hide();
       s.left = s.prefs.countdown_seconds;
+      if (partyRole() === "host") sayUpNext(null);
     }
   });
   video.addEventListener("ended", async () => {

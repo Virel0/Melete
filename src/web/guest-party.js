@@ -16,7 +16,7 @@ import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, star
 import { guestStage } from "/web/guest-player.js";
 import { AUTO, autoQuality, fileRate } from "/web/auto-quality.js";
 import { QUALITIES, keptQuality, qualityPick as pickQuality } from "/web/guest-quality.js";
-import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, followed, holdBudget, mismatch, ours, press, retrier, retryAfter, toSend, waitAfter } from "/web/party-intent.js";
+import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, browsersOwn, followed, holdBudget, mismatch, ours, pageHidden, press, retrier, retryAfter, toSend, waitAfter } from "/web/party-intent.js";
 import { blocked, sayBehind, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
 import { DEAD_LINK, opening } from "/web/guest-invite.js";
 
@@ -177,6 +177,8 @@ function enter(answer) {
   g.note = h("p", { class: "status visually-hidden", role: "status" });
   g.ui = guestStage(g.video, answer.party.title, () => g.auto?.stalled());
   g.side = g.ui.bodies.together;
+  // A seek stuck for good loads the video again (player-state.js).
+  g.ui.card.onStuck = () => load();
   g.audio = null;
   g.file = null;
   g.quality = null;
@@ -262,10 +264,7 @@ async function load() {
   }
 }
 
-function unHls() {
-  g.hls?.destroy();
-  g.hls = null;
-}
+const unHls = () => ((g.hls?.destroy(), (g.hls = null)));
 
 async function playHls(url) {
   unHls();
@@ -349,7 +348,7 @@ function keepInStep() {
   // Playing while the party is paused, or paused while it plays, with nothing pressed waiting to
   // go: put as the party is, on the second check in a row that finds it so.
   const pending = Boolean(g.intent) || g.inFlight > 0 || g.following > 0;
-  const kind = mismatch({ partyPlaying: g.party.playing, startsInMs: startsIn(g.party, clock), paused: g.video.paused, ended: g.video.ended, pending, blocked: g.blockedPlay, loading: g.video.readyState < 1 });
+  const kind = mismatch({ partyPlaying: g.party.playing, startsInMs: startsIn(g.party, clock), paused: g.video.paused, ended: g.video.ended, pending, blocked: g.blockedPlay, loading: g.video.readyState < 1, hidden: pageHidden() });
   g.mismatches = kind ? g.mismatches + 1 : 0;
   if (g.mismatches >= MISMATCH_CHECKS) return ((g.mismatches = 0), follow(g.party));
   if (!g.party.playing || g.video.paused || g.following) return;
@@ -394,7 +393,7 @@ function local(event) {
   } else {
     const heard = ours(g.made, kind, Date.now());
     g.made = heard.list;
-    if (heard.ours) return;
+    if (heard.ours || browsersOwn(kind)) return;
   }
   if (kind === "play") g.blockedPlay = false;
   if (kind === "play" && g.party.playing && !g.intent) return follow(g.party);

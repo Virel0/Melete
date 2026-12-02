@@ -133,3 +133,24 @@ test("holds spread out over more than 2 minutes are each waited for", () => {
   const b = m.holdBudget();
   for (let i = 0; i < 8; i++) assert.equal(b.wait(i * 61_000), true, `hold ${i + 1}`);
 });
+
+test("a seek while the party is held for someone plays on from there", () => {
+  const held = { playing: false, held: true, position_ms: 1000 };
+  assert.deepEqual(toSend(press(null, "seek", { at: 50_000 }), held, 1000), { position_ms: 50_000, playing: true });
+  // A pause then is a pause; a play waits with it.
+  assert.deepEqual(toSend(press(null, "pause"), held, 1000), { position_ms: 1000, playing: false });
+  assert.equal(toSend(press(null, "play"), held, 1000), null);
+});
+
+test("a pause the page makes itself, hidden or just shown again, isn't the viewer's", () => {
+  const { pagesOwn, SHOWN_MS } = m;
+  assert.equal(pagesOwn("pause", true, 60_000), true, "a muted video paused in a hidden tab");
+  assert.equal(pagesOwn("pause", false, 200), true, "said as the page is shown or resumed");
+  assert.equal(pagesOwn("pause", false, SHOWN_MS), false);
+  assert.equal(pagesOwn("play", true, 0), false);
+  assert.equal(pagesOwn("seek", true, 0), false);
+  // No play repaired while hidden; a pause still is.
+  const base = { partyPlaying: true, startsInMs: 0, paused: true, ended: false, pending: false, blocked: false, loading: false };
+  assert.equal(mismatch({ ...base, hidden: true }), null);
+  assert.equal(mismatch({ ...base, partyPlaying: false, paused: false, hidden: true }), "pause");
+});

@@ -31,9 +31,13 @@ export function press(intent, kind, { at } = {}) {
 // `place`: where to send a play or pause that isn't a seek (ms), as the party has it now.
 export function toSend(intent, party, place) {
   if (!intent || !party) return null;
-  const playing = intent.playing ?? party.playing;
+  // A party held for someone is playing, only waiting: a seek then (Skip intro just after the
+  // next episode starts, say) plays on from there rather than leaving it paused, a pause pauses
+  // it, and a play waits with it.
+  const going = party.playing || Boolean(party.held);
+  const playing = intent.playing ?? going;
   if (intent.at != null) return { position_ms: intent.at, playing };
-  if (playing === party.playing) return null;
+  if (playing === going) return null;
   return { position_ms: place, playing };
 }
 
@@ -50,10 +54,11 @@ export function ours(list, kind, now) {
 
 // What the player should do to be as the party is: "play", "pause" or null. Nothing while a
 // press waits to be sent or answered, while the party's start is still ahead, at the file's end,
-// while the player loads, or while the browser waits for a press before it plays (`blocked`).
-export function mismatch({ partyPlaying, startsInMs, paused, ended, pending, blocked, loading }) {
+// while the player loads, or while the browser waits for a press before it plays (`blocked`);
+// no play while the page is hidden, where the browser may pause it again by itself.
+export function mismatch({ partyPlaying, startsInMs, paused, ended, pending, blocked, loading, hidden = false }) {
   if (pending || ended || loading) return null;
-  if (partyPlaying && startsInMs <= 0 && paused && !blocked) return "play";
+  if (partyPlaying && startsInMs <= 0 && paused && !blocked && !hidden) return "play";
   if (!partyPlaying && !paused) return "pause";
   return null;
 }
@@ -137,3 +142,18 @@ export function holdBudget({ most = HOLDS_MOST, withinMs = HOLDS_WITHIN_MS, quie
     behind: () => behind,
   };
 }
+
+// The page's own pauses, not the viewer's: a browser pauses a muted video in a hidden tab, and
+// a frozen one as it's frozen, and says so as the page comes back. A pause while the page is
+// hidden, or within SHOWN_MS of it being shown or resumed, isn't sent to the party.
+export const SHOWN_MS = 1500;
+export function pagesOwn(kind, hidden, sinceShownMs) {
+  return kind === "pause" && (hidden || sinceShownMs < SHOWN_MS);
+}
+let shownAt = -Infinity;
+const doc = globalThis.document;
+doc?.addEventListener("visibilitychange", () => doc.visibilityState === "visible" && (shownAt = Date.now()));
+doc?.addEventListener("resume", () => (shownAt = Date.now()));
+// For the players: whether a `kind` event now is the page's own.
+export const browsersOwn = (kind) => pagesOwn(kind, Boolean(doc?.hidden), Date.now() - shownAt);
+export const pageHidden = () => Boolean(doc?.hidden);

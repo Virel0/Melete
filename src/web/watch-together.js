@@ -19,7 +19,7 @@
 
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
-import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, followed, holdBudget, mismatch, ours, press, toSend, waitAfter } from "/web/party-intent.js";
+import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, browsersOwn, followed, holdBudget, mismatch, ours, pageHidden, press, toSend, waitAfter } from "/web/party-intent.js";
 import { joinFormWith, panelBody } from "/web/party-panel.js";
 import { blocked, partyEnded, sayBehind, sayChange, sayParty, sayStart } from "/web/player-state.js";
 
@@ -199,7 +199,7 @@ function keepInStep() {
 // in a row that finds it so.
 function repaired(video) {
   const pending = Boolean(intent) || inFlight > 0 || following > 0;
-  const kind = mismatch({ partyPlaying: party.playing, startsInMs: startsIn(party, clock), paused: video.paused, ended: video.ended, pending, blocked: blockedPlay, loading: video.readyState < 1 });
+  const kind = mismatch({ partyPlaying: party.playing, startsInMs: startsIn(party, clock), paused: video.paused, ended: video.ended, pending, blocked: blockedPlay, loading: video.readyState < 1, hidden: pageHidden() });
   mismatches = kind ? mismatches + 1 : 0;
   if (mismatches < MISMATCH_CHECKS) return false;
   mismatches = 0;
@@ -317,7 +317,7 @@ function local(event) {
   } else {
     const heard = ours(made, kind, Date.now());
     made = heard.list;
-    if (heard.ours) return;
+    if (heard.ours || browsersOwn(kind)) return;
   }
   if (kind === "play") blockedPlay = false;
   // Play while the party plays, with nothing else pressed (the browser stopped it playing by

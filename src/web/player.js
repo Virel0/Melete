@@ -138,7 +138,7 @@ export async function playerPage(fileId, params, ctx) {
 function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top }) {
   const over = h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card, upNext.panel, s.status);
   // A stall lowers Auto's quality, or offers Settings, where the quality is chosen.
-  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null) });
+  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null), stuck: () => retry(s) });
   // Loading again after the connection dropped (party-intent.js), afresh once it plays.
   s.again = retrier(() => s.ctx.current() && retry(s));
   s.video.addEventListener("playing", () => s.again.reset());

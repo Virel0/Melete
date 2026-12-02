@@ -26,3 +26,12 @@
   countdown when the player is ready again within a few seconds.
 - A party stopped at the end of the video says "The end" rather than who paused it, and a
   guest's subtitles menu shows the subtitles still on after a quality change.
+- Skip intro (or any seek) while a watch party waits for someone, as it does just after moving
+  on to the next episode, plays on from there instead of leaving the party paused for good; a
+  pause then still pauses it.
+- A host going back before the credits takes back the next episode's countdown, so the others'
+  cards don't count down to a next episode that isn't coming.
+- A video whose seek never finishes (its player left suspended after the tab was frozen in the
+  background) asks again, then loads again, instead of loading for good.
+- A watch party no longer pauses for everyone when one viewer's browser pauses their video by
+  itself: a muted video in a background tab, or a tab the browser froze.
