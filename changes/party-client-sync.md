@@ -35,3 +35,5 @@
   background) asks again, then loads again, instead of loading for good.
 - A watch party no longer pauses for everyone when one viewer's browser pauses their video by
   itself: a muted video in a background tab, or a tab the browser froze.
+- A guest's player taken off the page (another invite link opened in the same tab) no longer
+  pauses the party as it goes.

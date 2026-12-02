@@ -386,7 +386,8 @@ async function sendPressed() {
 // following the party). Play while the party plays, with nothing else pressed (after a reload,
 // say), catches up with it rather than sending this player's place.
 function local(event) {
-  if (!g.party) return;
+  // A player taken off the page (another invite opened in this tab, say) pauses as it goes.
+  if (!g.party || !g.video?.isConnected) return;
   const kind = event === "seeked" ? "seek" : event;
   if (kind === "seek") {
     if (partySeek(g.video)) return;
