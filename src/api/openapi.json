@@ -2848,7 +2848,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "The next episode of each series you're watching",
-        "description": "For each series with an episode you've watched, the first episode on disk after the furthest one watched (by season and episode; specials aside) that you haven't watched. One you've started is left out, as it's in `/me/continue`. Series watched most recently first, up to 20.",
+        "description": "For each series with an episode you've watched, the first episode on disk after the furthest one watched (by season and episode; specials aside) that you haven't watched. One you've started is left out, as it's in `/me/continue`. In a series you skip filler in (`/me/skip-filler/series/{id}`), the first that isn't filler. Series watched most recently first, up to 20.",
         "parameters": [
           {
             "name": "exclude_series",
@@ -14553,6 +14553,72 @@
         }
       }
     },
+    "/api/v1/me/skip-filler/series/{id}": {
+      "get": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Whether you skip filler in a series",
+        "description": "Your own switch for the series, off until you turn it on. While it's on, Next Up offers the next episode the series' filler data (its `filler_source`) doesn't mark as filler, and apps go to that one after an episode ends. Only `filler` is passed over: mixed, anime-canon and canon episodes are story, and so is any episode without a mark. Filler episodes stay listed and playable.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The series's id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SkipFillerState"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No such series in the library, or not one you may see",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Turn skipping filler in a series on or off",
+        "description": "For you alone and this series alone. Turning it to what it is already changes nothing.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The series's id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/SkipFillerState"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch as it is now",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SkipFillerState"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No such series in the library, or not one you may see",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/me/favourites/series/{id}": {
       "get": {
         "tags": ["Browse"],
@@ -24420,6 +24486,14 @@
           "poster": {"type": ["string", "null"]},
           "matched": {"type": "boolean"},
           "present": {"type": "boolean", "description": "Whether the title is in the library now."}
+        },
+        "additionalProperties": false
+      },
+      "SkipFillerState": {
+        "type": "object",
+        "required": ["skip_filler"],
+        "properties": {
+          "skip_filler": {"type": "boolean", "description": "Whether Next Up and the next episode pass over the series' filler for you."}
         },
         "additionalProperties": false
       },

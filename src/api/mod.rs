@@ -23,6 +23,7 @@ mod downloads;
 mod episode_orders;
 mod events;
 mod favourites;
+mod filler_skip;
 mod high_frame_rate;
 mod import;
 mod indexers;

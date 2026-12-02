@@ -9,6 +9,7 @@
 // user hasn't heard yet.
 
 import { announce, api, episodeLabel, h } from "/web/lib.js";
+import { nearEpisode } from "/web/filler-skip.js";
 import { episodeCode } from "/web/watch-play.js";
 import { partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
 
@@ -28,22 +29,29 @@ function preferences(video) {
 }
 
 // The episode with a file just after (or before) this one, crossing into the next (or
-// previous) season with one.
-async function neighbour(where, later) {
+// previous) season with one. Going forward while `skipping`, filler is passed over
+// (filler-skip.js), on into a later season when the rest of this one is filler.
+async function neighbour(where, later, skipping = false) {
   const { seriesId, seasonNumber, episodeNumber, season, episode, title } = where;
   if (!seriesId || !episode) return null;
-  const near = (episodes, past) => {
-    const found = episodes.filter((e) => e.files.length && (past === null || (later ? e.episode > past : e.episode < past)));
-    return later ? found[0] : found.at(-1);
-  };
-  const here = near(season.episodes, episodeNumber);
+  const here = nearEpisode(season.episodes, episodeNumber, later, skipping);
   if (here) return { season: seasonNumber, episode: here };
   const seasons = (title?.seasons ?? []).filter((s) => (later ? s.season > seasonNumber : s.season < seasonNumber) && s.available > 0);
-  const other = later ? seasons[0] : seasons.at(-1);
-  if (!other) return null;
-  const there = await api(`/series/${seriesId}/seasons/${other.season}`);
-  const found = near(there.episodes, null);
-  return found ? { season: other.season, episode: found } : null;
+  for (const other of later ? seasons : seasons.reverse()) {
+    const there = await api(`/series/${seriesId}/seasons/${other.season}`);
+    const found = nearEpisode(there.episodes, null, later, skipping);
+    if (found) return { season: other.season, episode: found };
+  }
+  return null;
+}
+
+// Whether the viewer skips filler in the series playing: asked only of a series with filler
+// data, and never in a watch party, where the next episode is everyone's.
+function skipsFiller(where) {
+  if (!where.title?.filler_source || partyRole() !== null) return Promise.resolve(false);
+  return api(`/me/skip-filler/series/${where.seriesId}`)
+    .then((state) => Boolean(state.skip_filler))
+    .catch(() => false);
 }
 
 // A Skip button for the recap, the intro, the credits and the preview, each shown while its
@@ -135,9 +143,9 @@ export function episodeHref(seriesId, n) {
 }
 
 // The next episode, for the control bar's Next, the N key and Up next: `after`, a promise of
-// it (null when there's none).
+// it (null when there's none); the next that isn't filler for someone who skips it.
 export function episodeLinks(where) {
-  const after = where.seriesId && where.episode ? neighbour(where, true).catch(() => null) : Promise.resolve(null);
+  const after = where.seriesId && where.episode ? skipsFiller(where).then((skipping) => neighbour(where, true, skipping)).catch(() => null) : Promise.resolve(null);
   return { after };
 }
 

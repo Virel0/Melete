@@ -19,6 +19,7 @@ import { episodesPicker, markFiles, markSeries, seasonOrder } from "/web/title-e
 import { aboutSection, castPage, extrasPage, moreLikeThis, moreLinks } from "/web/title-more.js";
 import { headerPreview } from "/web/title-preview.js";
 import { orderNote } from "/web/title-order.js";
+import { fillerNote } from "/web/title-filler.js";
 import { trailerButton } from "/web/title-trailer.js";
 import { partway, playTarget, timeLeft } from "/web/watch-play.js";
 
@@ -233,12 +234,17 @@ export async function series(id, params, gen, admin = false) {
   const markAll = h("button", { type: "button", class: "tertiary with-icon" }, icon("check"), "Mark all watched");
   const redraw = () => dispatchEvent(new HashChangeEvent("hashchange"));
   const order = orderNote(s, admin, `#/admin/${anime ? "anime" : "series"}/title/f${s.id}`, redraw);
+  // Turning Skip filler moves what Play starts when that's the next episode.
+  const reaim = async () => {
+    const fresh = await seriesTarget(s, continuing, await quiet(api("/me/next-up"), nextUp));
+    if (gen === generation) aim(head, fresh.target, s.title);
+  };
   const head = header(
     s,
     ["Series", s.year && String(s.year), numbered ? plural(numbered, "season", "seasons") : null, s.status],
     (g) => `#/${anime ? "anime" : "shows"}?genre=${encodeURIComponent(g)}`,
     [s.seasons.some((x) => x.available) ? markAll : null, list.el, trailerButton("series", s, extras)],
-    [order],
+    [order, fillerNote(s, () => reaim().catch(() => {}))],
   );
   aim(head, target, s.title);
   colour(s, gen);

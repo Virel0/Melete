@@ -1,0 +1,5 @@
+Decision: "Skip filler" is each user's own switch per series, off by default and kept in its own table, never a change to the series' episode order. While it's on, Next Up and the player's next episode pass over only the episodes the filler data marks "filler", and a file holding several episodes only when all of them are. Mixed, anime-canon and canon episodes are story, and so is any episode without a mark: "unknown", an air date that doesn't match, or an episode newer than the shipped data. Filler episodes stay listed, tagged and playable. In a watch party the personal switch isn't used, as the next episode there is everyone's.
+
+Why: Skipping filler is a choice about watching, not numbering: an order without filler would make those episodes vanish from downloads, Missing and history. Counting every gap in the data as story means data out of date can only mean a filler episode plays, never that a story episode is skipped. A party's next episode is shared, so one member's switch shouldn't decide it.
+
+Date: 2026-12-01
