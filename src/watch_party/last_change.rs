@@ -61,8 +61,8 @@ pub fn kind(
     } else {
         0
     };
-    let expected = before.position_ms + moved;
-    ((position_ms - expected).abs() >= SEEK_MS).then_some("seek")
+    let expected = before.position_ms.saturating_add(moved);
+    (position_ms.abs_diff(expected) >= SEEK_MS.unsigned_abs()).then_some("seek")
 }
 
 /// Notes `kind`, made by `by` at `now`, as the party's last change.

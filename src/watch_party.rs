@@ -84,10 +84,14 @@ pub enum Refused {
     Invalid(String),
 }
 
+/// The furthest into a file a party goes: a week, as a progress report; more is a mistake.
+pub const MOST_POSITION_MS: i64 = 7 * 24 * 3600 * 1000;
+const POSITION: &str = "position_ms is 0 to 604800000 (a week)";
+
 /// Checks a state: a present library file, and a position in it.
 async fn check(pool: &SqlitePool, state: &State) -> anyhow::Result<Result<(), Refused>> {
-    if state.position_ms < 0 {
-        return Ok(Err(Refused::Invalid("position_ms is 0 or more".into())));
+    if !(0..=MOST_POSITION_MS).contains(&state.position_ms) {
+        return Ok(Err(Refused::Invalid(POSITION.into())));
     }
     let present: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM media_files WHERE id = ? AND missing_since IS NULL)",
@@ -341,7 +345,7 @@ pub async fn set(
     let changed = sqlx::query(
         "UPDATE watch_parties SET file_id = ?, position_ms = ?, position_at = ?, playing = ?,
              held = 0, version = version + 1, updated_at = ?
-         WHERE id = ? AND version = ?",
+         WHERE id = ? AND version = ? AND file_id = ?",
     )
     .bind(state.file_id)
     .bind(state.position_ms)
@@ -354,6 +358,8 @@ pub async fn set(
     .bind(now)
     .bind(id)
     .bind(version)
+    // Who may change the file was judged by it as read: changed since, the change is stale.
+    .bind(before.file_id)
     .execute(pool)
     .await?
     .rows_affected();
@@ -466,7 +472,7 @@ pub async fn for_device(pool: &SqlitePool, token_id: i64) -> anyhow::Result<Vec<
                 "skip_filler": row.party_skips_filler.unwrap_or(false),
             })),
             "waiting": waits_of.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
-            "up_next": up_next::view(pool, row.id).await?,
+            "up_next": up_next::view(pool, row.id, viewer).await?,
             "waits": waits::view(&waits_of, viewer),
             "last_change": last_change::view(pool, row.id, viewer).await?,
             "guests": guests::of_party(pool, row.id).await?,

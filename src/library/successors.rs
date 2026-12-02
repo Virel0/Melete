@@ -17,6 +17,7 @@ pub async fn carry_progress(
     to: i64,
     position: bool,
 ) -> sqlx::Result<u64> {
+    carry_parties(conn, from, to, position).await?;
     // The WHERE before ON CONFLICT is needed: without one SQLite would read ON as a join's.
     Ok(sqlx::query(
         "INSERT INTO playback_progress (user_id, file_id, position_seconds, duration_seconds,
@@ -34,6 +35,45 @@ pub async fn carry_progress(
     .execute(&mut *conn)
     .await?
     .rows_affected())
+}
+
+/// Gives `to` what [`carry_progress`] gives each user, for each lasting party's own history,
+/// and moves the watch parties playing `from`, or counting down to it, on to `to`: the file
+/// they had is gone, so they'd play nothing, and nobody in them could pause.
+async fn carry_parties(
+    conn: &mut SqliteConnection,
+    from: i64,
+    to: i64,
+    position: bool,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO party_progress (party_id, file_id, position_seconds, duration_seconds,
+             watched, updated_at)
+         SELECT party_id, ?2, CASE WHEN ?3 THEN position_seconds ELSE 0 END,
+             CASE WHEN ?3 THEN duration_seconds END, watched, updated_at
+         FROM party_progress WHERE file_id = ?1
+         ON CONFLICT (party_id, file_id) DO UPDATE SET watched = max(watched, excluded.watched)",
+    )
+    .bind(from)
+    .bind(to)
+    .bind(position)
+    .execute(&mut *conn)
+    .await?;
+    // A new version, so every device in them hears of it and loads the new file.
+    sqlx::query(
+        "UPDATE watch_parties SET file_id = ?2, version = version + 1
+         WHERE file_id = ?1",
+    )
+    .bind(from)
+    .bind(to)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query("UPDATE watch_parties SET up_next_file_id = ?2 WHERE up_next_file_id = ?1")
+        .bind(from)
+        .bind(to)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 /// Each new file of a scan and a missing file of the same movie, or of exactly the same

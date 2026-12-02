@@ -74,11 +74,12 @@ pub async fn invite_for(
     Ok(Ok((secret, expires_at)))
 }
 
-/// A name as a guest gives it: trimmed, without control characters, 1 to 40 characters.
+/// A name as a guest gives it: trimmed, without control characters, 1 to 40 characters, and
+/// something in it that shows ([`crate::party::shows`]).
 fn clean_name(name: &str) -> Option<String> {
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!name.is_empty() && name.chars().count() <= NAME_CHARS).then_some(name)
+    (crate::party::shows(&name) && name.chars().count() <= NAME_CHARS).then_some(name)
 }
 
 /// Lets a guest in with an invite's secret, using up one of the people it lets in: their pass
@@ -204,8 +205,8 @@ pub async fn set(
     version: i64,
     (position_ms, playing): (i64, bool),
 ) -> anyhow::Result<Result<(), Refused>> {
-    if position_ms < 0 {
-        return Ok(Err(Refused::Invalid("position_ms is 0 or more".into())));
+    if !(0..=super::MOST_POSITION_MS).contains(&position_ms) {
+        return Ok(Err(Refused::Invalid(super::POSITION.into())));
     }
     let Some(before) = super::last_change::before(pool, guest.party_id).await? else {
         return Ok(Err(Refused::Stale));
@@ -449,7 +450,7 @@ pub async fn view(pool: &SqlitePool, guest: &Guest) -> sqlx::Result<Option<Value
         "household_names": household_names,
         "held": seen.held,
         "waiting": waiting,
-        "up_next": super::up_next::view(pool, guest.party_id).await?,
+        "up_next": super::up_next::view(pool, guest.party_id, viewer).await?,
         "waits": super::waits::view(&waits, viewer),
         "last_change": super::last_change::view(pool, guest.party_id, viewer).await?,
         "guests": guests,

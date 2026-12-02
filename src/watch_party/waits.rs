@@ -49,8 +49,9 @@ pub async fn set(
         .execute(&mut *tx)
         .await?;
         sqlx::query(
-            "UPDATE watch_parties SET position_ms = position_ms + max(0, ?1 - position_at),
-                 up_next_at = up_next_at - max(0, position_at - ?1),
+            "UPDATE watch_parties
+             SET position_ms = min(position_ms + max(0, ?1 - position_at), 9223372036854775807),
+                 up_next_at = max(up_next_at - max(0, position_at - ?1), -9223372036854775807 - 1),
                  position_at = ?1, playing = 0, held = 1, version = version + 1, updated_at = ?1
              WHERE id = ?2 AND playing = 1",
         )
@@ -87,7 +88,7 @@ pub async fn settle(pool: &SqlitePool, party: i64) -> sqlx::Result<()> {
     .await?;
     sqlx::query(
         "UPDATE watch_parties SET playing = 1, held = 0, position_at = ?3,
-             up_next_at = up_next_at + max(0, ?3 - position_at),
+             up_next_at = min(up_next_at + max(0, ?3 - position_at), 9223372036854775807),
              version = version + 1, updated_at = ?1
          WHERE id = ?2 AND held = 1
            AND NOT EXISTS (SELECT 1 FROM watch_party_waits WHERE party_id = ?2)",

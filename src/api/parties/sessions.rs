@@ -22,6 +22,10 @@ pub(super) async fn open(
     Path(id): Path<i64>,
     Json(body): Json<OpenBody>,
 ) -> Result<Json<Value>, ApiError> {
+    // Not theirs: as if there were no such party, whatever it plays.
+    if party::one(&pool, current.user.id, id).await?.is_none() {
+        return Err(refused(Refused::NotFound));
+    }
     // Already open, opening joins it: only when this account may watch what it plays.
     if let Some(open) = sessions::of(&pool, id).await? {
         require_playable(&pool, &current.access, open.file_id).await?;

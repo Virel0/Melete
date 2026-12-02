@@ -285,3 +285,10 @@ fn a_party_name_that_shows_nothing_is_refused() {
         assert!(clean_name(invisible).is_err(), "{invisible:?}");
     }
 }
+
+#[test]
+fn a_name_with_something_to_show_keeps_its_invisible_joiners() {
+    // A family emoji is people joined by zero-width joiners; a name with it shows something.
+    assert!(clean_name("Movie night \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}").is_ok());
+    assert!(clean_name("\u{200B}Us\u{200B}").is_ok());
+}

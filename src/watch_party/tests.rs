@@ -260,3 +260,99 @@ async fn the_log_says_when_parties_and_guests_come_and_go_by_id_alone() {
         assert!(!text.contains(secret), "{what} is in the log");
     }
 }
+
+#[tokio::test]
+async fn a_party_follows_its_file_and_whats_next_to_the_files_that_take_their_place() {
+    let (pool, host, _) = setup().await;
+    let id = start(&pool, host, &FILM, None).await.unwrap().unwrap();
+    let next = up_next::UpNext {
+        file_id: 2,
+        starts_at: now_ms() + 60_000,
+    };
+    up_next::set(&pool, host, id, Some(next))
+        .await
+        .unwrap()
+        .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO media_files (id, library_id, rel_path, size, modified_at, movie_id,
+             first_seen_generation, seen_generation)
+             VALUES (4, 1, 'A/a2.mkv', 2, 0, 1, 2, 2), (5, 1, 'A/b2.mkv', 2, 0, 1, 2, 2);
+         UPDATE media_files SET missing_since = 6 WHERE id IN (1, 2);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        crate::library::carry_progress(&mut conn, 1, 4, true)
+            .await
+            .unwrap();
+        crate::library::carry_progress(&mut conn, 2, 5, true)
+            .await
+            .unwrap();
+    }
+    let now: (i64, Option<i64>, i64) =
+        sqlx::query_as("SELECT file_id, up_next_file_id, version FROM watch_parties WHERE id = ?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(now, (4, Some(5), 2), "a new version, so every device hears");
+}
+
+#[tokio::test]
+async fn positions_past_a_week_and_countdowns_to_no_real_time_are_refused() {
+    let (pool, host, friend) = setup().await;
+    let far = State {
+        position_ms: MOST_POSITION_MS + 1,
+        ..FILM
+    };
+    assert!(matches!(
+        start(&pool, host, &far, None).await.unwrap(),
+        Err(Refused::Invalid(_))
+    ));
+    let id = start(&pool, host, &FILM, None).await.unwrap().unwrap();
+    join(&pool, friend.1, id).await.unwrap();
+    assert!(matches!(
+        set(&pool, friend, id, 1, &far).await.unwrap(),
+        Err(Refused::Invalid(_))
+    ));
+    let a_week = State {
+        position_ms: MOST_POSITION_MS,
+        ..FILM
+    };
+    assert_eq!(set(&pool, friend, id, 1, &a_week).await.unwrap(), Ok(()));
+    for starts_at in [-1, i64::MAX] {
+        let next = up_next::UpNext {
+            file_id: 2,
+            starts_at,
+        };
+        assert!(
+            matches!(
+                up_next::set(&pool, host, id, Some(next)).await.unwrap(),
+                Err(Refused::Invalid(_))
+            ),
+            "{starts_at}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_party_holding_a_far_off_countdown_from_before_still_reads_and_plays_on() {
+    let (pool, host, friend) = setup().await;
+    let id = start(&pool, host, &FILM, None).await.unwrap().unwrap();
+    join(&pool, friend.1, id).await.unwrap();
+    // Set before times were checked: as far off as an i64 goes.
+    sqlx::query("UPDATE watch_parties SET up_next_file_id = 2, up_next_at = ? WHERE id = ?")
+        .bind(i64::MAX)
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let who = (waits::Waiter::Device(friend.1), "bob");
+    waits::set(&pool, id, who, true).await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    waits::set(&pool, id, who, false).await.unwrap();
+    let seen = for_device(&pool, host.1).await.unwrap();
+    assert_eq!(seen[0]["playing"], true, "{}", seen[0]);
+}
