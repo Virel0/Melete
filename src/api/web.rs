@@ -63,6 +63,7 @@ const MODULES: [(&str, &str); 193] = [
     ("party-guests.js", include_str!("../web/party-guests.js")),
     ("library-sweep.js", include_str!("../web/library-sweep.js")),
     ("guest-party.js", include_str!("../web/guest-party.js")),
+    ("guest-invite.js", include_str!("../web/guest-invite.js")),
     ("party-clock.js", include_str!("../web/party-clock.js")),
     ("page-state.js", include_str!("../web/page-state.js")),
     ("cards.js", include_str!("../web/cards.js")),

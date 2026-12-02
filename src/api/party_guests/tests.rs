@@ -660,3 +660,72 @@ async fn a_guests_absurd_seek_leaves_the_party_working_for_the_household() {
     .await;
     assert_eq!(status, StatusCode::OK, "the host's player buffers: {body}");
 }
+
+#[tokio::test]
+async fn an_invite_check_says_only_whether_a_link_still_lets_someone_in() {
+    let f = fixture(None).await;
+    let bearer = format!("Bearer {}", f.host);
+    let uri = format!("/api/v1/watch-parties/{}/invites", f.party);
+    let mut links = Vec::new();
+    for _ in 0..3 {
+        let (status, _, made) = send(
+            &f,
+            json_request("POST", &uri, Some(("authorization", &bearer)), Value::Null),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        links.push(made["invite"].as_str().unwrap().to_owned());
+    }
+    let check = |invite: String| {
+        json_request(
+            "POST",
+            "/api/v1/party/invite-check",
+            None,
+            json!({ "invite": invite }),
+        )
+    };
+    let (status, _, good) = send(&f, check(links[0].clone())).await;
+    assert_eq!((status, good), (StatusCode::OK, json!({"usable": true})));
+    // Asking spends nothing: the link still lets one in.
+    let (status, _, again) = send(&f, check(links[0].clone())).await;
+    assert_eq!((status, again), (StatusCode::OK, json!({"usable": true})));
+
+    // Used, past its day, made up, or not even shaped like one: no, and nothing more.
+    let join = json!({"invite": links[0], "name": "Sam"});
+    let (status, _, _) = send(&f, json_request("POST", "/api/v1/party/join", None, join)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    sqlx::query("UPDATE watch_party_invites SET expires_at = 0 WHERE invite_hash = ?")
+        .bind(crate::auth::token_hash(&links[1]))
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let made_up = format!("mpi_{}", "0".repeat(64));
+    for dead in [
+        links[0].clone(),
+        links[1].clone(),
+        made_up,
+        "nonsense".to_owned(),
+    ] {
+        let (status, _, answer) = send(&f, check(dead.clone())).await;
+        assert_eq!(
+            (status, answer),
+            (StatusCode::OK, json!({"usable": false})),
+            "{dead}"
+        );
+    }
+
+    // The party ends: its last good link is no use either.
+    let (status, _, _) = send(
+        &f,
+        json_request(
+            "DELETE",
+            &format!("/api/v1/watch-parties/{}", f.party),
+            Some(("authorization", &bearer)),
+            Value::Null,
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, ended) = send(&f, check(links[2].clone())).await;
+    assert_eq!((status, ended), (StatusCode::OK, json!({"usable": false})));
+}

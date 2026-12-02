@@ -1,3 +1,10 @@
+### Changed
+
+- A guest's invite link that has been used, has run out, or whose party has ended shows only
+  "This link doesn't work. Ask for a new one.": the page asks first, with
+  `POST /api/v1/party/invite-check`, which answers only whether the link can let someone in.
+  A guest already in the party who opens their link again goes back to it.
+
 ### Fixed
 
 - A watch party whose film or episode is replaced by an upgrade, or renamed, while it plays

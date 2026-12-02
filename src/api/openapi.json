@@ -8975,6 +8975,22 @@
         }
       }
     },
+    "/api/v1/party/invite-check": {
+      "post": {
+        "tags": ["Party"],
+        "x-melete-access": "public",
+        "security": [],
+        "summary": "Ask whether a guest invite can be used",
+        "description": "For the guest's page, before it draws anything: whether an invite link's secret (sent in the body, never in the address) can still let someone in. Only yes or no: a link used up, past its day, whose party has ended, or never made all answer `false` alike, and any text costs one lookup. Through Melete's own tunnel, only the invite the guest's peer was made with is usable. Spends nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuestInviteCheckInput"}}}
+        },
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuestInviteCheck"}}}}
+        }
+      }
+    },
     "/api/v1/party/join": {
       "post": {
         "tags": [
@@ -20174,6 +20190,22 @@
             "type": ["string", "null"],
             "description": "The same config as a QR code, for a phone's WireGuard app to scan: an SVG element (`<svg …>`, no XML prolog) drawn by the server, one unit of its viewBox per module with the quiet zone around it, black on white. It holds the guest's private key as the config does, and is shown this once. Null if the config were ever too long for one code."
           }
+        },
+        "additionalProperties": false
+      },
+      "GuestInviteCheckInput": {
+        "type": "object",
+        "required": ["invite"],
+        "properties": {
+          "invite": {"type": "string", "description": "The invite link's secret."}
+        },
+        "additionalProperties": false
+      },
+      "GuestInviteCheck": {
+        "type": "object",
+        "required": ["usable"],
+        "properties": {
+          "usable": {"type": "boolean", "description": "Whether the invite can let someone in now; never why not."}
         },
         "additionalProperties": false
       },

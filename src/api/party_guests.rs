@@ -50,14 +50,20 @@ pub fn routes(pool: SqlitePool, ffprobe: PathBuf) -> Router {
         .route("/api/v1/party/play", post(play))
         .route("/api/v1/party/events", get(events))
         .route_layer(middleware::from_fn_with_state(pool.clone(), require_guest));
+    let state = GuestState {
+        pool,
+        ffprobe: Arc::new(ffprobe),
+    };
+    // Asking about an invite changes no party: it wakes no event stream.
+    let check = Router::new()
+        .route("/api/v1/party/invite-check", post(invite_check))
+        .with_state(state.clone());
     Router::new()
         .route("/api/v1/party/join", post(join))
         .merge(with_pass)
         .layer(middleware::from_fn(super::watch_parties::wake_streams))
-        .with_state(GuestState {
-            pool,
-            ffprobe: Arc::new(ffprobe),
-        })
+        .with_state(state)
+        .merge(check)
 }
 
 /// The pass a request came with: the bearer token, else the cookie (and whether it was that).
@@ -209,6 +215,27 @@ async fn join(
         Json(answer),
     )
         .into_response())
+}
+
+#[derive(Deserialize)]
+struct InviteCheckBody {
+    /// The invite link's secret.
+    invite: String,
+}
+
+/// Whether an invite can still let someone in, for the guest's page to ask before it draws
+/// anything: `{usable}`, never why not (used up, past its day, its party ended, or no such
+/// invite). Any text is hashed and looked up alike, so a made-up code costs what a real one
+/// does. Through Melete's own tunnel, only the invite the guest's peer was made with is.
+async fn invite_check(
+    State(state): State<GuestState>,
+    arrival: Option<Extension<crate::tunnel::Arrival>>,
+    Json(body): Json<InviteCheckBody>,
+) -> Result<Json<Value>, ApiError> {
+    let hash = crate::auth::token_hash(&body.invite);
+    let open = guests::invite_open(&state.pool, &hash).await?;
+    let theirs = arrival.is_none_or(|Extension(arrival)| arrival.may_join(&hash));
+    Ok(Json(json!({ "usable": open && theirs })))
 }
 
 async fn show(
