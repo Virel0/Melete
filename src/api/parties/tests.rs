@@ -228,3 +228,71 @@ async fn watching_in_the_session_moves_the_partys_history_and_watching_alone_doe
     assert_eq!(status, StatusCode::OK);
     assert_eq!(joined["party"]["id"], reopened["party"]["id"]);
 }
+
+// Adversarial review: edge cases found to fail on main.
+
+#[tokio::test]
+async fn opening_a_party_youre_not_in_says_no_more_than_opening_none() {
+    let pool = crate::db::open_in_memory().await;
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'films', 'movies', '/f'),
+             (2, 'kids', 'movies', '/k');
+         INSERT INTO movies (id, library_id, rel_path, parsed_title, seen_generation)
+             VALUES (1, 1, 'Film', 'Film', 1);
+         INSERT INTO media_files (id, library_id, rel_path, size, modified_at, movie_id,
+             first_seen_generation, seen_generation)
+             VALUES (1, 1, 'Film/film.mkv', 1, 0, 1, 1, 1);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let alice_id = crate::auth::testing::user(&pool, "alice", false).await.id;
+    let kid_id = crate::auth::testing::user(&pool, "kid", false).await.id;
+    let only_kids = crate::access::Restriction {
+        libraries: Some(vec![2]),
+        max_age: None,
+    };
+    crate::access::set_restriction(&pool, kid_id, Some(&only_kids))
+        .await
+        .unwrap();
+    let (alice, kid) = (token(&pool, alice_id).await, token(&pool, kid_id).await);
+    let app = routes(pool.clone());
+    let (status, made) = send(
+        &app,
+        &alice,
+        "POST",
+        "/api/v1/parties",
+        json!({"name": "Grown-ups"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let id = made["id"].as_i64().unwrap();
+    let (status, opened) = send(
+        &app,
+        &alice,
+        "POST",
+        &format!("/api/v1/parties/{id}/session"),
+        json!({"file_id": 1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{opened}");
+
+    // The kid isn't in Alice's party: it must look just like a party that doesn't exist.
+    let theirs = send(
+        &app,
+        &kid,
+        "POST",
+        &format!("/api/v1/parties/{id}/session"),
+        json!({}),
+    )
+    .await;
+    let none = send(
+        &app,
+        &kid,
+        "POST",
+        "/api/v1/parties/999999/session",
+        json!({}),
+    )
+    .await;
+    assert_eq!(theirs, none);
+}

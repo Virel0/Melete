@@ -225,3 +225,70 @@ async fn history_and_next_up_show_only_what_the_member_may_see() {
         .unwrap();
     assert_eq!(picks(&watched), vec![(1, "watched")]);
 }
+
+// Adversarial review: edge cases found to fail on main.
+
+#[tokio::test]
+async fn a_replaced_file_keeps_the_partys_place_as_it_keeps_each_members() {
+    let (pool, alice, _) = setup().await;
+    let party = create(&pool, alice, "Us").await.unwrap().unwrap();
+    // Partway through the film together, and so on Alice's own as well.
+    progress(&pool, party, 4, 600.0, false, 30).await;
+    sqlx::query(
+        "INSERT INTO playback_progress (user_id, file_id, position_seconds, updated_at)
+         VALUES (?, 4, 600, 30)",
+    )
+    .bind(alice)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // An upgrade replaces the film's file, as `upgrades::retiring` does: the new file takes
+    // over the old one's progress and the old one goes missing.
+    sqlx::raw_sql(
+        "INSERT INTO media_files (id, library_id, rel_path, size, modified_at, movie_id,
+             first_seen_generation, seen_generation)
+             VALUES (5, 2, 'Film/film.2160p.mkv', 2, 0, 1, 2, 2);
+         UPDATE media_files SET missing_since = 40 WHERE id = 4;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    {
+        let mut conn = pool.acquire().await.unwrap();
+        crate::library::carry_progress(&mut conn, 4, 5, true)
+            .await
+            .unwrap();
+    }
+    let own: f64 = sqlx::query_scalar(
+        "SELECT position_seconds FROM playback_progress WHERE user_id = ? AND file_id = 5",
+    )
+    .bind(alice)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(own, 600.0, "Alice's own place goes on in the new file");
+    let next = history::up_next(&pool, party, &Access::everything(), 10)
+        .await
+        .unwrap();
+    assert_eq!(
+        picks(&next),
+        vec![(5, "resume")],
+        "the party's place goes on in the new file too"
+    );
+}
+
+#[test]
+fn a_party_name_that_shows_nothing_is_refused() {
+    // Zero-width space, word joiners, a byte-order mark, a left-to-right mark: none is a
+    // control character or whitespace to Rust, and none shows anything.
+    for invisible in ["\u{200B}", "\u{2060}\u{2060}", "\u{FEFF}", "\u{200E}"] {
+        assert!(clean_name(invisible).is_err(), "{invisible:?}");
+    }
+}
+
+#[test]
+fn a_name_with_something_to_show_keeps_its_invisible_joiners() {
+    // A family emoji is people joined by zero-width joiners; a name with it shows something.
+    assert!(clean_name("Movie night \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}").is_ok());
+    assert!(clean_name("\u{200B}Us\u{200B}").is_ok());
+}

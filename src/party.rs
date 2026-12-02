@@ -27,15 +27,32 @@ pub enum Refused {
 /// The longest name a party can have, in characters.
 pub const NAME_MAX: usize = 60;
 
-/// A name as typed: trimmed, 1 to [`NAME_MAX`] characters, no control characters.
+/// A name as typed: trimmed, 1 to [`NAME_MAX`] characters, no control characters, and
+/// something in it that [`shows`].
 pub fn clean_name(name: &str) -> Result<String, Refused> {
     let name = name.trim();
-    if name.is_empty() || name.chars().count() > NAME_MAX || name.chars().any(char::is_control) {
+    if !shows(name) || name.chars().count() > NAME_MAX || name.chars().any(char::is_control) {
         return Err(Refused::Invalid(
             "a party's name is 1 to 60 characters, with no control characters",
         ));
     }
     Ok(name.to_owned())
+}
+
+/// Whether a name shows anything: has a character that isn't whitespace, a control character
+/// or an invisible one (zero-width spaces and joiners, direction marks, variation selectors,
+/// Hangul fillers, tags and the like), which alone would show a blank.
+pub fn shows(name: &str) -> bool {
+    name.chars().any(|c| {
+        !c.is_whitespace()
+            && !c.is_control()
+            && !matches!(c,
+                '\u{AD}' | '\u{34F}' | '\u{61C}' | '\u{115F}' | '\u{1160}' | '\u{17B4}'
+                | '\u{17B5}' | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{2800}' | '\u{3164}'
+                | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}' | '\u{FFA0}' | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}' | '\u{E0000}'..='\u{E0FFF}')
+    })
 }
 
 /// A party as its list shows it.

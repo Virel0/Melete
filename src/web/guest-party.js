@@ -15,6 +15,7 @@ import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, star
 import { guestStage } from "/web/guest-player.js";
 import { AUTO, autoQuality, fileRate } from "/web/auto-quality.js";
 import { blocked, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
+import { DEAD_LINK, opening } from "/web/guest-invite.js";
 
 const SEND_AFTER_MS = 300;
 const SETTLE_MS = 800;
@@ -56,12 +57,40 @@ const OVER = {
 // The guest's page: the join form for an invite in the address, or the party they're in.
 export async function guestPage() {
   const invite = location.hash.match(/^#\/guest\/(mpi_[0-9a-f]+)$/)?.[1];
-  if (invite) return joinForm(invite);
+  if (invite) return openInvite(invite);
   try {
     enter(await timed(clock, () => api("/party")));
   } catch (err) {
     over(err instanceof SignedOut ? ENDED : `Couldn't open the watch party: ${err.message}`);
   }
+}
+
+// Asks about the invite before drawing anything: the form only for one that can let them in.
+async function openInvite(invite) {
+  let usable;
+  try {
+    ({ usable } = await api("/party/invite-check", { method: "POST", body: { invite } }));
+  } catch (err) {
+    show("", h("p", { class: "status", role: "alert" }, `Couldn't check the link: ${err.message}`));
+    return;
+  }
+  let party = null;
+  if (!usable) {
+    try {
+      party = await timed(clock, () => api("/party"));
+    } catch {
+      party = null;
+    }
+  }
+  const next = opening(usable === true, party !== null);
+  if (next === "join") return joinForm(invite);
+  if (next === "party") {
+    // The spent link leaves the address bar, as it does on joining.
+    history.replaceState(null, "", "#/guest");
+    return enter(party);
+  }
+  show("", h("p", { class: "status", role: "status" }, DEAD_LINK));
+  document.title = DEAD_LINK;
 }
 
 function over(words) {

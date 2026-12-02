@@ -249,3 +249,12 @@ async fn a_link_for_several_lets_in_that_many_and_each_guest_shows_which_link() 
     watch_party::leave(&pool, host.1, party).await.unwrap();
     assert!(links_of(&pool, party).await.unwrap().is_empty());
 }
+
+// Adversarial review: edge cases found to fail on main.
+
+#[test]
+fn a_guest_name_that_shows_nothing_is_refused() {
+    for invisible in ["\u{200B}", "\u{2060}\u{2060}", "\u{FEFF}", "\u{200E}"] {
+        assert_eq!(super::clean_name(invisible), None, "{invisible:?}");
+    }
+}

@@ -368,7 +368,7 @@ mod tests {
         }
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
-        let mut body = response.into_body();
+        let mut body = keep_reading(response.into_body());
         let mut kinds = Vec::new();
         // Everything is sent at the start; then nothing until something changes.
         while let Ok(Some(Ok(frame))) =
@@ -379,6 +379,27 @@ mod tests {
             }
         }
         (kinds, body)
+    }
+
+    /// The stream read on in the background as a client reads it, its events kept for the
+    /// test in order. Left unread while the test makes its next request, a look the stream was
+    /// in the middle of would keep the test database's one connection, and that request would
+    /// wait for it until the pool gave up.
+    fn keep_reading(mut body: Body) -> Body {
+        let (sent, mut kept) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(Ok(frame)) = body.frame().await {
+                if let Ok(data) = frame.into_data()
+                    && sent.send(data).is_err()
+                {
+                    return;
+                }
+            }
+        });
+        Body::from_stream(futures_util::stream::poll_fn(move |cx| {
+            kept.poll_recv(cx)
+                .map(|data| data.map(Ok::<_, std::convert::Infallible>))
+        }))
     }
 
     fn kind(event: &str) -> &str {

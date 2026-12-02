@@ -8723,7 +8723,7 @@
         },
         "responses": {
           "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WatchPartyAnswer"}}}},
-          "400": {"description": "No starts_at with a file, or a file not in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "400": {"description": "No starts_at with a file, a starts_at before 0 or past the end of the year 9999, or a file not in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"description": "Not the host, or a file this account can't watch", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "No such party, or this device isn't in it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
@@ -8975,6 +8975,22 @@
         }
       }
     },
+    "/api/v1/party/invite-check": {
+      "post": {
+        "tags": ["Party"],
+        "x-melete-access": "public",
+        "security": [],
+        "summary": "Ask whether a guest invite can be used",
+        "description": "For the guest's page, before it draws anything: whether an invite link's secret (sent in the body, never in the address) can still let someone in. Only yes or no: a link used up, past its day, whose party has ended, or never made all answer `false` alike, and any text costs one lookup. Through Melete's own tunnel, only the invite the guest's peer was made with is usable. Spends nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuestInviteCheckInput"}}}
+        },
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuestInviteCheck"}}}}
+        }
+      }
+    },
     "/api/v1/party/join": {
       "post": {
         "tags": [
@@ -9006,7 +9022,7 @@
             }
           },
           "400": {
-            "description": "No name, or one over 40 letters",
+            "description": "No name, one over 40 letters or showing nothing (only invisible characters)",
             "content": {
               "application/json": {
                 "schema": {
@@ -20177,6 +20193,22 @@
         },
         "additionalProperties": false
       },
+      "GuestInviteCheckInput": {
+        "type": "object",
+        "required": ["invite"],
+        "properties": {
+          "invite": {"type": "string", "description": "The invite link's secret."}
+        },
+        "additionalProperties": false
+      },
+      "GuestInviteCheck": {
+        "type": "object",
+        "required": ["usable"],
+        "properties": {
+          "usable": {"type": "boolean", "description": "Whether the invite can let someone in now; never why not."}
+        },
+        "additionalProperties": false
+      },
       "GuestJoinInput": {
         "type": "object",
         "required": [
@@ -20190,7 +20222,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The name to show the others: 1 to 40 letters."
+            "description": "The name to show the others: 1 to 40 letters, something in it visible."
           }
         },
         "additionalProperties": false
@@ -20351,7 +20383,9 @@
           },
           "position_ms": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 604800000,
+            "description": "Milliseconds, up to a week."
           },
           "playing": {
             "type": "boolean"
@@ -20855,7 +20889,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 60,
-            "description": "Trimmed; 1 to 60 characters."
+            "description": "Trimmed; 1 to 60 characters, something in it visible."
           }
         }
       },
@@ -20872,6 +20906,7 @@
           "position_ms": {
             "type": "integer",
             "minimum": 0,
+            "maximum": 604800000,
             "default": 0,
             "description": "Where in `file_id` to start."
           },
@@ -21099,13 +21134,13 @@
         "required": ["file_id", "starts_at"],
         "properties": {
           "file_id": {"type": ["integer", "null"], "description": "The next film's or episode's file; null clears it."},
-          "starts_at": {"type": ["integer", "null"], "description": "When it starts, Unix milliseconds on the server's clock; needed with a file, null when clearing."}
+          "starts_at": {"type": ["integer", "null"], "description": "When it starts, Unix milliseconds on the server's clock, 0 to the end of the year 9999; needed with a file, null when clearing."}
         },
         "additionalProperties": false
       },
       "PartyUpNext": {
         "type": ["object", "null"],
-        "description": "What the party plays next and when, as the host's player counts down to it; null when nothing is said.",
+        "description": "What the party plays next and when, as the host's player counts down to it; null when nothing is said, or, for a household member, when it's a file their account can't see.",
         "required": ["file_id", "title", "starts_at"],
         "properties": {
           "file_id": {"type": "integer"},
@@ -21165,7 +21200,9 @@
           },
           "position_ms": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 604800000,
+            "description": "Milliseconds, up to a week."
           },
           "playing": {
             "type": "boolean"
@@ -21194,7 +21231,9 @@
           },
           "position_ms": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 604800000,
+            "description": "Milliseconds, up to a week."
           },
           "playing": {
             "type": "boolean"
