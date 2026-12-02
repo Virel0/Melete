@@ -42,3 +42,5 @@
 - A page that couldn't load because the connection dropped (the next episode's player, as a
   watch party moved on, say) loads by itself once the connection is back, instead of staying
   on the error; a party's host stuck there had left everyone at the end of the episode.
+- Someone seeking to the very end while the next episode counts down no longer stops the
+  countdown: the host's player, stopped at the end, counts on and the party moves on.

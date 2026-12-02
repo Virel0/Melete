@@ -10,6 +10,7 @@
 
 import { announce, api, episodeLabel, h } from "/web/lib.js";
 import { nearEpisode, nextBySkipping } from "/web/filler-skip.js";
+import { atEnd } from "/web/party-intent.js";
 import { recapAction, recapWay } from "/web/recap-skip.js";
 import { episodeCode } from "/web/watch-play.js";
 import { partyNow, partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
@@ -319,8 +320,9 @@ function offer(card, s, hide, ended) {
   const video = card.closest(".stage")?.querySelector("video");
   s.timer = setInterval(() => {
     if (!s.ctx.current()) return hide();
-    // Counts only while the picture moves, or once it has ended.
-    if (video && video.paused && !video.ended) return;
+    // Counts only while the picture moves, or once it has ended or stopped at its end (a party
+    // paused there by someone's seek to the end, whose player says it paused, not ended).
+    if (video && video.paused && !video.ended && !atEnd(video.currentTime * 1000, video.duration)) return;
     s.left -= 1;
     seconds.textContent = String(Math.max(s.left, 0));
     if (s.left <= 0) {
