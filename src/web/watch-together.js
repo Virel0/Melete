@@ -19,9 +19,9 @@
 
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
-import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, followed, mismatch, ours, press, toSend, waitAfter } from "/web/party-intent.js";
+import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, followed, holdBudget, mismatch, ours, press, toSend, waitAfter } from "/web/party-intent.js";
 import { joinFormWith, panelBody } from "/web/party-panel.js";
-import { blocked, partyEnded, sayChange, sayParty, sayStart } from "/web/player-state.js";
+import { blocked, partyEnded, sayBehind, sayChange, sayParty, sayStart } from "/web/player-state.js";
 
 // Changes close together go as one.
 const SEND_AFTER_MS = 300;
@@ -285,12 +285,15 @@ async function sayWaiting(waiting) {
 
 // The player stalls ("stall"), or opens before it can play ("load"): waited for, if the party
 // plays (or already waits), unless it's catching up after a seek of its own; a load into a party
-// under way only when it's slow (waitAfter, party-intent.js). Ready again: no longer.
+// under way only when it's slow (waitAfter, party-intent.js); a stall only while this player's
+// stalls haven't held the party too often (holdBudget), after which it catches up by itself.
+// Ready again: no longer.
+const holds = holdBudget();
 function stalled(reason) {
   if (!onParty() || !(party.playing || party.held)) return;
   if (party.playing && catchingUp(player.s.video)) return;
   clearTimeout(waitTimer);
-  waitTimer = setTimeout(() => sayWaiting(true), waitAfter(reason, expected(party, clock)));
+  waitTimer = setTimeout(() => (reason !== "stall" || waitingSaid || holds.wait(Date.now()) ? sayWaiting(true) : sayBehind(player?.s.state)), waitAfter(reason, expected(party, clock)));
 }
 // A new source of this file (another quality or audio track, the viewer's own) isn't waited
 // for: it catches up by itself once it plays.

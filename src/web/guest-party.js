@@ -16,8 +16,8 @@ import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, star
 import { guestStage } from "/web/guest-player.js";
 import { AUTO, autoQuality, fileRate } from "/web/auto-quality.js";
 import { QUALITIES, keptQuality, qualityPick as pickQuality } from "/web/guest-quality.js";
-import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, followed, mismatch, ours, press, retrier, retryAfter, toSend, waitAfter } from "/web/party-intent.js";
-import { blocked, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
+import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, followed, holdBudget, mismatch, ours, press, retrier, retryAfter, toSend, waitAfter } from "/web/party-intent.js";
+import { blocked, sayBehind, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
 import { DEAD_LINK, opening } from "/web/guest-invite.js";
 
 const SEND_AFTER_MS = 300;
@@ -45,7 +45,7 @@ const g = {
   // (party-intent.js); sends under way; checks finding it unlike the party; whether the browser
   // wants a press to play; loading again after a drop; Auto's lowering on a wait; the subtitles.
   ...{ intent: null, made: [], sending: Promise.resolve(), inFlight: 0, mismatches: 0, blockedPlay: false },
-  ...{ retry: null, lowerTimer: null, subtitle: null, reloading: false },
+  ...{ retry: null, lowerTimer: null, subtitle: null, reloading: false, holds: holdBudget() },
   note: null,
   side: null,
   // The player's stage, state card and menus (guest-player.js).
@@ -416,13 +416,13 @@ async function sayWaiting(waiting) {
   }
 }
 
-// A stall ("stall") or a load ("load") waits for this guest, unless it's catching up after a
-// seek of its own; a load into a party under way only when it's slow (waitAfter).
+// A stall or a load waits for this guest, unless it's catching up after its own seek; a load into
+// a party under way only when slow (waitAfter), a stall only while not too often (holdBudget).
 function stalled(reason) {
   if (!g.party || !(g.party.playing || g.party.held)) return;
   if (g.party.playing && catchingUp(g.video)) return;
   clearTimeout(g.waitTimer);
-  g.waitTimer = setTimeout(() => sayWaiting(true), waitAfter(reason, expected(g.party, clock)));
+  g.waitTimer = setTimeout(() => (reason !== "stall" || g.waitingSaid || g.holds.wait(Date.now()) ? sayWaiting(true) : sayBehind(g.ui?.card)), waitAfter(reason, expected(g.party, clock)));
 }
 
 function ready() {

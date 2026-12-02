@@ -81,7 +81,7 @@ function watchVideo(video, { show, clear, lowered, lowerQuality }) {
     });
   }
   // Playing again: what stopped it is over, a failure to load too (tried again after a drop).
-  video.addEventListener("playing", () => (clear("blocked"), clear("opening"), clear("failed")));
+  video.addEventListener("playing", () => (clear("blocked"), clear("opening"), clear("failed"), clear("behind")));
 }
 
 // Why a video stopped with a media error: the connection, when it was the network that failed
@@ -90,6 +90,12 @@ export function mediaFailure(video) {
   const MEDIA_ERR_NETWORK = 2;
   if (video.error?.code === MEDIA_ERR_NETWORK) return "The connection to Melete was lost. Check the network, then try again.";
   return "The video can't be played in this browser.";
+}
+
+// A watch party that no longer waits for this viewer's stalls (holdBudget, party-intent.js):
+// said until the picture moves again; the player catches up by jumping to the party.
+export function sayBehind(card) {
+  card?.show("behind", { heading: "Your connection is behind", text: "Catching up with the party: it plays on without waiting.", tone: "wait" });
 }
 
 // What to say when the browser won't start the video by itself.

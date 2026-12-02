@@ -1,3 +1,8 @@
+### Added
+
+- A 1 Mbps quality for watch party guests, in their own quality menu and as Auto's lowest step
+  for them.
+
 ### Fixed
 
 - Watch parties keep what each viewer pressed. A play pressed just after someone else's no
@@ -14,7 +19,9 @@
 - A watch party that ends while a viewer is offline is said once they're back: a guest sees
   that it ended, and a household member's Together panel lets it go.
 - A viewer whose connection is too slow for their stream now has Auto lower it while the party
-  waits for them, rather than holding everyone again and again.
+  waits for them. Once one viewer's stalls have held the party three times in two minutes, it
+  plays on without waiting for them; their picture says their connection is behind and their
+  player catches up by jumping to the party, until it has gone two minutes without stalling.
 - Changing a guest's quality or audio, or reloading the page, no longer pauses everyone for a
   countdown when the player is ready again within a few seconds.
 - A party stopped at the end of the video says "The end" rather than who paused it, and a

@@ -113,3 +113,23 @@ test("a pause at the file's last second is its end", () => {
   assert.equal(atEnd(300_000, NaN), false);
   assert.equal(atEnd(300_000, undefined), false);
 });
+
+test("one viewer holds the party at most 3 times in 2 minutes, again after 2 quiet minutes", () => {
+  const { holdBudget, HOLDS_MOST, HOLDS_WITHIN_MS, HOLDS_QUIET_MS } = m;
+  assert.deepEqual([HOLDS_MOST, HOLDS_WITHIN_MS, HOLDS_QUIET_MS], [3, 120_000, 120_000]);
+  const b = holdBudget();
+  const s = 1000;
+  assert.deepEqual([b.wait(0), b.wait(20 * s), b.wait(40 * s)], [true, true, true]);
+  // The fourth within 2 minutes: the party plays on, and goes on doing so while stalls keep coming.
+  assert.equal(b.wait(60 * s), false);
+  assert.equal(b.behind(), true);
+  assert.equal(b.wait(150 * s), false, "stalling still, though the first holds are old");
+  // Two minutes without a stall: waited for again.
+  assert.equal(b.wait(150 * s + HOLDS_QUIET_MS), true);
+  assert.equal(b.behind(), false);
+});
+
+test("holds spread out over more than 2 minutes are each waited for", () => {
+  const b = m.holdBudget();
+  for (let i = 0; i < 8; i++) assert.equal(b.wait(i * 61_000), true, `hold ${i + 1}`);
+});

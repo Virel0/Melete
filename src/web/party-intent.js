@@ -13,7 +13,8 @@
 //   viewer's own; nothing the viewer presses is ignored for being close to a change.
 // - mismatch(...): the 1-second check's repair when a player plays while the party is paused, or
 //   is paused while it plays.
-// - waitAfter(reason, partyAt), retryAfter(tries), atEnd(positionMs, duration).
+// - waitAfter(reason, partyAt), retryAfter(tries), atEnd(positionMs, duration), and
+//   holdBudget(): how often one viewer's stalls may hold the party.
 
 // How long a play or pause of the player's own making may take to be heard.
 export const OURS_MS = 800;
@@ -109,5 +110,30 @@ export function retrier(again, win = globalThis) {
     reset: () => (tries = 0),
     tries: () => tries,
     stop,
+  };
+}
+
+// How often one viewer's stalls may hold the party: the first `most` within `withinMs` are
+// waited for; after that the party plays on, and this player catches up by jumping to it, until
+// it has gone `quietMs` without stalling. `wait(now)` is asked as a stall is about to hold the
+// party, and answers whether it should.
+export const HOLDS_MOST = 3;
+export const HOLDS_WITHIN_MS = 120_000;
+export const HOLDS_QUIET_MS = 120_000;
+export function holdBudget({ most = HOLDS_MOST, withinMs = HOLDS_WITHIN_MS, quietMs = HOLDS_QUIET_MS } = {}) {
+  let holds = [];
+  let behind = false;
+  let lastStall = -Infinity;
+  return {
+    wait(now) {
+      if (now - lastStall >= quietMs) behind = false;
+      lastStall = now;
+      holds = holds.filter((at) => now - at < withinMs);
+      if (!behind && holds.length >= most) behind = true;
+      if (behind) return false;
+      holds.push(now);
+      return true;
+    },
+    behind: () => behind,
   };
 }

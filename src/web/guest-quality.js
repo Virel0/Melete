@@ -10,6 +10,7 @@ export const QUALITIES = [
   [8_000_000, "8 Mbps (1080p)"],
   [4_000_000, "4 Mbps (720p)"],
   [2_000_000, "2 Mbps (720p)"],
+  [1_000_000, "1 Mbps (720p)"],
 ];
 const QUALITY_KEY = "melete-guest-quality";
 
