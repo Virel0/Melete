@@ -1,5 +1,6 @@
 //! A file's intro, credits, recap and preview, for a Skip button, and the player saying an
-//! intro or credits played through.
+//! intro or credits played through. Only chapters name a preview; a recap is named by one or
+//! found by listening.
 
 use std::sync::Arc;
 
@@ -114,17 +115,45 @@ pub(super) async fn of_file_as(
     };
     let chapters = chapters_of(pool, id).await?;
     let (intro_chapter, credits_chapter) = named_segments(&chapters);
-    // Only chapters name a recap or a preview: listening finds neither.
+    // Only chapters name a preview; a recap a chapter names comes ahead of one listening
+    // found, which never overlaps the intro served.
     let (recap, preview) = named_recap_and_preview(&chapters);
+    let recap = match recap {
+        Some(chapter) => named(Some(chapter)),
+        None => heard_recap(pool, id, intro_chapter, intro).await?,
+    };
     Ok(json!({
         "scanned": found.is_some(),
         "intro": intro_chapter
             .map_or_else(|| segment(intro, new_intro), |c| from_chapter(c, new_intro)),
         "credits": credits_chapter
             .map_or_else(|| segment(credits, new_credits), |c| from_chapter(c, new_credits)),
-        "recap": named(recap),
+        "recap": recap,
         "preview": named(preview),
     }))
+}
+
+/// The recap listening found in a file, kept apart from the intro served (a chapter's, else
+/// the one listening found); null when there's none.
+async fn heard_recap(
+    pool: &SqlitePool,
+    id: i64,
+    intro_chapter: Option<&Chapter>,
+    intro: Option<(Segment, Found)>,
+) -> Result<Value, ApiError> {
+    let intro = intro_chapter
+        .map(|c| Segment {
+            start: c.start,
+            end: c.end,
+        })
+        .or(intro.map(|(s, _)| s));
+    let found = segments::recaps::of_file(pool, id).await?;
+    Ok(found
+        .and_then(|r| segments::recaps::apart(r, intro))
+        .map_or(
+            Value::Null,
+            |r| json!({ "start_seconds": r.start, "end_seconds": r.end, "source": "audio" }),
+        ))
 }
 
 #[cfg(test)]
@@ -399,5 +428,69 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(count, 2);
+    }
+
+    #[tokio::test]
+    async fn a_recap_listening_found_is_served_apart_from_the_intro() {
+        let pool = db::open_in_memory().await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'shows', 'shows', '/s');
+             INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation)
+                 VALUES (1, 1, 'Show', 'Show', 1);
+             INSERT INTO media_files (id, library_id, rel_path, size, modified_at, series_id,
+                 season, episode, first_seen_generation, seen_generation) VALUES
+                 (1, 1, 'S01E01.mkv', 10, 1, 1, 1, 1, 1, 1),
+                 (2, 1, 'S01E02.mkv', 10, 1, 1, 1, 2, 1, 1);
+             INSERT INTO media_segment_scans (file_id, size, modified_at, scanned_at)
+                 VALUES (1, 10, 1, 0), (2, 10, 1, 0);
+             INSERT INTO media_recap_scans (file_id, size, modified_at, scanned_at, version,
+                 intro_end) VALUES (1, 10, 1, 0, 1, 90.0), (2, 10, 1, 0, 1, 90.0);
+             INSERT INTO media_segments (file_id, kind, start_seconds, end_seconds) VALUES
+                 (1, 'intro', 40.0, 90.0), (1, 'recap', 0.0, 38.5),
+                 (2, 'intro', 40.0, 90.0), (2, 'recap', 0.0, 38.5);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let recap = |file| {
+            let pool = pool.clone();
+            async move { of_file(&pool, file, 1).await.ok().unwrap()["recap"].clone() }
+        };
+        assert_eq!(
+            recap(1).await,
+            json!({ "start_seconds": 0.0, "end_seconds": 38.5, "source": "audio" })
+        );
+        // A chapter's intro, starting earlier than the one heard: the recap stops at it.
+        let opening = r#"[{"start_seconds": 30.0, "end_seconds": 88.0, "title": "Opening"}]"#;
+        sqlx::query(
+            "INSERT INTO media_probes (file_id, size, modified_at, probed_at, info, chapters)
+             VALUES (2, 10, 1, 0, '{}', ?)",
+        )
+        .bind(opening)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            recap(2).await,
+            json!({ "start_seconds": 0.0, "end_seconds": 30.0, "source": "audio" })
+        );
+        // A chapter named as the recap comes first.
+        let named = r#"[{"start_seconds": 0.0, "end_seconds": 35.0, "title": "Previously"},
+            {"start_seconds": 35.0, "end_seconds": 88.0, "title": "Opening"}]"#;
+        sqlx::query("UPDATE media_probes SET chapters = ? WHERE file_id = 2")
+            .bind(named)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            recap(2).await,
+            json!({ "start_seconds": 0.0, "end_seconds": 35.0, "source": "chapter" })
+        );
+        // Found in a version of the file that's gone: none.
+        sqlx::query("UPDATE media_files SET size = 11 WHERE id = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(recap(1).await, Value::Null);
     }
 }
