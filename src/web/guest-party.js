@@ -398,7 +398,7 @@ function local(event) {
   }
   if (kind === "play") g.blockedPlay = false;
   if (kind === "play" && g.party.playing && !g.intent) return follow(g.party);
-  g.intent = press(g.intent, kind, { at: kind === "seek" ? Math.round(g.video.currentTime * 1000) : null });
+  g.intent = press(g.intent, kind, { at: kind === "seek" ? Math.round(g.video.currentTime * 1000) : null, file: g.file?.id ?? null });
   clearTimeout(g.sendTimer);
   g.sendTimer = setTimeout(send, SEND_AFTER_MS);
 }

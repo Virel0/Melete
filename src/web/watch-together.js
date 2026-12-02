@@ -345,7 +345,7 @@ function local(event) {
     player.s.status.textContent = "";
     return follow(party);
   }
-  intent = press(intent, kind, { at: kind === "seek" ? Math.round(video.currentTime * 1000) : null });
+  intent = press(intent, kind, { at: kind === "seek" ? Math.round(video.currentTime * 1000) : null, file: Number(player.fileId) });
   clearTimeout(sendTimer);
   sendTimer = setTimeout(send, SEND_AFTER_MS);
 }

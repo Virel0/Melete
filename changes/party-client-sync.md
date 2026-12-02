@@ -46,3 +46,5 @@
   countdown: the host's player, stopped at the end, counts on and the party moves on.
 - Someone pressing Skip credits (or seeking) just as the host's player moves the party on to the
   next episode no longer takes the host back to the episode before, leaving everyone at its end.
+- A seek or pause made on an episode just as the party moved on to the next one is no longer
+  applied to the next one (which a guest's seek to the end had sent to its end).

@@ -16,7 +16,7 @@ test("a play pressed is sent as a play, whatever the player does before it goes"
   // Pressed while the party was paused; by the time it's sent another's play has the player
   // paused for the start a moment ahead. The party already plays: nothing to send.
   const intent = press(null, "play");
-  assert.deepEqual(intent, { playing: true, at: null });
+  assert.deepEqual(intent, { playing: true, at: null, file: null });
   assert.equal(toSend(intent, playing, 70_300), null);
   // Still paused when it goes: a play from the party's place.
   assert.deepEqual(toSend(intent, paused, 70_000), { position_ms: 70_000, playing: true });
@@ -153,4 +153,14 @@ test("a pause the page makes itself, hidden or just shown again, isn't the viewe
   const base = { partyPlaying: true, startsInMs: 0, paused: true, ended: false, pending: false, blocked: false, loading: false };
   assert.equal(mismatch({ ...base, hidden: true }), null);
   assert.equal(mismatch({ ...base, partyPlaying: false, paused: false, hidden: true }), "pause");
+});
+
+test("a press made on the file before isn't sent once the party has moved on", () => {
+  const next = { playing: true, position_ms: 0, file_id: 13 };
+  // A seek to the end of episode 1 that reaches the server after the host moved the party to 2.
+  assert.equal(toSend(press(null, "seek", { at: 119_900, file: 12 }), next, 0), null);
+  assert.equal(toSend(press(null, "pause", { file: 12 }), next, 0), null);
+  // On the file the party plays, as before; and a press that names no file is sent.
+  assert.deepEqual(toSend(press(null, "seek", { at: 30_000, file: 13 }), next, 0), { position_ms: 30_000, playing: true });
+  assert.deepEqual(toSend(press(null, "seek", { at: 30_000 }), next, 0), { position_ms: 30_000, playing: true });
 });

@@ -19,18 +19,21 @@
 // How long a play or pause of the player's own making may take to be heard.
 export const OURS_MS = 800;
 
-export function press(intent, kind, { at } = {}) {
-  const was = intent ?? { playing: null, at: null };
+export function press(intent, kind, { at, file = null } = {}) {
+  const was = { ...(intent ?? { playing: null, at: null }), file };
   if (kind === "play") return { ...was, playing: true };
   if (kind === "pause") return { ...was, playing: false };
   // A seek keeps the party playing or paused, as it is when it's sent, unless play or pause was
   // pressed too: the player may be paused only for a start a moment ahead.
-  return { playing: was.playing, at };
+  return { playing: was.playing, at, file };
 }
 
 // `place`: where to send a play or pause that isn't a seek (ms), as the party has it now.
 export function toSend(intent, party, place) {
   if (!intent || !party) return null;
+  // Pressed on the file before (a seek to its end as the party moved on to the next episode):
+  // not the file the party plays now, so it isn't sent. A guest's change names no file.
+  if (intent.file != null && intent.file !== party.file_id) return null;
   // A party held for someone is playing, only waiting: a seek then (Skip intro just after the
   // next episode starts, say) plays on from there rather than leaving it paused, a pause pauses
   // it, and a play waits with it.
