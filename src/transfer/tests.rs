@@ -1045,6 +1045,7 @@ async fn a_series_download_naming_no_season_fails_closed() {
     assert!(!r.local.path().join("shows/Show").exists());
 }
 
+mod batches;
 mod packs;
 
 #[tokio::test]

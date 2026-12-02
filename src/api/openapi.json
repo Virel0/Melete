@@ -12690,6 +12690,38 @@
         ]
       }
     },
+    "/api/v1/downloads/{id}/retry": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Try a failed download again",
+        "description": "For a torrent that finished on the seedbox and then failed to come home (a clash of file names, a library that wasn't writable, tries run out): it's handed back to the transfer, which copies it home from the seedbox without downloading it again, its tries counted from none (state `completed`, its message saying it's trying again). Refused when its release is blocklisted (it was judged not to be the title, or to have nothing in it its viewers understand), when it never finished downloading, when Deluge deleted what it downloaded or no longer has the torrent, and while downloads are off. Deluge is asked whether it still has the torrent, unless it was removed there with its files kept on the seedbox.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Handed back to the transfer",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such download",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "It hasn't failed, isn't a torrent, never finished downloading, its release is blocklisted, its files are gone from the seedbox or Deluge no longer has it, or downloads are off",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Deluge couldn't be reached",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/movies/{id}": {
       "delete": {
         "tags": ["Admin"],

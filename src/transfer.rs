@@ -34,6 +34,7 @@ pub const CHECKING: &str = "checking it's the right title by its running time";
 
 mod again;
 mod cleanup;
+mod copies;
 mod copy;
 mod destination;
 mod extras;
