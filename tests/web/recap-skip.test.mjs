@@ -14,16 +14,16 @@ const apart = { recap: part(0, 40), intro: part(70, 160, { new: false }) };
 const joined = { recap: part(0, 38), intro: part(40, 130, { new: false }) };
 const newIntro = { recap: part(0, 38), intro: part(40, 130, { new: true }) };
 
-test("off: nothing about a recap is shown or done", () => {
+test("off: nothing about a recap is shown or done; manual unless the viewer says otherwise", () => {
   for (const segments of [apart, joined]) {
     for (const at of [0, 10, 37]) {
       assert.equal(recapAction(segments, at, { way: "off", autoIntro: true }), null);
     }
   }
-  assert.equal(recapAction(apart, 10), null, "off unless the viewer says otherwise");
-  assert.equal(recapWay(undefined), "off");
-  assert.equal(recapWay("always"), "off");
-  assert.equal(recapWay("manual"), "manual");
+  assert.deepEqual(recapAction(apart, 10), { offer: "Skip recap", to: 40 }, "manual by default");
+  assert.equal(recapWay(undefined), "manual");
+  assert.equal(recapWay("always"), "manual");
+  assert.equal(recapWay("off"), "off");
 });
 
 test("manual: Skip recap while it plays, and nothing skipped", () => {

@@ -103,7 +103,7 @@ export async function playbackGroup() {
       {},
       RECAPS.map(([value, label]) => h("option", { value, selected: value === recapsSaved.recaps }, label)),
     ),
-    "The recap of earlier episodes some open with. Off shows nothing. Automatic skips each once a play, and with intros skipped too, a recap running straight into the intro is skipped with it in one go.",
+    "The recap of earlier episodes some open with. Manual offers a button, Off shows nothing. Automatic skips each once a play, and with intros skipped too, a recap running straight into the intro is skipped with it in one go.",
   );
   const countdown = field(
     "countdown-seconds",

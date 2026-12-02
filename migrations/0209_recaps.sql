@@ -30,9 +30,10 @@ CREATE TABLE media_recap_scans (
     error TEXT
 ) STRICT;
 
--- Each user's own way with recaps: nothing shown ('off', the default), a Skip recap button
--- ('manual'), or skipped by itself ('automatic'). Until now the setting to skip parts by
--- themselves covered recaps too, so whoever had it on keeps recaps skipped.
-ALTER TABLE user_playback ADD COLUMN recaps TEXT NOT NULL DEFAULT 'off'
+-- Each user's own way with recaps: nothing shown ('off'), a Skip recap button ('manual', the
+-- default), or skipped by itself ('automatic'). Until now everyone was offered Skip recap, and
+-- the setting to skip parts by themselves covered recaps too, so everyone keeps what they had:
+-- whoever had it on keeps recaps skipped, everyone else keeps the button.
+ALTER TABLE user_playback ADD COLUMN recaps TEXT NOT NULL DEFAULT 'manual'
     CHECK (recaps IN ('off', 'manual', 'automatic'));
 UPDATE user_playback SET recaps = 'automatic' WHERE auto_skip = 1;

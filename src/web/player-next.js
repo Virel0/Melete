@@ -29,10 +29,11 @@ function preferences(video) {
   return asked.get(video);
 }
 
-// The user's way with recaps, asked once for each video; off when it can't be read.
+// The user's way with recaps, asked once for each video; the default, manual, when it can't be
+// read.
 const recapsAsked = new WeakMap();
 function recapPreference(video) {
-  if (!recapsAsked.has(video)) recapsAsked.set(video, api("/me/playback/recaps").catch(() => ({ recaps: "off" })));
+  if (!recapsAsked.has(video)) recapsAsked.set(video, api("/me/playback/recaps").catch(() => ({ recaps: "manual" })));
   return recapsAsked.get(video);
 }
 
@@ -124,11 +125,12 @@ export function skipButtons(video, segments, fileId, { together = () => partyRol
 }
 
 // The recap's one button, or its one jump, as recap-skip.js decides by the user's way with
-// recaps and whether their intros are skipped by themselves (`autoIntro()`); a guest, who has
-// no way of their own, is offered it by hand, as everything is in a party. An intro the jump
+// recaps (manual until it's read) and whether their intros are skipped by themselves
+// (`autoIntro()`); a guest, who has no way of their own, is offered it by hand, as everything is
+// in a party. An intro the jump
 // carries past counts as passed over this play (`passed`).
 function recapButton(video, segments, fileId, together, passed, autoIntro) {
-  let way = fileId ? "off" : "manual";
+  let way = "manual";
   if (fileId) recapPreference(video).then((p) => (way = recapWay(p.recaps)));
   let skipped = false;
   let to = null;

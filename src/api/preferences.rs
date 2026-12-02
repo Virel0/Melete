@@ -155,8 +155,8 @@ async fn change(
     Ok(Json(kept))
 }
 
-/// What the players do about a user's recaps: nothing (`off`, the default), offer Skip recap
-/// while one plays (`manual`), or skip it by themselves (`automatic`).
+/// What the players do about a user's recaps: nothing (`off`), offer Skip recap while one plays
+/// (`manual`, the default), or skip it by themselves (`automatic`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Recaps {
@@ -167,7 +167,7 @@ pub struct Recaps {
 /// The ways with recaps, as kept and given.
 const RECAPS: [&str; 3] = ["off", "manual", "automatic"];
 
-/// A user's way with recaps; `off` for one who hasn't set it.
+/// A user's way with recaps; `manual` for one who hasn't set it.
 pub async fn recaps(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Recaps> {
     let kept: Option<String> =
         sqlx::query_scalar("SELECT recaps FROM user_playback WHERE user_id = ?")
@@ -175,7 +175,7 @@ pub async fn recaps(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Recaps> {
             .fetch_optional(pool)
             .await?;
     Ok(Recaps {
-        recaps: kept.unwrap_or_else(|| RECAPS[0].into()),
+        recaps: kept.unwrap_or_else(|| RECAPS[1].into()),
     })
 }
 

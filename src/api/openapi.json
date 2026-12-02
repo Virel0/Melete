@@ -14452,7 +14452,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "What's done about your recaps",
-        "description": "Kept per user, apart from `auto_skip` (which covers intros and previews), so every app does the same for them. Off for someone who hasn't set it. The recaps are the ones `/files/{id}/segments` gives.",
+        "description": "Kept per user, apart from `auto_skip` (which covers intros and previews), so every app does the same for them. Manual for someone who hasn't set it. The recaps are the ones `/files/{id}/segments` gives.",
         "responses": {
           "200": {
             "description": "OK",
@@ -24703,7 +24703,7 @@
         "properties": {
           "recaps": {
             "enum": ["off", "manual", "automatic"],
-            "description": "off (default): nothing about recaps is shown or done. manual: a Skip recap button shows while a recap plays. automatic: the player skips a recap by itself as it starts, once a play; going back into it plays it, with its button. In a watch party nothing is skipped by itself, and the button moves everyone. One skip, not two: when a recap ends within a few seconds of the intro's start, manual offers one Skip recap and intro button (to the intro's end), and automatic, with `auto_skip` on too, jumps from the recap's start to the intro's end in one go; an intro new to the user (`new`) is still left alone, so the jump stops at its start."
+            "description": "off: nothing about recaps is shown or done. manual (default): a Skip recap button shows while a recap plays. automatic: the player skips a recap by itself as it starts, once a play; going back into it plays it, with its button. In a watch party nothing is skipped by itself, and the button moves everyone. One skip, not two: when a recap ends within a few seconds of the intro's start, manual offers one Skip recap and intro button (to the intro's end), and automatic, with `auto_skip` on too, jumps from the recap's start to the intro's end in one go; an intro new to the user (`new`) is still left alone, so the jump stops at its start."
           }
         },
         "additionalProperties": false

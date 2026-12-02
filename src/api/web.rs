@@ -1055,10 +1055,13 @@ mod tests {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
         let next = module("player-next.js");
         // Decided in recap-skip.js (tested under Node in tests/web/recap-skip.test.mjs), with
-        // the user's own way, off when it can't be read; a guest is offered it by hand.
+        // the user's own way, manual (the default) until it's read or when it can't be; a guest
+        // is offered it by hand.
         assert!(next.contains("import { recapAction, recapWay } from \"/web/recap-skip.js\";"));
-        assert!(next.contains("api(\"/me/playback/recaps\").catch(() => ({ recaps: \"off\" }))"));
-        assert!(next.contains("let way = fileId ? \"off\" : \"manual\";"));
+        assert!(
+            next.contains("api(\"/me/playback/recaps\").catch(() => ({ recaps: \"manual\" }))")
+        );
+        assert!(next.contains("let way = \"manual\";"));
         assert!(!next.contains("[\"Skip recap\", segments?.recap, \"recap\"]"));
         assert!(!module("recap-skip.js").contains("import "));
         let prefs = module("playback-prefs.js");

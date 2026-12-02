@@ -1,5 +1,6 @@
 // What the player does about a recap while it plays, by the viewer's own way with recaps (GET
-// /me/playback/recaps): "off", nothing is shown or done; "manual", a Skip recap button; and
+// /me/playback/recaps): "off", nothing is shown or done; "manual" (the default), a Skip recap
+// button; and
 // "automatic", the recap is skipped by itself as it starts, once a play (going back into it
 // plays it, with its button). One skip, not two: a recap that runs straight into the intro
 // (ending within a few seconds of its start) is offered as one "Skip recap and intro", and
@@ -13,9 +14,9 @@ export const JOINED_SECONDS = 5;
 
 const WAYS = ["off", "manual", "automatic"];
 
-// The way the server gave, or "off" for anything else.
+// The way the server gave, or the default, "manual", for anything else.
 export function recapWay(value) {
-  return WAYS.includes(value) ? value : "off";
+  return WAYS.includes(value) ? value : "manual";
 }
 
 // Whether `recap` runs straight into `intro` (both as GET /files/{id}/segments gives them).
@@ -30,7 +31,7 @@ export function runsIntoIntro(recap, intro) {
 // viewer's way with recaps, `autoIntro` whether their intros are skipped by themselves,
 // `together` whether the player is in a watch party, `skipped` whether this recap was already
 // skipped by itself this play. A recap is offered from its start until a second before its end.
-export function recapAction(segments, at, { way = "off", autoIntro = false, together = false, skipped = false } = {}) {
+export function recapAction(segments, at, { way = "manual", autoIntro = false, together = false, skipped = false } = {}) {
   const recap = segments?.recap;
   if (!recap || recapWay(way) === "off") return null;
   if (!(at >= recap.start_seconds && at < recap.end_seconds - 1)) return null;
