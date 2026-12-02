@@ -2,7 +2,8 @@
 // (`#/guest/mpi_…`). They give a name, and the link's secret leaves the address bar at once.
 // Then a small player follows the party (`/api/v1/party*`): it plays the file the party plays,
 // where and as it plays, and sends their own play, pause and seek. They choose their own audio
-// and subtitles. Loading or buffering, it says so, and the party waits for them a while.
+// and subtitles. Loading or buffering, it says so, and the party waits for them a while (a load
+// into a party under way only when it's slow).
 //
 // It chooses as the household's player does (player-choice.js): the file as it is when this
 // browser plays it, its own audio is chosen and it's within the party's cap and the guest's
@@ -14,12 +15,13 @@ import { HLS_MODULE, canFallBack, choose, conversionDecoders } from "/web/player
 import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
 import { guestStage } from "/web/guest-player.js";
 import { AUTO, autoQuality, fileRate } from "/web/auto-quality.js";
+import { QUALITIES, keptQuality, qualityPick as pickQuality } from "/web/guest-quality.js";
+import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, followed, mismatch, ours, press, retrier, retryAfter, toSend, waitAfter } from "/web/party-intent.js";
 import { blocked, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
 import { DEAD_LINK, opening } from "/web/guest-invite.js";
 
 const SEND_AFTER_MS = 300;
 const SETTLE_MS = 800;
-const WAIT_AFTER_MS = 700;
 
 const g = {
   party: null,
@@ -39,7 +41,11 @@ const g = {
   sendTimer: null,
   waitTimer: null,
   waitingSaid: false,
-  sought: false,
+  // What the guest pressed, not sent yet, and the plays and pauses of the player's own making
+  // (party-intent.js); sends under way; checks finding it unlike the party; whether the browser
+  // wants a press to play; loading again after a drop; Auto's lowering on a wait; the subtitles.
+  ...{ intent: null, made: [], sending: Promise.resolve(), inFlight: 0, mismatches: 0, blockedPlay: false },
+  ...{ retry: null, lowerTimer: null, subtitle: null, reloading: false },
   note: null,
   side: null,
   // The player's stage, state card and menus (guest-player.js).
@@ -177,7 +183,7 @@ function enter(answer) {
   // The guest's quality: Auto fits their connection to the server (auto-quality.js).
   g.auto = autoQuality({
     video: g.video,
-    chosen: keptQuality(),
+    chosen: keptQuality(AUTO_RUNGS),
     rungs: AUTO_RUNGS,
     fileBits: () => fileRate(g.file),
     url: async () => (await g.link()).stream_url,
@@ -189,9 +195,11 @@ function enter(answer) {
   watchPlayer(g.video);
   took(answer);
   for (const e of ["play", "pause", "seeked"]) g.video.addEventListener(e, () => local(e));
-  g.video.addEventListener("waiting", stalled);
+  g.video.addEventListener("waiting", () => g.reloading || stalled("stall"));
   g.video.addEventListener("canplay", ready);
   g.video.addEventListener("playing", ready);
+  g.retry = retrier(() => g.video && load());
+  g.video.addEventListener("playing", () => (g.retry.reset(), (g.reloading = false)));
   g.video.addEventListener("error", toH264);
   show("Watch party", g.ui.stage, g.note);
   g.loop = setInterval(keepInStep, 1000);
@@ -205,10 +213,15 @@ function enter(answer) {
 // Plays the file the party plays: as it is, or a conversion; then where the party is.
 async function load() {
   const p = g.party;
+  // Another file (the first, or the next episode) is waited for; the guest's own reload of this
+  // one (another quality or audio track) catches up instead, until it plays, as a household
+  // member's does.
+  const fresh = g.file?.id !== p?.file_id;
+  g.reloading = !fresh;
   try {
     g.file = await api("/party/file");
     const tracks = await api("/party/subtitles").catch(() => []);
-    stalled();
+    if (fresh) stalled("load");
     // One stream link for this file: measured for Auto, and played when it plays as it is.
     let link = null;
     g.link = () => (link ??= api("/party/play", { method: "POST" }));
@@ -244,6 +257,8 @@ async function load() {
     if (err instanceof SignedOut) return over(ENDED);
     g.note.textContent = `Couldn't play it: ${err.message}`;
     g.ui?.card.show("failed", { heading: "This video can't play", text: err.message, actions: [stateButton("Try again", load, true)], tone: "fail" });
+    // No answer at all (the connection dropped): tried again, sooner once it's back.
+    if (err.status == null) g.retry?.soon();
   }
 }
 
@@ -268,7 +283,8 @@ async function playHls(url) {
 
 // An HEVC or AV1 conversion that fails to play: H.264 instead, once, as the household's player.
 function toH264() {
-  if (!canFallBack(g.mode, g)) return;
+  // Nothing to fall back to: a stream cut off (a dropped connection) is loaded again.
+  if (!canFallBack(g.mode, g)) return g.retry?.soon();
   g.onlyH264 = true;
   g.mode = null;
   load();
@@ -285,6 +301,8 @@ function textTracks(base, tracks) {
   for (const t of tracks.filter((t) => t.text)) {
     g.video.append(h("track", { kind: "subtitles", src: `${base}/subtitles/${t.track}.vtt`, label: trackLabel(t), srclang: /^[a-z]{2,3}$/.test(t.language ?? "") ? t.language : null }));
   }
+  // The guest's choice holds over another quality or audio track.
+  for (const t of g.video.textTracks) t.mode = t.label === g.subtitle ? "showing" : "disabled";
 }
 
 const trackLabel = (t) => [t.title, t.language, t.forced ? "forced" : null].filter(Boolean).join(" · ") || t.track;
@@ -292,20 +310,27 @@ const trackLabel = (t) => [t.title, t.language, t.forced ? "forced" : null].filt
 // Plays the party where it plays.
 function follow(p) {
   if (!g.video || !p) return;
+  const video = g.video;
+  const was = video.paused;
   g.following++;
   try {
     clearTimeout(g.startTimer);
-    if (correct(g.video, p, clock) === "wait") {
+    if (correct(video, p, clock) === "wait") {
       // A start set a moment ahead: played when it comes, with everyone.
       g.startTimer = setTimeout(() => g.party && follow(g.party), startsIn(p, clock));
-    } else if (p.playing && g.video.paused) {
-      g.video.play().catch(() => {
+    } else if (p.playing && video.paused) {
+      video.play().catch((err) => {
+        // Only the browser's refusal asks for a press; a play cut short by a new source isn't one.
+        if (err?.name !== "NotAllowedError" || video !== g.video) return;
+        g.blockedPlay = true;
         g.note.textContent = "Press play to join in.";
-        blocked(g.ui?.card, g.video);
+        blocked(g.ui?.card, video);
       });
     }
-    if (!p.playing && !g.video.paused) g.video.pause();
+    if (!p.playing && !video.paused) video.pause();
   } finally {
+    // The play or pause this makes is heard as the player's own, not the guest's.
+    g.made = followed(g.made, was, video.paused, Date.now());
     setTimeout(() => g.following--, SETTLE_MS);
   }
 }
@@ -319,7 +344,14 @@ function keepInStep() {
   sayChange(g.ui?.card, g.party, clock);
   sayParty(g.ui?.card, g.party, clock);
   sayStart(g.ui?.card, g.party, clock);
-  if (g.ticks % 60 === 0) timed(clock, () => api("/party")).catch(() => {});
+  // Each minute the clock asked afresh; a party that ended unseen (offline) is said.
+  if (g.ticks % 60 === 0) timed(clock, () => api("/party")).catch((err) => err instanceof SignedOut && over(ENDED));
+  // Playing while the party is paused, or paused while it plays, with nothing pressed waiting to
+  // go: put as the party is, on the second check in a row that finds it so.
+  const pending = Boolean(g.intent) || g.inFlight > 0 || g.following > 0;
+  const kind = mismatch({ partyPlaying: g.party.playing, startsInMs: startsIn(g.party, clock), paused: g.video.paused, ended: g.video.ended, pending, blocked: g.blockedPlay, loading: g.video.readyState < 1 });
+  g.mismatches = kind ? g.mismatches + 1 : 0;
+  if (g.mismatches >= MISMATCH_CHECKS) return ((g.mismatches = 0), follow(g.party));
   if (!g.party.playing || g.video.paused || g.following) return;
   // A start still ahead: waited for as following does, so its pause isn't taken for this
   // guest's own and sent.
@@ -327,13 +359,20 @@ function keepInStep() {
   correct(g.video, g.party, clock);
 }
 
-// The guest's play, pause or seek: at the party's place unless they sought.
-async function send() {
-  const v = g.video;
-  const position_ms = placeToSend(v, g.party, clock, g.sought);
-  g.sought = false;
+// What the guest pressed (party-intent.js), sent once presses close together are in, one send
+// after another; nothing when the party already is as pressed, which the player then follows.
+function send() {
+  g.inFlight++;
+  g.sending = g.sending.then(sendPressed).finally(() => g.inFlight--);
+}
+async function sendPressed() {
+  const pressed = g.intent;
+  g.intent = null;
+  if (!g.party || !g.video) return;
+  const body = toSend(pressed, g.party, g.party.playing ? placeToSend(g.video, g.party, clock, false) : g.party.position_ms);
+  if (!body) return follow(g.party);
   try {
-    took(await timed(clock, () => api("/party", { method: "PUT", body: { version: g.party.version, position_ms, playing: !v.paused } })));
+    took(await timed(clock, () => api("/party", { method: "PUT", body: { version: g.party.version, ...body } })));
     // The change as the server made it: a play starts with everyone, after the count.
     follow(g.party);
   } catch (err) {
@@ -343,16 +382,23 @@ async function send() {
   }
 }
 
-// Play, pause or a seek here: sent, unless it's following (a seek of the party's own, however
-// long it takes, or the player stepping over a gap). Play while the party plays (after a
-// reload, say) catches up with it rather than sending this player's place.
-function local(kind) {
-  if (!g.party || g.following) return;
-  if (kind === "seeked") {
+// Play, pause or a seek here: kept as pressed and sent, unless it's the player's own (a seek of
+// the party's, however long it takes, the player stepping over a gap, or a play or pause made
+// following the party). Play while the party plays, with nothing else pressed (after a reload,
+// say), catches up with it rather than sending this player's place.
+function local(event) {
+  if (!g.party) return;
+  const kind = event === "seeked" ? "seek" : event;
+  if (kind === "seek") {
     if (partySeek(g.video)) return;
-    g.sought = true;
+  } else {
+    const heard = ours(g.made, kind, Date.now());
+    g.made = heard.list;
+    if (heard.ours) return;
   }
-  if (kind === "play" && g.party.playing) return follow(g.party);
+  if (kind === "play") g.blockedPlay = false;
+  if (kind === "play" && g.party.playing && !g.intent) return follow(g.party);
+  g.intent = press(g.intent, kind, { at: kind === "seek" ? Math.round(g.video.currentTime * 1000) : null });
   clearTimeout(g.sendTimer);
   g.sendTimer = setTimeout(send, SEND_AFTER_MS);
 }
@@ -360,6 +406,9 @@ function local(kind) {
 async function sayWaiting(waiting) {
   if (!g.party || waiting === g.waitingSaid) return;
   g.waitingSaid = waiting;
+  clearTimeout(g.lowerTimer);
+  // Waited for a while: Auto lowers the guest's stream (party-intent.js says why).
+  if (waiting) g.lowerTimer = setTimeout(() => g.waitingSaid && g.auto?.stalled(), LOWER_AFTER_WAIT_MS);
   try {
     took(await timed(clock, () => api("/party/waiting", { method: "PUT", body: { waiting } })));
   } catch (err) {
@@ -367,16 +416,18 @@ async function sayWaiting(waiting) {
   }
 }
 
-// A stall waits for this guest, unless it's catching up after a seek of its own.
-function stalled() {
+// A stall ("stall") or a load ("load") waits for this guest, unless it's catching up after a
+// seek of its own; a load into a party under way only when it's slow (waitAfter).
+function stalled(reason) {
   if (!g.party || !(g.party.playing || g.party.held)) return;
   if (g.party.playing && catchingUp(g.video)) return;
   clearTimeout(g.waitTimer);
-  g.waitTimer = setTimeout(() => sayWaiting(true), WAIT_AFTER_MS);
+  g.waitTimer = setTimeout(() => sayWaiting(true), waitAfter(reason, expected(g.party, clock)));
 }
 
 function ready() {
   clearTimeout(g.waitTimer);
+  clearTimeout(g.lowerTimer);
   if (g.waitingSaid) sayWaiting(false);
 }
 
@@ -391,6 +442,13 @@ function listen() {
     } catch {
       why = null;
     }
+  });
+  // Closed for good (the party gone, so the guest's access with it): said; otherwise opened again.
+  const source = g.source;
+  const reopen = () => setTimeout(() => g.source === source && listen(), retryAfter(g.retry?.tries() ?? 0));
+  source.addEventListener("error", () => {
+    if (source.readyState !== EventSource.CLOSED || g.source !== source) return;
+    api("/party").then(reopen, (err) => (err instanceof SignedOut || err.status === 404 ? over(OVER[why] ?? ENDED) : reopen()));
   });
   g.source.addEventListener("watch_party", (message) => {
     let answer;
@@ -415,6 +473,10 @@ function listen() {
 function stopAll() {
   clearInterval(g.loop);
   clearTimeout(g.startTimer);
+  g.retry?.stop();
+  clearTimeout(g.lowerTimer);
+  g.intent = null;
+  g.made = [];
   g.source?.close();
   g.source = null;
   unHls();
@@ -425,45 +487,9 @@ function stopAll() {
   g.ui = null;
 }
 
-// The guest's own quality: Auto, to fit their connection, or lower than the party allows by
-// hand. Kept in this browser for next time.
-const QUALITIES = [
-  [AUTO, "Auto"],
-  [null, "As good as the party allows"],
-  [8_000_000, "8 Mbps (1080p)"],
-  [4_000_000, "4 Mbps (720p)"],
-  [2_000_000, "2 Mbps (720p)"],
-];
+// The guest's own quality (guest-quality.js): Auto's rungs, highest first.
 const AUTO_RUNGS = QUALITIES.map(([bits]) => bits).filter((bits) => typeof bits === "number");
-const QUALITY_KEY = "melete-guest-quality";
-
-// Auto when none is kept or storage is off, null for as good as the party allows.
-function keptQuality() {
-  try {
-    const kept = localStorage.getItem(QUALITY_KEY);
-    if (kept === "best") return null;
-    return AUTO_RUNGS.find((bits) => bits === Number(kept)) ?? AUTO;
-  } catch {
-    return AUTO;
-  }
-}
-
-function qualityPick() {
-  const chosen = g.auto?.chosen() ?? AUTO;
-  const pick = h("select", { id: "guest-quality" }, QUALITIES.map(([bits, label]) => h("option", { value: String(bits ?? ""), selected: bits === chosen }, label)));
-  pick.addEventListener("change", async () => {
-    const next = pick.value === AUTO ? AUTO : pick.value ? Number(pick.value) : null;
-    try {
-      if (next === AUTO) localStorage.removeItem(QUALITY_KEY);
-      else localStorage.setItem(QUALITY_KEY, next === null ? "best" : String(next));
-    } catch {
-      // Not kept: it still applies now.
-    }
-    await g.auto.choose(next);
-    load();
-  });
-  return h("div", { class: "field" }, h("label", { for: pick.id }, "Your quality"), pick);
-}
+const qualityPick = () => pickQuality(g.auto?.chosen() ?? AUTO, (next) => g.auto.choose(next).then(load));
 
 // Who's waited for (on the picture), and the menus: the guest's choices, who's in it, and Leave.
 function draw() {
@@ -481,7 +507,10 @@ function draw() {
   });
   const subs = [...(g.video?.textTracks ?? [])];
   const sub = subs.length ? h("select", { id: "guest-subtitles" }, h("option", { value: "" }, "Off"), subs.map((t, i) => h("option", { value: String(i), selected: t.mode === "showing" }, t.label))) : null;
-  sub?.addEventListener("change", () => subs.forEach((t, i) => (t.mode = String(i) === sub.value ? "showing" : "disabled")));
+  sub?.addEventListener("change", () => {
+    g.subtitle = sub.value === "" ? null : (subs[Number(sub.value)]?.label ?? null);
+    subs.forEach((t, i) => (t.mode = String(i) === sub.value ? "showing" : "disabled"));
+  });
   const leave = h("button", { type: "button", class: "quiet" }, "Leave the party");
   leave.addEventListener("click", async () => {
     await api("/party/leave", { method: "POST" }).catch(() => {});

@@ -1,0 +1,21 @@
+### Fixed
+
+- Watch parties keep what each viewer pressed. A play pressed just after someone else's no
+  longer pauses the party, two seeks close together no longer stop it, and a pause followed
+  quickly by play (or a seek then play) is no longer lost, leaving one viewer playing alone.
+  A player left playing while the party is paused, or paused while it plays, is put back in
+  step within two seconds.
+- Opening a watch party's video where you had left off in it before no longer moves the party
+  to that place, and pressing play in a paused party plays from where it paused.
+- A watch party's Skip filler holds for every next episode, not only the first.
+- A guest whose connection drops for a while loads the video again by itself once it's back,
+  and "This video can't play" goes away once the video plays. A direct stream cut off by the
+  network says the connection was lost rather than that the browser can't play it.
+- A watch party that ends while a viewer is offline is said once they're back: a guest sees
+  that it ended, and a household member's Together panel lets it go.
+- A viewer whose connection is too slow for their stream now has Auto lower it while the party
+  waits for them, rather than holding everyone again and again.
+- Changing a guest's quality or audio, or reloading the page, no longer pauses everyone for a
+  countdown when the player is ready again within a few seconds.
+- A party stopped at the end of the video says "The end" rather than who paused it, and a
+  guest's subtitles menu shows the subtitles still on after a quality change.

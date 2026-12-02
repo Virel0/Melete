@@ -19,6 +19,7 @@
 import { h, plural } from "/web/lib.js";
 import { icon } from "/web/music-controls.js";
 import { countdown, startsIn } from "/web/party-clock.js";
+import { atEnd } from "/web/party-intent.js";
 
 // How long the picture may stall while playing before the card offers a lower quality.
 const SLOW_AFTER_MS = 5000;
@@ -47,7 +48,7 @@ export function stateCard(s, { lowered = null, lowerQuality = null } = {}) {
     s.video.closest(".stage")?.classList.remove("stated");
   };
   watchVideo(s.video, { show, clear, lowered, lowerQuality });
-  return { el, show, clear, kind: () => shown };
+  return { el, show, clear, kind: () => shown, video: s.video };
 }
 
 // A button for the card: the main one filled, the others secondary.
@@ -79,7 +80,16 @@ function watchVideo(video, { show, clear, lowered, lowerQuality }) {
       clear("slow");
     });
   }
-  video.addEventListener("playing", () => (clear("blocked"), clear("opening")));
+  // Playing again: what stopped it is over, a failure to load too (tried again after a drop).
+  video.addEventListener("playing", () => (clear("blocked"), clear("opening"), clear("failed")));
+}
+
+// Why a video stopped with a media error: the connection, when it was the network that failed
+// (a direct stream cut off), else the browser.
+export function mediaFailure(video) {
+  const MEDIA_ERR_NETWORK = 2;
+  if (video.error?.code === MEDIA_ERR_NETWORK) return "The connection to Melete was lost. Check the network, then try again.";
+  return "The video can't be played in this browser.";
 }
 
 // What to say when the browser won't start the video by itself.
@@ -130,6 +140,10 @@ export function sayChange(card, party, clock) {
   if (!card) return;
   if (!c || c.you || party.waits?.length) return card.clear("party-change");
   const fresh = clock.now() - c.at < SAID_FOR_MS;
+  // Stopped at the file's end: the video ended, whoever's player said so first.
+  if (c.kind === "pause" && !party.playing && atEnd(party.position_ms, card.video?.duration)) {
+    return card.show("party-change", { heading: "The end", text: "Anyone in the party can play it again from the start.", tone: "wait" });
+  }
   if (c.kind === "pause" && !party.playing) {
     return card.show("party-change", { heading: `Paused by ${c.by}`, text: "Anyone in the party can play it again.", tone: "wait" });
   }

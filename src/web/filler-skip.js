@@ -45,3 +45,15 @@ export function nearEpisode(episodes, past, later, skipping = false) {
   });
   return (later ? found[0] : found.at(-1)) ?? null;
 }
+
+// The next episode found by `find(skipping)`, asked afresh each time whether filler is skipped
+// (in a watch party that's the party's switch, which can be turned or come to be known while an
+// episode plays): each answer is found once and kept; a failed one is asked again next time.
+export function nextBySkipping(find) {
+  const found = new Map();
+  return (skipping) => {
+    const key = Boolean(skipping);
+    if (!found.has(key)) found.set(key, Promise.resolve(key).then(find).catch((err) => (found.delete(key), Promise.reject(err))));
+    return found.get(key);
+  };
+}
