@@ -155,6 +155,16 @@ test("a pause the page makes itself, hidden or just shown again, isn't the viewe
   assert.equal(mismatch({ ...base, partyPlaying: false, paused: false, hidden: true }), "pause");
 });
 
+test("a pause in a hidden tab is the browser's only for a muted video outside picture-in-picture", () => {
+  const { quietlyHidden } = m;
+  assert.equal(quietlyHidden({ hidden: true, muted: true, pip: false }), true);
+  // Heard with the tab hidden: paused by a media key, the viewer's.
+  assert.equal(quietlyHidden({ hidden: true, muted: false, pip: false }), false);
+  // Picture-in-picture: paused by the little window's button, the viewer's.
+  assert.equal(quietlyHidden({ hidden: true, muted: true, pip: true }), false);
+  assert.equal(quietlyHidden({ hidden: false, muted: true, pip: false }), false);
+});
+
 test("a press made on the file before isn't sent once the party has moved on", () => {
   const next = { playing: true, position_ms: 0, file_id: 13 };
   // A seek to the end of episode 1 that reaches the server after the host moved the party to 2.

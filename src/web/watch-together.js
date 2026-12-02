@@ -336,7 +336,7 @@ function local(event) {
     const heard = ours(made, kind, Date.now());
     made = heard.list;
     // A new source pauses the player as it goes in: not the viewer's pause.
-    if (heard.ours || browsersOwn(kind) || (kind === "pause" && !player.ready)) return;
+    if (heard.ours || browsersOwn(kind, video) || (kind === "pause" && !player.ready)) return;
   }
   if (kind === "play") blockedPlay = false;
   // Play while the party plays, with nothing else pressed (the browser stopped it playing by

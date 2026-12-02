@@ -337,7 +337,7 @@ async function render() {
       show("Error", failure(err, () => render()));
       // No answer at all (the connection dropped, as a watch party moved on to the next
       // episode, say): the page is asked for again by itself, sooner once the browser is online.
-      if (err.status == null) loadAgain.soon();
+      if (err.unanswered) loadAgain.soon();
     }
   }
   if (gen !== generation) return;

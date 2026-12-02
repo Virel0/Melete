@@ -148,7 +148,8 @@ export function holdBudget({ most = HOLDS_MOST, withinMs = HOLDS_WITHIN_MS, quie
 
 // The page's own pauses, not the viewer's: a browser pauses a muted video in a hidden tab, and
 // a frozen one as it's frozen, and says so as the page comes back. A pause while the page is
-// hidden, or within SHOWN_MS of it being shown or resumed, isn't sent to the party.
+// hidden that way (quietlyHidden, below), or within SHOWN_MS of it being shown or resumed,
+// isn't sent to the party.
 export const SHOWN_MS = 1500;
 export function pagesOwn(kind, hidden, sinceShownMs) {
   return kind === "pause" && (hidden || sinceShownMs < SHOWN_MS);
@@ -157,6 +158,11 @@ let shownAt = -Infinity;
 const doc = globalThis.document;
 doc?.addEventListener("visibilitychange", () => doc.visibilityState === "visible" && (shownAt = Date.now()));
 doc?.addEventListener("resume", () => (shownAt = Date.now()));
-// For the players: whether a `kind` event now is the page's own.
-export const browsersOwn = (kind) => pagesOwn(kind, Boolean(doc?.hidden), Date.now() - shownAt);
+// Hidden as the browser treats it: a muted video in a hidden tab, which the browser pauses or
+// freezes by itself. A video heard with the tab hidden, or playing in picture-in-picture, is
+// paused only by the viewer (a media key, the little window's own button).
+export const quietlyHidden = ({ hidden, muted, pip }) => hidden && muted && !pip;
+// For the players: whether a `kind` event of `video` now is the page's own.
+export const browsersOwn = (kind, video) =>
+  pagesOwn(kind, quietlyHidden({ hidden: Boolean(doc?.hidden), muted: Boolean(video?.muted || video?.volume === 0), pip: Boolean(doc?.pictureInPictureElement) }), Date.now() - shownAt);
 export const pageHidden = () => Boolean(doc?.hidden);

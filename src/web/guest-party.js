@@ -350,7 +350,7 @@ function local(event) {
   } else {
     const heard = ours(g.made, kind, Date.now());
     g.made = heard.list;
-    if (heard.ours || browsersOwn(kind) || (kind === "pause" && g.reloading)) return;
+    if (heard.ours || browsersOwn(kind, g.video) || (kind === "pause" && g.reloading)) return;
   }
   if (kind === "play") g.blockedPlay = false;
   if (kind === "play" && g.party.playing && !g.intent) return follow(g.party);
