@@ -17,7 +17,7 @@
 // ended) are shown by watch-together.js and guest-party.js through the same card.
 
 import { h, plural } from "/web/lib.js";
-import { icon } from "/web/music-controls.js";
+import { icon } from "/web/icons.js";
 import { countdown, startsIn } from "/web/party-clock.js";
 import { atEnd } from "/web/party-intent.js";
 

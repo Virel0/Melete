@@ -32,6 +32,12 @@ export async function openInvite(invite, clock, enter, joinForm) {
     history.replaceState(null, "", "#/guest");
     return enter(party);
   }
+  sayDead();
+}
+
+// All a link that can't let anyone in shows (guest-invite.js), and all the guests' own address
+// shows anyone who isn't in a party (guest.js).
+export function sayDead() {
   show("", h("p", { class: "status", role: "status" }, DEAD_LINK));
   document.title = DEAD_LINK;
 }

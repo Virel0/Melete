@@ -10,12 +10,12 @@
 // credits and previews once it plays (`/party/file`, its sheets from the guest's own stream), and
 // what takes the page-wide listeners away on leaving. `lowered()` is asked when the picture
 // stalls, and lowers the guest's Auto quality (true when it did). Its Skip buttons skip for everyone, by
-// hand only, as a household member's do in a party (player-next.js).
+// hand only, as a household member's do in a party (skip-buttons.js).
 
 import { h } from "/web/lib.js";
 import { controlBar } from "/web/player-controls.js";
 import { panelButtons } from "/web/player-menus.js";
-import { skipButtons } from "/web/player-next.js";
+import { skipButtons } from "/web/skip-buttons.js";
 import { previewBar } from "/web/player-previews.js";
 import { stageFullscreen } from "/web/player-keys.js";
 import { stateCard } from "/web/player-state.js";

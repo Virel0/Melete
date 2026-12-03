@@ -5,10 +5,11 @@
 //! each opens are the admin's to set (`MELETE_WAYS_IN`); without them every address reaches
 //! everything, as before. With them, an address in none of them reaches nothing.
 //!
-//! The web page itself goes through every way there is. Signing in and one's own account go
-//! through every way that opens any of video, music, requests or admin, so a way that opens
-//! watch parties alone (for guests, who never sign in) shows nothing to sign in to. The rest is
-//! video, music, requests or admin. A route nothing here names counts as admin, so a
+//! The web page goes through every way there is, but a way that opens watch parties alone (for
+//! guests, who never sign in) serves the guests' page and only its files, and answers anything
+//! else with a bare 404. Signing in, one's own account and the household's page go through
+//! every way that opens any of video, music, requests or admin. The rest is video, music,
+//! requests or admin. A route nothing here names counts as admin, so a
 //! new one is shut rather than left open.
 //!
 //! Behind a reverse proxy every client arrives from the proxy's address. A proxy that's
@@ -27,11 +28,12 @@ mod proxied;
 /// What a request reaches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    /// The web page itself (`/`, `/web/…`): through every way, guests' too.
+    /// The page at `/`, and the files a watch party guest's page loads: through every way,
+    /// guests' too.
     Always,
-    /// Signing in and out, one's own account and live updates: through every way that opens
-    /// any of the household's parts (video, music, requests or admin), so not through a way
-    /// that opens watch parties alone, where no one signs in.
+    /// Signing in and out, one's own account, live updates and the household's page: through
+    /// every way that opens any of video, music, requests or admin, so not through a way that
+    /// opens watch parties alone, where no one signs in.
     Account,
     /// Movies and series: browsing, playing, streaming.
     Video,
@@ -61,8 +63,12 @@ impl Part {
 
 /// What a request for `path` reaches.
 pub fn part(path: &str) -> Part {
-    if path == "/" || path.starts_with("/web/") {
+    if path == "/" || crate::api::web::for_guests(path) {
         return Part::Always;
+    }
+    // The household's page: its scripts and styles go where signing in does.
+    if path.starts_with("/web/") {
+        return Part::Account;
     }
     if path.starts_with("/aoide/") {
         return Part::Music;
@@ -395,6 +401,14 @@ impl WaysIn {
         }
     }
 
+    /// Whether `peer` comes in by a way that opens watch parties and nothing of the household's.
+    pub fn guests_only(&self, peer: IpAddr) -> bool {
+        match self.opens(peer) {
+            Opens(Some(parts)) => !parts.is_empty() && !opened(Some(&parts), Part::Account),
+            Opens(None) => false,
+        }
+    }
+
     /// The video limit of the way a connection from `peer` comes in by; none from inside the
     /// container, or when no ways are set.
     pub fn video_limit(&self, peer: IpAddr) -> VideoLimit {
@@ -458,6 +472,10 @@ pub async fn guard(
         // (or any other token in the path) is left out.
         let path = crate::diagnostics::scrub_text(request.uri().path());
         tracing::info!(%peer, path, why, "refused by the ways in");
+        // A way for guests alone says nothing of what's behind it, not even its name.
+        if ways.guests_only(peer) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
         return refused(why);
     }
     let client = match request.extensions().get::<ProxiedClient>() {
@@ -566,7 +584,8 @@ mod tests {
         }
         assert!(checked > 100);
         assert_eq!(part("/"), Part::Always);
-        assert_eq!(part("/web/app.js"), Part::Always);
+        assert_eq!(part("/web/app.js"), Part::Account);
+        assert_eq!(part("/web/guest.js"), Part::Always);
         assert_eq!(
             part("/somewhere/else"),
             Part::Admin,
@@ -634,12 +653,13 @@ mod tests {
             proxies: Vec::new(),
         };
         let vps = ip("10.20.0.1");
-        // The web page itself, and a guest's routes, for guests to follow their party.
-        for open in ["/", "/web/app.js", "/api/v1/party/join", "/api/v1/party"] {
+        // The guests' page, and a guest's routes, for guests to follow their party.
+        for open in ["/", "/web/guest.js", "/api/v1/party/join", "/api/v1/party"] {
             assert_eq!(ways.allows(vps, part(open)), Ok(()), "{open}");
         }
         // Nothing to sign in to, or to learn Melete's version from.
         for shut in [
+            "/web/app.js",
             "/api/v1/auth/login",
             "/api/v1/auth/web-login",
             "/api/v1/auth/quick-connect",
@@ -777,6 +797,110 @@ mod tests {
         for secret in [&household_link, &guest_link] {
             assert!(!written.contains(&secret[4..]), "{written}");
         }
+    }
+
+    #[test]
+    fn a_way_for_guests_alone_serves_their_page_alone() {
+        let ways = WaysIn {
+            ways: Some(parse_ways("home 192.168.0.0/24 all; vps 10.20.0.1 party").unwrap()),
+            proxies: Vec::new(),
+        };
+        let vps = ip("10.20.0.1");
+        for guests in [
+            "/web/guest.js",
+            "/web/guest-party.js",
+            "/web/skip-buttons.js",
+            "/web/app.css",
+            "/web/hls-1.7.3.mjs",
+            "/web/fonts/bricolage-grotesque-1.001.woff2",
+        ] {
+            assert_eq!(ways.allows(vps, part(guests)), Ok(()), "{guests}");
+        }
+        // The household's page and what only it loads: its parties, invites, music, settings.
+        for household in [
+            "/web/app.js",
+            "/web/watch-together.js",
+            "/web/party-guests.js",
+            "/web/music-player.js",
+            "/web/settings.js",
+            "/web/listen.css",
+            "/web/licences/hls.js.txt",
+            "/web/vendor/jassub-2.5.21/jassub-worker.js",
+            "/web/made-up.js",
+        ] {
+            assert_eq!(part(household), Part::Account, "{household}");
+            assert!(ways.allows(vps, part(household)).is_err(), "{household}");
+            assert_eq!(
+                ways.allows(ip("192.168.0.20"), part(household)),
+                Ok(()),
+                "{household} from home"
+            );
+        }
+        assert!(ways.guests_only(vps));
+        assert!(!ways.guests_only(ip("192.168.0.20")));
+        assert!(!ways.guests_only(ip("203.0.113.9")), "in no way at all");
+        assert!(
+            !household().guests_only(ip("10.20.0.1")),
+            "music and requests"
+        );
+        assert!(!WaysIn::default().guests_only(vps));
+    }
+
+    #[tokio::test]
+    async fn a_way_for_guests_alone_answers_anything_else_with_a_bare_404() {
+        let app = Router::new()
+            .route("/web/app.js", get(|| async { "the household's page" }))
+            .route("/web/guest.js", get(|| async { "the guests' page" }))
+            .route("/api/v1/movies", get(|| async { "movies" }))
+            .route("/api/v1/party", get(|| async { "the party" }))
+            .layer(axum::middleware::from_fn_with_state(
+                std::sync::Arc::new(WaysIn {
+                    ways: Some(parse_ways("home 192.168.0.0/24 all; vps 10.20.0.1 party").unwrap()),
+                    proxies: Vec::new(),
+                }),
+                guard,
+            ));
+        let send = |path: &'static str, from: &'static str| {
+            let app = app.clone();
+            async move {
+                let mut request = HttpRequest::get(path).body(Body::empty()).unwrap();
+                request
+                    .extensions_mut()
+                    .insert(ConnectInfo(SocketAddr::new(from.parse().unwrap(), 50_000)));
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), 1 << 16)
+                    .await
+                    .unwrap();
+                (status, String::from_utf8(bytes.to_vec()).unwrap())
+            }
+        };
+        for (path, body) in [
+            ("/web/guest.js", "the guests' page"),
+            ("/api/v1/party", "the party"),
+        ] {
+            assert_eq!(
+                send(path, "10.20.0.1").await,
+                (StatusCode::OK, body.to_owned())
+            );
+        }
+        for path in [
+            "/web/app.js",
+            "/api/v1/movies",
+            "/api/v1/me",
+            "/somewhere/else",
+        ] {
+            assert_eq!(
+                send(path, "10.20.0.1").await,
+                (StatusCode::NOT_FOUND, String::new()),
+                "{path}"
+            );
+        }
+        // From home, everything; from no way at all, still told why, to check a setup by.
+        assert_eq!(send("/web/app.js", "192.168.0.20").await.0, StatusCode::OK);
+        let (status, body) = send("/web/app.js", "203.0.113.9").await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(body.contains("isn't one of Melete's ways in"), "{body}");
     }
 
     #[tokio::test]
