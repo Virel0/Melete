@@ -9,7 +9,8 @@
 // user hasn't heard yet. The recap follows the user's own way with recaps (recap-skip.js).
 
 import { announce, api, episodeLabel, h } from "/web/lib.js";
-import { nearEpisode } from "/web/filler-skip.js";
+import { nearEpisode, nextBySkipping } from "/web/filler-skip.js";
+import { atEnd } from "/web/party-intent.js";
 import { recapAction, recapWay } from "/web/recap-skip.js";
 import { episodeCode } from "/web/watch-play.js";
 import { partyNow, partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
@@ -18,6 +19,8 @@ import { partyNow, partyRole, partyUpNext, sayUpNext } from "/web/watch-together
 const DEFAULT_PLAYBACK = { autoplay_next: true, countdown_seconds: 10, auto_skip: false };
 // Without credits marked, the card comes this long before the end.
 const NO_CREDITS_SECONDS = 20;
+// The next episode is asked for again this long before the card comes.
+const ASK_AHEAD_SECONDS = 15;
 
 // `where`: { seriesId, seasonNumber, episodeNumber, season, episode, title } for the episode
 // playing; season and title are what the server said about them, null for a movie.
@@ -198,16 +201,24 @@ export function episodeHref(seriesId, n) {
 }
 
 // The next episode, for the control bar's Next, the N key and Up next: `after`, a promise of
-// it (null when there's none); the next that isn't filler for someone who skips it.
+// it (null when there's none); the next that isn't filler for someone who skips it. Each read
+// of `after` asks again whether filler is skipped, so a watch party's switch holds for every
+// episode it moves on to, though the player opens before it's known the party plays here.
 export function episodeLinks(where) {
-  const after = where.seriesId && where.episode ? skipsFiller(where).then((skipping) => neighbour(where, true, skipping)).catch(() => null) : Promise.resolve(null);
-  return { after };
+  if (!where.seriesId || !where.episode) return { after: Promise.resolve(null) };
+  const next = nextBySkipping((skipping) => neighbour(where, true, skipping));
+  return {
+    get after() {
+      return skipsFiller(where).then(next).catch(() => null);
+    },
+  };
 }
 
 // The card over the picture offering the next episode, and the panel under it that says
-// "Finished" when there's none. Returns { card, panel, cancel }: `cancel` stops a countdown on
-// leaving.
-export function upNextPanel(video, where, after, { ctx, report, backHref, heading, credits }) {
+// "Finished" when there's none. `links` is episodeLinks'; the next episode is asked for again as
+// the card's moment nears, so it's chosen as things stand then. Returns { card, panel, cancel }:
+// `cancel` stops a countdown on leaving.
+export function upNextPanel(video, where, links, { ctx, report, backHref, heading, credits }) {
   const card = h("div", { class: "up-next-card", hidden: true, role: "group", "aria-label": "Up next" });
   const panel = h("div", { class: "up-next" });
   const s = { next: null, href: null, timer: null, prefs: DEFAULT_PLAYBACK, left: DEFAULT_PLAYBACK.countdown_seconds, dismissed: false, ctx };
@@ -215,10 +226,15 @@ export function upNextPanel(video, where, after, { ctx, report, backHref, headin
     s.prefs = prefs;
     if (!s.timer) s.left = prefs.countdown_seconds;
   });
-  after.then((next) => {
-    s.next = next;
-    s.href = next ? episodeHref(where.seriesId, next) : null;
-  });
+  // Asked when the player opens, and again once each time the card's moment nears; offered
+  // only once that answer is in (`fresh`).
+  const ask = () =>
+    links.after.then((next) => {
+      s.next = next;
+      s.href = next ? episodeHref(where.seriesId, next) : null;
+    });
+  ask();
+  let asked = null;
   const startsAt = () => {
     const end = Number.isFinite(video.duration) ? video.duration : Infinity;
     return credits?.start_seconds ?? end - NO_CREDITS_SECONDS;
@@ -232,17 +248,26 @@ export function upNextPanel(video, where, after, { ctx, report, backHref, headin
     card.hidden = true;
   };
   video.addEventListener("timeupdate", () => {
+    if (video.currentTime < startsAt() - ASK_AHEAD_SECONDS) asked = null;
+    else if (!asked) {
+      const now = { fresh: false };
+      now.done = ask().finally(() => (now.fresh = true));
+      asked = now;
+    }
     if (!s.next || s.dismissed) return;
     if (video.currentTime >= startsAt()) {
-      if (card.hidden) offer(card, s, hide, false);
+      if (card.hidden && asked?.fresh) offer(card, s, hide, false);
     } else if (!card.hidden) {
-      // Gone back before the credits: put it away until they come round again.
+      // Gone back before the credits: put it away until they come round again, and the host's
+      // countdown with it, which everyone's card shows.
       hide();
       s.left = s.prefs.countdown_seconds;
+      if (partyRole() === "host") sayUpNext(null);
     }
   });
-  video.addEventListener("ended", () => {
+  video.addEventListener("ended", async () => {
     report();
+    await (asked ?? { done: ask() }).done;
     if (!ctx.current()) return;
     if (s.next && !s.dismissed) {
       if (card.hidden) offer(card, s, hide, true);
@@ -295,8 +320,9 @@ function offer(card, s, hide, ended) {
   const video = card.closest(".stage")?.querySelector("video");
   s.timer = setInterval(() => {
     if (!s.ctx.current()) return hide();
-    // Counts only while the picture moves, or once it has ended.
-    if (video && video.paused && !video.ended) return;
+    // Counts only while the picture moves, or once it has ended or stopped at its end (a party
+    // paused there by someone's seek to the end, whose player says it paused, not ended).
+    if (video && video.paused && !video.ended && !atEnd(video.currentTime * 1000, video.duration)) return;
     s.left -= 1;
     seconds.textContent = String(Math.max(s.left, 0));
     if (s.left <= 0) {

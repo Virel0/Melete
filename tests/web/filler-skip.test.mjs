@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/filler-skip.js", import.meta.url), "utf8");
-const { creditParts, fillerTag, nearEpisode } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { creditParts, fillerTag, nearEpisode, nextBySkipping } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 const file = (id) => [{ id }];
 // Episodes 1 to 8 as a season lists them: 2-3 filler, 4 mixed, 5 anime-canon, 6 unknown (no
@@ -66,4 +66,29 @@ test("the credit links the data's page and its licence where it names them", () 
   ]);
   // Only web pages are linked; words not in the credit link nothing.
   assert.deepEqual(creditParts({ ...source, url: "javascript:alert(1)", credit: "Data from FillerLists.", licence: { name: "CC0", url: "https://x.test/" } }), ["Data from FillerLists."]);
+});
+
+test("the next episode is asked afresh whether filler is skipped, each answer found once", async () => {
+  const asked = [];
+  const next = nextBySkipping((skipping) => {
+    asked.push(skipping);
+    return nearEpisode(season, 1, true, skipping)?.episode ?? null;
+  });
+  // A watch party's switch learnt after the player opened: the answer follows it.
+  assert.equal(await next(false), 2);
+  assert.equal(await next(true), 4);
+  assert.equal(await next(true), 4);
+  assert.equal(await next(undefined), 2);
+  assert.deepEqual(asked, [false, true]);
+});
+
+test("a failed look for the next episode is tried again", async () => {
+  let fail = true;
+  const next = nextBySkipping(() => {
+    if (fail) throw new Error("offline");
+    return 8;
+  });
+  await assert.rejects(next(true));
+  fail = false;
+  assert.equal(await next(true), 8);
 });

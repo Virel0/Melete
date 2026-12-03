@@ -20,9 +20,10 @@ import { resumedNote, startAt } from "/web/player-resume.js";
 import { attachParty } from "/web/watch-together.js";
 import { sizePicker } from "/web/player-subtitle-size.js";
 import { icon } from "/web/music-controls.js";
-import { blocked, stateButton, stateCard } from "/web/player-state.js";
+import { blocked, mediaFailure, stateButton, stateCard } from "/web/player-state.js";
+import { startReports } from "/web/player-progress.js";
+import { retrier } from "/web/party-intent.js";
 
-const REPORT_EVERY_MS = 10_000;
 
 // ---------- The page ----------
 
@@ -89,7 +90,7 @@ export async function playerPage(fileId, params, ctx) {
   const reports = startReports(s, restart);
   const where = { seriesId, seasonNumber, episodeNumber, season, episode, title };
   const episodes = episodeLinks(where);
-  const upNext = upNextPanel(video, where, episodes.after, { ctx, report: reports.report, backHref, heading, credits: segments?.credits });
+  const upNext = upNextPanel(video, where, episodes, { ctx, report: reports.report, backHref, heading, credits: segments?.credits });
   // On the picture's top: Back, the title and the episode, and where it picked up.
   const top = h(
     "div",
@@ -115,6 +116,7 @@ export async function playerPage(fileId, params, ctx) {
     document.removeEventListener("keydown", onKey);
     document.removeEventListener("fullscreenchange", onFullscreen);
     party.stop();
+    s.again?.stop();
     detach(s);
     stopStyled(s);
     controls.stop();
@@ -136,7 +138,10 @@ export async function playerPage(fileId, params, ctx) {
 function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top }) {
   const over = h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card, upNext.panel, s.status);
   // A stall lowers Auto's quality, or offers Settings, where the quality is chosen.
-  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null) });
+  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null), stuck: () => retry(s) });
+  // Loading again after the connection dropped (party-intent.js), afresh once it plays.
+  s.again = retrier(() => s.ctx.current() && retry(s));
+  s.video.addEventListener("playing", () => s.again.reset());
   const stage = h("div", { class: "stage player-stage" }, s.video, s.state.el, top, over);
   const { fullscreen, onFullscreen } = stageFullscreen(s.video, stage);
   const next = () => episodes.after.then((n) => (n ? (location.hash = episodeHref(s.seriesId, n)) : announce("There's no next episode.")));
@@ -306,15 +311,20 @@ function retry(s) {
 function onError(s, err) {
   if (err instanceof SignedOut) return s.ctx.signedOut();
   failed(s, err.message);
+  // No answer at all (the connection dropped): tried again, sooner once it's back.
+  if (err.status == null) s.again?.soon();
 }
 
 // An HEVC or AV1 conversion that fails to play: H.264 instead, once (player-choice.js).
 const toH264 = (s, error) => fellBack(s, error, () => load(s, s.video.currentTime || s.start).catch((err) => onError(s, err)));
 
 // When the browser can't play the file as it is, after all, the player asks for a conversion.
+const MEDIA_ERR_NETWORK = 2;
 function convertWhenRefused(s) {
   s.video.addEventListener("error", () => {
     if (!s.mode || !s.ctx.current()) return;
+    // The stream cut off by the network: loaded again once it's back, not converted.
+    if (s.video.error?.code === MEDIA_ERR_NETWORK) return (failed(s, mediaFailure(s.video)), s.again?.soon());
     // The browser turned the file down after all: convert it instead, once.
     if (s.mode.direct && !s.choice.fallback) {
       s.choice.fallback = true;
@@ -322,7 +332,7 @@ function convertWhenRefused(s) {
       return;
     }
     if (toH264(s, `media error ${s.video.error?.code ?? "unknown"}`)) return;
-    if (!s.hls) failed(s, "The video can't be played in this browser.");
+    if (!s.hls) failed(s, mediaFailure(s.video));
   });
 }
 
@@ -465,36 +475,4 @@ function showTracks(s) {
   });
   const shownIndex = drawnIn(s) || styled ? -1 : s.textTracks.findIndex((t) => t.track === s.choice.subtitle);
   [...s.video.textTracks].forEach((track, i) => (track.mode = i === shownIndex ? "showing" : "disabled"));
-}
-
-// ---------- Progress ----------
-
-// Reports the position every 10 seconds while playing, on pausing, and as the tab goes. Returns
-// `report`, and the timer and pagehide listener to stop on leaving.
-function startReports(s, restart) {
-  let lastReported = -1;
-  const report = (keepalive = false) => {
-    const position = s.video.currentTime;
-    if (!s.keepsProgress || !s.mode || !Number.isFinite(position) || position === lastReported) return;
-    lastReported = position;
-    const duration = Number.isFinite(s.video.duration) && s.video.duration > 0 ? s.video.duration : null;
-    api(`/files/${s.fileId}/progress`, {
-      method: "PUT",
-      body: {
-        position_seconds: Math.min(position, 604800),
-        duration_seconds: duration && Math.min(duration, 604800),
-        restart,
-      },
-      keepalive,
-    }).catch((err) => {
-      if (err instanceof SignedOut) s.ctx.signedOut();
-    });
-  };
-  const timer = setInterval(() => {
-    if (!s.video.paused) report();
-  }, REPORT_EVERY_MS);
-  s.video.addEventListener("pause", () => report());
-  const onHide = () => report(true);
-  addEventListener("pagehide", onHide);
-  return { report, timer, onHide };
 }

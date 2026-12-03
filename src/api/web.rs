@@ -31,7 +31,7 @@ const HEADING_FONT: &[u8] =
     include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
 const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 194] = [
+const MODULES: [(&str, &str); 199] = [
     ("app.js", include_str!("../web/app.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
@@ -64,7 +64,11 @@ const MODULES: [(&str, &str); 194] = [
     ("library-sweep.js", include_str!("../web/library-sweep.js")),
     ("guest-party.js", include_str!("../web/guest-party.js")),
     ("guest-invite.js", include_str!("../web/guest-invite.js")),
+    ("guest-join.js", include_str!("../web/guest-join.js")),
+    ("guest-quality.js", include_str!("../web/guest-quality.js")),
     ("party-clock.js", include_str!("../web/party-clock.js")),
+    ("party-intent.js", include_str!("../web/party-intent.js")),
+    ("party-panel.js", include_str!("../web/party-panel.js")),
     ("page-state.js", include_str!("../web/page-state.js")),
     ("cards.js", include_str!("../web/cards.js")),
     ("home.js", include_str!("../web/home.js")),
@@ -98,6 +102,10 @@ const MODULES: [(&str, &str); 194] = [
     ("people.js", include_str!("../web/people.js")),
     ("lib.js", include_str!("../web/lib.js")),
     ("player.js", include_str!("../web/player.js")),
+    (
+        "player-progress.js",
+        include_str!("../web/player-progress.js"),
+    ),
     ("player-choice.js", include_str!("../web/player-choice.js")),
     (
         "conversion-codec.js",
@@ -2736,5 +2744,22 @@ mod tests {
     fn a_collection_made_but_not_added_to_is_offered_rather_than_made_again() {
         let manage = module("manage-collections.js");
         assert!(manage.contains(r##"if (made) draw("#collection-pick");"##));
+    }
+
+    /// Every module a served module imports is served too: one left out stops every page that
+    /// imports it, the app's first module on.
+    #[test]
+    fn every_module_imported_is_served() {
+        for (name, body) in MODULES {
+            for quote in ["from \"/web/", "import(\"/web/"] {
+                for part in body.split(quote).skip(1) {
+                    let wanted = part.split('"').next().unwrap_or_default();
+                    assert!(
+                        MODULES.iter().any(|(n, _)| *n == wanted),
+                        "{name} imports {wanted}, which isn't served"
+                    );
+                }
+            }
+        }
     }
 }
