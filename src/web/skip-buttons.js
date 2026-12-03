@@ -3,6 +3,7 @@
 // (guest-player.js). Kept apart from Up next, so a guest's page loads none of the household's.
 
 import { announce, api, h } from "/web/lib.js";
+import { askedSeek } from "/web/party-clock.js";
 import { recapAction, recapWay } from "/web/recap-skip.js";
 
 // What the server's playback preferences say when they can't be read.
@@ -54,6 +55,8 @@ export function skipButtons(video, segments, fileId, { together }) {
     const heard = kind && part.new ? playedThrough(part, () => seenPart(fileId, kind)) : null;
     const button = h("button", { type: "button", hidden: true }, label);
     button.addEventListener("click", () => {
+      // Pressed: the viewer's seek, sent to a watch party however soon after it opens.
+      askedSeek(video);
       video.currentTime = part.end_seconds;
       button.hidden = true;
       video.focus();
@@ -62,7 +65,8 @@ export function skipButtons(video, segments, fileId, { together }) {
     video.addEventListener("timeupdate", () => {
       const at = video.currentTime;
       heard?.(at);
-      const within = at >= part.start_seconds && at < part.end_seconds - 1;
+      // Not before the video has loaded enough to seek: a press then would go nowhere.
+      const within = video.readyState >= 1 && at >= part.start_seconds && at < part.end_seconds - 1;
       const party = within && together();
       if (passed.has(part)) skipped = true;
       // In a party nothing is passed over by itself: that would move everyone unasked.
@@ -99,13 +103,15 @@ function recapButton(video, segments, fileId, together, passed, autoIntro) {
   button.addEventListener("click", () => {
     if (to === null) return;
     past(to);
+    askedSeek(video);
     video.currentTime = to;
     button.hidden = true;
     video.focus();
   });
   video.addEventListener("timeupdate", () => {
     const party = together();
-    const action = recapAction(segments, video.currentTime, { way, autoIntro: autoIntro(), together: party, skipped });
+    // As for the other parts: nothing offered or done before the video can seek.
+    const action = video.readyState >= 1 ? recapAction(segments, video.currentTime, { way, autoIntro: autoIntro(), together: party, skipped }) : null;
     // In a party nothing is passed over by itself: that would move everyone unasked.
     if (action && party) skipped = true;
     if (action?.jump !== undefined) {

@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/party-clock.js", import.meta.url), "utf8");
 const clockModule = await import(`data:text/javascript,${encodeURIComponent(source)}`);
-const { correct, countdown, decide, partySeek, placeToSend, catchingUp, watchPlayer } = clockModule;
+const { askedSeek, correct, countdown, decide, partySeek, placeToSend, catchingUp, wasAsked, watchPlayer } = clockModule;
 
 // Time as the tests set it: the browser's and the server's alike.
 let now = 1_000_000;
@@ -268,3 +268,41 @@ test("a resume counts down 3, 2, 1 to its start, and a first play's moment ahead
   // Nor is a paused party, whatever its position_at says.
   assert.equal(countdown({ playing: false, position_ms: 0, position_at: now + 3000, version: 6 }, clock), 0);
 });
+
+test("a viewer's own seek still under way isn't undone, however far it goes", () => {
+  // Skip intro into a conversion: the seek takes seconds to land, and is sent once it does.
+  const v = video(0.5, { paused: true });
+  v.fire("timeupdate");
+  v._at = 100.6;
+  v.seeking = true;
+  v.fire("seeking");
+  const before = v.seeks.length;
+  // The 3-2-1 before the party plays, and a paused party: neither puts it back meanwhile.
+  assert.equal(correct(v, { playing: true, position_ms: 500, position_at: now + 2000, version: 1 }, clock), "wait");
+  assert.equal(correct(v, { playing: false, position_ms: 500, position_at: now, version: 2 }, clock), "none");
+  assert.equal(correct(v, { playing: true, position_ms: 40_000, position_at: now, version: 3 }, clock), "none");
+  assert.deepEqual(v.seeks.slice(before), []);
+  // Once it has landed, the party's place counts again.
+  v.seeking = false;
+  v.fire("seeked");
+  assert.equal(correct(v, { playing: false, position_ms: 500, position_at: now, version: 3 }, clock), "seek");
+  // The party's own seek, still under way, is no viewer's: it's put right as before.
+  const w = video(10, { paused: true });
+  correct(w, { playing: false, position_ms: 50_000, position_at: now, version: 1 }, clock);
+  w.seeking = true;
+  w.fire("seeking");
+  assert.equal(correct(w, { playing: false, position_ms: 70_000, position_at: now, version: 2 }, clock), "seek");
+});
+
+test("a seek its viewer asked for is known as theirs, once, while it's fresh", () => {
+  const v = video(0.5);
+  assert.equal(wasAsked(v), false, "nothing asked");
+  askedSeek(v);
+  v.currentTime = 100.6;
+  assert.equal(wasAsked(v), true, "Skip intro, pressed");
+  assert.equal(wasAsked(v), false, "answered once");
+  askedSeek(v);
+  now += 31_000;
+  assert.equal(wasAsked(v), false, "too long ago to be this seek's");
+});
+
