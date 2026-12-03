@@ -7,6 +7,25 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-03
+
+### Changed
+
+- A season pack where a few episodes don't run as long as TMDB says is no longer thrown out
+  whole: those episodes (and their subtitles) are set aside, the rest go in the library, and the
+  download says which were left out and why. When more than a quarter of its videos don't fit,
+  the whole download is held back and blocklisted as before.
+
+### Fixed
+
+- Skip intro and Skip recap in a watch party take everyone there, also when pressed on a new
+  episode while it is still loading or counting down, or while a slow conversion is still
+  seeking. The party no longer pulls the viewer back to where it was, and the Skip buttons
+  show once the player can act on them.
+- A video's length is how long its video runs, not its longest track. A subtitle line timed
+  minutes past the end no longer makes an episode seem too long for its title, so a good
+  download isn't held back and blocklisted for it.
+
 ## [0.13.0] - 2026-12-02
 
 ### Added
@@ -1826,7 +1845,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/Virel0/Melete/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Virel0/Melete/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/Virel0/Melete/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/Virel0/Melete/compare/v0.11.1...v0.11.2
