@@ -1,13 +1,20 @@
 //! The web UI: one page and its scripts and styles, built into the binary. The
 //! page talks to the same API as the apps, signed in by cookie.
 
-use axum::Router;
 use axum::http::header;
 use axum::response::IntoResponse;
 use axum::routing::get;
+use axum::{Extension, Router};
 
+use crate::ways_in::Opens;
+
+mod guests;
 mod jassub;
 mod licences;
+
+pub(crate) use guests::for_guests;
+#[cfg(test)]
+use guests::{GUEST_FILES, GUEST_INDEX};
 
 const INDEX: &str = include_str!("../web/index.html");
 const STYLES: &str = include_str!("../web/app.css");
@@ -31,7 +38,7 @@ const HEADING_FONT: &[u8] =
     include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
 const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 199] = [
+const MODULES: [(&str, &str); 202] = [
     ("app.js", include_str!("../web/app.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
@@ -65,6 +72,9 @@ const MODULES: [(&str, &str); 199] = [
     ("guest-party.js", include_str!("../web/guest-party.js")),
     ("guest-invite.js", include_str!("../web/guest-invite.js")),
     ("guest-join.js", include_str!("../web/guest-join.js")),
+    ("guest.js", include_str!("../web/guest.js")),
+    ("icons.js", include_str!("../web/icons.js")),
+    ("skip-buttons.js", include_str!("../web/skip-buttons.js")),
     ("guest-quality.js", include_str!("../web/guest-quality.js")),
     ("party-clock.js", include_str!("../web/party-clock.js")),
     ("party-intent.js", include_str!("../web/party-intent.js")),
@@ -425,7 +435,10 @@ pub fn routes() -> Router {
     let mut router = Router::new()
         .route(
             "/",
-            get(|| async { file("text/html; charset=utf-8", ALWAYS_ASK, INDEX) }),
+            get(|opens: Option<Extension<Opens>>| async move {
+                let page = guests::top_page(opens.map(|Extension(o)| o)).unwrap_or(INDEX);
+                file("text/html; charset=utf-8", ALWAYS_ASK, page)
+            }),
         )
         .route(
             "/web/app.css",
@@ -793,7 +806,7 @@ mod tests {
     /// name's icon), is one the icon set has: an unknown name draws an empty button.
     #[test]
     fn every_icon_asked_for_is_drawn() {
-        let set = module("music-controls.js");
+        let set = module("icons.js");
         let known = |name: &str| {
             set.contains(&format!("  {name}: \"")) || set.contains(&format!("  \"{name}\": \""))
         };
@@ -818,6 +831,81 @@ mod tests {
                 "{file} asks for the icon {name:?}, which isn't in the set"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn a_way_for_guests_alone_gets_the_guests_page_at_the_top() {
+        use crate::ways_in::{Opens, Part};
+        let page = |opens: Option<Opens>| async move {
+            let mut request = Request::get("/").body(Body::empty()).unwrap();
+            if let Some(opens) = opens {
+                request.extensions_mut().insert(opens);
+            }
+            let response = routes().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            String::from_utf8(body.to_vec()).unwrap()
+        };
+        let guests = page(Some(Opens(Some(vec![Part::Party])))).await;
+        assert!(guests.contains("/web/guest.js"), "{guests}");
+        assert!(!guests.contains("/web/app.js") && !guests.contains("Sign out"));
+        for household in [
+            None,
+            Some(Opens(None)),
+            Some(Opens(Some(vec![Part::Party, Part::Music]))),
+        ] {
+            let page = page(household).await;
+            assert!(page.contains("/web/app.js") && !page.contains("/web/guest.js"));
+        }
+        // Like the household's: no inline script or style for the policy to block.
+        assert!(!GUEST_INDEX.contains("<style") && !GUEST_INDEX.contains("style="));
+        assert!(
+            GUEST_INDEX.matches("<script").count() == GUEST_INDEX.matches("<script src=").count()
+        );
+    }
+
+    /// The files `body` asks for by their place under /web/.
+    fn asked_for(body: &str) -> Vec<String> {
+        body.match_indices("\"/web/")
+            .filter_map(|(at, _)| {
+                let rest = &body[at + "\"/web/".len()..];
+                rest.find('"').map(|end| rest[..end].to_owned())
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_guests_page_loads_its_own_files_and_nothing_else() {
+        // Everything guest.html asks for, and what that asks for in turn: exactly the guests'
+        // files, so a way for guests alone serves all their page needs and nothing more.
+        let mut reached: Vec<String> = Vec::new();
+        let mut todo = asked_for(GUEST_INDEX);
+        while let Some(name) = todo.pop() {
+            if reached.contains(&name) {
+                continue;
+            }
+            if let Some((_, body)) = MODULES.iter().find(|(n, _)| *n == name) {
+                todo.extend(asked_for(body));
+            }
+            reached.push(name);
+        }
+        let font = HEADING_FONT_PATH.trim_start_matches("/web/").to_owned();
+        reached.retain(|name| *name != font);
+        reached.sort();
+        let mut listed: Vec<String> = GUEST_FILES.iter().map(|n| (*n).to_owned()).collect();
+        listed.sort();
+        assert_eq!(reached, listed);
+        // Nothing of the household's: its party, invites, music, the household's page.
+        for household in [
+            "app.js",
+            "watch-together.js",
+            "party-guests.js",
+            "music-player.js",
+        ] {
+            assert!(!listed.iter().any(|n| n == household), "{household}");
+        }
+        assert!(for_guests("/web/guest-party.js") && for_guests(HEADING_FONT_PATH));
+        assert!(!for_guests("/web/app.js") && !for_guests("/web/guest-party.js/x"));
     }
 
     #[test]
@@ -1048,7 +1136,7 @@ mod tests {
     #[test]
     fn recaps_intros_and_previews_are_passed_over_once_a_play_when_the_user_asks() {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
-        let next = module("player-next.js");
+        let next = module("skip-buttons.js");
         // Credits are never passed over this way; the rest once each.
         assert!(next.contains("[\"Skip credits\", segments?.credits, null],"));
         assert!(next.contains("let skipped = !passedOver;"));
@@ -1062,7 +1150,7 @@ mod tests {
     #[test]
     fn a_recap_follows_the_users_own_way_with_recaps() {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
-        let next = module("player-next.js");
+        let next = module("skip-buttons.js");
         // Decided in recap-skip.js (tested under Node in tests/web/recap-skip.test.mjs), with
         // the user's own way, manual (the default) until it's read or when it can't be; a guest
         // is offered it by hand.
@@ -1082,7 +1170,7 @@ mod tests {
     #[test]
     fn an_opening_new_to_the_user_plays_the_first_time_and_is_then_reported_seen() {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
-        let next = module("player-next.js");
+        let next = module("skip-buttons.js");
         // Never passed over by itself, and Skip still works.
         assert!(next.contains("if (part.new) skipped = true;"));
         assert!(

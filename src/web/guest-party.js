@@ -19,6 +19,7 @@ import { QUALITIES, keptQuality, qualityPick as pickQuality } from "/web/guest-q
 import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, browsersOwn, followed, holdBudget, mismatch, ours, pageHidden, press, retrier, retryAfter, toSend, waitAfter } from "/web/party-intent.js";
 import { blocked, sayBehind, sayChange, sayParty, sayStart, stateButton } from "/web/player-state.js";
 import { keepName, keptName, openInvite } from "/web/guest-join.js";
+import { inviteIn } from "/web/guest-invite.js";
 
 const SEND_AFTER_MS = 300;
 const SETTLE_MS = 800;
@@ -62,7 +63,7 @@ const OVER = {
 
 // The guest's page: the join form for an invite in the address, or the party they're in.
 export async function guestPage() {
-  const invite = location.hash.match(/^#\/guest\/(mpi_[0-9a-f]+)$/)?.[1];
+  const invite = inviteIn(location.hash);
   if (invite) return openInvite(invite, clock, enter, joinForm);
   try {
     enter(await timed(clock, () => api("/party")));

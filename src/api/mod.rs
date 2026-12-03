@@ -90,7 +90,7 @@ mod vpn;
 mod wanted_removed;
 mod watch_home;
 mod watch_parties;
-mod web;
+pub(crate) mod web;
 mod wrong_file;
 
 use std::path::PathBuf;
