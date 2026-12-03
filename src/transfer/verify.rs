@@ -184,14 +184,15 @@ pub(crate) struct Video<'a> {
     pub(crate) path: &'a Path,
 }
 
-/// Checks the download's videos run as long as the title: Ok when they do, a stop that holds it
-/// back as not the title when they don't or a running time can't be read, and a retry when
-/// ffprobe can't run or the file can't be opened (which says nothing about the file).
+/// Checks the download's videos run as long as the title: Ok when they do, with the few of a
+/// pack's set aside that don't (their names, and why); a stop that holds it back as not the
+/// title when they don't or a running time can't be read, and a retry when ffprobe can't run or
+/// the file can't be opened (which says nothing about the file).
 pub(crate) async fn check(
     check: &Check,
     videos: &[Video<'_>],
     beside: &[&str],
-) -> Result<(), Stop> {
+) -> Result<Vec<(String, String)>, Stop> {
     let Some(ffprobe) = check.ffprobe.as_deref() else {
         return Err(Stop::Retry(
             "ffprobe isn't available to check how long it runs".into(),
@@ -227,19 +228,49 @@ pub(crate) async fn check(
         *measured = durations.iter().map(|d| d.1).reduce(f64::max);
     }
     let Some(expected) = &check.expected else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     match expected {
         Expected::Movie {
             seconds: film,
             longer_cut,
-        } => movie_matches(&durations, *film, *longer_cut),
+        } => movie_matches(&durations, *film, *longer_cut).map(|()| Vec::new()),
         Expected::Episodes {
             season,
             runtimes,
             release,
             numbered,
-        } => episodes_match(&durations, *season, runtimes, release, numbered),
+        } => {
+            // A few odd videos in a pack (one mislabelled or cut wrong) are set aside and the
+            // rest placed. More than a quarter of them, or the only one, and it may be another
+            // title: nothing is.
+            let only = durations.len() == 1;
+            let odd: Vec<(&str, String)> = durations
+                .iter()
+                .filter_map(|&(name, seconds)| {
+                    match episode_matches(name, seconds, only, *season, runtimes, release, numbered)
+                    {
+                        Err(Stop::NotTheTitle(why)) => Some((name, why)),
+                        _ => None,
+                    }
+                })
+                .collect();
+            let aside = if odd.len() * 4 <= durations.len() {
+                odd
+            } else {
+                Vec::new()
+            };
+            let kept: Vec<(&str, f64)> = durations
+                .iter()
+                .filter(|(name, _)| !aside.iter().any(|(odd, _)| odd == name))
+                .copied()
+                .collect();
+            episodes_match(&kept, *season, runtimes, release, numbered)?;
+            Ok(aside
+                .into_iter()
+                .map(|(name, why)| (name.to_owned(), why))
+                .collect())
+        }
     }
 }
 
@@ -283,51 +314,64 @@ fn episodes_match(
 ) -> Result<(), Stop> {
     let only = durations.len() == 1;
     for &(name, seconds) in durations {
-        let mut parsed = release::parse(name).episodes;
-        // Numbered from the first episode: checked as the episode it is, or held back when
-        // that can't be told.
-        if let Episodes::Absolute(_) = parsed {
-            let Some(Some(episodes)) = numbered.get(name) else {
-                return Err(Stop::NotTheTitle(format!(
-                    "{name} is numbered from the first episode, and which episode of season \
-                     {season} that is can't be told, so it can't be checked"
-                )));
-            };
-            parsed = Episodes::Standard {
-                season,
-                episodes: episodes.clone(),
-            };
-        }
-        let Some(episodes) = episodes_of(&parsed, release, season, only) else {
-            if only {
-                continue;
-            }
-            return Err(Stop::NotTheTitle(format!(
-                "{name}'s name doesn't say which episode of season {season} it is, so it can't be checked"
-            )));
-        };
-        let Some(expected) = episodes
-            .iter()
-            .map(|e| runtimes.get(e).copied())
-            .sum::<Option<f64>>()
-        else {
-            continue;
-        };
-        if episode_fits(seconds, expected) {
-            continue;
-        }
-        let which = match episodes {
-            [one] => format!("episode {one} runs"),
-            [first, .., last] => format!("episodes {first} to {last} run"),
-            [] => continue,
-        };
-        return Err(Stop::NotTheTitle(format!(
-            "{name} runs {}; {which} {}",
-            running_time(seconds),
-            running_time(expected)
-        )));
+        episode_matches(name, seconds, only, season, runtimes, release, numbered)?;
     }
     Ok(())
+}
+
+/// One video of [`episodes_match`]'s; `only` when it's the download's only one.
+fn episode_matches(
+    name: &str,
+    seconds: f64,
+    only: bool,
+    season: i64,
+    runtimes: &HashMap<i64, f64>,
+    release: &Episodes,
+    numbered: &HashMap<String, Option<Vec<i64>>>,
+) -> Result<(), Stop> {
+    let mut parsed = release::parse(name).episodes;
+    // Numbered from the first episode: checked as the episode it is, or held back when
+    // that can't be told.
+    if let Episodes::Absolute(_) = parsed {
+        let Some(Some(episodes)) = numbered.get(name) else {
+            return Err(Stop::NotTheTitle(format!(
+                "{name} is numbered from the first episode, and which episode of season \
+                 {season} that is can't be told, so it can't be checked"
+            )));
+        };
+        parsed = Episodes::Standard {
+            season,
+            episodes: episodes.clone(),
+        };
+    }
+    let Some(episodes) = episodes_of(&parsed, release, season, only) else {
+        if only {
+            return Ok(());
+        }
+        return Err(Stop::NotTheTitle(format!(
+            "{name}'s name doesn't say which episode of season {season} it is, so it can't be checked"
+        )));
+    };
+    let Some(expected) = episodes
+        .iter()
+        .map(|e| runtimes.get(e).copied())
+        .sum::<Option<f64>>()
+    else {
+        return Ok(());
+    };
+    if episode_fits(seconds, expected) {
+        return Ok(());
+    }
+    let which = match episodes {
+        [one] => format!("episode {one} runs"),
+        [first, .., last] => format!("episodes {first} to {last} run"),
+        [] => return Ok(()),
+    };
+    Err(Stop::NotTheTitle(format!(
+        "{name} runs {}; {which} {}",
+        running_time(seconds),
+        running_time(expected)
+    )))
 }
 
 /// The season's episodes a video holds: by its own name, or the release's when it's the only
@@ -358,10 +402,14 @@ fn episodes_of<'a>(
     .filter(|e| !e.is_empty())
 }
 
-/// Checks the copied videos run as long as the title. When one doesn't and an earlier try already
-/// put some of the download's files in the library, it's held for an admin, naming them: nothing
-/// more is placed, and what's there stays until someone looks.
-pub(super) async fn check_staged(check: &Check, staged: &[Staged]) -> Result<(), Stop> {
+/// Checks the copied videos run as long as the title, answering the few of a pack's set aside.
+/// When one doesn't and an earlier try already put some of the download's files in the library
+/// (or that one), it's held for an admin, naming them: nothing more is placed, and what's there
+/// stays until someone looks.
+pub(super) async fn check_staged(
+    check: &Check,
+    staged: &[Staged],
+) -> Result<Vec<(String, String)>, Stop> {
     let videos: Vec<Video> = staged
         .iter()
         .filter(|s| has_extension(&s.name, VIDEO) && !s.extra)
@@ -380,16 +428,72 @@ pub(super) async fn check_staged(check: &Check, staged: &[Staged]) -> Result<(),
         .filter(|s| has_extension(&s.name, SUBTITLES))
         .map(|s| s.name.as_str())
         .collect();
+    let held = |why: String| {
+        Stop::Held(format!(
+            "{why}; an earlier try already put {} in the library, so it's held for an admin to check {}",
+            placed.join(", "),
+            if placed.len() == 1 { "it" } else { "them" }
+        ))
+    };
     match self::check(check, &videos, &beside).await {
-        Err(Stop::NotTheTitle(why) | Stop::Unsuitable(why)) if !placed.is_empty() => {
-            Err(Stop::Held(format!(
-                "{why}; an earlier try already put {} in the library, so it's held for an admin to check {}",
-                placed.join(", "),
-                if placed.len() == 1 { "it" } else { "them" }
-            )))
+        Err(Stop::NotTheTitle(why) | Stop::Unsuitable(why)) if !placed.is_empty() => Err(held(why)),
+        Ok(aside) => {
+            let in_place = |name: &String| {
+                staged
+                    .iter()
+                    .any(|s| &s.name == name && s.partial.is_none())
+            };
+            match aside.iter().find(|(name, _)| in_place(name)) {
+                Some((_, why)) => Err(held(why.clone())),
+                None => Ok(aside),
+            }
         }
         checked => checked,
     }
+}
+
+/// `staged` without the videos the check set aside, nor the other files named after them (their
+/// subtitles), whose part files are deleted.
+pub(super) async fn set_aside(
+    pool: &SqlitePool,
+    id: i64,
+    staged: Vec<Staged>,
+    aside: &[(String, String)],
+) -> Result<Vec<Staged>, Stop> {
+    if aside.is_empty() {
+        return Ok(staged);
+    }
+    let theirs = |s: &Staged| {
+        aside.iter().any(|(video, _)| {
+            let stem = video
+                .rsplit_once('.')
+                .map_or(video.as_str(), |(stem, _)| stem);
+            // Not another video: "Show - 01.5.mkv" isn't "Show - 01.mkv"'s.
+            s.name == *video
+                || (!has_extension(&s.name, VIDEO)
+                    && s.name
+                        .strip_prefix(stem)
+                        .is_some_and(|r| r.starts_with('.')))
+        })
+    };
+    let (out, kept): (Vec<Staged>, Vec<Staged>) = staged
+        .into_iter()
+        .partition(|s| s.partial.is_some() && theirs(s));
+    let partials: Vec<String> = out
+        .iter()
+        .filter_map(|s| s.partial.as_ref())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    match super::copy::delete_partials(pool, id, &partials).await {
+        Ok((_, left)) if left.is_empty() => {}
+        Ok((_, left)) => tracing::warn!(download = id, ?left, "left a set-aside file's part file"),
+        Err(err) => tracing::warn!(
+            download = id,
+            error = format!("{err:#}"),
+            "couldn't delete a set-aside file's part file"
+        ),
+    }
+    Ok(kept)
 }
 
 #[cfg(test)]

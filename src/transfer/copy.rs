@@ -20,14 +20,14 @@ const SYNC_LIMIT: Duration = Duration::from_secs(10 * 60);
 
 /// Copies every file of the plan under its hidden part name, checks a movie's or episode's
 /// running time when `check` is given, and only then puts the files in place: a download that
-/// fails the check leaves nothing in the library.
+/// fails the check leaves nothing in the library. Answers why videos were set aside.
 pub(super) async fn copy_all(
     pool: &SqlitePool,
     seedbox: &Seedbox,
     id: i64,
     plan: &Plan,
     check: Option<&verify::Check>,
-) -> Result<(), Stop> {
+) -> Result<Vec<String>, Stop> {
     // An unmounted share looks like an empty folder; writing there would fill the host's disk.
     let root = plan.root.clone();
     let mounted = blocking_in(&plan.root, move || {
@@ -60,11 +60,14 @@ pub(super) async fn copy_all(
         staged = copy_files(pool, &connection, plan, id, &placed, &mut tracker) => staged?,
         stop = watch(&copied, &plan.root, STALLED_AFTER, WATCH_EVERY) => return Err(stop),
     };
+    let mut aside = Vec::new();
     if let Some(check) = check {
         say(pool, id, super::CHECKING).await?;
-        verify::check_staged(check, &staged).await?;
+        aside = verify::check_staged(check, &staged).await?;
     }
-    place_all(pool, id, staged, placed).await
+    let staged = verify::set_aside(pool, id, staged, &aside).await?;
+    place_all(pool, id, staged, placed).await?;
+    Ok(aside.into_iter().map(|(_, why)| why).collect())
 }
 
 /// Copies each file of the plan under its part name, telling `tracker` how far it has got.

@@ -1,0 +1,5 @@
+Decision: Amends decisions 234 and 343. When at most a quarter of an episode download's videos fail the running-time check (a running time that doesn't fit, or a name that can't be placed in the season), and there is more than one video, those videos and the other files named after them (their subtitles) are set aside: their part files are deleted, the rest is placed, the download is imported with a message naming each one left out and why, and the release isn't blocklisted. The episodes left out stay missing and are searched for as other missing episodes are. When more than a quarter fail, or the only video does, the whole download is held back and blocklisted as before; a set-aside video that an earlier try already put in place holds the download for an admin as before. Movies are unchanged.
+
+Why: One odd file (a mislabelled episode, one cut differently) in a pack of dozens threw out the whole pack, hundreds of gigabytes, and a search then grabbed another. A different title fails for most of its files, so a quarter still tells one apart; and the odd file itself never reaches the library, so nothing wrong is placed.
+
+Date: 2026-12-03
