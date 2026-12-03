@@ -305,6 +305,7 @@ struct RawStream {
     channel_layout: Option<String>,
     color_transfer: Option<String>,
     extradata_size: Option<i64>,
+    duration: Option<String>,
     #[serde(default)]
     tags: HashMap<String, String>,
     #[serde(default)]
@@ -321,6 +322,24 @@ impl RawStream {
             .find(|(k, _)| k.eq_ignore_ascii_case(name))
             .map(|(_, v)| v.clone())
             .filter(|v| !v.is_empty() && v != "und")
+    }
+
+    /// How long the stream runs: ffprobe's own figure (MP4), else Matroska's `DURATION` tag
+    /// ("00:23:37.083000000").
+    fn seconds(&self) -> Option<f64> {
+        let tagged = || {
+            let tag = self.tag("duration")?;
+            let mut parts = tag.rsplit(':');
+            let seconds: f64 = parts.next()?.parse().ok()?;
+            let minutes: f64 = parts.next().map_or(Some(0.0), |m| m.parse().ok())?;
+            let hours: f64 = parts.next().map_or(Some(0.0), |h| h.parse().ok())?;
+            Some(hours * 3600.0 + minutes * 60.0 + seconds)
+        };
+        self.duration
+            .as_deref()
+            .and_then(|d| d.parse().ok())
+            .or_else(tagged)
+            .filter(|s: &f64| s.is_finite() && *s > 0.0)
     }
 
     fn flag(&self, name: &str) -> bool {
@@ -443,6 +462,18 @@ pub fn parse(json: &[u8]) -> anyhow::Result<MediaInfo> {
             }),
             _ => {}
         }
+    }
+    // The video's own length, not the file's: Matroska's runs to its longest track, and one
+    // subtitle line timed past the end stretches it by minutes. Only ever shorter than the
+    // file's (a stale tag can't lengthen it), and the file's when the video's isn't known.
+    let video = raw
+        .streams
+        .iter()
+        .filter(|s| s.codec_type.as_deref() == Some("video") && !s.flag("attached_pic"))
+        .filter_map(RawStream::seconds)
+        .reduce(f64::max);
+    if let Some(video) = video {
+        info.duration_seconds = Some(info.duration_seconds.map_or(video, |f| f.min(video)));
     }
     Ok(info)
 }
@@ -764,6 +795,72 @@ mod tests {
         assert_eq!(info.duration_seconds, Some(7200.5));
         assert!(!info.subtitles[0].text);
         assert_eq!(info.subtitles[0].language, None, "und means unknown");
+    }
+
+    #[test]
+    fn runs_as_long_as_its_video_not_a_late_subtitle() {
+        // An episode whose sixth subtitle track has a line timed nine minutes past the end:
+        // Matroska's length runs to it.
+        let json = br#"{"format": {"format_name": "matroska,webm", "duration": "1971.110000"},
+            "streams": [
+              {"index": 0, "codec_type": "video", "codec_name": "hevc",
+               "tags": {"DURATION": "00:23:37.083000000"}},
+              {"index": 1, "codec_type": "audio", "tags": {"DURATION": "00:23:38.901000000"}},
+              {"index": 6, "codec_type": "subtitle", "codec_name": "ass",
+               "tags": {"DURATION": "00:32:49.910000000"}},
+              {"index": 9, "codec_type": "video", "codec_name": "mjpeg",
+               "disposition": {"attached_pic": 1}, "tags": {"DURATION": "01:00:00.000000000"}}
+            ]}"#;
+        let info = parse(json).unwrap();
+        assert!((info.duration_seconds.unwrap() - 1417.083).abs() < 0.001);
+
+        // ffprobe's own figure (MP4) is the video's too.
+        let mp4 = br#"{"format": {"duration": "600.0"},
+            "streams": [{"index": 0, "codec_type": "video", "duration": "590.5"}]}"#;
+        assert_eq!(parse(mp4).unwrap().duration_seconds, Some(590.5));
+
+        // A video tag longer than the file is stale: never lengthens it.
+        let stale = br#"{"format": {"duration": "600.0"},
+            "streams": [{"index": 0, "codec_type": "video", "tags": {"DURATION": "00:30:00.000000000"}}]}"#;
+        assert_eq!(parse(stale).unwrap().duration_seconds, Some(600.0));
+
+        // No video length known, or none to read: the file's.
+        let untagged = br#"{"format": {"duration": "600.0"},
+            "streams": [{"index": 0, "codec_type": "video", "tags": {"DURATION": "soon"}}]}"#;
+        assert_eq!(parse(untagged).unwrap().duration_seconds, Some(600.0));
+        let music = br#"{"format": {"duration": "240.0"},
+            "streams": [{"index": 0, "codec_type": "audio", "duration": "239.0"}]}"#;
+        assert_eq!(parse(music).unwrap().duration_seconds, Some(240.0));
+    }
+
+    #[tokio::test]
+    async fn probes_a_real_file_by_its_video_when_a_subtitle_runs_late() {
+        let dir = tempfile::tempdir().unwrap();
+        let srt = dir.path().join("late.srt");
+        std::fs::write(
+            &srt,
+            "1\n00:00:00,000 --> 00:00:01,000\nHello\n\n2\n00:00:09,000 --> 00:00:10,000\nLate\n",
+        )
+        .unwrap();
+        let clip = dir.path().join("late.mkv");
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc=size=320x240:rate=24:duration=2")
+            .arg("-i")
+            .arg(&srt)
+            .args([
+                "-map", "0", "-map", "1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:s", "srt",
+            ])
+            .arg(&clip)
+            .status()
+            .expect("ffmpeg is installed");
+        assert!(status.success());
+        let info = probe(Path::new("ffprobe"), &clip).await.unwrap();
+        let seconds = info.duration_seconds.unwrap();
+        assert!(
+            (seconds - 2.0).abs() < 0.2,
+            "the video's 2 s, not the subtitle's 10: {seconds}"
+        );
     }
 
     async fn library_with(pool: &SqlitePool, dir: &Path, files: &[(&str, &[u8])]) {
