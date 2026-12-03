@@ -18,7 +18,7 @@
 // loading into a party already under way (a reload) catches up by itself unless it's slow.
 
 import { SignedOut, announce, api, h } from "/web/lib.js";
-import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, watchPlayer } from "/web/party-clock.js";
+import { catchingUp, correct, expected, partyClock, partySeek, placeToSend, startsIn, timed, wasAsked, watchPlayer } from "/web/party-clock.js";
 import { LOWER_AFTER_WAIT_MS, MISMATCH_CHECKS, browsersOwn, followed, holdBudget, mismatch, ours, pageHidden, press, toSend, waitAfter } from "/web/party-intent.js";
 import { joinFormWith, panelBody } from "/web/party-panel.js";
 import { blocked, partyEnded, sayBehind, sayChange, sayParty, sayStart } from "/web/player-state.js";
@@ -331,7 +331,10 @@ function local(event) {
   const video = player.s.video;
   const kind = event?.type === "seeked" ? "seek" : event?.type;
   if (kind === "seek") {
-    if (partySeek(video) || !player.ready) return;
+    // Before it's ready a seek is the player's own start, unless its viewer asked (Skip intro
+    // as the next episode opens).
+    const asked = wasAsked(video);
+    if (partySeek(video) || (!player.ready && !asked)) return;
   } else {
     const heard = ours(made, kind, Date.now());
     made = heard.list;
