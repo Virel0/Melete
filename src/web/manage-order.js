@@ -14,7 +14,7 @@ export function orderSaid(order) {
     return `TMDB's own order; its “${order.suggested.name}” episode group ${fits}`;
   }
   if (!order.group_id) return order.chosen_by === "admin" ? "TMDB's own order, an admin's choice" : "TMDB's own order";
-  const why = order.chosen_by === "auto" ? "chosen because the files' seasons fit it exactly" : "an admin's choice";
+  const why = order.chosen_by === "auto" ? "chosen because it holds all the files' episodes" : "an admin's choice";
   return `TMDB's “${order.name}” episode group, ${why}`;
 }
 

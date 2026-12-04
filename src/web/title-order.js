@@ -12,7 +12,7 @@ export function orderNote(s, admin, manage, redraw) {
   if (!o) return null;
   const change = admin ? [" ", h("a", { href: manage }, "Change")] : [];
   if (o.group_id) {
-    const why = o.chosen_by === "auto" ? "chosen because the files' seasons fit it exactly" : "an admin's choice";
+    const why = o.chosen_by === "auto" ? "chosen because it holds all the files' episodes" : "an admin's choice";
     return h("p", { class: "note" }, `Seasons and episodes follow TMDB's “${o.name}” episode group, ${why}.`, ...change);
   }
   if (!o.suggested || !admin) return null;
