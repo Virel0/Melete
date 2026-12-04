@@ -54,9 +54,9 @@ fn a_pending_song_reads_back_as_written_and_a_track_is_never_pending() {
                "durationMs": 238000, "why": null}),
         "every field there, null when unknown"
     );
-    item.insert("jellyfinId".into(), "7".into());
+    item.insert("trackId".into(), "7".into());
     assert_eq!(Pending::of(&item), None, "a track id wins");
-    item.insert("jellyfinId".into(), "".into());
+    item.insert("trackId".into(), "".into());
     item.insert("pending".into(), json!({"requestId": 4, "title": " "}));
     assert_eq!(Pending::of(&item), None, "no title, nothing to show");
 }
@@ -142,7 +142,7 @@ async fn an_arrived_song_is_swapped_in_once_and_only_where_it_still_waits() {
     let a = rows["a"];
     assert_eq!(
         (
-            &a["jellyfinId"],
+            &a["trackId"],
             &a["contentKey"],
             &a["position"],
             &a["originDevice"]
@@ -158,7 +158,7 @@ async fn an_arrived_song_is_swapped_in_once_and_only_where_it_still_waits() {
     assert_eq!(a["updatedAt"], 11, "just after its own last write");
     assert_eq!(rows["c"]["position"], "a9", "moved, it stays where it went");
     assert_eq!(rows["c"]["updatedAt"], 21);
-    assert_eq!(rows["g"]["jellyfinId"], "7", "a collaborator's own request");
+    assert_eq!(rows["g"]["trackId"], "7", "a collaborator's own request");
     assert!(!rows.contains_key("b"), "deleted, it stays deleted");
     for waiting in ["d", "e", "f", "h"] {
         assert!(
@@ -227,10 +227,7 @@ async fn an_edit_made_before_the_swap_but_sent_after_it_still_wins() {
     assert_eq!(resolve(&pool, None).await.unwrap(), 1);
     let held = playlists::visible(&pool, owner).await.unwrap();
     let b = &held[0].items[0];
-    assert_eq!(
-        (&b["jellyfinId"], &b["position"]),
-        (&json!("7"), &json!("a9"))
-    );
+    assert_eq!((&b["trackId"], &b["position"]), (&json!("7"), &json!("a9")));
     assert_eq!(resolve(&pool, None).await.unwrap(), 0);
 }
 
@@ -301,7 +298,7 @@ async fn the_track_a_requests_own_download_brought_fills_its_items_whatever_its_
         .iter()
         .map(|i| (i["id"].as_str().unwrap(), i))
         .collect();
-    assert_eq!(rows["a"]["jellyfinId"], "7");
+    assert_eq!(rows["a"]["trackId"], "7");
     for waiting in ["b", "c", "d"] {
         assert!(
             Pending::of(rows[waiting]).is_some(),
@@ -359,7 +356,7 @@ async fn a_song_fetched_from_youtube_fills_its_items() {
         .iter()
         .map(|i| (i["id"].as_str().unwrap(), i))
         .collect();
-    assert_eq!(rows["a"]["jellyfinId"], "7");
+    assert_eq!(rows["a"]["trackId"], "7");
     assert!(Pending::of(rows["b"]).is_some(), "b still waits");
 }
 

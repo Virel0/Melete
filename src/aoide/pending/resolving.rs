@@ -47,7 +47,6 @@ async fn waiting(
          WHERE l.n = 1 AND l.operation = 'upsert'
            AND json_type(l.payload, '$.pending.requestId') = 'integer'
            AND coalesce(json_extract(l.payload, '$.deleted'), 0) = 0
-           AND coalesce(json_extract(l.payload, '$.jellyfinId'), '') = ''
            AND coalesce(json_extract(l.payload, '$.trackId'), '') = ''",
     )
     .bind(playlist)

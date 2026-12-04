@@ -425,17 +425,17 @@ mod tests {
             (
                 "e1",
                 "play_events",
-                format!(r#"{{"jellyfinId":"1","startedAt":{before},"completed":true}}"#),
+                format!(r#"{{"trackId":"1","startedAt":{before},"completed":true}}"#),
             ),
             (
                 "e2",
                 "play_events",
-                format!(r#"{{"jellyfinId":"2","startedAt":{before},"completed":true}}"#),
+                format!(r#"{{"trackId":"2","startedAt":{before},"completed":true}}"#),
             ),
             (
                 "f1",
                 "track_flags",
-                r#"{"jellyfinId":"5","notInterested":true}"#.to_owned(),
+                r#"{"trackId":"5","notInterested":true}"#.to_owned(),
             ),
         ];
         for (i, (entity_id, entity, payload)) in ops.iter().enumerate() {
@@ -659,7 +659,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation, payload,
                  created_at, received_at)
-             VALUES ('f', ?, 'd', 'track_flags', 'f', 'upsert', '{\"jellyfinId\":\"5\",\"notInterested\":true}', 0, 0)",
+             VALUES ('f', ?, 'd', 'track_flags', 'f', 'upsert', '{\"trackId\":\"5\",\"notInterested\":true}', 0, 0)",
         )
         .bind(user.id)
         .execute(&pool)

@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(
             row,
             &json!({
-                "id": row["id"].clone(), "jellyfinId": "7", "contentKey": row["contentKey"].clone(),
+                "id": row["id"].clone(), "trackId": "7", "contentKey": row["contentKey"].clone(),
                 "notInterested": true, "dontCount": false, "updatedAt": at.clone(),
                 "deleted": false, "originDevice": format!("token-{token_id}"),
                 "fieldUpdatedAt": { "notInterested": at }
@@ -269,7 +269,7 @@ mod tests {
             "INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation,
                  payload, created_at, received_at)
              VALUES ('p1', ?, 'phone', 'track_flags', 'ROW-8', 'upsert',
-                 '{\"id\":\"ROW-8\",\"jellyfinId\":\"8\",\"contentKey\":\"alice|album|second|0\",\"notInterested\":false,\"dontCount\":true,\"updatedAt\":1000,\"deleted\":false,\"originDevice\":\"phone\"}',
+                 '{\"id\":\"ROW-8\",\"trackId\":\"8\",\"contentKey\":\"alice|album|second|0\",\"notInterested\":false,\"dontCount\":true,\"updatedAt\":1000,\"deleted\":false,\"originDevice\":\"phone\"}',
                  1, 1)",
         )
         .bind(user)

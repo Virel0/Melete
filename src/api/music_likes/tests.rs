@@ -14,7 +14,7 @@ use crate::auth::{self, TokenKind};
 #[allow(dead_code)]
 struct DeviceLike {
     id: String,
-    jellyfin_id: String,
+    track_id: String,
     content_key: String,
     #[serde(deserialize_with = "flag")]
     liked: bool,
@@ -186,7 +186,7 @@ async fn a_device_like_shows_on_the_web_and_a_web_like_reaches_the_device() {
     let web = session(&f, "alice").await;
     // The phone likes track 1 and syncs.
     let op = json!({ "opId": "op-1", "entity": "likes", "entityId": "PHONE-ROW", "operation": "upsert",
-        "payload": { "id": "PHONE-ROW", "jellyfinId": "1", "contentKey": "bjork|post|army of me|234",
+        "payload": { "id": "PHONE-ROW", "trackId": "1", "contentKey": "bjork|post|army of me|234",
                      "liked": true, "updatedAt": 1000, "deleted": false, "originDevice": "phone" },
         "createdAt": 1000 });
     let (status, pushed) = call(
@@ -225,7 +225,7 @@ async fn a_device_like_shows_on_the_web_and_a_web_like_reaches_the_device() {
     assert_eq!(new.len(), 1);
     let row = applies(&new[0]);
     assert_eq!(
-        (row.jellyfin_id.as_str(), row.content_key.as_str()),
+        (row.track_id.as_str(), row.content_key.as_str()),
         ("2", "bjork|post|hyperballad|321")
     );
     assert!(row.liked && !row.deleted);
@@ -313,7 +313,7 @@ async fn an_album_like_reaches_the_device_and_shows_on_the_web() {
         )
     );
     assert_eq!(row["id"], ops[0]["entityId"]);
-    assert!(row.get("jellyfinId").is_none());
+    assert!(row.get("trackId").is_none());
 
     // The web sees it on the list and on the album, and no track is liked by it.
     let (_, body) = call(&f, &web, "GET", "/api/v1/music/likes", None).await;

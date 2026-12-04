@@ -26,6 +26,9 @@ pub async fn apply(melete: &SqlitePool, plan: &Plan) -> anyhow::Result<()> {
         );
     }
     for (op, user) in &plan.ops {
+        // The sidecar's records carry the older field names; the log holds the current ones,
+        // as push stores them.
+        let payload = crate::aoide::wire_names::renamed(&op.payload);
         sqlx::query(
             "INSERT INTO aoide_ops (seq, op_id, user_id, device_id, entity, entity_id, operation,
                  payload, created_at, received_at, playlist_id)
@@ -38,7 +41,7 @@ pub async fn apply(melete: &SqlitePool, plan: &Plan) -> anyhow::Result<()> {
         .bind(&op.entity)
         .bind(&op.entity_id)
         .bind(&op.operation)
-        .bind(&op.payload)
+        .bind(payload.as_deref().unwrap_or(&op.payload))
         .bind(op.created_at)
         .bind(op.received_at)
         .bind(&op.playlist_id)

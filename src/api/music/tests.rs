@@ -890,7 +890,7 @@ async fn a_random_order_keeps_to_what_the_listener_sees_and_wants() {
         "INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation,
              payload, created_at, received_at)
          SELECT 'f1', u.id, 'phone', 'track_flags', 'flag', 'upsert',
-             json_object('jellyfinId', CAST(t.id AS TEXT), 'notInterested', json('true')), 1, 1
+             json_object('trackId', CAST(t.id AS TEXT), 'notInterested', json('true')), 1, 1
          FROM users u, music_tracks t WHERE u.username = 'u' AND t.title = 'Mysterons'",
     )
     .execute(&f.pool)
@@ -983,7 +983,7 @@ async fn songs_and_albums_narrow_to_several_genres_a_span_of_years_and_likes() {
         "INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation,
              payload, created_at, received_at)
          VALUES ('f1', ?, 'phone', 'track_flags', 'flag', 'upsert',
-             json_object('jellyfinId', ?, 'notInterested', json('true')), 1, 1)",
+             json_object('trackId', ?, 'notInterested', json('true')), 1, 1)",
     )
     .bind(me)
     .bind(airbag.to_string())

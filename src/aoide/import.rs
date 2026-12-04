@@ -415,22 +415,25 @@ mod tests {
             [10, 11, 12, 13, 14, 16, 18, 20],
             "queue states and skipped users stay"
         );
+        // Stored as written, apart from the one id and the current field names.
+        let as_stored = |raw: String| crate::aoide::wire_names::renamed(&raw).unwrap_or(raw);
         let original = |seq: i64| payloads.iter().find(|p| p.0 == seq).unwrap().1.clone();
         let stored = |seq: i64| rows.iter().find(|r| r.0 == seq).unwrap().2.clone();
         assert_eq!(
             stored(11),
-            original(11).replace("11111111111111111111111111111111", "1")
+            as_stored(original(11).replace("11111111111111111111111111111111", "1"))
         );
+        assert!(stored(11).contains(r#""trackId": "1""#), "{}", stored(11));
         assert_eq!(
             stored(12),
-            original(12).replace("22222222222222222222222222222222", "2")
+            as_stored(original(12).replace("22222222222222222222222222222222", "2"))
         );
         assert_eq!(
             stored(18),
-            original(18).replace("55555555555555555555555555555555", "6")
+            as_stored(original(18).replace("55555555555555555555555555555555", "6"))
         );
         for unchanged in [10, 13, 14, 20] {
-            assert_eq!(stored(unchanged), original(unchanged));
+            assert_eq!(stored(unchanged), as_stored(original(unchanged)));
         }
         assert_eq!(rows.iter().find(|r| r.0 == 16).unwrap().1, 2, "bob's");
         let next: i64 =
@@ -557,8 +560,8 @@ mod tests {
             .unwrap();
         assert_eq!(
             stored,
-            r#"{"id":"pl3","name":"Old mix","artworkItemId":null,"sourceJellyfinId" : null,"gain":0.10}"#,
-            "everything else as it was written"
+            r#"{"id":"pl3","name":"Old mix","artworkItemId":null,"sourcePlaylistId" : null,"gain":0.10}"#,
+            "everything else as it was written, under the current field names"
         );
     }
 

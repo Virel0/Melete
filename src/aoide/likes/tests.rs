@@ -2,7 +2,7 @@ use super::*;
 
 fn row(id: &str, track: &str, liked: bool, at: i64, device: &str, deleted: bool) -> String {
     format!(
-        r#"{{"contentKey":"a|b|c|1","deleted":{deleted},"id":"{id}","jellyfinId":"{track}","liked":{liked},"originDevice":"{device}","updatedAt":{at}}}"#
+        r#"{{"contentKey":"a|b|c|1","deleted":{deleted},"id":"{id}","trackId":"{track}","liked":{liked},"originDevice":"{device}","updatedAt":{at}}}"#
     )
 }
 
@@ -62,10 +62,10 @@ fn rows_a_device_would_refuse_are_skipped() {
         // A delete that doesn't say so in the row.
         ("D", "delete", row("D", "2", true, 1, "d", false)),
         // A field missing, and one of the wrong type.
-        ("M", "upsert", r#"{"id":"M","jellyfinId":"3","liked":true}"#.into()),
+        ("M", "upsert", r#"{"id":"M","trackId":"3","liked":true}"#.into()),
         ("T", "upsert", row("T", "4", true, 1, "d", false).replace(r#""liked":true"#, r#""liked":"yes""#)),
         // Snake case, and flags as numbers, read as the same row.
-        ("S", "upsert", r#"{"id":"S","jellyfin_id":"5","content_key":"k","liked":1,"updated_at":1,"deleted":0,"origin_device":"d"}"#.into()),
+        ("S", "upsert", r#"{"id":"S","track_id":"5","content_key":"k","liked":1,"updated_at":1,"deleted":0,"origin_device":"d"}"#.into()),
     ]);
     let ids: Vec<&str> = rows.iter().map(|r| r.id.as_str()).collect();
     assert_eq!(ids, ["S"]);
@@ -114,7 +114,7 @@ async fn liking_writes_the_tracks_own_row_and_unliking_deletes_it() {
     assert_eq!(
         payload,
         &format!(
-            r#"{{"contentKey":"bjork|homogenic|joga|305","deleted":false,"id":"{entity_id}","jellyfinId":"7","liked":true,"originDevice":"token-1","updatedAt":1000}}"#
+            r#"{{"contentKey":"bjork|homogenic|joga|305","deleted":false,"id":"{entity_id}","liked":true,"originDevice":"token-1","trackId":"7","updatedAt":1000}}"#
         )
     );
     let liked = liked(&pool, Kind::Track, user.id).await.unwrap();

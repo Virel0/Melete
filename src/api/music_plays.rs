@@ -16,6 +16,8 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use sqlx::SqlitePool;
 
+use crate::aoide::wire_names::TRACK;
+
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_playback, require_user};
 use super::music::{bad_request, paging, tracks_by_id};
@@ -267,7 +269,7 @@ async fn to_log(pool: &SqlitePool, current: &CurrentUser, track_id: i64, listen:
     };
     let mut row = Map::new();
     row.insert("id".into(), listen.event_id.clone().into());
-    row.insert("jellyfinId".into(), link.jellyfin_id.into());
+    row.insert(TRACK.into(), link.track_id.into());
     row.insert("contentKey".into(), link.content_key.into());
     row.insert("startedAt".into(), listen.started_at.into());
     if let Some(ended) = listen.ended_at {
@@ -416,7 +418,7 @@ mod tests {
             "INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation,
                  payload, created_at, received_at)
              VALUES ('o1', ?, 'phone', 'play_events', 'e1', 'upsert',
-                 '{\"jellyfinId\":\"8\",\"startedAt\":3000000,\"completed\":true,\"activity\":\"Focus\"}',
+                 '{\"trackId\":\"8\",\"startedAt\":3000000,\"completed\":true,\"activity\":\"Focus\"}',
                  1, 1)",
         )
         .bind(alice)
@@ -547,7 +549,7 @@ mod tests {
         assert_eq!(
             payload,
             &json!({
-                "id": "web-1", "jellyfinId": "7", "contentKey": payload["contentKey"].clone(),
+                "id": "web-1", "trackId": "7", "contentKey": payload["contentKey"].clone(),
                 "startedAt": 4_000_000, "endedAt": 4_200_000, "msPlayed": 200_000,
                 "completed": true, "skipped": false, "source": "unknown", "activity": "Focus",
                 "originDevice": "Living room iPad"
@@ -606,7 +608,7 @@ mod tests {
             "INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation,
                  payload, created_at, received_at)
              VALUES ('f1', ?, 'phone', 'track_flags', 'flag-7', 'upsert',
-                 '{\"jellyfinId\":\"7\",\"dontCount\":true,\"notInterested\":false}', 1, 1)",
+                 '{\"trackId\":\"7\",\"dontCount\":true,\"notInterested\":false}', 1, 1)",
         )
         .bind(alice)
         .execute(&pool)

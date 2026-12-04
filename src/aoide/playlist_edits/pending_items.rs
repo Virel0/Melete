@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use super::*;
 use crate::aoide::pending::{self, Arrived, Pending};
+use crate::aoide::wire_names::TRACK;
 
 /// What an item holds: a track in the library, or a song pending until it is.
 #[derive(Clone)]
@@ -31,7 +32,7 @@ impl NewItem {
         row.insert("playlistId".into(), playlist.into());
         match self.holds {
             Holds::Track(link) => {
-                row.insert("jellyfinId".into(), link.jellyfin_id.into());
+                row.insert(TRACK.into(), link.track_id.into());
                 row.insert("contentKey".into(), link.content_key.into());
             }
             Holds::Pending(song) => {
@@ -107,7 +108,7 @@ pub async fn repoint(
     row.remove("pending");
     match holds {
         Holds::Track(link) => {
-            row.insert("jellyfinId".into(), link.jellyfin_id.into());
+            row.insert(TRACK.into(), link.track_id.into());
             row.insert("contentKey".into(), link.content_key.into());
         }
         Holds::Pending(song) => {
@@ -164,7 +165,7 @@ pub async fn swap_in(
             let link = arrived.get(&request)?;
             let mut row = item.clone();
             row.remove("pending");
-            row.insert("jellyfinId".into(), link.jellyfin_id.clone().into());
+            row.insert(TRACK.into(), link.track_id.clone().into());
             row.insert("contentKey".into(), link.content_key.clone().into());
             let at = item.get("updatedAt").and_then(Value::as_i64).unwrap_or(0);
             let just_after = Editor {

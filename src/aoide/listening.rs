@@ -1,6 +1,6 @@
 //! What a listener has heard and flagged, read out of their sync log the way
-//! a client would, after the fact: `play_events` (`jellyfinId`, `startedAt`, `endedAt`,
-//! `completed`, `skipped`) and `track_flags` (`jellyfinId`, `notInterested`, `dontCount`,
+//! a client would, after the fact: `play_events` (`trackId`, `startedAt`, `endedAt`,
+//! `completed`, `skipped`) and `track_flags` (`trackId`, `notInterested`, `dontCount`,
 //! `deleted`), in
 //! either naming convention. The sync path itself stays opaque; an op that can't be read here
 //! is skipped, not an error. Listens are read into the play history, and read from
@@ -12,6 +12,7 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 
 use super::taste::PlayEvent;
+use super::wire_names::{TRACK, TRACK_SNAKE};
 
 /// A track id as compared here: a Melete id in its plain form, anything else (a Jellyfin id
 /// the import couldn't map) trimmed and lowercased.
@@ -106,8 +107,7 @@ async fn flagged(
         let Ok(row) = serde_json::from_str::<Value>(&payload) else {
             continue;
         };
-        let Some(track) = text(&row, "jellyfinId", "jellyfin_id").filter(|_| row.is_object())
-        else {
+        let Some(track) = text(&row, TRACK, TRACK_SNAKE).filter(|_| row.is_object()) else {
             continue;
         };
         let flagged = flag(&row, camel, snake) && !flag(&row, "deleted", "deleted");
@@ -132,40 +132,40 @@ mod tests {
             (
                 "e1",
                 "play_events",
-                r#"{"jellyfinId":"7","startedAt":1000,"completed":true}"#,
+                r#"{"trackId":"7","startedAt":1000,"completed":true}"#,
             ),
             (
                 "e2",
                 "play_events",
-                r#"{"jellyfin_id":" 0008 ","started_at":"2000","skipped":1}"#,
+                r#"{"track_id":" 0008 ","started_at":"2000","skipped":1}"#,
             ),
             // Re-pushed: the same listen, its latest form.
             (
                 "e1",
                 "play_events",
-                r#"{"jellyfinId":"7","startedAt":1000,"completed":true,"endedAt":1500.0}"#,
+                r#"{"trackId":"7","startedAt":1000,"completed":true,"endedAt":1500.0}"#,
             ),
-            ("e3", "play_events", r#"{"jellyfinId":"9"}"#),
+            ("e3", "play_events", r#"{"trackId":"9"}"#),
             ("e4", "play_events", "[1, 2]"),
             (
                 "f1",
                 "track_flags",
-                r#"{"jellyfinId":"7","notInterested":true}"#,
+                r#"{"trackId":"7","notInterested":true}"#,
             ),
             (
                 "f2",
                 "track_flags",
-                r#"{"jellyfinId":"ABCDEF","not_interested":"1"}"#,
+                r#"{"trackId":"ABCDEF","not_interested":"1"}"#,
             ),
             (
                 "f3",
                 "track_flags",
-                r#"{"jellyfinId":"8","notInterested":true}"#,
+                r#"{"trackId":"8","notInterested":true}"#,
             ),
             (
                 "f3b",
                 "track_flags",
-                r#"{"jellyfinId":"8","notInterested":true,"deleted":true}"#,
+                r#"{"trackId":"8","notInterested":true,"deleted":true}"#,
             ),
         ];
         for (seq, (entity_id, entity, payload)) in ops.iter().enumerate() {

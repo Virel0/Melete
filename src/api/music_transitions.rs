@@ -485,7 +485,7 @@ mod tests {
             "INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation,
                  payload, created_at, received_at)
              VALUES ('o1', ?, 'phone', 'play_events', 'listen-8', 'upsert',
-                 '{\"jellyfinId\":\"8\",\"startedAt\":2000000,\"skipped\":true,\"positionMs\":20000}',
+                 '{\"trackId\":\"8\",\"startedAt\":2000000,\"skipped\":true,\"positionMs\":20000}',
                  1, 1)",
         )
         .bind(alice)

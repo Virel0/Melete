@@ -167,12 +167,11 @@ pub async fn append(
     }
 }
 
-/// How a row names a track: its id as the apps write it (`jellyfinId`, which holds Melete's
-/// track id) and the content key they relink it by when an id stops resolving.
+/// How a row names a track: Melete's track id (`trackId`) and the content key they relink it by when an id stops resolving.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackLink {
     /// Melete's track id, as text.
-    pub jellyfin_id: String,
+    pub track_id: String,
     /// `artist|album|title|seconds`, as the apps fold it.
     pub content_key: String,
 }
@@ -205,7 +204,7 @@ pub async fn track_link(pool: &SqlitePool, track_id: i64) -> sqlx::Result<Option
             .filter(|a| !a.is_empty())
             .unwrap_or_else(|| "Unknown Artist".to_owned());
         TrackLink {
-            jellyfin_id: track_id.to_string(),
+            track_id: track_id.to_string(),
             content_key: content_key(&artist, &album, &title, seconds),
         }
     }))

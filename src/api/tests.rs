@@ -654,7 +654,7 @@ mod openapi {
                  INSERT INTO aoide_ops (op_id, user_id, device_id, entity, entity_id, operation,
                      payload, created_at, received_at)
                      SELECT 'o', id, 'phone', 'likes', 'L', 'upsert',
-                         '{"contentKey":"k","deleted":false,"id":"L","jellyfinId":"1","liked":true,"originDevice":"phone","updatedAt":1000}',
+                         '{"contentKey":"k","deleted":false,"id":"L","trackId":"1","liked":true,"originDevice":"phone","updatedAt":1000}',
                          1000, 1000 FROM users WHERE username = 'viewer';"#,
         )
         .execute(&pool)
@@ -3179,7 +3179,7 @@ mod openapi {
                 .unwrap();
         let ops = [
                 r#"{"opId":"p","entity":"playlists","entityId":"p","operation":"upsert","payload":{"id":"p","name":"Mix","updatedAt":1},"createdAt":1}"#,
-                r#"{"opId":"i","entity":"playlist_items","entityId":"i","operation":"upsert","payload":{"id":"i","playlistId":"p","jellyfinId":"1","contentKey":"a|b|c|1","position":"a0","updatedAt":1},"createdAt":1}"#,
+                r#"{"opId":"i","entity":"playlist_items","entityId":"i","operation":"upsert","payload":{"id":"i","playlistId":"p","trackId":"1","contentKey":"a|b|c|1","position":"a0","updatedAt":1},"createdAt":1}"#,
                 r#"{"opId":"j","entity":"playlist_items","entityId":"j","operation":"upsert","payload":{"id":"j","playlistId":"p","pending":{"requestId":null,"title":"Creep","artist":null,"album":null,"durationMs":null,"why":"not found"},"position":"a1","updatedAt":1},"createdAt":1}"#,
             ]
             .iter()

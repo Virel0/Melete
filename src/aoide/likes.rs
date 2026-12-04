@@ -2,10 +2,10 @@
 //! an Aoide device does, so the log stays the one place likes are kept and every device sees a
 //! like the web set.
 //!
-//! A track's like is a row of the `likes` entity: its own id, the track (`jellyfinId`,
+//! A track's like is a row of the `likes` entity: its own id, the track (`trackId`,
 //! Melete's track id, and `contentKey`), `liked` (false is a dislike), `updatedAt`, `deleted`
 //! and `originDevice`. An album's is a row of `album_likes`, the same but for `albumId`, the
-//! album's id, in place of `jellyfinId`: a record of its own rather than a flag on a track's,
+//! album's id, in place of `trackId`: a record of its own rather than a flag on a track's,
 //! so devices that don't know albums can be liked never see one. Rows merge whole: the later
 //! `updatedAt` wins, a tie going to the greater `originDevice`. A track or album has one row:
 //! when two devices each made one, the one that wins that comparison stays and the other goes.
@@ -42,7 +42,7 @@ impl Kind {
     /// The row's field naming the track or album.
     fn id_key(self) -> &'static str {
         match self {
-            Self::Track => "jellyfinId",
+            Self::Track => super::wire_names::TRACK,
             Self::Album => "albumId",
         }
     }
@@ -252,7 +252,7 @@ pub async fn set(
             let link = match kind {
                 Kind::Track => writing::track_link(pool, id)
                     .await?
-                    .map(|l| (l.jellyfin_id, l.content_key)),
+                    .map(|l| (l.track_id, l.content_key)),
                 Kind::Album => writing::album_link(pool, id)
                     .await?
                     .map(|l| (l.album_id, l.content_key)),

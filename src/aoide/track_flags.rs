@@ -4,7 +4,7 @@
 //! new listens out of the history.
 //!
 //! A track's flags are one row of the `track_flags` entity: its own id, the track
-//! (`jellyfinId`, Melete's track id, and `contentKey`), `notInterested`, `dontCount`,
+//! (`trackId`, Melete's track id, and `contentKey`), `notInterested`, `dontCount`,
 //! `updatedAt`, `deleted`, `originDevice`, and `fieldUpdatedAt`, when each flag last changed,
 //! which the apps merge flag by flag. A change here stamps only the flag it changes, so a
 //! device's change to the other flag isn't undone; a flag the row never stamped keeps the
@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use sqlx::SqlitePool;
 
 use super::listening::normalise;
+use super::wire_names::{TRACK, TRACK_SNAKE};
 use super::writing::{self, Change, WriteError};
 
 /// One of a track's two flags.
@@ -57,7 +58,7 @@ fn read(payload: &str) -> Option<Flags> {
         Some(Value::Number(n)) => n.as_i64().is_some_and(|n| n != 0),
         _ => false,
     };
-    let track = get("jellyfinId", "jellyfin_id")?.as_str()?.to_owned();
+    let track = get(TRACK, TRACK_SNAKE)?.as_str()?.to_owned();
     let deleted = flag("deleted", "deleted");
     Some(Flags {
         content_key: get("contentKey", "content_key")
@@ -154,7 +155,7 @@ fn fresh(
 ) -> Map<String, Value> {
     let mut row = Map::new();
     row.insert("id".into(), id.into());
-    row.insert("jellyfinId".into(), link.jellyfin_id.into());
+    row.insert(TRACK.into(), link.track_id.into());
     row.insert("contentKey".into(), link.content_key.into());
     row.insert("notInterested".into(), false.into());
     row.insert("dontCount".into(), false.into());
@@ -188,7 +189,7 @@ fn changed(held: Flags, flag: Flag, on: bool, device: &str, now: i64) -> Map<Str
     stamps.insert(flag.field().into(), at.into());
     // Snake-case fields from an older writer are written back as the apps write them.
     for (snake, camel) in [
-        ("jellyfin_id", "jellyfinId"),
+        (TRACK_SNAKE, TRACK),
         ("content_key", "contentKey"),
         ("not_interested", "notInterested"),
         ("dont_count", "dontCount"),
