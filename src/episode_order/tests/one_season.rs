@@ -213,3 +213,101 @@ async fn a_real_episode_or_a_season_numbered_within_itself_is_never_counted_from
     assert_eq!(numbered_as(&pool, "S02E05").await, (Some(2), Some(5)));
     assert_eq!(file_seasons(&pool).await, vec![(1, 12), (2, 5)]);
 }
+
+#[tokio::test]
+async fn files_named_in_tmdbs_seasons_count_in_a_one_season_group_and_back() {
+    // Two seasons of 12 on TMDB, files named by them; the series follows "All", one season of 24.
+    let names: Vec<String> = (1..=2)
+        .flat_map(|s| {
+            (1..=12).map(move |e| format!("Short Anime/Short Anime - S{s:02}E{e:02}.mkv"))
+        })
+        .collect();
+    let (pool, dir) = scanned(&names, &[12, 12]).await;
+    choose(&pool, 100, Some("all"), ChosenBy::Admin, 50)
+        .await
+        .unwrap();
+    // Season 2's files are no episode of "All": recognised in TMDB's own seasons, they count
+    // as the episodes they are.
+    assert_eq!(file_seasons(&pool).await, vec![(1, 24)]);
+    assert_eq!(numbered_as(&pool, "S02E01").await, (Some(1), Some(13)));
+    assert_eq!(numbered_as(&pool, "S02E12").await, (Some(1), Some(24)));
+    assert_eq!(numbered_as(&pool, "S01E05").await, (Some(1), Some(5)));
+    // A scan keeps that, and numbering again changes nothing.
+    scan(&pool, &library(&dir)).await.unwrap();
+    assert_eq!(numbered_as(&pool, "S02E01").await, (Some(1), Some(13)));
+    assert_eq!(crate::library::absolute::number(&pool).await.unwrap(), 0);
+    // Back to TMDB's own: the names' seasons again.
+    choose(&pool, 100, None, ChosenBy::Admin, 60).await.unwrap();
+    assert_eq!(file_seasons(&pool).await, vec![(1, 12), (2, 12)]);
+    assert_eq!(numbered_as(&pool, "S02E01").await, (Some(2), Some(1)));
+}
+
+#[tokio::test]
+async fn a_title_in_the_name_places_a_file_no_numbering_fits() {
+    // Named in a numbering Melete doesn't have (season 9); one of them with its title.
+    let mut names: Vec<String> = (1..=10)
+        .map(|e| format!("Long Anime/Long Anime - S01E{e:02}.mkv"))
+        .collect();
+    names.push("Long Anime/Long Anime - S09E04 - Journey of the 1017 Lanterns.mkv".to_owned());
+    names.push("Long Anime/Long Anime - S09E05.mkv".to_owned());
+    let (pool, _dir) = scanned(&names, &[10, 12, 8]).await;
+    sqlx::query(
+        "UPDATE tmdb_episodes SET name = 'Journey of the ' || tmdb_id || ' Lanterns';
+         UPDATE tmdb_episodes SET name = 'Episode 3' WHERE tmdb_id = 1003;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    crate::library::absolute::number(&pool).await.unwrap();
+    // The 17th episode is TMDB's S02E07.
+    assert_eq!(
+        numbered_as(&pool, "1017 Lanterns").await,
+        (Some(2), Some(7))
+    );
+    // Without a title, and no numbering with a season 9: as the name says, in no order.
+    assert_eq!(numbered_as(&pool, "S09E05").await, (Some(9), Some(5)));
+    // In "All", the title still says which.
+    choose(&pool, 100, Some("all"), ChosenBy::Admin, 50)
+        .await
+        .unwrap();
+    assert_eq!(
+        numbered_as(&pool, "1017 Lanterns").await,
+        (Some(1), Some(17))
+    );
+}
+
+#[tokio::test]
+async fn a_numbering_that_numbers_the_other_files_otherwise_isnt_used() {
+    // TMDB lists one long season of 24, all on disk as S01E01 to S01E24, and a new episode named
+    // S02E01 (the 25th, not listed yet). A group in two halves has a "season 2" too, but it would
+    // make S01E13 to S01E24 no episodes at all: S02E01 isn't its 13th.
+    let mut names: Vec<String> = (1..=24)
+        .map(|e| format!("Long Anime/Long Anime - S01E{e:02}.mkv"))
+        .collect();
+    names.push("Long Anime/Long Anime - S02E01.mkv".to_owned());
+    let (pool, _dir) = scanned(&names, &[24]).await;
+    add_group(&pool, "halves", "Halves", &[12, 12]).await;
+    crate::library::absolute::number(&pool).await.unwrap();
+    assert_eq!(numbered_as(&pool, "S02E01").await, (Some(2), Some(1)));
+    assert_eq!(numbered_as(&pool, "S01E13").await, (Some(1), Some(13)));
+}
+
+#[tokio::test]
+async fn a_series_no_longer_matched_has_its_files_as_their_names_say() {
+    let names: Vec<String> = (1..=2)
+        .flat_map(|s| {
+            (1..=12).map(move |e| format!("Short Anime/Short Anime - S{s:02}E{e:02}.mkv"))
+        })
+        .collect();
+    let (pool, _dir) = scanned(&names, &[12, 12]).await;
+    choose(&pool, 100, Some("all"), ChosenBy::Admin, 50)
+        .await
+        .unwrap();
+    assert_eq!(numbered_as(&pool, "S02E01").await, (Some(1), Some(13)));
+    sqlx::query("UPDATE series SET match_tmdb_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(crate::library::absolute::number(&pool).await.unwrap(), 12);
+    assert_eq!(numbered_as(&pool, "S02E01").await, (Some(2), Some(1)));
+}

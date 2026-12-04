@@ -152,6 +152,28 @@ async fn continuing_in<'a>(
     Ok(continuing(names))
 }
 
+/// Each show's episodes in the order it follows, specials left out.
+async fn lists_of(
+    conn: &mut sqlx::SqliteConnection,
+    shows: impl Iterator<Item = i64>,
+) -> sqlx::Result<HashMap<i64, Vec<(i64, i64)>>> {
+    let mut lists = HashMap::new();
+    for show in shows {
+        if let Entry::Vacant(new) = lists.entry(show) {
+            new.insert(
+                sqlx::query_as(
+                    "SELECT season, episode FROM episodes_in_order
+                     WHERE series_tmdb_id = ? AND season > 0 ORDER BY season, episode",
+                )
+                .bind(show)
+                .fetch_all(&mut *conn)
+                .await?,
+            );
+        }
+    }
+    Ok(lists)
+}
+
 /// A file [`number_in`] may number.
 #[derive(sqlx::FromRow)]
 struct File {
@@ -168,7 +190,9 @@ struct File {
 
 /// [`number`], in a transaction already open: a switch of order's, so files are counted through
 /// the new order with it. A file numbered before whose number has no place in the list now loses
-/// its season and episode, which would be another episode's (or gets its name's back).
+/// its season and episode, which would be another episode's (or gets its name's back). A file
+/// whose name is no episode of the order is recognised when it can be
+/// ([`super::recognise`]), and counted as the episode it is.
 pub(crate) async fn number_in(conn: &mut sqlx::SqliteConnection) -> anyhow::Result<usize> {
     let files: Vec<File> = sqlx::query_as(
         "SELECT f.id, s.match_tmdb_id AS show, f.rel_path, f.absolute_episode AS absolute,
@@ -177,8 +201,8 @@ pub(crate) async fn number_in(conn: &mut sqlx::SqliteConnection) -> anyhow::Resu
              f.season, f.episode, f.episode_end, f.mapped = 1 AS mapped
          FROM media_files f JOIN series s ON s.id = f.series_id
          WHERE f.missing_since IS NULL AND s.match_tmdb_id IS NOT NULL
-           AND (f.absolute_episode IS NOT NULL
-                OR (f.season > 0 AND f.episode_end IS NULL
+           AND (f.absolute_episode IS NOT NULL OR f.mapped = 1
+                OR (f.season > 0
                     AND NOT EXISTS (SELECT 1 FROM episodes_in_order e
                                     WHERE e.series_tmdb_id = s.match_tmdb_id
                                       AND e.season = f.season AND e.episode = f.episode)))",
@@ -186,7 +210,6 @@ pub(crate) async fn number_in(conn: &mut sqlx::SqliteConnection) -> anyhow::Resu
     .fetch_all(&mut *conn)
     .await?;
     let parsed: Vec<_> = files.iter().map(|f| named(&f.rel_path)).collect();
-    let mut lists: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
     let mut continuing: HashMap<i64, BTreeSet<i64>> = HashMap::new();
     for show in files.iter().map(|f| f.show) {
         if let Entry::Vacant(new) = continuing.entry(show) {
@@ -194,24 +217,45 @@ pub(crate) async fn number_in(conn: &mut sqlx::SqliteConnection) -> anyhow::Resu
             new.insert(continuing_in(&mut *conn, show, names.map(|(_, p)| &p.0)).await?);
         }
     }
-    let mut numbered = 0;
-    for (file, (named, given)) in files.into_iter().zip(parsed) {
-        let list = match lists.entry(file.show) {
-            Entry::Occupied(known) => known.into_mut(),
-            Entry::Vacant(new) => new.insert(
-                sqlx::query_as(
-                    "SELECT season, episode FROM episodes_in_order
-                     WHERE series_tmdb_id = ? AND season > 0 ORDER BY season, episode",
-                )
-                .bind(file.show)
-                .fetch_all(&mut *conn)
-                .await?,
-            ),
-        };
+    let lists = lists_of(&mut *conn, files.iter().map(|f| f.show)).await?;
+    // Placed as their names and numbers say; then those whose names are no episode of the order
+    // (strays), each show's together, as recognised.
+    let mut placements = Vec::with_capacity(files.len());
+    let mut strays: HashMap<i64, Vec<(i64, i64, i64)>> = HashMap::new();
+    for (file, (named, given)) in files.iter().zip(&parsed) {
+        let list = &lists[&file.show];
         let continues = named
             .as_ref()
             .is_some_and(|n| continuing[&file.show].contains(&n.season));
-        let (placed, absolute) = place(named.as_ref(), given, (file.group, continues), list);
+        let (placed, absolute) = place(named.as_ref(), *given, (file.group, continues), list);
+        // Numbered from the first episode, it's left to that number.
+        let stray =
+            placed.filter(|p| absolute.is_none() && !p.3 && p.0 > 0 && !list.contains(&(p.0, p.1)));
+        if let Some((season, first, last, _)) = stray {
+            let last = last.unwrap_or(first).min(first + 99);
+            strays
+                .entry(file.show)
+                .or_default()
+                .push((season, first, last));
+        }
+        placements.push((placed, absolute, stray.is_some()));
+    }
+    let mut known: HashMap<i64, super::recognise::Known> = HashMap::new();
+    let mut numbered = super::recognise::forget_unmatched(&mut *conn).await?;
+    for ((file, (named, _)), (mut placed, absolute, stray)) in
+        files.into_iter().zip(parsed).zip(placements)
+    {
+        if let (true, Some(named)) = (stray, &named) {
+            let known = match known.entry(file.show) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => {
+                    let strays = &strays[&file.show];
+                    new.insert(super::recognise::known(&mut *conn, file.show, strays).await?)
+                }
+            };
+            let stem = super::scan::stem(&file.rel_path);
+            placed = super::recognise::recognise(known, stem, named).or(placed);
+        }
         let now = file
             .season
             .zip(file.episode)
