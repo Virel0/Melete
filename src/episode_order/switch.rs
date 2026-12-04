@@ -56,7 +56,7 @@ pub async fn choose(
             .bind(tmdb_id)
             .fetch_optional(&mut *tx)
             .await?;
-    if by == ChosenBy::Auto && chosen.is_some() {
+    if by != ChosenBy::Admin && chosen.is_some() {
         return Ok(Chosen::EarlierStands);
     }
     let before = order_of(&mut tx, tmdb_id).await?;
@@ -324,6 +324,7 @@ async fn record(
     };
     let why = match by {
         ChosenBy::Auto => "the files' seasons fit it exactly",
+        ChosenBy::Holds => "it holds every one of the files' episodes, with the fewest others",
         ChosenBy::Admin => "an admin chose it",
     };
     say(

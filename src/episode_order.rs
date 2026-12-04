@@ -6,8 +6,8 @@
 //!
 //! A group is fetched only when it's needed: the files use seasons TMDB's own order doesn't
 //! have, or the series follows a group. Melete switches a series to a group by itself only when
-//! exactly one group has exactly the seasons and episodes its files have; otherwise the closest
-//! is suggested. An admin's choice is never changed automatically.
+//! one group holds every one of its files' episodes with fewer others than any other group that
+//! does; otherwise the closest is suggested. An admin's choice is never changed automatically.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,6 +35,8 @@ pub(crate) static SWITCHING: tokio::sync::RwLock<()> = tokio::sync::RwLock::cons
 pub enum ChosenBy {
     /// Melete, because the files fit a group exactly.
     Auto,
+    /// Melete, because one group holds every one of the files' episodes with the fewest others.
+    Holds,
     /// An admin, by hand.
     Admin,
 }
@@ -42,7 +44,7 @@ pub enum ChosenBy {
 impl ChosenBy {
     fn as_str(self) -> &'static str {
         match self {
-            ChosenBy::Auto => "auto",
+            ChosenBy::Auto | ChosenBy::Holds => "auto",
             ChosenBy::Admin => "admin",
         }
     }

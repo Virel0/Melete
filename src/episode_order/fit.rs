@@ -1,5 +1,5 @@
-//! How well each of a series' groups fits its files, choosing one by itself when exactly one
-//! fits exactly, and the closest to suggest otherwise.
+//! How well each of a series' groups fits its files, choosing one by itself when one holds every
+//! file's episode with the fewest others, and the closest to suggest otherwise.
 
 use super::*;
 
@@ -207,8 +207,8 @@ pub async fn suggestion(pool: &SqlitePool, tmdb_id: i64) -> sqlx::Result<Option<
 }
 
 /// Switches each series nobody chose an order for whose files use seasons TMDB's own order
-/// doesn't have to the one group that has exactly the files' seasons and episodes, when exactly
-/// one does. Returns how many it switched.
+/// doesn't have to the group holding every one of the files' episodes with the fewest others,
+/// when exactly one does ([`decide_one`]). Returns how many it switched.
 pub async fn decide(pool: &SqlitePool) -> anyhow::Result<usize> {
     let series: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT s.match_tmdb_id FROM series s
@@ -235,7 +235,9 @@ pub async fn decide(pool: &SqlitePool) -> anyhow::Result<usize> {
     Ok(switched)
 }
 
-/// Switches one series to the group its files fit exactly, when exactly one does; whether it did.
+/// Switches one series to the group holding every one of its files' episodes with the fewest
+/// seasons of none of them, then the fewest other episodes (not on disk, such as ones not out
+/// yet); none when two hold them with as few. Whether it did.
 async fn decide_one(pool: &SqlitePool, tmdb_id: i64) -> anyhow::Result<bool> {
     let mut conn = pool.acquire().await?;
     let files = file_episodes(&mut conn, tmdb_id).await?;
@@ -245,12 +247,32 @@ async fn decide_one(pool: &SqlitePool, tmdb_id: i64) -> anyhow::Result<bool> {
     }
     let groups = groups(&mut conn, tmdb_id).await?;
     drop(conn);
-    let fitting: Vec<&Group> = groups.iter().filter(|g| g.seasons == files).collect();
-    let [group] = fitting[..] else {
+    let all = total(&files);
+    let holding: Vec<&Group> = groups
+        .iter()
+        .filter(|g| covered(&files, &g.seasons) == all)
+        .collect();
+    let others = |g: &Group| {
+        let empty = g.seasons.keys().filter(|s| !files.contains_key(s)).count();
+        (empty, total(&g.seasons))
+    };
+    let Some(fewest) = holding.iter().map(|g| others(g)).min() else {
         return Ok(false);
     };
+    let fewest: Vec<&Group> = holding
+        .into_iter()
+        .filter(|g| others(g) == fewest)
+        .collect();
+    let [group] = fewest[..] else {
+        return Ok(false);
+    };
+    let by = if group.seasons == files {
+        ChosenBy::Auto
+    } else {
+        ChosenBy::Holds
+    };
     let now = crate::db::unix_now();
-    match choose(pool, tmdb_id, Some(&group.id), ChosenBy::Auto, now).await? {
+    match choose(pool, tmdb_id, Some(&group.id), by, now).await? {
         Chosen::Done => {
             tracing::info!(
                 tmdb_id,

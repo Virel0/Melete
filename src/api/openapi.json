@@ -16039,7 +16039,7 @@
           "name": {"type": ["string", "null"], "description": "The group's name, as TMDB has it."},
           "chosen_by": {
             "enum": ["auto", "admin", null],
-            "description": "`auto` when Melete chose it because the files fit it exactly, `admin` when an admin did; null when nobody chose."
+            "description": "`auto` when Melete chose it because it holds every one of the files' episodes with the fewest others, `admin` when an admin did; null when nobody chose."
           },
           "chosen_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "suggested": {
