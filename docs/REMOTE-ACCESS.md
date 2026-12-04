@@ -283,7 +283,10 @@ devices**, or from an app (`POST /api/v1/tunnel/devices`).
   it is refused.
 - An app that makes its own WireGuard key sends only its public key, so the private key never
   leaves the device. Without one, Melete makes the key pair and shows the whole config once,
-  to import into a WireGuard app. Either way, the preshared key is shown once.
+  to import into the WireGuard app: scanned as a QR code, opened as a downloaded file, or
+  pasted in. Either way, the preshared key is shown once.
+- `GET /api/v1/tunnel/devices` says where Melete answers through the tunnel (`server`, such as
+  `http://10.73.0.1`), so an app can turn there when Melete's usual address doesn't answer.
 - Each person may have 10 devices. Removing one, or deleting its owner, cuts it off at once.
 - With ways in set (`MELETE_WAYS_IN`), the way for the tunnel's range must open the parts the
   devices need as well as `party`: replace section 6's `guests 10.73.0.0/24 party` with, say,

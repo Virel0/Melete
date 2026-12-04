@@ -93,6 +93,8 @@ async fn list(
     let devices: Vec<Value> = rows.iter().map(Listed::json).collect();
     Ok(Json(json!({
         "enabled": state.tunnel.get().is_some(),
+        // Where an app turns when Melete's usual address doesn't answer.
+        "server": state.tunnel.get().map(|t| format!("http://{}", t.own_address())),
         "limit": MAX_PER_USER,
         "devices": devices,
     })))
@@ -195,6 +197,8 @@ async fn add(
         "server": format!("http://{}", tunnel.own_address()),
         "endpoint": tunnel.endpoint(),
         "preshared_key": added.preshared_key,
+        // The same config as a QR code, for a phone's WireGuard app to scan.
+        "wireguard_config_qr": added.config.as_deref().and_then(crate::qr::svg),
         "wireguard_config": added.config,
     });
     Ok((StatusCode::CREATED, Json(body)).into_response())

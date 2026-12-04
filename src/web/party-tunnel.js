@@ -5,6 +5,7 @@
 // nowhere else.
 
 import { SignedOut, api, h } from "/web/lib.js";
+import { qrToggle, saveConfig } from "/web/tunnel-config.js";
 
 // Whether Melete's own tunnel is on, asked once a page load.
 let on = null;
@@ -66,22 +67,15 @@ function shown(m, done) {
   const link = h("input", { id: "tunnel-invite-link", readonly: true, class: "secret", value: m.link });
   const download = h("button", { type: "button", class: "quiet" }, "Download config");
   download.addEventListener("click", () => {
-    const url = URL.createObjectURL(new Blob([m.config], { type: "text/plain" }));
-    const a = h("a", { href: url, download: "melete-party.conf" });
-    document.body.append(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
+    saveConfig("melete-party.conf", m.config);
     note.textContent = "Saved as melete-party.conf. Send it to the guest alone.";
   });
   const copyConfig = copyButton("Copy config", config, m.config, note);
   // The config as a QR code, drawn by the server, shown when asked: it holds the key too.
-  const qr = m.qr ? qrFigure(m.qr) : null;
-  const showQr = qr && h("button", { type: "button", class: "quiet", "aria-expanded": "false", "aria-controls": "tunnel-invite-qr" }, "Show QR code");
-  showQr?.addEventListener("click", () => {
-    qr.hidden = !qr.hidden;
-    showQr.setAttribute("aria-expanded", String(!qr.hidden));
-    showQr.textContent = qr.hidden ? "Show QR code" : "Hide QR code";
+  const { button: showQr, figure: qr } = qrToggle(m.qr, {
+    id: "tunnel-invite-qr",
+    label: "The guest's WireGuard config as a QR code",
+    caption: "In the WireGuard app: add a tunnel, from a QR code. It holds the guest's key: let only them scan it.",
   });
   const copyLink = copyButton("Copy link", link, m.link, note);
   const finished = h("button", { type: "button", class: "quiet" }, "Done");
@@ -99,23 +93,6 @@ function shown(m, done) {
     note,
     h("div", { class: "form-actions" }, finished),
   ];
-}
-
-// The server's SVG of the config, as an element of the page; null if it isn't one.
-function qrFigure(text) {
-  const svg = new DOMParser().parseFromString(text, "image/svg+xml").documentElement;
-  if (svg.namespaceURI !== "http://www.w3.org/2000/svg" || svg.localName !== "svg") return null;
-  // Sized by the page; its viewBox keeps it square.
-  svg.removeAttribute("width");
-  svg.removeAttribute("height");
-  svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "The guest's WireGuard config as a QR code");
-  return h(
-    "figure",
-    { class: "tunnel-qr", id: "tunnel-invite-qr", hidden: true },
-    document.importNode(svg, true),
-    h("figcaption", { class: "note" }, "In the WireGuard app: add a tunnel, from a QR code. It holds the guest's key: let only them scan it."),
-  );
 }
 
 function copyButton(label, field, text, note) {

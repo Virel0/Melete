@@ -119,6 +119,7 @@ async fn adding_takes_a_name_known_parts_and_a_real_public_key() {
         Value::Null,
         "the device made its own key"
     );
+    assert_eq!(own["wireguard_config_qr"], Value::Null);
     assert_eq!(own["server_public_key"], json!(h.tunnel.own_public_key()));
     assert_eq!(own["endpoint"], "melete.example:51820");
     assert_eq!(own["server"], "http://10.73.0.1");
@@ -129,6 +130,9 @@ async fn adding_takes_a_name_known_parts_and_a_real_public_key() {
     let config = made["wireguard_config"].as_str().unwrap();
     let preshared = format!("PresharedKey = {}", made["preshared_key"].as_str().unwrap());
     assert!(config.contains("PrivateKey = ") && config.contains(&preshared));
+    // And as a QR code a phone's WireGuard app reads the same config from.
+    let qr = made["wireguard_config_qr"].as_str().unwrap();
+    assert_eq!(crate::qr::testing::read(qr), config);
     // With the tunnel off, there's nowhere to add one.
     let body = json!({ "name": "TV", "parts": ["video"] });
     let (status, _) = send(&h.off, alice, "POST", DEVICES, body).await;
@@ -149,6 +153,7 @@ async fn the_list_is_ones_own_devices_with_no_keys() {
     let (status, listed) = send(&h.on, alice, "GET", DEVICES, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(listed["enabled"], true);
+    assert_eq!(listed["server"], "http://10.73.0.1");
     let devices = listed["devices"].as_array().unwrap();
     let names: Vec<&str> = devices
         .iter()
@@ -170,6 +175,7 @@ async fn the_list_is_ones_own_devices_with_no_keys() {
     assert!(!text.contains(&key_text([5; 32])) && !text.contains("PrivateKey"));
     let (_, off) = send(&h.off, bob, "GET", DEVICES, Value::Null).await;
     assert_eq!(off["enabled"], false);
+    assert_eq!(off["server"], Value::Null);
     assert_eq!(off["devices"].as_array().unwrap().len(), 1);
 }
 

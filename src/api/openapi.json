@@ -15370,9 +15370,10 @@
       },
       "TunnelDevices": {
         "type": "object",
-        "required": ["enabled", "limit", "devices"],
+        "required": ["enabled", "server", "limit", "devices"],
         "properties": {
           "enabled": {"type": "boolean", "description": "Whether Melete's own tunnel is set up on this server, so whether a device can be added."},
+          "server": {"type": ["string", "null"], "description": "Melete as a device reaches it through the tunnel, such as `http://10.73.0.1`: where an app turns when Melete's usual address doesn't answer. Null while the tunnel is off."},
           "limit": {"type": "integer", "description": "The most devices one user has."},
           "devices": {"type": "array", "items": {"$ref": "#/components/schemas/TunnelDevice"}}
         },
@@ -15390,7 +15391,7 @@
       },
       "TunnelDeviceAdded": {
         "type": "object",
-        "required": ["id", "name", "parts", "address", "created_at", "server_public_key", "server_address", "server", "endpoint", "preshared_key", "wireguard_config"],
+        "required": ["id", "name", "parts", "address", "created_at", "server_public_key", "server_address", "server", "endpoint", "preshared_key", "wireguard_config", "wireguard_config_qr"],
         "properties": {
           "id": {"type": "integer"},
           "name": {"type": "string"},
@@ -15402,7 +15403,8 @@
           "server": {"type": "string", "description": "Melete as the device reaches it through the tunnel, such as `http://10.73.0.1`."},
           "endpoint": {"type": "string", "description": "Where the device reaches the tunnel, `host:port`."},
           "preshared_key": {"type": "string", "description": "The peer's preshared key, base64, made by Melete and kept sealed; shown this once."},
-          "wireguard_config": {"type": ["string", "null"], "description": "When Melete made the key pair: the device's WireGuard config (`[Interface]` with its private key and address; `[Peer]` with Melete's public key, the preshared key, Melete's tunnel address as the only allowed IP, and the endpoint), shown this once; the private key isn't kept. Null when the device sent its own public key."}
+          "wireguard_config": {"type": ["string", "null"], "description": "When Melete made the key pair: the device's WireGuard config (`[Interface]` with its private key and address; `[Peer]` with Melete's public key, the preshared key, Melete's tunnel address as the only allowed IP, and the endpoint), shown this once; the private key isn't kept. Null when the device sent its own public key."},
+          "wireguard_config_qr": {"type": ["string", "null"], "description": "The same config as a QR code, for a phone's WireGuard app to scan: an SVG element (`<svg …>`, no XML prolog) drawn by the server, one unit of its viewBox per module with the quiet zone around it, black on white. It holds the device's private key as the config does, and is shown this once. Null when there's no config, or if it were ever too long for one code."}
         },
         "additionalProperties": false
       },
