@@ -8,7 +8,7 @@
 // each jump back or forward shows how far it went (player-jump.js).
 
 import { clock, h } from "/web/lib.js";
-import { icon } from "/web/music-controls.js";
+import { icon } from "/web/icons.js";
 import { jump, jumpFlash } from "/web/player-jump.js";
 
 // Seconds the back and forward buttons move.

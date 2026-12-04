@@ -17,13 +17,14 @@
 // ended) are shown by watch-together.js and guest-party.js through the same card.
 
 import { h, plural } from "/web/lib.js";
-import { icon } from "/web/music-controls.js";
+import { icon } from "/web/icons.js";
 import { countdown, startsIn } from "/web/party-clock.js";
+import { atEnd } from "/web/party-intent.js";
 
 // How long the picture may stall while playing before the card offers a lower quality.
 const SLOW_AFTER_MS = 5000;
 
-export function stateCard(s, { lowered = null, lowerQuality = null } = {}) {
+export function stateCard(s, { lowered = null, lowerQuality = null, stuck = null } = {}) {
   const mark = h("span", { class: "state-icon", "aria-hidden": "true" });
   const heading = h("h2", { class: "state-heading" });
   const text = h("p", { class: "state-text" });
@@ -46,8 +47,10 @@ export function stateCard(s, { lowered = null, lowerQuality = null } = {}) {
     el.hidden = true;
     s.video.closest(".stage")?.classList.remove("stated");
   };
-  watchVideo(s.video, { show, clear, lowered, lowerQuality });
-  return { el, show, clear, kind: () => shown };
+  // `onStuck`, set later, stands in for `stuck` (a guest's player sets it once it loads).
+  const card = { el, show, clear, kind: () => shown, video: s.video, onStuck: null };
+  watchVideo(s.video, { show, clear, lowered, lowerQuality, stuck: () => (stuck ?? card.onStuck)?.() });
+  return card;
 }
 
 // A button for the card: the main one filled, the others secondary.
@@ -55,8 +58,32 @@ export function stateButton(label, onclick, main = false) {
   return h("button", { type: "button", class: main ? "" : "quiet", onclick }, label);
 }
 
+// A seek that never ends, though what it seeks to may be buffered (the browser's player left
+// suspended after the tab was frozen in the background, say): asked again once, then the
+// source is loaded again (`stuck()`), rather than leaving the picture loading for good.
+const STUCK_SEEK_MS = 6000;
+function watchSeeks(video, stuck) {
+  let timer = null;
+  let again = false;
+  video.addEventListener("seeking", () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!video.seeking) return;
+      if (!again) {
+        again = true;
+        video.currentTime = video.currentTime;
+        return;
+      }
+      again = false;
+      stuck();
+    }, STUCK_SEEK_MS);
+  });
+  for (const event of ["seeked", "emptied"]) video.addEventListener(event, () => ((again = false), clearTimeout(timer)));
+}
+
 // The stalls and refusals the video itself shows.
-function watchVideo(video, { show, clear, lowered, lowerQuality }) {
+function watchVideo(video, { show, clear, lowered, lowerQuality, stuck }) {
+  watchSeeks(video, stuck);
   let slow = null;
   video.addEventListener("waiting", () => {
     clearTimeout(slow);
@@ -79,7 +106,22 @@ function watchVideo(video, { show, clear, lowered, lowerQuality }) {
       clear("slow");
     });
   }
-  video.addEventListener("playing", () => (clear("blocked"), clear("opening")));
+  // Playing again: what stopped it is over, a failure to load too (tried again after a drop).
+  video.addEventListener("playing", () => (clear("blocked"), clear("opening"), clear("failed"), clear("behind")));
+}
+
+// Why a video stopped with a media error: the connection, when it was the network that failed
+// (a direct stream cut off), else the browser.
+export function mediaFailure(video) {
+  const MEDIA_ERR_NETWORK = 2;
+  if (video.error?.code === MEDIA_ERR_NETWORK) return "The connection to Melete was lost. Check the network, then try again.";
+  return "The video can't be played in this browser.";
+}
+
+// A watch party that no longer waits for this viewer's stalls (holdBudget, party-intent.js):
+// said until the picture moves again; the player catches up by jumping to the party.
+export function sayBehind(card) {
+  card?.show("behind", { heading: "Your connection is behind", text: "Catching up with the party: it plays on without waiting.", tone: "wait" });
 }
 
 // What to say when the browser won't start the video by itself.
@@ -130,6 +172,10 @@ export function sayChange(card, party, clock) {
   if (!card) return;
   if (!c || c.you || party.waits?.length) return card.clear("party-change");
   const fresh = clock.now() - c.at < SAID_FOR_MS;
+  // Stopped at the file's end: the video ended, whoever's player said so first.
+  if (c.kind === "pause" && !party.playing && atEnd(party.position_ms, card.video?.duration)) {
+    return card.show("party-change", { heading: "The end", text: "Anyone in the party can play it again from the start.", tone: "wait" });
+  }
   if (c.kind === "pause" && !party.playing) {
     return card.show("party-change", { heading: `Paused by ${c.by}`, text: "Anyone in the party can play it again.", tone: "wait" });
   }

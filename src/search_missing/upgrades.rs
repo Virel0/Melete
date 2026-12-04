@@ -1,6 +1,10 @@
 //! What's below its profile's cutoff in an area, and whether it still is when its turn comes:
 //! a run for upgrades searches each such movie, and each such episode on its own, so every
-//! result is judged against exactly the file it would replace.
+//! result is judged against exactly the file it would replace. A season with several such
+//! episodes is searched for first, as a pack judges each of its copies against the file it
+//! would replace; what a pack it grabs holds is then on its way, and the rest searched for.
+
+use std::collections::BTreeMap;
 
 use super::*;
 
@@ -25,13 +29,24 @@ pub(super) async fn below_cutoff(pool: &SqlitePool, area: Area) -> anyhow::Resul
             for anime in [false, true] {
                 for title in crate::manage::series(pool, anime).await? {
                     let Some(id) = title.wanted_id else { continue };
+                    let mut seasons: BTreeMap<i64, Vec<i64>> = BTreeMap::new();
                     for (season, episode) in title.detail.unmet_episodes {
-                        items.push(Item::Episode {
+                        seasons.entry(season).or_default().push(episode);
+                    }
+                    for (season, episodes) in seasons {
+                        if episodes.len() >= SEASON_FIRST {
+                            items.push(Item::Season {
+                                id,
+                                title: title.title.clone(),
+                                season,
+                            });
+                        }
+                        items.extend(episodes.into_iter().map(|episode| Item::Episode {
                             id,
                             title: title.title.clone(),
                             season,
                             episode,
-                        });
+                        }));
                     }
                 }
             }
@@ -91,10 +106,34 @@ pub(super) async fn still_below_cutoff(pool: &SqlitePool, item: &Item) -> anyhow
             };
             (target, monitored, under_way)
         }
-        Item::Season { .. } | Item::Album { .. } => return Ok(false),
+        // Each of its episodes is judged on its own when its turn comes.
+        Item::Season { id, season, .. } => {
+            let (monitored, under_way): (bool, bool) =
+                sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                    "SELECT w.monitored = 1
+                            AND EXISTS (SELECT 1 FROM wanted_seasons s
+                                        WHERE s.wanted_series_id = w.id AND s.season = ?2
+                                          AND s.monitored = 1),
+                            EXISTS (SELECT 1 FROM downloads d
+                                    WHERE d.wanted_series_id = w.id AND d.state IN {UNDER_WAY}
+                                      AND (d.season IS NULL
+                                           OR (d.season = ?2 AND d.episode IS NULL)))
+                     FROM wanted_series w WHERE w.id = ?1"
+                )))
+                .bind(id)
+                .bind(season)
+                .fetch_optional(pool)
+                .await?
+                .unwrap_or((false, false));
+            return Ok(monitored && !under_way);
+        }
+        Item::Album { .. } => return Ok(false),
     };
     Ok(monitored && !under_way && search::cutoff_unmet(pool, target).await? == Some(true))
 }
+
+/// How many of a season's episodes below the cutoff have it searched for as a whole first.
+const SEASON_FIRST: usize = 2;
 
 /// The download states of one under way.
 const UNDER_WAY: &str = crate::manage::UNDER_WAY;
@@ -312,5 +351,78 @@ mod tests {
         let replaces: Vec<crate::upgrades::Replaced> = serde_json::from_str(&replaces).unwrap();
         let replaced: Vec<&str> = replaces.iter().map(|r| r.rel_path.as_str()).collect();
         assert_eq!(replaced, [six]);
+    }
+
+    #[tokio::test]
+    async fn a_season_with_several_episodes_below_the_cutoff_takes_a_pack_first() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        crate::episode_order::testing::some_anime_in_seasons(&pool).await;
+        sqlx::raw_sql(
+            "UPDATE tmdb_episodes SET air_date = '2020-01-01' WHERE series_tmdb_id = 100;
+             INSERT INTO libraries (id, name, kind, path) VALUES (1, 'anime', 'shows', '/a');
+             INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation,
+                     match_tmdb_id)
+                 VALUES (3, 1, 'Some Anime', 'Some Anime', 1, 100);
+             INSERT INTO wanted_series (id, tvdb_id, tmdb_id, title, monitored, series_type,
+                     quality_profile, source, added_at, series_id, original_language)
+                 VALUES (1, 200, 100, 'Some Anime', 1, 'anime', '4K Preferred', 'sonarr', 0, 3,
+                     'en');
+             INSERT INTO wanted_seasons (wanted_series_id, season, monitored) VALUES (1, 2, 1);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // S02E05 and S02E06 are below the cutoff; S02E07 reaches it.
+        let folder = ("series_id", 3);
+        let five = "Some Anime/Some.Anime.S02E05.720p.HDTV.x264-GRP.mkv";
+        let six = "Some Anime/Some.Anime.S02E06.720p.HDTV.x264-GRP.mkv";
+        let seven = "Some Anime/Some.Anime.S02E07.2160p.BluRay.REMUX.HEVC-GRP.mkv";
+        for (name, episode) in [(five, 5), (six, 6), (seven, 7)] {
+            file(&pool, folder, name, Some((2, episode))).await;
+        }
+        let feed = indexer(&pool, "[5000]").await;
+        let pack = "Some.Anime.S02.1080p.BluRay.x264-GRP";
+        feed.lock().unwrap().0 = releases(&[(pack, "")]);
+        let (url, _fake) = deluge::testing::start().await;
+        let pipeline = Arc::new(Pipeline {
+            deluge: deluge::Client::new(&url, Secret::for_tests("pw")).unwrap(),
+            fetcher: Fetcher::new().unwrap(),
+            seedbox: None,
+        });
+
+        let run = start_for(
+            &pool,
+            sources(Some(pipeline)),
+            Area::Series,
+            Goal::CutoffUnmet,
+            who,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let run = finished(&pool, run.id).await;
+        // The season, then its two episodes: on their way in the pack, so not searched for.
+        assert_eq!(
+            (run.state.as_str(), run.total, run.searched, run.grabbed),
+            ("done", 3, 1, 1),
+            "{run:?}"
+        );
+        let searched: Vec<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT season, episode FROM searches")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(searched, [(2, None)]);
+        let (title, replaces): (String, String) =
+            sqlx::query_as("SELECT title, replaces FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, pack);
+        let replaces: Vec<crate::upgrades::Replaced> = serde_json::from_str(&replaces).unwrap();
+        let mut replaced: Vec<&str> = replaces.iter().map(|r| r.rel_path.as_str()).collect();
+        replaced.sort_unstable();
+        assert_eq!(replaced, [five, six]);
     }
 }

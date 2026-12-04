@@ -1,132 +1,59 @@
 // What floats over the picture, and the episodes around the one playing: Skip recap, intro,
-// credits and preview while those parts play; links to the previous and next episode beside
+// credits and preview while those parts play (skip-buttons.js); links to the previous and next episode beside
 // the player's options; and "Next episode in 10" over the picture once the credits start (or
 // 20 seconds from the end when the episode has no credits marked), which starts the next one
 // when it reaches nothing, with Play now and Cancel. Cancelling keeps it away for this episode.
 // The user's playback preferences set the countdown's length, or turn it off: the card then
-// offers the next episode without starting it. With automatic skipping on, the recap, intro and
+// offers the next episode without starting it. With automatic skipping on, the intro and
 // preview are passed over by themselves, once a play; the credits never are, nor an opening the
-// user hasn't heard yet.
+// user hasn't heard yet. The recap follows the user's own way with recaps (recap-skip.js).
 
 import { announce, api, episodeLabel, h } from "/web/lib.js";
+import { nearEpisode, nextBySkipping } from "/web/filler-skip.js";
+import { atEnd } from "/web/party-intent.js";
+import { DEFAULT_PLAYBACK, preferences, skipButtons as skipButtonsWith } from "/web/skip-buttons.js";
 import { episodeCode } from "/web/watch-play.js";
-import { partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
+import { partyNow, partyRole, partyUpNext, sayUpNext } from "/web/watch-together.js";
 
-// What the server's playback preferences say when they can't be read.
-const DEFAULT_PLAYBACK = { autoplay_next: true, countdown_seconds: 10, auto_skip: false };
 // Without credits marked, the card comes this long before the end.
 const NO_CREDITS_SECONDS = 20;
+// The next episode is asked for again this long before the card comes.
+const ASK_AHEAD_SECONDS = 15;
 
 // `where`: { seriesId, seasonNumber, episodeNumber, season, episode, title } for the episode
 // playing; season and title are what the server said about them, null for a movie.
 
-// The user's playback preferences, asked once for each video: Skip and Up next both follow them.
-const asked = new WeakMap();
-function preferences(video) {
-  if (!asked.has(video)) asked.set(video, api("/me/playback").catch(() => DEFAULT_PLAYBACK));
-  return asked.get(video);
-}
-
 // The episode with a file just after (or before) this one, crossing into the next (or
-// previous) season with one.
-async function neighbour(where, later) {
+// previous) season with one. Going forward while `skipping`, filler is passed over
+// (filler-skip.js), on into a later season when the rest of this one is filler.
+async function neighbour(where, later, skipping = false) {
   const { seriesId, seasonNumber, episodeNumber, season, episode, title } = where;
   if (!seriesId || !episode) return null;
-  const near = (episodes, past) => {
-    const found = episodes.filter((e) => e.files.length && (past === null || (later ? e.episode > past : e.episode < past)));
-    return later ? found[0] : found.at(-1);
-  };
-  const here = near(season.episodes, episodeNumber);
+  const here = nearEpisode(season.episodes, episodeNumber, later, skipping);
   if (here) return { season: seasonNumber, episode: here };
   const seasons = (title?.seasons ?? []).filter((s) => (later ? s.season > seasonNumber : s.season < seasonNumber) && s.available > 0);
-  const other = later ? seasons[0] : seasons.at(-1);
-  if (!other) return null;
-  const there = await api(`/series/${seriesId}/seasons/${other.season}`);
-  const found = near(there.episodes, null);
-  return found ? { season: other.season, episode: found } : null;
-}
-
-// A Skip button for the recap, the intro, the credits and the preview, each shown while its
-// part plays (over the picture, so in full screen too); null when the episode has none of them.
-// With automatic skipping on, the recap, intro and preview are passed over as they start, each
-// once a play: going back into one plays it, with its button. An opening or ending new to the
-// user (`new`) is never passed over by itself: it plays, with its button, and once it has played
-// through the server is told, so it's passed over from then on.
-// In a watch party (`together()`) nothing is passed over by itself, as that would move everyone
-// unasked: each button says "for everyone", and a press moves the party, the others told who
-// jumped. A guest's player is always in one, and has no `fileId`: no preferences are asked (a
-// guest's file never has a part `new` to them, so nothing is told the server either).
-export function skipButtons(video, segments, fileId, { together = () => partyRole() !== null } = {}) {
-  const skip = h("div", { class: "skip-parts" });
-  const skippable = [
-    ["Skip recap", segments?.recap, "recap"],
-    ["Skip intro", segments?.intro, "intro"],
-    ["Skip credits", segments?.credits, null],
-    ["Skip preview", segments?.preview, "preview"],
-  ].filter(([, part]) => part);
-  let auto = false;
-  if (skippable.length && fileId) preferences(video).then((prefs) => (auto = Boolean(prefs.auto_skip)));
-  for (const [label, part, passedOver] of skippable) {
-    let skipped = !passedOver;
-    // New to this user: heard in full the first time, unless they press Skip.
-    if (part.new) skipped = true;
-    const kind = part === segments.intro ? "intro" : part === segments.credits ? "credits" : null;
-    const heard = kind && part.new ? playedThrough(part, () => seenPart(fileId, kind)) : null;
-    const button = h("button", { type: "button", hidden: true }, label);
-    button.addEventListener("click", () => {
-      video.currentTime = part.end_seconds;
-      button.hidden = true;
-      video.focus();
-    });
-    // Offered from the part's start until a second before its end.
-    video.addEventListener("timeupdate", () => {
-      const at = video.currentTime;
-      heard?.(at);
-      const within = at >= part.start_seconds && at < part.end_seconds - 1;
-      const party = within && together();
-      // In a party nothing is passed over by itself: that would move everyone unasked.
-      if (party) skipped = true;
-      if (within && auto && !skipped) {
-        skipped = true;
-        video.currentTime = part.end_seconds;
-        announce(`Skipped the ${passedOver}.`);
-        return;
-      }
-      const words = party ? `${label} for everyone` : label;
-      if (within && button.textContent !== words) button.textContent = words;
-      button.hidden = !within;
-    });
-    skip.append(button);
+  for (const other of later ? seasons : seasons.reverse()) {
+    const there = await api(`/series/${seriesId}/seasons/${other.season}`);
+    const found = nearEpisode(there.episodes, null, later, skipping);
+    if (found) return { season: other.season, episode: found };
   }
-  return skippable.length ? skip : null;
+  return null;
 }
 
-// Calls `done` once `part` has played through: playing carried the picture past its end (a
-// second before it, where its button goes), having played at least half of it. A seek or a Skip
-// over it doesn't count. Returns what each time update passes the time to.
-function playedThrough(part, done) {
-  const end = part.end_seconds - 1;
-  let last = null;
-  let played = 0;
-  let told = false;
-  return (at) => {
-    const step = last === null ? 0 : at - last;
-    // Only small steps forward are playing; a bigger one is a seek or a Skip.
-    const playing = step > 0 && step < 2;
-    if (playing && last >= part.start_seconds && last < part.end_seconds) played += step;
-    const crossed = playing && last < end && at >= end;
-    last = at;
-    if (!told && crossed && played >= (part.end_seconds - part.start_seconds) / 2) {
-      told = true;
-      done();
-    }
-  };
+// Whether filler is skipped in the series playing: in a watch party, as the party's own switch
+// says (set by whoever made it; a session started on its own has none), as the next episode
+// is everyone's; otherwise as the viewer's own, asked only of a series with filler data.
+function skipsFiller(where) {
+  if (partyRole() !== null) return Promise.resolve(Boolean(partyNow()?.party?.skip_filler));
+  if (!where.title?.filler_source) return Promise.resolve(false);
+  return api(`/me/skip-filler/series/${where.seriesId}`)
+    .then((state) => Boolean(state.skip_filler))
+    .catch(() => false);
 }
 
-// Tells the server the user has seen the file's intro or credits; if that fails, it's only
-// left alone once more.
-function seenPart(fileId, kind) {
-  api(`/files/${fileId}/segments/seen`, { method: "PUT", body: { kind } }).catch(() => {});
+// The Skip buttons (skip-buttons.js), "for everyone" while this viewer is in a watch party.
+export function skipButtons(video, segments, fileId) {
+  return skipButtonsWith(video, segments, fileId, { together: () => partyRole() !== null });
 }
 
 // Where an episode found by `neighbour` plays.
@@ -135,16 +62,24 @@ export function episodeHref(seriesId, n) {
 }
 
 // The next episode, for the control bar's Next, the N key and Up next: `after`, a promise of
-// it (null when there's none).
+// it (null when there's none); the next that isn't filler for someone who skips it. Each read
+// of `after` asks again whether filler is skipped, so a watch party's switch holds for every
+// episode it moves on to, though the player opens before it's known the party plays here.
 export function episodeLinks(where) {
-  const after = where.seriesId && where.episode ? neighbour(where, true).catch(() => null) : Promise.resolve(null);
-  return { after };
+  if (!where.seriesId || !where.episode) return { after: Promise.resolve(null) };
+  const next = nextBySkipping((skipping) => neighbour(where, true, skipping));
+  return {
+    get after() {
+      return skipsFiller(where).then(next).catch(() => null);
+    },
+  };
 }
 
 // The card over the picture offering the next episode, and the panel under it that says
-// "Finished" when there's none. Returns { card, panel, cancel }: `cancel` stops a countdown on
-// leaving.
-export function upNextPanel(video, where, after, { ctx, report, backHref, heading, credits }) {
+// "Finished" when there's none. `links` is episodeLinks'; the next episode is asked for again as
+// the card's moment nears, so it's chosen as things stand then. Returns { card, panel, cancel }:
+// `cancel` stops a countdown on leaving.
+export function upNextPanel(video, where, links, { ctx, report, backHref, heading, credits }) {
   const card = h("div", { class: "up-next-card", hidden: true, role: "group", "aria-label": "Up next" });
   const panel = h("div", { class: "up-next" });
   const s = { next: null, href: null, timer: null, prefs: DEFAULT_PLAYBACK, left: DEFAULT_PLAYBACK.countdown_seconds, dismissed: false, ctx };
@@ -152,10 +87,15 @@ export function upNextPanel(video, where, after, { ctx, report, backHref, headin
     s.prefs = prefs;
     if (!s.timer) s.left = prefs.countdown_seconds;
   });
-  after.then((next) => {
-    s.next = next;
-    s.href = next ? episodeHref(where.seriesId, next) : null;
-  });
+  // Asked when the player opens, and again once each time the card's moment nears; offered
+  // only once that answer is in (`fresh`).
+  const ask = () =>
+    links.after.then((next) => {
+      s.next = next;
+      s.href = next ? episodeHref(where.seriesId, next) : null;
+    });
+  ask();
+  let asked = null;
   const startsAt = () => {
     const end = Number.isFinite(video.duration) ? video.duration : Infinity;
     return credits?.start_seconds ?? end - NO_CREDITS_SECONDS;
@@ -169,17 +109,26 @@ export function upNextPanel(video, where, after, { ctx, report, backHref, headin
     card.hidden = true;
   };
   video.addEventListener("timeupdate", () => {
+    if (video.currentTime < startsAt() - ASK_AHEAD_SECONDS) asked = null;
+    else if (!asked) {
+      const now = { fresh: false };
+      now.done = ask().finally(() => (now.fresh = true));
+      asked = now;
+    }
     if (!s.next || s.dismissed) return;
     if (video.currentTime >= startsAt()) {
-      if (card.hidden) offer(card, s, hide, false);
+      if (card.hidden && asked?.fresh) offer(card, s, hide, false);
     } else if (!card.hidden) {
-      // Gone back before the credits: put it away until they come round again.
+      // Gone back before the credits: put it away until they come round again, and the host's
+      // countdown with it, which everyone's card shows.
       hide();
       s.left = s.prefs.countdown_seconds;
+      if (partyRole() === "host") sayUpNext(null);
     }
   });
-  video.addEventListener("ended", () => {
+  video.addEventListener("ended", async () => {
     report();
+    await (asked ?? { done: ask() }).done;
     if (!ctx.current()) return;
     if (s.next && !s.dismissed) {
       if (card.hidden) offer(card, s, hide, true);
@@ -232,8 +181,9 @@ function offer(card, s, hide, ended) {
   const video = card.closest(".stage")?.querySelector("video");
   s.timer = setInterval(() => {
     if (!s.ctx.current()) return hide();
-    // Counts only while the picture moves, or once it has ended.
-    if (video && video.paused && !video.ended) return;
+    // Counts only while the picture moves, or once it has ended or stopped at its end (a party
+    // paused there by someone's seek to the end, whose player says it paused, not ended).
+    if (video && video.paused && !video.ended && !atEnd(video.currentTime * 1000, video.duration)) return;
     s.left -= 1;
     seconds.textContent = String(Math.max(s.left, 0));
     if (s.left <= 0) {

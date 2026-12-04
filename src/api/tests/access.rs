@@ -58,6 +58,11 @@ const PUBLIC: &[Public] = &[
         "someone with no account joins a watch party with an invite link's secret, spent once",
     ),
     open(
+        "POST",
+        "/api/v1/party/invite-check",
+        "a guest's page asks whether an invite link's secret can still let anyone in: yes or no",
+    ),
+    open(
         "GET",
         "/api/v1/health",
         "a liveness check for the container; says only that it's up and its version",

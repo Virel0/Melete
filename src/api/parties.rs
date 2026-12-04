@@ -4,7 +4,7 @@
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router, middleware};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -33,6 +33,7 @@ pub fn routes(pool: SqlitePool) -> Router {
             "/api/v1/parties/{id}",
             get(show).patch(rename).delete(delete),
         )
+        .route("/api/v1/parties/{id}/skip-filler", put(skip_filler))
         .route(
             "/api/v1/parties/{id}/session",
             post(sessions::open).delete(sessions::close),
@@ -99,6 +100,7 @@ async fn party_json(
         "created_at": p.created_at,
         "updated_at": p.updated_at,
         "last_watched_at": p.last_watched_at,
+        "skip_filler": p.skip_filler,
         "people": people.into_iter().map(|(id, username)| json!({
             "username": username, "avatar_url": pictures.get(&id),
         })).collect::<Vec<_>>(),
@@ -171,6 +173,31 @@ async fn rename(
     party::rename(&pool, current.user.id, id, &body.name)
         .await?
         .map_err(refused)?;
+    Ok(Json(answer(&pool, &current, id).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SkipFillerBody {
+    skip_filler: bool,
+}
+
+/// Turns "Skip filler" on or off for a party you made: its "next up" passes over filler.
+async fn skip_filler(
+    State(pool): State<SqlitePool>,
+    Extension(current): Extension<CurrentUser>,
+    Path(id): Path<i64>,
+    Json(body): Json<SkipFillerBody>,
+) -> Result<Json<Value>, ApiError> {
+    party::set_skip_filler(&pool, current.user.id, id, body.skip_filler)
+        .await?
+        .map_err(|why| match why {
+            Refused::NotOwner => ApiError::new(
+                StatusCode::FORBIDDEN,
+                "only whoever made the party turns Skip filler on or off",
+            ),
+            other => refused(other),
+        })?;
     Ok(Json(answer(&pool, &current, id).await?))
 }
 

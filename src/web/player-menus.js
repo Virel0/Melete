@@ -4,7 +4,7 @@
 // its button. What's in a panel is the page's own pickers, so a choice does what it always did.
 
 import { announce, clock, h } from "/web/lib.js";
-import { icon } from "/web/music-controls.js";
+import { icon } from "/web/icons.js";
 import { AUTO } from "/web/auto-quality.js";
 
 let made = 0;

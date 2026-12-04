@@ -27,7 +27,8 @@ export async function api(path, { method = "GET", body, keepalive = false, signa
     });
   } catch (err) {
     if (err.name === "AbortError") throw err;
-    throw new Error("Melete didn't answer. Check that the server is running, then try again.");
+    // `unanswered`: no answer at all, which asking again later may cure.
+    throw Object.assign(new Error("Melete didn't answer. Check that the server is running, then try again."), { unanswered: true });
   }
   if (response.status === 204) return null;
   const data = await response.json().catch(() => null);

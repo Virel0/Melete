@@ -34,6 +34,7 @@ pub const CHECKING: &str = "checking it's the right title by its running time";
 
 mod again;
 mod cleanup;
+mod copies;
 mod copy;
 mod destination;
 mod extras;
@@ -294,9 +295,13 @@ pub async fn transfer(
         return Ok(None);
     }
     let outcome = match copy_all(pool, seedbox, id, &plan, check.as_ref()).await {
-        Ok(()) => match (row.wanted_album_id, fixes) {
+        Ok(aside) => match (row.wanted_album_id, fixes) {
             (Some(album), Some(fixes)) => fix(pool, fixes, id, album, &plan).await,
-            _ => Ok("in the library".to_owned()),
+            _ if aside.is_empty() => Ok("in the library".to_owned()),
+            _ => Ok(format!(
+                "in the library, except what may be another episode: {}",
+                aside.join("; ")
+            )),
         },
         Err(stop) => Err(stop),
     };

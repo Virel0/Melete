@@ -227,3 +227,34 @@ fn one_client_has_at_most_its_share_of_connections() {
         "places come back as connections close"
     );
 }
+
+#[tokio::test]
+async fn melete_offers_a_post_quantum_key_exchange_first_and_agrees_it_with_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    let (at, root) = https(dir.path(), false, "").await;
+    // Melete's own settings on both ends, as its connections out (TMDB, indexers, the proxy)
+    // and its HTTPS use them: the hybrid X25519MLKEM768 comes first, not plain X25519.
+    assert_eq!(
+        provider().kx_groups.first().map(|g| g.name()),
+        Some(rustls::NamedGroup::X25519MLKEM768)
+    );
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(root).unwrap();
+    let config = rustls::ClientConfig::builder_with_provider(provider())
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let tcp = TcpStream::connect(at).await.unwrap();
+    let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(ServerName::try_from("localhost").unwrap(), tcp)
+        .await
+        .unwrap();
+    // Recorded now, it can't be read later by whoever breaks X25519 alone.
+    let agreed = tls
+        .get_ref()
+        .1
+        .negotiated_key_exchange_group()
+        .map(|g| g.name());
+    assert_eq!(agreed, Some(rustls::NamedGroup::X25519MLKEM768));
+}

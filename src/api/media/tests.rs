@@ -701,6 +701,50 @@ async fn season_joins_episodes_and_files() {
     );
 }
 
+/// A series the shipped filler data has: its episodes carry their marks, and the series where
+/// they come from with the credit. Severance, which it hasn't, has neither.
+#[tokio::test]
+async fn a_series_in_the_filler_data_carries_its_marks_and_their_credit() {
+    let f = fixture().await;
+    // One Piece by its TMDB id, its first two episodes on the days the data has them.
+    exec(
+        &f.pool,
+        "
+        INSERT INTO tmdb_series (tmdb_id, name, fetched_at) VALUES (37854, 'One Piece', 0);
+        INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id, air_date) VALUES
+            (37854, 1, 1, 5001, '1999-10-20'), (37854, 1, 2, 5002, '1999-11-17');
+        INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation, match_status,
+            match_tmdb_id) VALUES (5, 2, 'One Piece', 'One Piece', 1, 'matched', 37854);
+    ",
+    )
+    .await;
+    let marks = crate::filler::marks(&f.pool, 37854).await.unwrap();
+    assert!(!marks.is_empty());
+
+    let (_, season) = get(&f, "/api/v1/series/5/seasons/1").await;
+    for (episode, tmdb_id) in [(0, 5001), (1, 5002)] {
+        let mark = marks.get(&tmdb_id).map(|m| m.as_str());
+        assert_eq!(season["episodes"][episode]["filler"], json!(mark));
+    }
+    let (_, series) = get(&f, "/api/v1/series/5").await;
+    assert_eq!(series["filler_source"]["name"], "FillerLists");
+    assert!(
+        series["filler_source"]["credit"]
+            .as_str()
+            .unwrap()
+            .contains("CC BY-SA")
+    );
+
+    let (_, severance) = get(&f, "/api/v1/series/1").await;
+    assert_eq!(severance["filler_source"], Value::Null);
+    let (_, season) = get(&f, "/api/v1/series/1/seasons/3").await;
+    assert_eq!(
+        season["episodes"][0]["filler"],
+        Value::Null,
+        "an episode only a file has"
+    );
+}
+
 #[tokio::test]
 async fn everything_needs_a_signed_in_user() {
     let f = fixture().await;

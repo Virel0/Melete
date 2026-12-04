@@ -21,6 +21,7 @@ mod following;
 mod grabbing;
 mod records;
 mod removing;
+mod retrying;
 mod stalls;
 
 pub use clearing::*;
@@ -30,6 +31,7 @@ pub use following::*;
 pub use grabbing::*;
 pub use records::*;
 pub use removing::*;
+pub use retrying::*;
 pub use stalls::*;
 
 /// SQL: whether download row `d` brings home `season` (an SQL expression): the season it was

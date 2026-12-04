@@ -146,12 +146,26 @@ async fn without_an_exact_fit_nothing_switches_and_the_closest_is_suggested() {
         .unwrap();
     add_group(&pool, "aaaa", "Seasons", &[24, 23, 12]).await;
     add_group(&pool, "bbbb", "Story arcs", &[24, 23, 9, 3]).await;
+    // "Seasons" holds every file, and one episode more: it's the one followed.
+    assert_eq!(decide(&pool).await.unwrap(), 1);
+    assert_eq!(
+        current(&pool, 100).await.unwrap().group_id.as_deref(),
+        Some("aaaa")
+    );
+    // Neither holds every file: nothing switches, and the closest is suggested.
+    let pool = some_anime().await;
+    sqlx::query("UPDATE media_files SET missing_since = 5 WHERE season = 2 AND episode = 23")
+        .execute(&pool)
+        .await
+        .unwrap();
+    add_group(&pool, "aaaa", "Seasons", &[24, 21, 14]).await;
+    add_group(&pool, "bbbb", "Story arcs", &[24, 23, 9, 3]).await;
     assert_eq!(decide(&pool).await.unwrap(), 0);
     assert_eq!(current(&pool, 100).await.unwrap().chosen_by, None);
     let suggested = suggestion(&pool, 100).await.unwrap().unwrap();
     assert_eq!(suggested.group_id, "aaaa");
     assert!(!suggested.exact);
-    assert_eq!(suggested.covered, 58);
+    assert_eq!(suggested.covered, 57);
     // Two groups fitting exactly is no fit either.
     let pool = some_anime().await;
     add_group(&pool, "aaaa", "Seasons", &[24, 23, 12]).await;
@@ -273,6 +287,38 @@ async fn a_switch_keeps_monitoring_downloads_searches_history_and_progress_on_th
             "Some Anime/Some Anime - S02E06 (v2).mkv".into()
         )
     );
+}
+
+#[tokio::test]
+async fn a_group_holding_every_file_with_the_fewest_others_is_followed() {
+    // A season still airing: the files are its first 10 episodes; TMDB lists 12.
+    let pool = some_anime().await;
+    sqlx::query("UPDATE media_files SET missing_since = 5 WHERE season = 3 AND episode > 10")
+        .execute(&pool)
+        .await
+        .unwrap();
+    add_group(&pool, "aaaa", "Seasons", &[24, 23, 12]).await;
+    add_group(&pool, "bbbb", "Seasons and one more", &[24, 23, 11, 1]).await;
+    add_group(&pool, "cccc", "Story arcs", &[24, 23, 9, 3]).await;
+    assert_eq!(decide(&pool).await.unwrap(), 1);
+    let order = current(&pool, 100).await.unwrap();
+    assert_eq!(order.group_id.as_deref(), Some("aaaa"));
+    assert_eq!(order.chosen_by.as_deref(), Some("auto"));
+    let said = events(&pool).await;
+    assert!(
+        said[0].contains("holds every one of the files' episodes"),
+        "{said:?}"
+    );
+    // Two holding them with as few others: no telling which, so neither.
+    let pool = some_anime().await;
+    sqlx::query("UPDATE media_files SET missing_since = 5 WHERE season = 3 AND episode > 10")
+        .execute(&pool)
+        .await
+        .unwrap();
+    add_group(&pool, "aaaa", "Seasons", &[24, 23, 12]).await;
+    add_group(&pool, "dddd", "Seasons (again)", &[24, 23, 12]).await;
+    assert_eq!(decide(&pool).await.unwrap(), 0);
+    assert_eq!(current(&pool, 100).await.unwrap().chosen_by, None);
 }
 
 #[tokio::test]
@@ -496,5 +542,6 @@ async fn groups_are_fetched_only_when_needed_and_again_with_the_metadata() {
 }
 
 mod by_hand;
+mod one_season;
 mod renumbered;
 mod switching;

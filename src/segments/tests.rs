@@ -6,7 +6,7 @@ use crate::db;
 
 /// Writes mono 16-bit audio at the fingerprints' rate as a WAV file, then, for `lossy`,
 /// makes it an AAC file instead, as a broadcast would be.
-fn write_audio(path: &Path, samples: &[f32], lossy: bool) {
+pub(super) fn write_audio(path: &Path, samples: &[f32], lossy: bool) {
     let wav = path.with_extension("wav");
     let mut bytes = Vec::with_capacity(44 + samples.len() * 2);
     let data_len = (samples.len() * 2) as u32;

@@ -903,3 +903,36 @@ async fn a_release_refused_for_a_changed_order_is_looked_at_again() {
 }
 
 mod packs;
+
+#[tokio::test]
+async fn a_batch_across_seasons_brought_home_for_one_is_opened_again_for_the_next() {
+    let pool = setup().await;
+    let (_pipeline, _fake) = some_anime(&pool, &[], &[]).await;
+    // Episodes 1 to 59, all three seasons, brought home for season 1 by hand.
+    let batch = "[Group] Some Anime (01-59+Movies+Specials) [BD+CR] [1080p][Batch]";
+    sqlx::query(
+        "UPDATE tmdb_episodes SET air_date = '2020-01-01';
+         INSERT INTO downloads (id, infohash, title, wanted_series_id, season, decision, state,
+             added_at, updated_at)
+         VALUES (1, lower(hex(randomblob(20))), ?1, 1, 1, '{}', 'imported', 0, 0)",
+    )
+    .bind(batch)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(crate::transfer::reopen_packs(&pool).await.unwrap(), 1);
+    let (state, season, episodes, seasons): (String, i64, String, String) =
+        sqlx::query_as("SELECT state, season, episodes, seasons FROM downloads WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!((state.as_str(), season), ("completed", 2), "season 2 next");
+    assert_eq!(
+        serde_json::from_str::<Vec<i64>>(&episodes).unwrap(),
+        (1..=23).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        seasons, r#"{"3":[1,2,3,4,5,6,7,8,9,10,11,12]}"#,
+        "then season 3"
+    );
+}

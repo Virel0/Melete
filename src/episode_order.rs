@@ -6,8 +6,8 @@
 //!
 //! A group is fetched only when it's needed: the files use seasons TMDB's own order doesn't
 //! have, or the series follows a group. Melete switches a series to a group by itself only when
-//! exactly one group has exactly the seasons and episodes its files have; otherwise the closest
-//! is suggested. An admin's choice is never changed automatically.
+//! one group holds every one of its files' episodes with fewer others than any other group that
+//! does; otherwise the closest is suggested. An admin's choice is never changed automatically.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -35,6 +35,8 @@ pub(crate) static SWITCHING: tokio::sync::RwLock<()> = tokio::sync::RwLock::cons
 pub enum ChosenBy {
     /// Melete, because the files fit a group exactly.
     Auto,
+    /// Melete, because one group holds every one of the files' episodes with the fewest others.
+    Holds,
     /// An admin, by hand.
     Admin,
 }
@@ -42,7 +44,7 @@ pub enum ChosenBy {
 impl ChosenBy {
     fn as_str(self) -> &'static str {
         match self {
-            ChosenBy::Auto => "auto",
+            ChosenBy::Auto | ChosenBy::Holds => "auto",
             ChosenBy::Admin => "admin",
         }
     }
@@ -83,19 +85,29 @@ pub async fn current(pool: &SqlitePool, tmdb_id: i64) -> sqlx::Result<Order> {
 pub(crate) type Seasons = BTreeMap<i64, BTreeSet<i64>>;
 
 /// The episodes the series' files are named as, by season: present files of the folders
-/// matched to it, specials and numbers worked out from absolute ones left out.
+/// matched to it, specials and numbers worked out from absolute ones left out. A file recognised
+/// as another episode counts as its name says.
 async fn file_episodes(conn: &mut sqlx::SqliteConnection, tmdb_id: i64) -> sqlx::Result<Seasons> {
-    let rows: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
-        "SELECT f.season, f.episode, f.episode_end FROM media_files f
+    let rows: Vec<(i64, i64, Option<i64>, Option<String>)> = sqlx::query_as(
+        "SELECT f.season, f.episode, f.episode_end,
+             CASE WHEN f.mapped = 1 THEN f.rel_path END
+         FROM media_files f
          JOIN series s ON s.id = f.series_id
          WHERE s.match_tmdb_id = ? AND s.missing_since IS NULL AND f.missing_since IS NULL
-           AND f.season > 0 AND f.mapped = 0",
+           AND f.season > 0 AND (f.mapped = 0 OR f.absolute_episode IS NULL)",
     )
     .bind(tmdb_id)
     .fetch_all(&mut *conn)
     .await?;
     let mut seasons = Seasons::new();
-    for (season, first, last) in rows {
+    for (season, first, last, recognised) in rows {
+        let (season, first, last) = match recognised {
+            None => (season, first, last),
+            Some(path) => match crate::library::absolute::named(&path).0 {
+                Some(n) if n.season > 0 => (n.season, n.episode, n.episode_end),
+                _ => continue,
+            },
+        };
         let last = last.unwrap_or(first).min(first + 99);
         seasons.entry(season).or_default().extend(first..=last);
     }

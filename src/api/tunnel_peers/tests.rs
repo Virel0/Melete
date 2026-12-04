@@ -194,6 +194,9 @@ async fn the_list_has_devices_and_guests_with_exactly_the_documented_fields() {
             (peer["rx_bytes"].clone(), peer["connections"].clone()),
             (json!(0), json!(0))
         );
+        for none in ["packets_sent", "packets_resent", "packets_dropped"] {
+            assert_eq!(peer[none], 0, "{none}");
+        }
     }
     let device = at(ipad);
     assert_eq!(device["kind"], "device");

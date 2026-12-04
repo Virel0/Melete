@@ -1,7 +1,8 @@
-// What a title's page keeps out of the way: links to its extras, cast and crew and collection
+// What a title's page keeps out of the way: links to its extras, cast and crew and collections
 // (each on its own address), and About, folded, with the file details for the curious.
 //
-// - moreLinks(kind, title, extras, credits): "Extras (3)", "Cast and crew", "Part of …";
+// - moreLinks(kind, title, extras, credits): "Extras (3)", "Cast and crew", "Part of …" for
+//   each collection it's in;
 //   null when there's none of them.
 // - aboutSection(title, files, { admin, kind }): About, folded; a file's details are asked
 //   for when it's opened.
@@ -15,7 +16,7 @@ import { confirmInline } from "/web/forms.js";
 import { generation, signIn } from "/web/page-state.js";
 import { playHref } from "/web/cards.js";
 import { row } from "/web/watch-tiles.js";
-import { creditsSection } from "/web/people.js";
+import { collectionHref, creditsSection } from "/web/people.js";
 
 const EXTRA_KINDS = {
   trailer: "Trailer",
@@ -36,7 +37,7 @@ export function moreLinks(kind, title, extras, credits) {
   const links = [
     extras.length ? h("a", { class: "button tertiary", href: `${base}/extras` }, `Extras (${extras.length})`) : null,
     credits.cast.length || credits.crew.length ? h("a", { class: "button tertiary", href: `${base}/cast` }, "Cast and crew") : null,
-    credits.collection ? h("a", { class: "button tertiary", href: `#/collections/${credits.collection.id}` }, `Part of ${credits.collection.name}`) : null,
+    ...(credits.collections ?? []).map((c) => h("a", { class: "button tertiary", href: collectionHref(c) }, `Part of ${c.name}`)),
   ].filter(Boolean);
   return links.length ? h("nav", { class: "title-more", "aria-label": `More about ${title.title}` }, links) : null;
 }

@@ -169,6 +169,7 @@ const RECAP_NAMES: &[&str] = &[
     "last time",
     "story so far",
     "the story so far",
+    "summary",
 ];
 
 const PREVIEW_NAMES: &[&str] = &[
@@ -180,10 +181,14 @@ const PREVIEW_NAMES: &[&str] = &[
 ];
 
 /// Whether a chapter's title names it a recap: "Recap", "Previously", "Previously on…", "Last
-/// Time", "The Story So Far". Case, punctuation and a number after the name don't matter.
+/// Time", "The Story So Far", "Summary", and those names with more after them ("Recap - Episode
+/// 3", "Summary: Part 1"). Case, punctuation and a number after the name don't matter.
 pub fn is_recap(title: &str) -> bool {
     let name = normalised(title);
-    RECAP_NAMES.contains(&name.as_str()) || name.starts_with("previously on ")
+    RECAP_NAMES.contains(&name.as_str())
+        || ["previously on ", "recap ", "summary "]
+            .iter()
+            .any(|start| name.starts_with(start))
 }
 
 /// Whether a chapter's title names it a preview of what comes next: "Preview", "Next Episode",

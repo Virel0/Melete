@@ -123,7 +123,7 @@ const players = new WeakMap();
 function known(video) {
   let s = players.get(video);
   if (s) return s;
-  s = { stalled: false, at: null, from: null, target: null, seekAt: -Infinity, catchUp: null, lead: 0, said: null, seen: null, kept: false, lag: null };
+  s = { stalled: false, at: null, from: null, target: null, asked: null, seekAt: -Infinity, catchUp: null, lead: 0, said: null, seen: null, kept: false, lag: null };
   players.set(video, s);
   const on = (type, fn) => video.addEventListener?.(type, fn);
   const going = () => {
@@ -143,6 +143,29 @@ function known(video) {
     if (!video.seeking) s.at = video.currentTime;
   });
   return s;
+}
+
+// A seek its viewer asked for (a Skip button), marked just before it's made: theirs to send
+// even while the player is still opening, when its other seeks are its own start
+// (watch-together.js). `wasAsked`, as that seek ends, answers once for it.
+const ASKED_MS = 30_000;
+export const askedSeek = (video) => void (known(video).asked = Date.now());
+export function wasAsked(video) {
+  const s = known(video);
+  const at = s.asked;
+  s.asked = null;
+  return at !== null && Date.now() - at < ASKED_MS;
+}
+
+// Whether `video` is seeking somewhere of its viewer's own (Skip intro, the seek bar): not the
+// party's seek, nor a step over a gap. Into a conversion that can take seconds, and the press is
+// sent only once it lands (`seeked`), so the player isn't put back to the party meanwhile:
+// that undid the press before anyone heard of it.
+export function viewersSeek(video) {
+  if (!video.seeking) return false;
+  const s = known(video);
+  if (s.target !== null && Math.abs(video.currentTime - s.target) < STEP) return false;
+  return s.from === null || Math.abs(video.currentTime - s.from) >= STEP;
 }
 
 export const buffering = (video) => known(video).stalled || video.seeking || video.readyState < CAN_PLAY;
@@ -209,7 +232,7 @@ export function correct(video, p, clock, note) {
   const put = (at, close) => {
     video.playbackRate = 1;
     const behind = at - video.currentTime;
-    if (Math.abs(behind) <= close) return "none";
+    if (Math.abs(behind) <= close || viewersSeek(video)) return "none";
     if (s.kept && behind > 0 && behind <= SEEK_PAST) return "none";
     told("seek", at);
     seekTo(video, s, at);
@@ -231,7 +254,7 @@ export function correct(video, p, clock, note) {
   // Not going yet: looser while it's still loading there.
   if (video.paused) return put(reference, stuck ? SEEK_PAST : STILL_CLOSE);
   s.kept = false;
-  if (moved && Math.abs(drift) > LEFT) {
+  if (moved && Math.abs(drift) > LEFT && !viewersSeek(video)) {
     // Someone moved the party: followed at once, whatever the limits.
     video.playbackRate = 1;
     told("seek", reference, { moved: true });

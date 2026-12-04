@@ -7,6 +7,253 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-03
+
+### Changed
+
+- A season pack where a few episodes don't run as long as TMDB says is no longer thrown out
+  whole: those episodes (and their subtitles) are set aside, the rest go in the library, and the
+  download says which were left out and why. When more than a quarter of its videos don't fit,
+  the whole download is held back and blocklisted as before.
+
+### Fixed
+
+- Skip intro and Skip recap in a watch party take everyone there, also when pressed on a new
+  episode while it is still loading or counting down, or while a slow conversion is still
+  seeking. The party no longer pulls the viewer back to where it was, and the Skip buttons
+  show once the player can act on them.
+- A video's length is how long its video runs, not its longest track. A subtitle line timed
+  minutes past the end no longer makes an episode seem too long for its title, so a good
+  download isn't held back and blocklisted for it.
+
+## [0.13.0] - 2026-12-02
+
+### Added
+
+- Try again on a failed torrent download in Downloads (Manage's queues and the downloads page),
+  and `POST /api/v1/downloads/{id}/retry`: a torrent that finished on the seedbox and then
+  failed to come home is copied home again from there, without downloading it again. A
+  download that failed before this release can be tried again too, such as a batch that
+  stopped on "two of its files are named …". One whose release is blocklisted (judged not the
+  title, or unsuitable) isn't, nor one never finished, or whose files Deluge deleted or no
+  longer has.
+- A 1 Mbps quality for watch party guests, in their own quality menu and as Auto's lowest step
+  for them.
+- "Skip filler" on the page of a series with filler marks: each viewer's own switch for that
+  series, off until they turn it on. While it's on, Next Up, Play and the player's next episode
+  and its countdown go to the next episode that isn't filler. Filler episodes stay listed and
+  playable, and a season's episodes are tagged "Filler" or "Mixed" whether the switch is on or
+  not, with the filler data's credit beside the switch. The switch is read and set with
+  `GET` and `PUT /api/v1/me/skip-filler/series/{id}`.
+- "Skip filler" for a watch party: its own switch, off until whoever made the party turns it
+  on, shown to everyone in it. While it's on, the party's up next and the next episode its
+  host's player offers pass over filler; members' own switches play no part in a party. Set
+  with `PUT /api/v1/parties/{id}/skip-filler`; a party's answers carry `skip_filler`.
+- Recaps found by listening: while intro detection is on, the stretch before each episode's
+  intro and a short one after it (the first few minutes when it has none) are compared with
+  the two episodes before it, and clips of them close together are its recap. A chapter
+  named as a recap ("Recap", "Previously", "Summary", "Recap - Episode 3" and the like) still
+  comes first, and nothing is listened for in that file. Apps get the recap where they get the
+  intro and credits, with `source: "audio"` or `"chapter"`; it never overlaps the intro.
+- "Recaps" in Your account's playback settings: Off, Manual (a Skip recap button while one
+  plays) or Automatic (skipped by itself, once a play), each viewer's own. New users start on
+  Manual.
+  A recap that runs straight into the intro is one skip: "Skip recap and intro", or, with
+  intros skipped by themselves too, one jump to the intro's end, stopping at the intro's start
+  when that opening is new to the viewer. Read and set with `GET` and
+  `PUT /api/v1/me/playback/recaps`.
+
+### Changed
+
+- A way in that opens only `party` (`MELETE_WAYS_IN`), for watch party guests, serves the
+  guests' own page at its address and only the files that page loads; the household's page,
+  its scripts and every other route answer a bare 404 there, without naming the way. Anyone
+  there without an invite that still works, or a party they're in, sees only "This link
+  doesn't work. Ask for a new one." The household's ways are unchanged.
+- Through such a way, a watch party guest's page loads only its own scripts rather than the
+  household's whole page: none of the music player or of the household's own watch party and
+  invite code.
+- A guest's invite link that has been used, has run out, or whose party has ended shows only
+  "This link doesn't work. Ask for a new one.": the page asks first, with
+  `POST /api/v1/party/invite-check`, which answers only whether the link can let someone in.
+  A guest already in the party who opens their link again goes back to it.
+- Skipping parts by themselves (`auto_skip`) now covers intros and previews; recaps follow the
+  new Recaps setting. Existing users keep what they had: whoever had it on has Recaps set to
+  Automatic, everyone else Manual.
+
+### Fixed
+
+- A series batch numbered from the first episode across seasons ("Show (0001-1071+Movies+
+  Specials)"), taken for one season, brings home that season's episodes alone, as a pack named
+  "S01-S05" does, rather than every file into that season's folder. Its films, and anything in
+  a specials folder, stay behind; its other monitored seasons with missing episodes are
+  brought home from the seedbox in turn afterwards.
+- A pack taken for its season that carries an episode twice (a BD and a CR copy in folders of
+  their own) brings home the larger copy and the subtitles beside it, rather than failing on
+  the clash of their names.
+- Watch parties keep what each viewer pressed. A play pressed just after someone else's no
+  longer pauses the party, two seeks close together no longer stop it, and a pause followed
+  quickly by play (or a seek then play) is no longer lost, leaving one viewer playing alone.
+  A player left playing while the party is paused, or paused while it plays, is put back in
+  step within two seconds.
+- Opening a watch party's video where you had left off in it before no longer moves the party
+  to that place, and pressing play in a paused party plays from where it paused.
+- A watch party's Skip filler holds for every next episode, not only the first.
+- A guest whose connection drops for a while loads the video again by itself once it's back,
+  and "This video can't play" goes away once the video plays. A direct stream cut off by the
+  network says the connection was lost rather than that the browser can't play it.
+- A watch party that ends while a viewer is offline is said once they're back: a guest sees
+  that it ended, and a household member's Together panel lets it go.
+- A viewer whose connection is too slow for their stream now has Auto lower it while the party
+  waits for them. Once one viewer's stalls have held the party three times in two minutes, it
+  plays on without waiting for them; their picture says their connection is behind and their
+  player catches up by jumping to the party, until it has gone two minutes without stalling.
+- Changing a guest's quality or audio, or reloading the page, no longer pauses everyone for a
+  countdown when the player is ready again within a few seconds.
+- A party stopped at the end of the video says "The end" rather than who paused it, and a
+  guest's subtitles menu shows the subtitles still on after a quality change.
+- Skip intro (or any seek) while a watch party waits for someone, as it does just after moving
+  on to the next episode, plays on from there instead of leaving the party paused for good; a
+  pause then still pauses it.
+- A host going back before the credits takes back the next episode's countdown, so the others'
+  cards don't count down to a next episode that isn't coming.
+- A video whose seek never finishes (its player left suspended after the tab was frozen in the
+  background) asks again, then loads again, instead of loading for good.
+- A watch party no longer pauses for everyone when one viewer's browser pauses their video by
+  itself: a muted video in a background tab, or a tab the browser froze.
+- A guest's player taken off the page (another invite link opened in the same tab) no longer
+  pauses the party as it goes.
+- A player loading its video again (after a decode error, a stuck seek, another quality) no
+  longer sends the pause a new source makes to the party.
+- A page that couldn't load because the connection dropped (the next episode's player, as a
+  watch party moved on, say) loads by itself once the connection is back, instead of staying
+  on the error; a party's host stuck there had left everyone at the end of the episode.
+- Someone seeking to the very end while the next episode counts down no longer stops the
+  countdown: the host's player, stopped at the end, counts on and the party moves on.
+- Someone pressing Skip credits (or seeking) just as the host's player moves the party on to the
+  next episode no longer takes the host back to the episode before, leaving everyone at its end.
+- A seek or pause made on an episode just as the party moved on to the next one is no longer
+  applied to the next one (which a guest's seek to the end had sent to its end).
+- A watch party whose film or episode is replaced by an upgrade, or renamed, while it plays
+  goes on with the new file, and what it counts down to next follows too; before, nobody in it
+  could pause, and guests' streams stopped. A lasting party keeps its place and what it has
+  watched across such a change, as each member's own progress does.
+- A household member in a watch party isn't told the title the host's player counts down to
+  next when their account can't see it; `up_next` is null for them.
+- Opening a lasting party you aren't in answers as for a party that doesn't exist, whatever
+  its session plays.
+- A position past a week (`position_ms` over 604800000), from a household device or a guest,
+  is refused, and a countdown time (`starts_at`) before 0 or past the end of the year 9999 too;
+  before, either could leave a party failing every read, and its devices' event streams with
+  it.
+- A party's or guest's name made only of invisible characters (zero-width spaces, direction
+  marks and the like) is refused, as an empty one is.
+- A member's play, pause or seek made just as the host moved the party to another file can no
+  longer put the old file back: it's refused as made against an old version.
+
+### Security
+
+- Melete's own TLS (its HTTPS and its connections out, to TMDB, indexers, the proxy and the
+  certificate authority) offers the hybrid post-quantum key exchange X25519MLKEM768 first
+  rather than plain X25519, so traffic recorded now can't be read later by breaking X25519
+  alone. Browsers already offered it first, and Melete's HTTPS took their choice; this makes it
+  Melete's own first choice too. Certificates are unchanged: post-quantum ones aren't issued
+  publicly yet, and a signature only matters while connecting.
+
+## [0.12.0] - 2026-11-30
+
+### Added
+
+- Auto quality, the new default in the player and for watch party guests: the video's quality
+  fits how fast it actually arrives. The player measures the start of the file for a moment
+  before playing, and each converted segment as it comes, and plays the file as it is when it
+  fits with room to spare, else holds it to the highest quality that does. A stall lowers it at
+  once to what the connection keeps up with, and says so; it goes back up at the next video.
+  The speed is measured rather than guessed from the kind of connection, which most browsers
+  don't say. In a watch party each device's quality is its own, so a slow phone lowers its own
+  stream rather than holding everyone. A quality chosen by hand stays as chosen, and Original
+  is still there. A lower quality is a conversion on the server, so several slow devices on
+  Auto use more of its conversions than playing the file as it is.
+- Collections that admins put together. A collection made in Melete has a name and holds films
+  and series, for a group TMDB doesn't make. A series can join TMDB's collection of films, so a
+  series and the films made from it share one collection. Collections list films and series
+  together in release order, a series by its first air date. A title's credits list every
+  collection it's in (`collections`), so a series' page can link to its collection as a film's
+  does. Taking a title out, or deleting a collection, never removes it from the library. The
+  API is `/api/v1/collections/made` and `/api/v1/collections/{id}/titles`, for admins; the
+  pages and the controls in Manage follow.
+- Manage's title page has Collections… for a film or series in the library that's matched. It
+  lists the collections the title is in, each with Remove, and adds it to one, or to a new one
+  made by name. A film joins collections made in Melete; a series can also join TMDB's
+  collection of its films. A collection made in Melete has Rename and Delete… on its page for
+  admins; deleting it keeps its films and series in the library.
+- A Collections page under Watch, after My List. It shows each collection the library has a film
+  from, by name, as a poster card with how many of its films are in the library. The poster is
+  the collection's own, else its earliest film's. A card opens the collection's page, as a
+  film's "Part of …" link does. Only collections with a film you may see are listed, and the
+  count is of those films. `GET /api/v1/collections` lists them; nothing is asked of TMDB.
+- Collections' pages show series beside films, in release order, and Collections counts them
+  ("3 films and a series"). A collection made in Melete has its own page. A series' page links
+  to each collection it's in with "Part of …", as a film's does, and a title in several links
+  to each. On a collection's page an admin can remove what was added by hand: anything in one
+  made in Melete, and a series in TMDB's. The title stays in the library.
+- Filler marks for long anime, from FillerLists' open dataset shipped with Melete: a season's
+  episodes say whether each is filler, mixed, anime canon or canon, and a series says where
+  the marks come from with their credit. 19 shows so far, among them One Piece, Naruto,
+  Bleach and Dragon Ball Z. Nothing is fetched while Melete runs; a newer copy comes with a
+  release. A mark is used only when its air date agrees with TMDB's, so a series TMDB numbers
+  differently gets none.
+- The tunnel page shows, for each peer, how many of the packets Melete sent it had to be sent
+  again because they were lost on the way, and any of its own Melete dropped for being behind.
+  A few in a hundred sent again means a link, mostly the device's own Wi-Fi or mobile, that
+  slows everything through the tunnel down. The tunnel's peer list in the API has them too.
+
+### Changed
+
+- A watch party's page shows what it watched as pictures. Up next and Watched together are rows
+  of landscape tiles like Home's: the episode's still, else the backdrop or poster, with the
+  episode's code and how far in the party got, and "Next" or "Watched" under each. A tile opens
+  the title's page, and "Watch this" stays under it for whoever made the party. The Watch
+  parties list shows the poster of where each party picks up beside its name. Up next now shows
+  whenever there's something to pick up, not only when there's more than one.
+
+### Fixed
+
+- HTTPS set up before Certificates is on (`MELETE_TLS_BIND` with no certificate files, as
+  `compose.tls-acme.yaml` sets it) no longer stops Melete starting. HTTPS starts with a
+  stand-in certificate no browser trusts, says so in the log, and takes up the one
+  Certificates gets with no restart. That's the order the TLS-ALPN challenge needs, as it
+  can't be saved until HTTPS is set. One certificate file without the other is still refused.
+- Files named from the first episode now follow the episode order a series follows, so a long
+  series switched to a one-season episode group no longer shows most of its files outside that
+  season. That covers names that also give a season and episode in another order ("Show -
+  S06E05 - 120 - Title"), and names whose episode is numbered from the first in seasons split
+  another way ("Show - S21E481"): one that's no episode of the order, in a season whose names
+  carry on from the earlier seasons', is counted by its episode number, under TMDB's own order
+  too. The episode order picker's "holds N of the files' episodes" counts those files as a
+  switch would number them. On Manage, a season the chosen order doesn't have says its files
+  are on disk but not in this episode order, rather than looking complete.
+- Searches for upgrades search a season first when two or more of its episodes are below their
+  profile's cutoff, so a season pack can upgrade them in one download. Each copy in the pack is
+  judged against the file it would replace, as packs already are in searches for what's missing:
+  a file as good is kept, and what's missing from the season comes too. The episodes the pack
+  doesn't take are then searched for one by one, as before.
+- A batch of episodes numbered from the first with no brackets and no spaces around its dash,
+  as in "[Group] Show 001-574 [1080p]", is read as that range of episodes rather than as part of
+  the show's name.
+- Melete's own tunnel is much faster over Wi-Fi and mobile data. It sent each answer as fast
+  as it could, all at once, and a link that dropped part of it held that answer for a second or
+  more each time until it was sent again. It now slows down when packets are lost, as the
+  devices' own TCP does.
+- A device opening several connections at once through Melete's own tunnel, as an app's page
+  of covers does, no longer has some of them refused. Melete kept four ready for new
+  connections and made more only once it had read every packet waiting, so the fifth and later
+  of a burst were turned away and their requests failed.
+- Melete's own tunnel no longer drops its own packets when it sends faster than WireGuard
+  encrypts them, as several downloads at once can. It dropped what didn't fit in the queue,
+  and each connection that lost a packet that way waited a second or more to send it again;
+  it now holds them until there's room.
+
 ## [0.11.2] - 2026-11-29
 
 ### Fixed
@@ -1598,7 +1845,10 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.11.2...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/Virel0/Melete/compare/v0.13.0...v0.13.1
+[0.13.0]: https://github.com/Virel0/Melete/compare/v0.12.0...v0.13.0
+[0.12.0]: https://github.com/Virel0/Melete/compare/v0.11.2...v0.12.0
 [0.11.2]: https://github.com/Virel0/Melete/compare/v0.11.1...v0.11.2
 [0.11.1]: https://github.com/Virel0/Melete/compare/v0.11.0...v0.11.1
 [0.11.0]: https://github.com/Virel0/Melete/compare/v0.10.0...v0.11.0

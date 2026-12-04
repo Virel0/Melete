@@ -677,7 +677,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Every peer on Melete's own tunnel, now",
-        "description": "Every peer Melete's own WireGuard tunnel has now, by address: household devices (`kind` `device`, with the device and its user) and watch party guests (`kind` `guest`, with the party, the guest once one has joined through it, and as `user` the household user who made the invite). For each: whether it's connected (a handshake within the last 3 minutes), how long ago its last handshake was, the bytes received from it and sent to it since it was added (a restart starts them again), its connections open now, and what it's doing (`activity`, from its requests as the tunnel's gate sees them: `watching` for a video stream or transcode, `listening` for a track's stream, `in_party` for a watch party guest's routes, `downloading` for an offline copy's download, each for 90 seconds after its last such request, else `browsing`; null before its first request) with when its last request came. `endpoint`, the outside address and port it connects from, is given only while it's connected and is never kept or logged. No key is in the answer.",
+        "description": "Every peer Melete's own WireGuard tunnel has now, by address: household devices (`kind` `device`, with the device and its user) and watch party guests (`kind` `guest`, with the party, the guest once one has joined through it, and as `user` the household user who made the invite). For each: whether it's connected (a handshake within the last 3 minutes), how long ago its last handshake was, the bytes received from it and sent to it since it was added (a restart starts them again), its connections open now, its packets (those with data Melete sent it, how many of them it sent again because they were lost on the way, and those from it Melete dropped for being behind, counted the same way), and what it's doing (`activity`, from its requests as the tunnel's gate sees them: `watching` for a video stream or transcode, `listening` for a track's stream, `in_party` for a watch party guest's routes, `downloading` for an offline copy's download, each for 90 seconds after its last such request, else `browsing`; null before its first request) with when its last request came. `endpoint`, the outside address and port it connects from, is given only while it's connected and is never kept or logged. No key is in the answer.",
         "responses": {
           "200": {
             "description": "OK",
@@ -2848,7 +2848,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "The next episode of each series you're watching",
-        "description": "For each series with an episode you've watched, the first episode on disk after the furthest one watched (by season and episode; specials aside) that you haven't watched. One you've started is left out, as it's in `/me/continue`. Series watched most recently first, up to 20.",
+        "description": "For each series with an episode you've watched, the first episode on disk after the furthest one watched (by season and episode; specials aside) that you haven't watched. One you've started is left out, as it's in `/me/continue`. In a series you skip filler in (`/me/skip-filler/series/{id}`), the first that isn't filler. Series watched most recently first, up to 20.",
         "parameters": [
           {
             "name": "exclude_series",
@@ -7860,6 +7860,76 @@
         }
       }
     },
+    "/api/v1/parties/{id}/skip-filler": {
+      "put": {
+        "tags": [
+          "Playback"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Turn a watch party's Skip filler on or off",
+        "description": "Only whoever made it. While it's on, the party's `up_next` (and the next episode its host's player offers) passes over episodes the series' filler data marks as filler; mixed, anime-canon, canon and unmarked episodes are story. Each member's own Skip filler plays no part in a party.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Party id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkipFillerState"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartyDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "You're in the party but didn't make it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such party, or not one you're in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/parties/{id}": {
       "get": {
         "tags": [
@@ -8653,7 +8723,7 @@
         },
         "responses": {
           "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WatchPartyAnswer"}}}},
-          "400": {"description": "No starts_at with a file, or a file not in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "400": {"description": "No starts_at with a file, a starts_at before 0 or past the end of the year 9999, or a file not in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"description": "Not the host, or a file this account can't watch", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "404": {"description": "No such party, or this device isn't in it", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
@@ -8905,6 +8975,22 @@
         }
       }
     },
+    "/api/v1/party/invite-check": {
+      "post": {
+        "tags": ["Party"],
+        "x-melete-access": "public",
+        "security": [],
+        "summary": "Ask whether a guest invite can be used",
+        "description": "For the guest's page, before it draws anything: whether an invite link's secret (sent in the body, never in the address) can still let someone in. Only yes or no: a link used up, past its day, whose party has ended, or never made all answer `false` alike, and any text costs one lookup. Through Melete's own tunnel, only the invite the guest's peer was made with is usable. Spends nothing.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuestInviteCheckInput"}}}
+        },
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/GuestInviteCheck"}}}}
+        }
+      }
+    },
     "/api/v1/party/join": {
       "post": {
         "tags": [
@@ -8936,7 +9022,7 @@
             }
           },
           "400": {
-            "description": "No name, or one over 40 letters",
+            "description": "No name, one over 40 letters or showing nothing (only invisible characters)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12690,6 +12776,38 @@
         ]
       }
     },
+    "/api/v1/downloads/{id}/retry": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Try a failed download again",
+        "description": "For a torrent that finished on the seedbox and then failed to come home (a clash of file names, a library that wasn't writable, tries run out): it's handed back to the transfer, which copies it home from the seedbox without downloading it again, its tries counted from none (state `completed`, its message saying it's trying again). Refused when its release is blocklisted (it was judged not to be the title, or to have nothing in it its viewers understand), when it never finished downloading, when Deluge deleted what it downloaded or no longer has the torrent, and while downloads are off. Deluge is asked whether it still has the torrent, unless it was removed there with its files kept on the seedbox.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Handed back to the transfer",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such download",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "It hasn't failed, isn't a torrent, never finished downloading, its release is blocklisted, its files are gone from the seedbox or Deluge no longer has it, or downloads are off",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Deluge couldn't be reached",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/movies/{id}": {
       "delete": {
         "tags": ["Admin"],
@@ -14344,6 +14462,42 @@
         }
       }
     },
+    "/api/v1/me/playback/recaps": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What's done about your recaps",
+        "description": "Kept per user, apart from `auto_skip` (which covers intros and previews), so every app does the same for them. Manual for someone who hasn't set it. The recaps are the ones `/files/{id}/segments` gives.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecapPreference"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      },
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Set what's done about your recaps",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecapPreference"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "As kept",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RecapPreference"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
     "/api/v1/ai/picks": {
       "get": {
         "tags": ["Browse"],
@@ -14518,6 +14672,72 @@
           },
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/skip-filler/series/{id}": {
+      "get": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Whether you skip filler in a series",
+        "description": "Your own switch for the series, off until you turn it on. While it's on, Next Up offers the next episode the series' filler data (its `filler_source`) doesn't mark as filler, and apps go to that one after an episode ends. Only `filler` is passed over: mixed, anime-canon and canon episodes are story, and so is any episode without a mark. Filler episodes stay listed and playable.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The series's id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SkipFillerState"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No such series in the library, or not one you may see",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Turn skipping filler in a series on or off",
+        "description": "For you alone and this series alone. Turning it to what it is already changes nothing.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The series's id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {"$ref": "#/components/schemas/SkipFillerState"}
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The switch as it is now",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/SkipFillerState"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No such series in the library, or not one you may see",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
@@ -15197,7 +15417,7 @@
       },
       "TunnelPeer": {
         "type": "object",
-        "required": ["address", "kind", "user", "device", "guest", "connected", "last_handshake", "rx_bytes", "tx_bytes", "connections", "activity", "last_request_at", "endpoint"],
+        "required": ["address", "kind", "user", "device", "guest", "connected", "last_handshake", "rx_bytes", "tx_bytes", "connections", "packets_sent", "packets_resent", "packets_dropped", "activity", "last_request_at", "endpoint"],
         "properties": {
           "address": {"type": "string", "description": "Its address in the tunnel, such as `10.73.0.2`."},
           "kind": {"type": "string", "enum": ["device", "guest"]},
@@ -15209,6 +15429,9 @@
           "rx_bytes": {"type": "integer", "description": "Bytes received from it through WireGuard since it was added or Melete started."},
           "tx_bytes": {"type": "integer", "description": "Bytes sent to it the same way."},
           "connections": {"type": "integer", "description": "Its TCP connections to Melete open now, at most 8."},
+          "packets_sent": {"type": "integer", "description": "Packets with data Melete sent it since it was added or Melete started, those sent again included."},
+          "packets_resent": {"type": "integer", "description": "Of those, the ones Melete sent again because it didn't acknowledge them in time: lost on the way, mostly on its own Wi-Fi or mobile link. A few in a hundred slows it down."},
+          "packets_dropped": {"type": "integer", "description": "Packets from it Melete dropped since it was added or Melete started, for being behind."},
           "activity": {"type": ["string", "null"], "enum": ["browsing", "watching", "listening", "in_party", "downloading", null], "description": "What it's doing, from its requests: see the operation."},
           "last_request_at": {"type": ["integer", "null"], "description": "When its last request came; null before its first."},
           "endpoint": {"type": ["string", "null"], "description": "The outside address and port it connects from, such as `192.168.1.10:51000`, while it's connected alone; never kept or logged."}
@@ -15589,12 +15812,12 @@
               "start_seconds": {"type": "number", "minimum": 0},
               "end_seconds": {"type": "number"},
               "source": {
-                "enum": ["chapter"],
-                "description": "Only a chapter of the file names a recap (Recap, Previously, Previously on…, Last Time, The Story So Far): the first one so named."
+                "enum": ["chapter", "audio"],
+                "description": "How it was found. chapter: the first chapter of the file named as a recap (Recap, Previously, Previously on…, Last Time, The Story So Far, Summary, or one of those with more after it, such as Recap - Episode 3), which counts ahead of the rest. audio: clips the episode shares with the two episodes before it, close together before its intro or right after it; never overlapping the intro given here."
               }
             },
             "additionalProperties": false,
-            "description": "Null when no chapter is named as one; listening finds none."
+            "description": "Null when none was found (or it hasn't been looked at). Never new: a recap isn't told apart, and isn't reported seen."
           },
           "preview": {
             "type": ["object", "null"],
@@ -15737,6 +15960,7 @@
           "match_status",
           "seasons",
           "episode_order",
+          "filler_source",
           "unparsed_files"
         ],
         "properties": {
@@ -15794,6 +16018,10 @@
             "oneOf": [{"$ref": "#/components/schemas/SeriesEpisodeOrder"}, {"type": "null"}],
             "description": "The order its seasons and episodes follow; null when it isn't matched to TMDB."
           },
+          "filler_source": {
+            "oneOf": [{"$ref": "#/components/schemas/FillerSource"}, {"type": "null"}],
+            "description": "Where its episodes' filler marks come from, with the credit to show beside them; null when the filler data shipped with Melete doesn't have the series."
+          },
           "unparsed_files": {
             "type": "array",
             "items": {"$ref": "#/components/schemas/File"},
@@ -15811,7 +16039,7 @@
           "name": {"type": ["string", "null"], "description": "The group's name, as TMDB has it."},
           "chosen_by": {
             "enum": ["auto", "admin", null],
-            "description": "`auto` when Melete chose it because the files fit it exactly, `admin` when an admin did; null when nobody chose."
+            "description": "`auto` when Melete chose it because it holds every one of the files' episodes with the fewest others, `admin` when an admin did; null when nobody chose."
           },
           "chosen_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "suggested": {
@@ -15918,7 +16146,7 @@
       },
       "Episode": {
         "type": "object",
-        "required": ["episode", "name", "overview", "air_date", "runtime_minutes", "still", "files"],
+        "required": ["episode", "name", "overview", "air_date", "runtime_minutes", "still", "filler", "files"],
         "properties": {
           "episode": {"type": "integer"},
           "name": {"type": ["string", "null"]},
@@ -15926,11 +16154,33 @@
           "air_date": {"type": ["string", "null"], "description": "YYYY-MM-DD."},
           "runtime_minutes": {"type": ["integer", "null"]},
           "still": {"type": ["string", "null"], "description": "Artwork URL (w300)."},
+          "filler": {
+            "type": ["string", "null"],
+            "enum": ["filler", "mixed", "anime-canon", "canon", null],
+            "description": "What the series' filler data (its filler_source) says the episode is; null when it has no mark. Mixed and anime-canon episodes are story."
+          },
           "files": {
             "type": "array",
             "items": {"$ref": "#/components/schemas/File"},
             "description": "Empty when there is no file. A multi-episode file appears under each episode it covers."
           }
+        },
+        "additionalProperties": false
+      },
+      "FillerSource": {
+        "type": "object",
+        "required": ["name", "url", "credit", "licence", "updated"],
+        "properties": {
+          "name": {"type": "string", "description": "FillerLists."},
+          "url": {"type": "string", "description": "The dataset's page."},
+          "credit": {"type": "string", "description": "The credit the data asks for, to show where its marks are used."},
+          "licence": {
+            "type": "object",
+            "required": ["name", "url"],
+            "properties": {"name": {"type": "string"}, "url": {"type": "string"}},
+            "additionalProperties": false
+          },
+          "updated": {"type": "string", "description": "YYYY-MM-DD: when FillerLists last updated the copy Melete ships."}
         },
         "additionalProperties": false
       },
@@ -19943,6 +20193,22 @@
         },
         "additionalProperties": false
       },
+      "GuestInviteCheckInput": {
+        "type": "object",
+        "required": ["invite"],
+        "properties": {
+          "invite": {"type": "string", "description": "The invite link's secret."}
+        },
+        "additionalProperties": false
+      },
+      "GuestInviteCheck": {
+        "type": "object",
+        "required": ["usable"],
+        "properties": {
+          "usable": {"type": "boolean", "description": "Whether the invite can let someone in now; never why not."}
+        },
+        "additionalProperties": false
+      },
       "GuestJoinInput": {
         "type": "object",
         "required": [
@@ -19956,7 +20222,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The name to show the others: 1 to 40 letters."
+            "description": "The name to show the others: 1 to 40 letters, something in it visible."
           }
         },
         "additionalProperties": false
@@ -20117,7 +20383,9 @@
           },
           "position_ms": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 604800000,
+            "description": "Milliseconds, up to a week."
           },
           "playing": {
             "type": "boolean"
@@ -20270,6 +20538,7 @@
           "created_at",
           "updated_at",
           "last_watched_at",
+          "skip_filler",
           "people",
           "place",
           "session"
@@ -20302,6 +20571,10 @@
               "null"
             ],
             "description": "When it last watched anything together, in Unix seconds."
+          },
+          "skip_filler": {
+            "type": "boolean",
+            "description": "Whether its `up_next` passes over filler; off until whoever made it turns it on (PUT /api/v1/parties/{id}/skip-filler)."
           },
           "people": {
             "type": "array",
@@ -20379,6 +20652,7 @@
           "created_at",
           "updated_at",
           "last_watched_at",
+          "skip_filler",
           "people",
           "place",
           "up_next",
@@ -20413,6 +20687,10 @@
               "null"
             ],
             "description": "When it last watched anything together, in Unix seconds."
+          },
+          "skip_filler": {
+            "type": "boolean",
+            "description": "Whether its `up_next` passes over filler; off until whoever made it turns it on (PUT /api/v1/parties/{id}/skip-filler)."
           },
           "people": {
             "type": "array",
@@ -20611,7 +20889,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 60,
-            "description": "Trimmed; 1 to 60 characters."
+            "description": "Trimmed; 1 to 60 characters, something in it visible."
           }
         }
       },
@@ -20628,6 +20906,7 @@
           "position_ms": {
             "type": "integer",
             "minimum": 0,
+            "maximum": 604800000,
             "default": 0,
             "description": "Where in `file_id` to start."
           },
@@ -20810,6 +21089,10 @@
                   },
                   "name": {
                     "type": "string"
+                  },
+                  "skip_filler": {
+                    "type": "boolean",
+                    "description": "Whether the party passes over filler: its host's player offers the next episode that isn't filler."
                   }
                 }
               },
@@ -20851,13 +21134,13 @@
         "required": ["file_id", "starts_at"],
         "properties": {
           "file_id": {"type": ["integer", "null"], "description": "The next film's or episode's file; null clears it."},
-          "starts_at": {"type": ["integer", "null"], "description": "When it starts, Unix milliseconds on the server's clock; needed with a file, null when clearing."}
+          "starts_at": {"type": ["integer", "null"], "description": "When it starts, Unix milliseconds on the server's clock, 0 to the end of the year 9999; needed with a file, null when clearing."}
         },
         "additionalProperties": false
       },
       "PartyUpNext": {
         "type": ["object", "null"],
-        "description": "What the party plays next and when, as the host's player counts down to it; null when nothing is said.",
+        "description": "What the party plays next and when, as the host's player counts down to it; null when nothing is said, or, for a household member, when it's a file their account can't see.",
         "required": ["file_id", "title", "starts_at"],
         "properties": {
           "file_id": {"type": "integer"},
@@ -20917,7 +21200,9 @@
           },
           "position_ms": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 604800000,
+            "description": "Milliseconds, up to a week."
           },
           "playing": {
             "type": "boolean"
@@ -20946,7 +21231,9 @@
           },
           "position_ms": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "maximum": 604800000,
+            "description": "Milliseconds, up to a week."
           },
           "playing": {
             "type": "boolean"
@@ -24361,6 +24648,14 @@
         },
         "additionalProperties": false
       },
+      "SkipFillerState": {
+        "type": "object",
+        "required": ["skip_filler"],
+        "properties": {
+          "skip_filler": {"type": "boolean", "description": "Whether Next Up and the next episode pass over the series' filler for you."}
+        },
+        "additionalProperties": false
+      },
       "FavouriteState": {
         "type": "object",
         "required": ["favourite", "added_at"],
@@ -24441,6 +24736,17 @@
         },
         "additionalProperties": false
       },
+      "RecapPreference": {
+        "type": "object",
+        "required": ["recaps"],
+        "properties": {
+          "recaps": {
+            "enum": ["off", "manual", "automatic"],
+            "description": "off: nothing about recaps is shown or done. manual (default): a Skip recap button shows while a recap plays. automatic: the player skips a recap by itself as it starts, once a play; going back into it plays it, with its button. In a watch party nothing is skipped by itself, and the button moves everyone. One skip, not two: when a recap ends within a few seconds of the intro's start, manual offers one Skip recap and intro button (to the intro's end), and automatic, with `auto_skip` on too, jumps from the recap's start to the intro's end in one go; an intro new to the user (`new`) is still left alone, so the jump stops at its start."
+          }
+        },
+        "additionalProperties": false
+      },
       "PlaybackPreferences": {
         "type": "object",
         "required": ["autoplay_next", "countdown_seconds", "hero_trailers", "auto_skip"],
@@ -24461,7 +24767,7 @@
           },
           "auto_skip": {
             "type": "boolean",
-            "description": "The player passes over a recap, an intro or a preview by itself as it starts (the parts `/files/{id}/segments` gives), once each a play: going back into one plays it, with its Skip button. An intro new to the user (`new`: an opening they haven't played through) plays, with its Skip button, until they have. Credits are never skipped this way; the next episode is offered then. Default false."
+            "description": "The player passes over an intro or a preview by itself as it starts (the parts `/files/{id}/segments` gives), once each a play: going back into one plays it, with its Skip button. An intro new to the user (`new`: an opening they haven't played through) plays, with its Skip button, until they have. Credits are never skipped this way; the next episode is offered then. Recaps follow `/me/playback/recaps` instead. Default false."
           }
         },
         "additionalProperties": false

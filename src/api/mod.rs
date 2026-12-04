@@ -23,6 +23,7 @@ mod downloads;
 mod episode_orders;
 mod events;
 mod favourites;
+mod filler_skip;
 mod high_frame_rate;
 mod import;
 mod indexers;
@@ -89,7 +90,7 @@ mod vpn;
 mod wanted_removed;
 mod watch_home;
 mod watch_parties;
-mod web;
+pub(crate) mod web;
 mod wrong_file;
 
 use std::path::PathBuf;

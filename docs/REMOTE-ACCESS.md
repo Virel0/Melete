@@ -190,9 +190,11 @@ MELETE_TRUSTED_PROXIES=10.20.0.1
   - **music**: the music library, playing it, and everything the Aoide apps sync.
   - **requests**: asking for things, following them, importing playlists.
   - **admin**: settings, Wanted, downloads, users, approving requests.
-  - The web page itself goes through every way in. Signing in and your own account go through
-    every way that opens any of `video`, `music`, `requests` or `admin`; a way that opens only
-    `party`, for watch party guests who never sign in, has nothing to sign in to. With the
+  - Signing in, your own account and the household's web page go through every way that opens
+    any of `video`, `music`, `requests` or `admin`. A way that opens only `party`, for watch
+    party guests who never sign in, serves the guests' page and only the files it loads, and
+    answers everything else with a bare 404: nothing to sign in to, and nothing of the
+    household's page or of the way's name. With the
     example above, signing in at `music.example.org` works, music and requests work, and
     asking for a video or an admin page says it isn't open through that way.
   - Once it's set, an address in none of the ways reaches nothing. Leave it empty and every
@@ -256,7 +258,8 @@ MELETE_TUNNEL_ENDPOINT=melete.example
   private range unlikely to be a guest's own home network.
 - With ways in set (`MELETE_WAYS_IN`), add one for the range that opens `party`, such as
   `guests 10.73.0.0/24 party`; without it, the ways in refuse the tunnel. Whatever the ways
-  say, a guest's tunnel reaches the party's routes and the web page itself, and nothing else.
+  say, a guest's tunnel reaches the party's routes and the web page, and nothing else; through
+  a way that opens only `party`, that page is the guests' own.
 
 Then, from a device in the party, `POST /api/v1/watch-parties/{id}/tunnel-invites` makes an
 invite as `…/invites` does, with a WireGuard config for the guest (`wireguard_config`, shown
@@ -408,9 +411,10 @@ MELETE_WAYS_IN=home 192.168.0.0/24 all; vps 10.20.0.1 party
   ends together.
 - The ways in still go by the connection's own address, the VPS's, not the client's from the
   PROXY header: anyone the VPS passes through gets what its way opens, wherever they are. So
-  `vps 10.20.0.1 party` opens watch parties' guest routes alone through it, and the web page
-  itself. Signing in
-  doesn't go through a way that opens only `party`: strangers find no sign-in page there. A
+  `vps 10.20.0.1 party` opens watch parties' guest routes alone through it, and the guests'
+  page. Signing in
+  doesn't go through a way that opens only `party`: strangers find no sign-in page there, and
+  anything but an invite that still works shows them one line saying the link doesn't work. A
   way that also opens `music` or `requests` opens signing in too, encrypted to Melete like
   everything else; that's where the PROXY protocol matters most.
 - Under **Manage → System → Outside services → Watch party guests**, set the address guests

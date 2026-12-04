@@ -279,6 +279,67 @@ async fn an_episode_running_another_length_is_held_back() {
 }
 
 #[tokio::test]
+async fn one_odd_episode_of_a_pack_is_set_aside_and_the_rest_placed() {
+    let r = rig().await;
+    let show: i64 = sqlx::query_scalar(
+        "INSERT INTO wanted_series (tvdb_id, tmdb_id, title, monitored, series_type, source,
+             added_at, library_id)
+         VALUES (9, 90, 'New Show', 0, 'standard', 'sonarr', 0, 2) RETURNING id",
+    )
+    .fetch_one(&r.pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO tmdb_series (tmdb_id, name, fetched_at) VALUES (90, 'New Show', 0);
+         INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id, runtime_minutes)
+             VALUES (90, 1, 1, 901, 45), (90, 1, 2, 902, 45), (90, 1, 3, 903, 45),
+                    (90, 1, 4, 904, 45);",
+    )
+    .execute(&r.pool)
+    .await
+    .unwrap();
+    // Four episodes, one of them (and its subtitles) a two-minute clip: a quarter of the pack.
+    let episode = clip(43 * 60);
+    let files = r.seed(&[
+        ("New.Show.S01/New.Show.S01E01.mkv", episode.clone()),
+        ("New.Show.S01/New.Show.S01E02.mkv", clip(120)),
+        (
+            "New.Show.S01/New.Show.S01E02.en.srt",
+            b"1\n00:00:01,000 --> 00:00:02,000\nHi\n".to_vec(),
+        ),
+        ("New.Show.S01/New.Show.S01E03.mkv", episode.clone()),
+        ("New.Show.S01/New.Show.S01E04.mkv", episode),
+    ]);
+    let id = r
+        .download(None, Some((show, 1)), "/home/user/Completed", &files)
+        .await;
+
+    transfer(&r.pool, &r.seedbox, Some(&fixes()), id)
+        .await
+        .unwrap();
+
+    let (state, message, ..) = r.state(id).await;
+    let message = message.unwrap();
+    assert_eq!(state, "imported", "{message}");
+    assert_eq!(
+        message,
+        "in the library, except what may be another episode: \
+         New.Show.S01E02.mkv runs 2 m; episode 2 runs 45 m"
+    );
+    assert_eq!(
+        tree(&r.local.path().join("shows")),
+        [
+            ".keep",
+            "New Show/Season 01/New.Show.S01E01.mkv",
+            "New Show/Season 01/New.Show.S01E03.mkv",
+            "New Show/Season 01/New.Show.S01E04.mkv",
+        ],
+        "episode 2 and its subtitles aren't placed, and no part file is left"
+    );
+    assert!(r.blocklisted().await.is_empty(), "the release is kept");
+}
+
+#[tokio::test]
 async fn a_release_with_neither_audio_nor_subtitles_the_profile_needs_is_held_back() {
     let r = rig().await;
     let converted = crate::profiles::import::tests::converted(App::Radarr);

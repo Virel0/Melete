@@ -1,7 +1,8 @@
 //! What joins the tunnel's parts: WireGuard hands decrypted packets to the network stack and
 //! takes its replies ([`ToStack`], [`FromStack`]), and the stack hands each connection to the
-//! HTTP server as a [`Stream`] through a [`Listener`]. Every queue is bounded; a full one drops
-//! packets, as a busy network card would, and TCP sends them again.
+//! HTTP server as a [`Stream`] through a [`Listener`]. Every queue is bounded. A full one on the
+//! way in drops packets, as a busy network card would, and the peer's TCP sends them again; on
+//! the way out the stack holds its packets until there's room.
 
 use std::io;
 use std::net::SocketAddr;
@@ -15,20 +16,27 @@ use bytes::{Buf, Bytes, BytesMut};
 use gotatun::packet::{Ip, Packet, PacketBufPool};
 use gotatun::tun::{IpRecv, IpSend, MtuWatcher};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{Notify, mpsc};
 use tokio::time::{Instant, Sleep};
 use tokio_util::sync::PollSender;
 
+use super::netstack::Health;
+
 /// The most a connection's chunk holds, either way.
 pub const CHUNK: usize = 16 * 1024;
 
-/// Packets WireGuard decrypted, on their way to the network stack.
-pub struct ToStack(pub mpsc::Sender<Vec<u8>>);
+/// Packets WireGuard decrypted, on their way to the network stack, and where those dropped
+/// are counted.
+pub struct ToStack(pub mpsc::Sender<Vec<u8>>, pub Arc<Health>);
 
 impl IpSend for ToStack {
     async fn send(&mut self, packet: Packet<Ip>) -> io::Result<()> {
         // Dropped when the stack is behind.
-        let _ = self.0.try_send(packet.into_bytes().as_ref().to_vec());
+        let sent = self.0.try_send(packet.into_bytes().as_ref().to_vec());
+        if let Err(TrySendError::Full(packet)) = sent {
+            self.1.dropped(&packet);
+        }
         Ok(())
     }
 }
