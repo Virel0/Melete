@@ -36,7 +36,7 @@ fn a_record_with_nothing_to_rename_or_that_would_hold_a_name_twice_is_left_alone
     assert_eq!(renamed("not json"), None);
 }
 
-/// Migration 0207 renames what the log held before push renamed it, as [`renamed`] would.
+/// Migration 0210 renames what the log held before push renamed it, as [`renamed`] would.
 #[tokio::test]
 async fn the_migration_renames_the_stored_records_as_push_does() {
     use sqlx::migrate::Migrator;
@@ -56,7 +56,7 @@ async fn the_migration_renames_the_stored_records_as_push_does() {
         migrations: all
             .migrations
             .iter()
-            .filter(|m| m.version < 207)
+            .filter(|m| m.version < 210)
             .cloned()
             .collect(),
         ..Migrator::DEFAULT
