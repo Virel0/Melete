@@ -1,7 +1,8 @@
 //! The sync store Aoide's devices share, rewritten from the aoide-sidecar
 //! plugin against its contract (docs/client-integration.md there): an append-only log of ops
-//! per user, pushed and pulled by cursor. Payloads are stored exactly as sent and never read
-//! here; playlists and their items are routed between an owner and the users it's shared with.
+//! per user, pushed and pulled by cursor. Payloads are stored as sent, older field names renamed
+//! (`wire_names`), and never read here; playlists and their items are routed between an owner
+//! and the users it's shared with.
 //! Times are milliseconds since the epoch, as the contract has them.
 
 use serde::Deserialize;
@@ -34,7 +35,7 @@ pub const MAX_PULL: i64 = 1000;
 pub const RETENTION_DAYS: i64 = 90;
 const DAY_MS: i64 = 86_400_000;
 
-/// An op that passed validation, its payload still as sent.
+/// An op that passed validation, its payload as sent with older field names renamed.
 #[derive(Debug, Clone)]
 pub struct Op {
     /// The device's own id for the op, unique per user; a repeat is ignored.
@@ -136,6 +137,9 @@ pub fn validate(raw: &RawValue) -> Result<Op, (Option<String>, String)> {
         .and_then(|r| r.payload)
         .map(|p| p.get().to_owned())
         .unwrap_or_else(|| payload.to_string());
+    // An app from before the current names still sends the older ones; the log holds only the
+    // current ones, which is all a device reads.
+    let raw_payload = super::wire_names::renamed(&raw_payload).unwrap_or(raw_payload);
     if raw_payload.len() > MAX_PAYLOAD_BYTES {
         return fail(format!(
             "payload is {} bytes, over the {MAX_PAYLOAD_BYTES} byte limit.",
@@ -517,6 +521,16 @@ mod tests {
             r#"{"name":"Late Night","n":12345678901234567890}"#
         );
         assert_eq!(good.playlist_id.as_deref(), Some("p1"));
+        let older = op(
+            "o3",
+            "playlist_items",
+            "i2",
+            r#"{"playlistId":"p1","jellyfinId":"7","fieldUpdatedAt":{"jellyfinId":5}}"#,
+        );
+        assert_eq!(
+            older.payload,
+            r#"{"playlistId":"p1","trackId":"7","fieldUpdatedAt":{"trackId":5}}"#
+        );
         let item = op("o2", "playlist_items", "i1", r#"{"playlistId":"p1"}"#);
         assert_eq!(item.playlist_id.as_deref(), Some("p1"));
 

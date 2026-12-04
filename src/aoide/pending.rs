@@ -1,5 +1,5 @@
 //! Playlist items for songs that aren't in the library yet. Such an item is a `playlist_items`
-//! row like any other, but with no track id: in place of `jellyfinId` and `contentKey` it has
+//! row like any other, but with no track id: in place of `trackId` and `contentKey` it has
 //! `pending`, naming the song and the request that will bring it:
 //!
 //! `{"requestId": int|null, "title": str, "artist": str|null, "album": str|null,
@@ -77,13 +77,11 @@ impl Pending {
     }
 }
 
-/// Whether an item names a track, by either of the names the apps have used.
+/// Whether an item names a track.
 fn has_track(item: &Row) -> bool {
-    ["jellyfinId", "trackId"].iter().any(|key| {
-        item.get(*key)
-            .and_then(Value::as_str)
-            .is_some_and(|id| !id.is_empty())
-    })
+    item.get(super::wire_names::TRACK)
+        .and_then(Value::as_str)
+        .is_some_and(|id| !id.is_empty())
 }
 
 /// How each of `requests` stands (requested, approved or declined), for those that their own

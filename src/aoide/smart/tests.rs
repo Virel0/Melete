@@ -105,7 +105,7 @@ async fn library(pool: &SqlitePool, user: i64, spec: &Json, now: i64) -> HashMap
             pool,
             user,
             "likes",
-            json!({"id": format!("like-{track}"), "jellyfinId": track.to_string(),
+            json!({"id": format!("like-{track}"), "trackId": track.to_string(),
                 "contentKey": "", "liked": like["liked"], "deleted": like["deleted"],
                 "updatedAt": 10, "originDevice": "phone"}),
         )
@@ -178,7 +178,7 @@ async fn the_listeners_own_likes_listens_and_not_interested() {
         &pool,
         alice.user_id,
         "track_flags",
-        json!({"id": "f", "jellyfinId": ids["xtal"].to_string(), "contentKey": "",
+        json!({"id": "f", "trackId": ids["xtal"].to_string(), "contentKey": "",
             "notInterested": true, "dontCount": false, "updatedAt": 10, "deleted": false,
             "originDevice": "phone"}),
     )

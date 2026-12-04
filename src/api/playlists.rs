@@ -141,7 +141,9 @@ async fn detail(
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such playlist"));
     };
     let track_of = |item: &playlists::Row| -> Option<i64> {
-        normalise(str_of(item, "jellyfinId")?).parse().ok()
+        normalise(str_of(item, crate::aoide::wire_names::TRACK)?)
+            .parse()
+            .ok()
     };
     let ids: Vec<i64> = playlist.items.iter().filter_map(track_of).collect();
     let tracks = super::music::tracks_by_id(pool, access, me, &ids).await?;
@@ -300,10 +302,10 @@ mod tests {
             &[
                 r#"{"opId":"f","entity":"folders","entityId":"d","operation":"upsert","payload":{"id":"d","name":"Moods","updatedAt":1},"createdAt":1}"#,
                 r#"{"opId":"p1","entity":"playlists","entityId":"p","operation":"upsert","payload":{"id":"p","name":"Mix","folderId":"d","imageHash":"ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef0123456789","updatedAt":10,"originDevice":"phone"},"createdAt":10}"#,
-                r#"{"opId":"i1","entity":"playlist_items","entityId":"i1","operation":"upsert","payload":{"id":"i1","playlistId":"p","jellyfinId":"7","contentKey":"björk|homogenic|jóga|305","position":"a1","updatedAt":11,"originDevice":"phone"},"createdAt":11}"#,
-                r#"{"opId":"i2","entity":"playlist_items","entityId":"i2","operation":"upsert","payload":{"id":"i2","playlistId":"p","jellyfinId":"0123456789abcdef0123456789abcdef","contentKey":"gone|gone|gone|1","position":"a0","updatedAt":12,"originDevice":"phone"},"createdAt":12}"#,
-                r#"{"opId":"i3","entity":"playlist_items","entityId":"i3","operation":"upsert","payload":{"id":"i3","playlistId":"p","jellyfinId":"7","position":"a2","updatedAt":13,"originDevice":"phone"},"createdAt":13}"#,
-                r#"{"opId":"i3d","entity":"playlist_items","entityId":"i3","operation":"delete","payload":{"id":"i3","playlistId":"p","jellyfinId":"7","position":"a2","updatedAt":14,"originDevice":"phone"},"createdAt":14}"#,
+                r#"{"opId":"i1","entity":"playlist_items","entityId":"i1","operation":"upsert","payload":{"id":"i1","playlistId":"p","trackId":"7","contentKey":"björk|homogenic|jóga|305","position":"a1","updatedAt":11,"originDevice":"phone"},"createdAt":11}"#,
+                r#"{"opId":"i2","entity":"playlist_items","entityId":"i2","operation":"upsert","payload":{"id":"i2","playlistId":"p","trackId":"0123456789abcdef0123456789abcdef","contentKey":"gone|gone|gone|1","position":"a0","updatedAt":12,"originDevice":"phone"},"createdAt":12}"#,
+                r#"{"opId":"i3","entity":"playlist_items","entityId":"i3","operation":"upsert","payload":{"id":"i3","playlistId":"p","trackId":"7","position":"a2","updatedAt":13,"originDevice":"phone"},"createdAt":13}"#,
+                r#"{"opId":"i3d","entity":"playlist_items","entityId":"i3","operation":"delete","payload":{"id":"i3","playlistId":"p","trackId":"7","position":"a2","updatedAt":14,"originDevice":"phone"},"createdAt":14}"#,
                 r#"{"opId":"x1","entity":"playlists","entityId":"gone","operation":"upsert","payload":{"id":"gone","name":"Old","updatedAt":5},"createdAt":5}"#,
                 r#"{"opId":"x2","entity":"playlists","entityId":"gone","operation":"delete","payload":{"id":"gone","updatedAt":6},"createdAt":6}"#,
             ],

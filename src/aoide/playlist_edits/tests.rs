@@ -119,7 +119,7 @@ async fn no_room_between_two_equal_keys_is_refused() {
             user,
             "playlist_items",
             &format!(
-                r#"{{"id":"{id}","playlistId":"P","jellyfinId":"1","contentKey":"k","position":"{position}","updatedAt":100,"deleted":false,"originDevice":"phone"}}"#
+                r#"{{"id":"{id}","playlistId":"P","trackId":"1","contentKey":"k","position":"{position}","updatedAt":100,"deleted":false,"originDevice":"phone"}}"#
             ),
         )
         .await;

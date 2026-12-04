@@ -374,7 +374,7 @@ mod tests {
                 .unwrap()
                 .iter()
                 .map(|t| LibraryTrack {
-                    id: t["jellyfinId"].as_str().unwrap().to_owned(),
+                    id: t["trackId"].as_str().unwrap().to_owned(),
                     title: t["title"].as_str().map(str::to_owned),
                     artists: strings(&t["artists"]),
                     album: t["album"].as_str().map(str::to_owned),

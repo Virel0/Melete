@@ -74,7 +74,7 @@ fn holds(items: &[Row]) -> Vec<Value> {
         .iter()
         .map(|i| match Pending::of(i) {
             Some(song) => json!({"pending": song.request_id}),
-            None => i["jellyfinId"].clone(),
+            None => i["trackId"].clone(),
         })
         .collect()
 }

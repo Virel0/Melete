@@ -10,7 +10,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-1",
+        "trackId": "lib-1",
         "title": "Karma Police",
         "artists": [
           "Radiohead"
@@ -31,7 +31,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-2",
+        "trackId": "lib-2",
         "title": "Karma Police",
         "artists": [
           "Radiohead"
@@ -53,7 +53,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-3",
+        "trackId": "lib-3",
         "title": "Crazy In Love",
         "artists": [
           "Beyonce"
@@ -74,7 +74,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-4",
+        "trackId": "lib-4",
         "title": "(What's The Story) Morning Glory?",
         "artists": [
           "Oasis"
@@ -95,7 +95,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-5",
+        "trackId": "lib-5",
         "title": "Karma Police",
         "artists": [
           "Radiohead"
@@ -116,7 +116,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-6",
+        "trackId": "lib-6",
         "title": "Karma Police",
         "artists": [
           "Radiohead"
@@ -137,7 +137,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-7",
+        "trackId": "lib-7",
         "title": "Karma Police",
         "artists": [
           "Radiohead"
@@ -158,7 +158,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-8",
+        "trackId": "lib-8",
         "title": "Karma Police",
         "artists": [
           "Radiohead Tribute Band"
@@ -179,7 +179,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-9",
+        "trackId": "lib-9",
         "title": "Karma Police",
         "artists": [
           "Coldplay"
@@ -200,7 +200,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-10",
+        "trackId": "lib-10",
         "title": "Karma Police",
         "artists": [],
         "durationMs": 264000
@@ -219,7 +219,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-11",
+        "trackId": "lib-11",
         "title": "Karma Police",
         "artists": [],
         "durationMs": 264000
@@ -238,7 +238,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-12",
+        "trackId": "lib-12",
         "title": "Karma Police",
         "artists": [],
         "durationMs": 264000
@@ -257,7 +257,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-13",
+        "trackId": "lib-13",
         "title": "Rock and Roll",
         "artists": [
           "Led Zeppelin"
@@ -278,7 +278,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-14",
+        "trackId": "lib-14",
         "title": "Song 3",
         "artists": [
           "Blur"
@@ -299,7 +299,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-15",
+        "trackId": "lib-15",
         "title": "The Less I Know The Better - Single Version",
         "artists": [
           "Tame Impala"
@@ -320,7 +320,7 @@
     },
     "library": [
       {
-        "jellyfinId": "lib-16a",
+        "trackId": "lib-16a",
         "title": "Karma Police",
         "artists": [
           "Radiohead"
@@ -328,7 +328,7 @@
         "durationMs": 276000
       },
       {
-        "jellyfinId": "lib-16b",
+        "trackId": "lib-16b",
         "title": "Karma Police",
         "artists": [
           "Radiohead"
@@ -336,7 +336,7 @@
         "durationMs": 264000
       },
       {
-        "jellyfinId": "lib-16c",
+        "trackId": "lib-16c",
         "title": "Karma Police",
         "artists": [
           "Coldplay"

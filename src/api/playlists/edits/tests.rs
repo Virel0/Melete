@@ -37,7 +37,7 @@ struct DevicePlaylist {
 struct DeviceItem {
     id: String,
     playlist_id: String,
-    jellyfin_id: String,
+    track_id: String,
     content_key: String,
     position: String,
     updated_at: i64,
@@ -202,7 +202,7 @@ fn on_device(ops: &[Value]) -> (BTreeMap<String, Value>, Vec<(String, String)>) 
         .map(|i| {
             (
                 i["position"].as_str().unwrap().to_owned(),
-                i["jellyfinId"].as_str().unwrap().to_owned(),
+                i["trackId"].as_str().unwrap().to_owned(),
             )
         })
         .collect();
@@ -372,7 +372,7 @@ async fn a_device_item_moved_and_removed_on_the_web() {
     d.phone_pushes(
         "playlist_items",
         json!({ "id": "PHONE-ITEM", "playlistId": d.id,
-        "jellyfinId": "3", "contentKey": "bjork|post|isobel|347", "position": "X",
+        "trackId": "3", "contentKey": "bjork|post|isobel|347", "position": "X",
         "updatedAt": 5000, "deleted": false, "originDevice": "phone" }),
     )
     .await;

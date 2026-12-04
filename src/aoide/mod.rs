@@ -18,4 +18,5 @@ pub mod smart;
 pub mod sync;
 pub mod taste;
 pub mod track_flags;
+pub mod wire_names;
 pub mod writing;

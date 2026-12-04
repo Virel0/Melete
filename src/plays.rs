@@ -13,6 +13,7 @@ use serde_json::Value;
 use sqlx::SqlitePool;
 
 use crate::aoide::listening::{flag, normalise, number, text};
+use crate::aoide::wire_names::{TRACK, TRACK_SNAKE};
 
 /// The longest activity tag kept, in characters.
 pub const MAX_ACTIVITY: usize = 64;
@@ -71,14 +72,14 @@ pub fn activity(tag: Option<&str>) -> Option<String> {
 }
 
 /// A play event's payload as a listen; none when it can't be one (not an object, or without
-/// a track or a start). Fields in either naming convention: `jellyfinId`, `startedAt`,
+/// a track or a start). Fields in either naming convention: `trackId`, `startedAt`,
 /// `endedAt`, `positionMs`, `completed`, `skipped`, `activity`.
 pub fn from_payload(event_id: &str, device: &str, payload: &str) -> Option<Listen> {
     let row = serde_json::from_str::<Value>(payload).ok()?;
     if !row.is_object() {
         return None;
     }
-    let track = text(&row, "jellyfinId", "jellyfin_id")?;
+    let track = text(&row, TRACK, TRACK_SNAKE)?;
     let started_at = number(&row, "startedAt", "started_at")?;
     Some(Listen {
         event_id: event_id.to_owned(),
@@ -369,7 +370,7 @@ mod tests {
         let listen = from_payload(
             "e",
             "d",
-            r#"{"jellyfin_id":" 012 ","started_at":"5","ended_at":9.0,"position_ms":4000,
+            r#"{"track_id":" 012 ","started_at":"5","ended_at":9.0,"position_ms":4000,
                 "completed":1,"activity":"  Morning run  "}"#,
         )
         .unwrap();
@@ -388,15 +389,11 @@ mod tests {
             }
         );
         assert_eq!(from_payload("e", "d", "[1]"), None);
-        assert_eq!(from_payload("e", "d", r#"{"jellyfinId":"1"}"#), None);
+        assert_eq!(from_payload("e", "d", r#"{"trackId":"1"}"#), None);
         assert_eq!(
-            from_payload(
-                "e",
-                "d",
-                r#"{"jellyfinId":"1","startedAt":1,"positionMs":-3}"#
-            )
-            .unwrap()
-            .position_ms,
+            from_payload("e", "d", r#"{"trackId":"1","startedAt":1,"positionMs":-3}"#)
+                .unwrap()
+                .position_ms,
             None,
             "a negative position isn't one"
         );
@@ -418,19 +415,19 @@ mod tests {
                 (
                     "e1",
                     "upsert",
-                    r#"{"jellyfinId":"7","startedAt":1000,"activity":"focus"}"#,
+                    r#"{"trackId":"7","startedAt":1000,"activity":"focus"}"#,
                 ),
                 (
                     "e2",
                     "upsert",
-                    r#"{"jellyfinId":"ABC","startedAt":2000,"skipped":true,"positionMs":31000}"#,
+                    r#"{"trackId":"ABC","startedAt":2000,"skipped":true,"positionMs":31000}"#,
                 ),
-                ("e3", "upsert", r#"{"jellyfinId":"9"}"#),
+                ("e3", "upsert", r#"{"trackId":"9"}"#),
                 // The first listen, finished later: changed in place.
                 (
                     "e1",
                     "upsert",
-                    r#"{"jellyfinId":"7","startedAt":1000,"completed":true,"activity":"focus"}"#,
+                    r#"{"trackId":"7","startedAt":1000,"completed":true,"activity":"focus"}"#,
                 ),
             ],
         )
@@ -466,12 +463,7 @@ mod tests {
         assert_eq!(catch_up(&pool).await.unwrap(), 0, "nothing new to read");
 
         // A deleted play event leaves the history; the history outlives the log's pruning.
-        log(
-            &pool,
-            user.id,
-            &[("e2", "delete", r#"{"jellyfinId":"ABC"}"#)],
-        )
-        .await;
+        log(&pool, user.id, &[("e2", "delete", r#"{"trackId":"ABC"}"#)]).await;
         assert_eq!(catch_up(&pool).await.unwrap(), 1);
         sqlx::query("DELETE FROM aoide_ops")
             .execute(&pool)
@@ -487,7 +479,7 @@ mod tests {
         let pool = crate::db::open_in_memory().await;
         let user = crate::auth::testing::user(&pool, "alice", false).await;
         let bob = crate::auth::testing::user(&pool, "bob", false).await;
-        let started = |at: i64| format!(r#"{{"jellyfinId":"7","startedAt":{at}}}"#);
+        let started = |at: i64| format!(r#"{{"trackId":"7","startedAt":{at}}}"#);
         log(
             &pool,
             user.id,
@@ -513,7 +505,7 @@ mod tests {
             &[(
                 "e1",
                 "upsert",
-                r#"{"jellyfinId":"7","startedAt":1000,"completed":true}"#,
+                r#"{"trackId":"7","startedAt":1000,"completed":true}"#,
             )],
         )
         .await;

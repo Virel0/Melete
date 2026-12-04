@@ -110,7 +110,7 @@ async fn a_smart_playlists_songs_are_worked_out_for_whoever_listens() {
         &pool,
         alice,
         "likes",
-        json!({"id": "l1", "jellyfinId": "1", "contentKey": "", "liked": true,
+        json!({"id": "l1", "trackId": "1", "contentKey": "", "liked": true,
             "updatedAt": 1, "deleted": false, "originDevice": "phone"}),
     )
     .await;
@@ -145,7 +145,7 @@ async fn a_smart_playlists_songs_are_worked_out_for_whoever_listens() {
         &pool,
         bob,
         "track_flags",
-        json!({"id": "f1", "jellyfinId": "1", "contentKey": "", "notInterested": true,
+        json!({"id": "f1", "trackId": "1", "contentKey": "", "notInterested": true,
             "dontCount": false, "updatedAt": 1, "deleted": false, "originDevice": "phone"}),
     )
     .await;
