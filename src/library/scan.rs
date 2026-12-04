@@ -268,11 +268,13 @@ async fn store(
 /// Records a found file under its movie or series, with the episode its name gives; returns
 /// the generation it was first seen in.
 /// In the scan's upsert: whether a file keeps the season and episode worked out from its number
-/// from the first episode ([`super::absolute`]), as the name still gives that number.
+/// from the first episode ([`super::absolute`]), as the name still gives that number, or
+/// recognised from its name ([`super::recognise`]; the same path, so the same name).
 macro_rules! kept_mapping {
     () => {
-        "(media_files.mapped = 1 AND media_files.absolute_episode IS NOT NULL
-          AND (media_files.absolute_episode IS excluded.absolute_episode
+        "(media_files.mapped = 1
+          AND ((media_files.absolute_episode IS NULL AND excluded.absolute_episode IS NULL)
+               OR media_files.absolute_episode IS excluded.absolute_episode
                OR (excluded.absolute_episode IS NULL AND excluded.season > 0
                    AND excluded.episode_end IS NULL
                    AND media_files.absolute_episode = excluded.episode)))"

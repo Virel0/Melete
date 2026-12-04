@@ -6,6 +6,7 @@ pub mod health;
 mod music;
 pub mod parse;
 pub mod progress;
+mod recognise;
 mod renamed;
 mod scan;
 mod successors;
