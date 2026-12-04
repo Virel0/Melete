@@ -3,7 +3,8 @@
 // shows its keys once; removing one cuts it off at once.
 
 import { confirmInline, field, form, group, when } from "/web/forms.js";
-import { announce, api, h } from "/web/lib.js";
+import { announce, api, append, h } from "/web/lib.js";
+import { qrToggle, saveConfig } from "/web/tunnel-config.js";
 
 const PART_NAMES = { video: "Video", music: "Music", requests: "Requests", admin: "Admin" };
 
@@ -170,7 +171,16 @@ function addForm(ctx, refresh, limit) {
 function shownOnce(added) {
   const note = "Copy it now: it won't be shown again. If it's lost, remove the device and add it again.";
   if (added.wireguard_config) {
-    return copyBox(`WireGuard config for “${added.name}”`, added.wireguard_config, `${note} Import it into a WireGuard app; it holds the device's private key, so keep it to that device.`);
+    const box = copyBox(`WireGuard config for “${added.name}”`, added.wireguard_config, `${note} Import it into the WireGuard app on that device: scan its QR code, open the downloaded file, or paste it in. It holds the device's private key, so keep it to that device.`);
+    const download = h("button", { type: "button", class: "quiet" }, "Download config");
+    download.addEventListener("click", () => saveConfig("melete.conf", added.wireguard_config));
+    const { button, figure } = qrToggle(added.wireguard_config_qr, {
+      id: "device-config-qr",
+      label: `The WireGuard config for “${added.name}” as a QR code`,
+      caption: "In the WireGuard app: add a tunnel, from a QR code. It holds the device's key: scan it only with that device.",
+    });
+    append(box, [h("div", { class: "form-actions" }, download, button), figure]);
+    return box;
   }
   const details = [
     `PresharedKey = ${added.preshared_key}`,

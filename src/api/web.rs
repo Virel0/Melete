@@ -38,7 +38,7 @@ const HEADING_FONT: &[u8] =
     include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
 const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 202] = [
+const MODULES: [(&str, &str); 203] = [
     ("app.js", include_str!("../web/app.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
@@ -157,6 +157,7 @@ const MODULES: [(&str, &str); 202] = [
         include_str!("../web/tunnel-devices.js"),
     ),
     ("party-tunnel.js", include_str!("../web/party-tunnel.js")),
+    ("tunnel-config.js", include_str!("../web/tunnel-config.js")),
     ("tunnel-page.js", include_str!("../web/tunnel-page.js")),
     ("licences.js", include_str!("../web/licences.js")),
     ("two-factor.js", include_str!("../web/two-factor.js")),
