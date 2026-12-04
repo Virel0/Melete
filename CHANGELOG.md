@@ -7,6 +7,32 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-04
+
+### Added
+
+- A household device's WireGuard config, when Melete makes its key pair, comes with a QR code
+  to scan from the WireGuard app and a Download config button, as a guest's invite does.
+- `GET /api/v1/tunnel/devices` gives `server`, where Melete answers through its own tunnel, so
+  an app can turn there when Melete's usual address doesn't answer.
+
+### Changed
+
+- Aoide's sync records name a track `trackId` (and a playlist's source `sourcePlaylistId`).
+  Records already stored are renamed once when Melete starts, and records from apps that
+  still use the older names are renamed as they arrive. Update the Aoide apps to a version
+  that reads `trackId` before updating Melete: older ones don't understand records after
+  this.
+- A series whose files use seasons TMDB's own order doesn't have now follows, by itself, the
+  episode group holding every one of its files' episodes with the fewest seasons and episodes
+  beyond them, so a season still airing no longer stops it. When two groups hold them with as
+  few, it's still only suggested, and an admin's choice still stands.
+- Episode files named in another numbering than the order a series follows ("S02E01" when the
+  order has one season of every episode) count as the episodes they are instead of showing as
+  "not in this episode order": recognised by the episode title in the name, or by the one
+  other numbering all such files fit. Nothing on disk is renamed or moved, and a file that
+  can't be told stays as it was.
+
 ## [0.13.1] - 2026-12-03
 
 ### Changed
@@ -1845,7 +1871,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.13.1...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.14.0...HEAD
+[0.14.0]: https://github.com/Virel0/Melete/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Virel0/Melete/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Virel0/Melete/compare/v0.12.0...v0.13.0
 [0.12.0]: https://github.com/Virel0/Melete/compare/v0.11.2...v0.12.0
