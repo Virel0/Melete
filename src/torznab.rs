@@ -293,8 +293,10 @@ impl Client {
                 search_uindex(&flaresolverr, endpoint.url, param("q"), &wanted).await
             }
             Kind::Nyaa => {
-                // Without its episode numbers, which fansubs write as "- 05".
-                let title = param("q").map(|q| strip_numbers(q).to_owned());
+                // Without its season and episode, which fansubs write as "- 05"; a series' number
+                // from the first episode stays.
+                let films = wanted.iter().any(|w| w / 1000 == 2);
+                let title = param("q").map(|q| nyaa_words(q, films).to_owned());
                 let mut query = vec![("page", "rss"), ("c", "1_2"), ("f", "0")];
                 if let Some(title) = title.as_deref() {
                     query.push(("q", title));
@@ -836,6 +838,15 @@ mod tests {
         assert_eq!(strip_numbers("Suzume 2022"), "Suzume");
         assert_eq!(strip_numbers("Steins Gate"), "Steins Gate");
         assert_eq!(strip_numbers("1917"), "1917");
+    }
+
+    #[test]
+    fn nyaa_keeps_a_series_number_from_the_first_and_drops_a_films_year() {
+        assert_eq!(nyaa_words("One Piece 1050", false), "One Piece 1050");
+        assert_eq!(nyaa_words("One Piece 950", false), "One Piece 950");
+        assert_eq!(nyaa_words("One Piece S21E120", false), "One Piece");
+        assert_eq!(nyaa_words("Suzume 2022", true), "Suzume");
+        assert_eq!(nyaa_words("Frieren", false), "Frieren");
     }
 
     /// The Pirate Bay's API and Nyaa's feed, faked; requests are logged.

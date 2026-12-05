@@ -132,3 +132,55 @@ pub(crate) async fn numbered_in_order(
     }
     Ok(in_order(&episode_order(pool, wanted).await?, episodes))
 }
+
+/// An anime episode's number from the first, as fansubs name it ("Title - 1050"): its place in
+/// the order followed, specials left out, and whether that order has every episode in one season.
+/// None for anything else, or an episode not in it.
+pub(super) async fn absolute_number(
+    pool: &SqlitePool,
+    wanted: &Wanted,
+    target: Target,
+) -> anyhow::Result<Option<(i64, bool)>> {
+    let Target::Series {
+        season,
+        episode: Some(episode),
+        ..
+    } = target
+    else {
+        return Ok(None);
+    };
+    if !wanted.anime {
+        return Ok(None);
+    }
+    let order = episode_order(pool, wanted).await?;
+    let one_season = order.iter().all(|&(s, _)| s == season);
+    let place = order.iter().position(|&p| p == (season, episode));
+    Ok(place.and_then(|i| Some((i64::try_from(i + 1).ok()?, one_season))))
+}
+
+/// An indexer's query for an episode with its number from the first (`absolute`), still one
+/// request: a search by words names it by that number ("Title 1050") in place of its season and
+/// episode, which fansubs don't write. A search by season and episode is kept, unless the order
+/// has every episode in one season, whose numbers ("S01E1050") no release has: then it's by
+/// words with the number too. Unchanged without a number.
+pub(super) fn by_absolute(
+    first: Result<Vec<(&'static str, String)>, String>,
+    wanted: &Wanted,
+    absolute: Option<(i64, bool)>,
+) -> Result<Vec<(&'static str, String)>, String> {
+    let Some((number, one_season)) = absolute else {
+        return first;
+    };
+    let mut first = first?;
+    let title = without_year(wanted.titles.first().map_or("", String::as_str));
+    let by_words = first.iter().any(|(k, v)| *k == "t" && v == "search");
+    if !by_words && !one_season {
+        return Ok(first);
+    }
+    first.retain(|(k, _)| *k == "cat");
+    first.extend([
+        ("t", "search".to_owned()),
+        ("q", format!("{title} {number:02}")),
+    ]);
+    Ok(first)
+}
