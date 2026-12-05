@@ -10,12 +10,14 @@ mod disks;
 mod frame_rates;
 mod matching;
 mod profiles;
+mod rss_failures;
 
 use anime_subtitles::*;
 use disks::*;
 use frame_rates::*;
 use matching::*;
 use profiles::*;
+use rss_failures::*;
 
 /// The admin areas. Anime comes last, after the areas apps knew before it had one of its own,
 /// so theirs keep their places in the answer.
@@ -192,43 +194,6 @@ async fn indexers(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<Vec<i6
         );
     }
     Ok(on)
-}
-
-/// Indexers still searched that failed in the latest RSS sync.
-async fn failed_in_latest_sync(
-    pool: &SqlitePool,
-    on: &[i64],
-    found: &mut Found,
-) -> anyhow::Result<()> {
-    let latest: Option<String> = sqlx::query_scalar(
-        "SELECT indexers FROM rss_syncs ORDER BY synced_at DESC, id DESC LIMIT 1",
-    )
-    .fetch_optional(pool)
-    .await?;
-    #[derive(Deserialize)]
-    struct Asked {
-        indexer_id: i64,
-        name: String,
-        error: Option<String>,
-    }
-    let asked: Vec<Asked> = latest
-        .map(|json| serde_json::from_str(&json))
-        .transpose()?
-        .unwrap_or_default();
-    // Only ones still searched: one turned off or removed since needs nothing more.
-    for a in asked.into_iter().filter(|a| on.contains(&a.indexer_id)) {
-        if let Some(error) = a.error {
-            found.add(
-                "indexers",
-                Level::Problem,
-                "indexer_failed",
-                format!("{} failed in the latest RSS sync: {error}", a.name),
-                1,
-                Some(a.indexer_id),
-            );
-        }
-    }
-    Ok(())
 }
 
 /// Requests waiting for a decision: all of them under Requests, and each under the service it

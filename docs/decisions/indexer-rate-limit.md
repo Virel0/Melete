@@ -1,0 +1,5 @@
+Decision: An indexer that answers HTTP 429 (too many requests) is left alone by every RSS sync and search for as long as its Retry-After asks, in seconds; when it gives none, or a date, 10 minutes, so the next RSS sync asks again; never under a minute or over a day. While it rests, a search or sync doesn't ask it and says why, and a search-all-missing run reads that as the indexer being at its limit, as it does a 429. The rest is kept in memory per indexer URL, so all of Melete's searches share it, and a restart asks once more. On the admin page an indexer at its limit in the latest RSS sync is a note, and a problem only when it said so in each of the last 3 syncs; any other failure is still a problem at once.
+
+Why: Melete kept asking an indexer that had just said it was asked too often, from RSS syncs and searches alike, which can keep it refusing, and a single 429 showed as a failure though the next sync usually works. Following the indexer's own wait asks it less when it is busy, and leaves the warning for when it keeps happening, which points at something else asking from the same address.
+
+Date: 2026-12-04

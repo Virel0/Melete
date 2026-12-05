@@ -17,6 +17,7 @@ use reqwest::StatusCode;
 
 mod other_kinds;
 mod page;
+mod resting;
 mod solver;
 mod xml;
 
@@ -37,8 +38,18 @@ pub enum Error {
     /// No answer: the connection failed or timed out, the URL isn't one, or the indexer needs
     /// FlareSolverr and none is set. The reason never holds the URL.
     Unreachable(String),
-    /// An HTTP status other than success, 401, 403 or 410.
+    /// An HTTP status other than success, 401, 403, 410 or 429.
     Status(u16),
+    /// HTTP 429: the indexer wants fewer requests, and isn't asked again for `wait`.
+    Limited {
+        /// How long it's left alone ([`resting`]).
+        wait: Duration,
+    },
+    /// Not asked: it answered 429 a short while ago, and its rest has `left` to run.
+    Resting {
+        /// What's left of the rest.
+        left: Duration,
+    },
     /// A 401 or 403 that doesn't say the key is wrong: the site refused the request for its
     /// own reasons (it wants a key, or checks for a browser first).
     Refused {
@@ -71,6 +82,8 @@ impl fmt::Display for Error {
             Error::Disabled => f.write_str("the indexer is turned off in Prowlarr"),
             Error::Unreachable(reason) => write!(f, "can't reach the indexer: {reason}"),
             Error::Status(status) => write!(f, "the indexer answered {status}"),
+            Error::Limited { wait } => resting::say_limited(f, *wait),
+            Error::Resting { left } => resting::say_resting(f, *left),
             Error::Refused {
                 status,
                 key_sent: true,
@@ -227,10 +240,8 @@ impl Client {
         parse_caps(&self.get(endpoint, &[("t", "caps")]).await?)
     }
 
-    /// Searches an indexer of any kind with Torznab's parameters, mapped onto its own: for The
-    /// Pirate Bay `q` or `imdbid`, for Nyaa `q` (titles only: fansubs don't name episodes as
-    /// S01E05). Without either, its newest releases. Only `cat`'s kinds of release come back.
-    pub async fn search_as(
+    /// [`Client::search_as`], without the rest ([`resting`]).
+    async fn search_kind(
         &self,
         kind: Kind,
         endpoint: &Endpoint<'_>,
@@ -379,6 +390,11 @@ impl Client {
                 return Err(refused(status, &body, key_sent));
             }
             StatusCode::GONE => return Err(Error::Disabled),
+            StatusCode::TOO_MANY_REQUESTS => {
+                let after = response.headers().get(reqwest::header::RETRY_AFTER);
+                let wait = resting::wait(after.and_then(|v| v.to_str().ok()));
+                return Err(Error::Limited { wait });
+            }
             status if !status.is_success() => return Err(Error::Status(status.as_u16())),
             _ => {}
         }
@@ -622,6 +638,95 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
         format!("http://{addr}/1/api")
+    }
+
+    #[tokio::test]
+    async fn an_indexer_that_answers_429_is_left_alone_as_long_as_it_asks() {
+        use axum::extract::OriginalUri;
+        use axum::http::{StatusCode, header};
+        use axum::response::IntoResponse;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let asked = Arc::new(AtomicUsize::new(0));
+        let counted = asked.clone();
+        let router = axum::Router::new().fallback(move |OriginalUri(uri): OriginalUri| {
+            let counted = counted.clone();
+            async move {
+                counted.fetch_add(1, Ordering::SeqCst);
+                // The second indexer says how long to wait: two minutes; the first doesn't.
+                let mut answer = StatusCode::TOO_MANY_REQUESTS.into_response();
+                if uri.path().starts_with("/2/") {
+                    let wait = "120".parse().unwrap();
+                    answer.headers_mut().insert(header::RETRY_AFTER, wait);
+                }
+                answer
+            }
+        });
+        let url = serve(router).await;
+        let client = Client::new().unwrap();
+        let first = Endpoint {
+            url: &url,
+            api_key: "",
+        };
+        let params = [("t", "search"), ("cat", "5070")];
+        let ten_minutes = Error::Limited {
+            wait: Duration::from_secs(600),
+        };
+        let limited = client.search_as(Kind::Nyaa, &first, &params).await;
+        assert_eq!(
+            limited.unwrap_err(),
+            ten_minutes,
+            "no Retry-After: ten minutes"
+        );
+        assert_eq!(
+            ten_minutes.to_string(),
+            "the indexer answered 429 (too many requests); it isn't asked again for 10 minutes"
+        );
+        // Asked again, by a search or the next sync, through the proxy or not: not sent, and
+        // said why.
+        let again = client.search_as(Kind::Nyaa, &first, &params).await;
+        let Err(Error::Resting { left }) = again else {
+            panic!("{again:?}");
+        };
+        assert!(left > Duration::from_secs(590) && left <= Duration::from_secs(600));
+        assert_eq!(
+            Error::Resting { left }.to_string(),
+            "not asked: the indexer answered 429 (too many requests) a short while ago; it's \
+             asked again in 10 minutes"
+        );
+        let elsewhere = Client::new().unwrap().through(true);
+        assert!(matches!(
+            elsewhere.search_as(Kind::Nyaa, &first, &params).await,
+            Err(Error::Resting { .. })
+        ));
+        assert_eq!(
+            asked.load(Ordering::SeqCst),
+            1,
+            "a resting indexer is sent nothing"
+        );
+        // Another indexer on the same server is its own: asked, and rests as long as it says.
+        let second_url = url.replace("/1/api", "/2/api");
+        let second = Endpoint {
+            url: &second_url,
+            api_key: "key",
+        };
+        assert_eq!(
+            client
+                .search_as(Kind::Torznab, &second, &params)
+                .await
+                .unwrap_err(),
+            Error::Limited {
+                wait: Duration::from_secs(120)
+            }
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        // A search-all-missing run reads both as the indexer having reached its limit.
+        for said in [ten_minutes, Error::Resting { left }] {
+            assert!(
+                crate::search_missing::says_limit(&said.to_string()),
+                "{said}"
+            );
+        }
     }
 
     #[tokio::test]

@@ -23597,6 +23597,7 @@
               "indexers_all_off",
               "indexers_off",
               "indexer_failed",
+              "indexer_limited",
               "requests_waiting",
               "downloads_failed",
               "follow_failed",
@@ -23625,7 +23626,7 @@
           "count": {"type": "integer", "description": "How many things it's about."},
           "id": {
             "type": ["integer", "null"],
-            "description": "The indexer (indexer_failed), library (files_missing, files_unparsed, disk_nearly_full, library_unreachable) or wanted movie or series (runtime_checks_failed: GET /api/v1/runtime-checks/{kind}/{id}) it's about."
+            "description": "The indexer (indexer_failed, indexer_limited), library (files_missing, files_unparsed, disk_nearly_full, library_unreachable) or wanted movie or series (runtime_checks_failed: GET /api/v1/runtime-checks/{kind}/{id}) it's about."
           }
         }
       },
