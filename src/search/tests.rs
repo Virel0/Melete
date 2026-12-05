@@ -1656,3 +1656,104 @@ async fn a_complete_batch_with_films_in_its_name_holds_the_season() {
     assert!(found.accepted, "{:?}", found.decision);
     assert!(found.whole_series);
 }
+
+#[test]
+fn an_anime_episode_is_asked_for_by_its_number_from_the_first_where_it_helps() {
+    let wanted = Wanted {
+        titles: vec!["One Piece (1999)".into()],
+        anime: true,
+        ..Wanted::default()
+    };
+    let episode = Target::Series {
+        id: 1,
+        season: 21,
+        episode: Some(120),
+    };
+    let by_words = vec![
+        ("cat", "5000,5040".to_owned()),
+        ("t", "search".into()),
+        ("q", "One Piece 1050".into()),
+    ];
+    // An indexer searched by words: the number in place of the season and episode.
+    let plain = indexer(&[], &["q"]);
+    let first = params(&plain, &wanted, episode);
+    assert_eq!(
+        first.as_ref().unwrap()[2],
+        ("q", "One Piece (1999) S21E120".into())
+    );
+    assert_eq!(
+        by_absolute(first, &wanted, Some((1050, false))),
+        Ok(by_words.clone())
+    );
+    // One searched by season and episode keeps that, unless every episode is in one season.
+    let numbered = indexer(&[], &["q", "season", "ep", "tvdbid"]);
+    let asked = params(&numbered, &wanted, episode);
+    assert!(asked.as_ref().unwrap().contains(&("season", "21".into())));
+    assert_eq!(
+        by_absolute(asked.clone(), &wanted, Some((1050, false))),
+        asked
+    );
+    assert_eq!(
+        by_absolute(asked.clone(), &wanted, Some((1050, true))),
+        Ok(by_words)
+    );
+    // Two digits at least, as fansubs write them.
+    let early = by_absolute(params(&plain, &wanted, episode), &wanted, Some((5, false)));
+    assert_eq!(early.unwrap()[2], ("q", "One Piece 05".into()));
+    // Without a number (not anime, or not in the order), or an indexer not asked: as it was.
+    assert_eq!(by_absolute(asked.clone(), &wanted, None), asked);
+    let refused: Result<Vec<(&'static str, String)>, String> = Err("no TV categories".into());
+    assert_eq!(
+        by_absolute(refused.clone(), &wanted, Some((5, true))),
+        refused
+    );
+}
+
+#[tokio::test]
+async fn an_anime_episode_search_asks_for_its_number_in_the_order_followed() {
+    let pool = setup().await;
+    let id = want_frieren_listed(&pool, None).await;
+    let log = indexers(&pool, feed(&[])).await;
+    let client = torznab::Client::new().unwrap();
+    // S02E03 is the 31st episode (28 in season 1).
+    let target = Target::Series {
+        id,
+        season: 2,
+        episode: Some(3),
+    };
+    let asked = |log: &Arc<Mutex<Vec<String>>>| -> Vec<String> {
+        let mut log = log.lock().unwrap();
+        let asked = log
+            .iter()
+            .filter(|q| q.starts_with("1?"))
+            .cloned()
+            .collect();
+        log.clear();
+        asked
+    };
+    // Searched by season and episode: so, once.
+    search(&pool, &client, None, target).await.unwrap().unwrap();
+    let numbered = asked(&log);
+    assert_eq!(numbered.len(), 1, "{numbered:?}");
+    assert!(numbered[0].contains("season=2&ep=3"), "{numbered:?}");
+    // Searched by words: by the number, once.
+    sqlx::query("UPDATE indexers SET tv_search_params = '[\"q\"]' WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    search(&pool, &client, None, target).await.unwrap().unwrap();
+    let by_words = asked(&log);
+    assert_eq!(by_words.len(), 1, "{by_words:?}");
+    assert!(
+        by_words[0].contains("t=search") && by_words[0].contains("+31&"),
+        "{by_words:?}"
+    );
+    // A series that isn't anime: by its season and episode.
+    sqlx::query("UPDATE wanted_series SET series_type = 'standard'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    search(&pool, &client, None, target).await.unwrap().unwrap();
+    let standard = asked(&log);
+    assert!(standard[0].contains("S02E03"), "{standard:?}");
+}

@@ -215,10 +215,11 @@ async fn search_with(
         return Ok(Err(Refused::NoIndexers));
     }
 
-    // Ask every indexer at once.
+    // Ask every indexer at once; an anime episode by its number from the first where it helps.
+    let absolute = absolute_number(pool, &wanted, target).await?;
     let mut tasks = tokio::task::JoinSet::new();
     for (position, indexer) in indexers.iter().enumerate() {
-        let params = params(indexer, &wanted, target);
+        let params = by_absolute(params(indexer, &wanted, target), &wanted, absolute);
         let packs = pack_queries(indexer, &wanted, target);
         let client = client.through(indexer.proxy);
         let (url, api_key, kind) = (indexer.url.clone(), indexer.api_key.clone(), indexer.kind);

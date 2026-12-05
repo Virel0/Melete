@@ -47,6 +47,18 @@ pub(super) fn strip_numbers(query: &str) -> &str {
     }
 }
 
+/// The words Nyaa is searched with: [`strip_numbers`], except that a series' search keeps a
+/// last number of four digits, its episode's from the first ("Title 1050"), which only a film's
+/// search ends in as its year.
+pub(super) fn nyaa_words(query: &str, films: bool) -> &str {
+    let stripped = strip_numbers(query);
+    let number = query[stripped.len()..].trim();
+    if !films && !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()) {
+        return query;
+    }
+    stripped
+}
+
 /// Searches Uindex through FlareSolverr; without a query, its newest. Only `wanted`'s kinds of
 /// release come back.
 pub(super) async fn search_uindex(
