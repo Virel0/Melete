@@ -20,6 +20,7 @@ const WHERE = {
   indexers_all_off: () => "#/admin/indexers/list",
   indexers_off: () => "#/admin/indexers/list",
   indexer_failed: () => "#/admin/indexers/list",
+  indexer_limited: () => "#/admin/indexers/list",
   // Each service has its own To decide; the Requests area's finding counts them all.
   requests_waiting: (area) => (area === "requests" ? "#/admin/requests/decide" : `#/admin/${area}/decide`),
   downloads_failed: (area) => `#/admin/${area}/activity`,
