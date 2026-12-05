@@ -8790,7 +8790,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Invite a guest",
-        "description": "Makes an invite link for people with no account: it lets in as many guests as `people` says (1 to 5; one with no body), once each, within a day, and the pass it gives each reaches this party alone. `path` is the link's path and fragment (`/#/guest/mpi_…`): the secret is after `#`, so opening the link never sends it to a server. Shown once.",
+        "description": "Makes an invite link for people with no account: it lets in as many guests as `people` says (1 to 5; one with no body), once each, within a day, and the pass it gives each reaches this party alone. `path` is the link's path and fragment (`/g/{lookup}#/guest/mpi_…`): the secret is after `#`, so opening the link never sends it to a server; `/g/{lookup}` names the invite by a hash of the secret that lets no one in, and answers 404 with nothing once the link can't let anyone in and no guest it let in is still in the party. Shown once.",
         "parameters": [
           {
             "name": "id",
@@ -20143,7 +20143,7 @@
           },
           "path": {
             "type": "string",
-            "description": "The link's path and fragment, `/#/guest/{invite}`, for the address guests reach Melete at."
+            "description": "The link's path and fragment, `/g/{lookup}#/guest/{invite}`, for the address guests reach Melete at."
           },
           "expires_at": {
             "type": "integer",
@@ -20170,7 +20170,7 @@
           },
           "path": {
             "type": "string",
-            "description": "The link's path and fragment, `/#/guest/{invite}`, for the address guests reach Melete at."
+            "description": "The link's path and fragment, `/g/{lookup}#/guest/{invite}`, for the address guests reach Melete at."
           },
           "expires_at": {
             "type": "integer",

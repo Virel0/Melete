@@ -97,14 +97,15 @@ async fn guest_in(f: &Fixture, name: &str) -> (String, String) {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{made}");
     let invite = made["invite"].as_str().unwrap().to_owned();
-    assert_eq!(made["path"], format!("/#/guest/{invite}"));
+    let lookup = crate::watch_party::guests::lookup(&invite);
+    assert_eq!(made["path"], format!("/g/{lookup}#/guest/{invite}"));
     // The whole link only once the address for guests is set.
     let base: Option<String> =
         sqlx::query_scalar("SELECT value FROM settings WHERE name = 'MELETE_PARTY_URL'")
             .fetch_optional(&f.pool)
             .await
             .unwrap();
-    let whole = base.map(|base| format!("{base}/#/guest/{invite}"));
+    let whole = base.map(|base| format!("{base}/g/{lookup}#/guest/{invite}"));
     assert_eq!(made["link"], json!(whole));
     let (status, headers, joined) = send(
         f,
@@ -728,4 +729,91 @@ async fn an_invite_check_says_only_whether_a_link_still_lets_someone_in() {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let (status, _, ended) = send(&f, check(links[2].clone())).await;
     assert_eq!((status, ended), (StatusCode::OK, json!({"usable": false})));
+}
+
+/// A link's address opened as a browser opens it: the address alone, never the fragment.
+async fn open_link(f: &Fixture, address: &str) -> (StatusCode, HeaderMap, String) {
+    let request = Request::builder().uri(address).body(Body::empty()).unwrap();
+    let response = f.app.clone().oneshot(request).await.unwrap();
+    let (status, headers) = (response.status(), response.headers().clone());
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8(body.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn a_links_address_opens_only_while_it_can_let_someone_in_or_its_guest_is_in() {
+    let f = fixture(None).await;
+    let bearer = format!("Bearer {}", f.host);
+    let uri = format!("/api/v1/watch-parties/{}/invites", f.party);
+    let mut paths = Vec::new();
+    for _ in 0..3 {
+        let (status, _, made) = send(
+            &f,
+            json_request("POST", &uri, Some(("authorization", &bearer)), Value::Null),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let path = made["path"].as_str().unwrap().to_owned();
+        let invite = made["invite"].as_str().unwrap().to_owned();
+        // The address names the invite by a lookup; the secret is only after `#`.
+        let (address, fragment) = path.split_once('#').unwrap();
+        assert_eq!(fragment, format!("/guest/{invite}"));
+        let lookup = address.strip_prefix("/g/").unwrap();
+        assert_eq!(lookup.len(), 32);
+        assert!(!invite.contains(lookup) && !lookup.contains(&invite[4..]));
+        paths.push((address.to_owned(), invite));
+    }
+    let (status, headers, page) = open_link(&f, &paths[0].0).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers[header::CONTENT_TYPE]
+            .to_str()
+            .unwrap()
+            .starts_with("text/html")
+    );
+    assert!(page.contains("<main"), "the page");
+
+    // Used up, with its guest still in: it opens, for them to come back by.
+    let join = json!({"invite": paths[0].1, "name": "Sam"});
+    let (status, _, joined) =
+        send(&f, json_request("POST", "/api/v1/party/join", None, join)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(open_link(&f, &paths[0].0).await.0, StatusCode::OK);
+    // Their guest has left: nothing at all.
+    let pass = format!("Bearer {}", joined["pass"].as_str().unwrap());
+    let leave = json_request(
+        "POST",
+        "/api/v1/party/leave",
+        Some(("authorization", &pass)),
+        Value::Null,
+    );
+    assert!(send(&f, leave).await.0.is_success());
+    // Past its day, or never made: nothing at all either.
+    sqlx::query("UPDATE watch_party_invites SET expires_at = 0 WHERE invite_hash = ?")
+        .bind(crate::auth::token_hash(&paths[1].1))
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let made_up = format!("/g/{}", "0".repeat(32));
+    for dead in [
+        paths[0].0.clone(),
+        paths[1].0.clone(),
+        made_up,
+        "/g/x".into(),
+    ] {
+        let (status, headers, body) = open_link(&f, &dead).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{dead}");
+        assert_eq!(body, "", "{dead}: nothing of what it was for");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    }
+    // The party ends: its last good link opens nothing.
+    assert_eq!(open_link(&f, &paths[2].0).await.0, StatusCode::OK);
+    let end = json_request(
+        "DELETE",
+        &format!("/api/v1/watch-parties/{}", f.party),
+        Some(("authorization", &bearer)),
+        Value::Null,
+    );
+    assert_eq!(send(&f, end).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(open_link(&f, &paths[2].0).await.0, StatusCode::NOT_FOUND);
 }

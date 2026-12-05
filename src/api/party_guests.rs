@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Request, State};
+use axum::extract::{Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -57,6 +57,7 @@ pub fn routes(pool: SqlitePool, ffprobe: PathBuf) -> Router {
     // Asking about an invite changes no party: it wakes no event stream.
     let check = Router::new()
         .route("/api/v1/party/invite-check", post(invite_check))
+        .route("/g/{lookup}", get(link))
         .with_state(state.clone());
     Router::new()
         .route("/api/v1/party/join", post(join))
@@ -236,6 +237,25 @@ async fn invite_check(
     let open = guests::invite_open(&state.pool, &hash).await?;
     let theirs = arrival.is_none_or(|Extension(arrival)| arrival.may_join(&hash));
     Ok(Json(json!({ "usable": open && theirs })))
+}
+
+/// A guest link's address (`/g/<lookup>#/guest/<secret>`): the page, while the link can let
+/// its opener in or a guest it let in is still in the party; else nothing at all, not even a
+/// page, so a link past its use shows nothing of what it was for, or whose.
+async fn link(
+    State(state): State<GuestState>,
+    Path(lookup): Path<String>,
+    arrival: Option<Extension<crate::tunnel::Arrival>>,
+    opens: Option<Extension<crate::ways_in::Opens>>,
+) -> Result<Response, ApiError> {
+    let found = guests::link_opens(&state.pool, &lookup).await?;
+    let theirs = |hash: &[u8]| arrival.is_none_or(|Extension(arrival)| arrival.may_join(hash));
+    match found {
+        Some((hash, open, guest_in)) if guest_in || (open && theirs(&hash)) => {
+            Ok(super::web::top(opens.map(|Extension(o)| o)))
+        }
+        _ => Ok((StatusCode::NOT_FOUND, [(header::CACHE_CONTROL, "no-store")]).into_response()),
+    }
 }
 
 async fn show(

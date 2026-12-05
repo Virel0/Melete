@@ -264,7 +264,7 @@ MELETE_TUNNEL_ENDPOINT=melete.example
 Then, from a device in the party, `POST /api/v1/watch-parties/{id}/tunnel-invites` makes an
 invite as `…/invites` does, with a WireGuard config for the guest (`wireguard_config`, shown
 once). The guest imports it into a WireGuard app and opens the invite's link at Melete's tunnel
-address, `http://10.73.0.1/#/guest/…`. Their peer ends when the invite runs out unused, or
+address, `http://10.73.0.1/g/…#/guest/…`. Their peer ends when the invite runs out unused, or
 when they leave, are sent away or the party ends, and with a restart. Each household member
 may have five tunnel invites to a party that no guest has used yet. A tunnel connection on
 which nothing moves for a minute is closed.

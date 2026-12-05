@@ -9,6 +9,8 @@
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
+use sha2::{Digest, Sha256};
+
 use super::{Refused, host_for};
 use crate::auth::{random_token, token_hash};
 use crate::db::now_ms;
@@ -60,8 +62,8 @@ pub async fn invite_for(
     let expires_at = now_ms() + INVITE_MS;
     sqlx::query(
         "INSERT INTO watch_party_invites (party_id, invite_hash, created_by, created_at,
-             expires_at, admits)
-         VALUES (?, ?, ?, ?, ?, ?)",
+             expires_at, admits, lookup)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(token_hash(&secret))
@@ -69,9 +71,43 @@ pub async fn invite_for(
     .bind(now_ms())
     .bind(expires_at)
     .bind(admits)
+    .bind(lookup(&secret))
     .execute(pool)
     .await?;
     Ok(Ok((secret, expires_at)))
+}
+
+/// What an invite link's address names its invite by (`/g/<lookup>#/guest/<secret>`): a hash of
+/// its secret, which lets no one in, so the server can tell whether the link still opens while
+/// the secret stays after `#`, never sent.
+pub fn lookup(secret: &str) -> String {
+    let digest = Sha256::digest(format!("watch party link {secret}"));
+    digest[..16].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The link with the path and fragment guests open it by.
+pub fn link_path(secret: &str) -> String {
+    format!("/g/{}#/guest/{secret}", lookup(secret))
+}
+
+/// The invite a link's address names, while the link still opens: its hash, whether it can let
+/// someone in, and whether a guest it let in is still in its party. None when neither.
+pub async fn link_opens(
+    pool: &SqlitePool,
+    lookup: &str,
+) -> sqlx::Result<Option<(Vec<u8>, bool, bool)>> {
+    super::tidy(pool).await?;
+    sqlx::query_as(
+        "SELECT invite_hash, open, guest_in FROM (
+             SELECT i.invite_hash, i.expires_at > ?2 AND i.admitted < i.admits AS open,
+                 EXISTS (SELECT 1 FROM watch_party_guests g WHERE g.invite_id = i.id) AS guest_in
+             FROM watch_party_invites i WHERE i.lookup = ?1)
+         WHERE open OR guest_in",
+    )
+    .bind(lookup)
+    .bind(now_ms())
+    .fetch_optional(pool)
+    .await
 }
 
 /// A name as a guest gives it: trimmed, without control characters, 1 to 40 characters, and

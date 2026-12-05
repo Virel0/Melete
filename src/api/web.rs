@@ -12,9 +12,9 @@ mod guests;
 mod jassub;
 mod licences;
 
-pub(crate) use guests::for_guests;
 #[cfg(test)]
 use guests::{GUEST_FILES, GUEST_INDEX};
+pub(crate) use guests::{for_guests, top};
 
 const INDEX: &str = include_str!("../web/index.html");
 const STYLES: &str = include_str!("../web/app.css");
@@ -436,10 +436,7 @@ pub fn routes() -> Router {
     let mut router = Router::new()
         .route(
             "/",
-            get(|opens: Option<Extension<Opens>>| async move {
-                let page = guests::top_page(opens.map(|Extension(o)| o)).unwrap_or(INDEX);
-                file("text/html; charset=utf-8", ALWAYS_ASK, page)
-            }),
+            get(|opens: Option<Extension<Opens>>| async move { top(opens.map(|Extension(o)| o)) }),
         )
         .route(
             "/web/app.css",

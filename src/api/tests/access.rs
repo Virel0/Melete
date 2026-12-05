@@ -165,6 +165,11 @@ const PUBLIC: &[Public] = &[
         "a track's stream link, as the video one",
     ),
     open("GET", "/", "the web UI's page, which signs in by itself"),
+    by_link(
+        "/g/{lookup}",
+        "a watch party link's address: the page while the link can let someone in or its guest is \
+         in, else nothing; the lookup lets no one in",
+    ),
     open(
         "GET",
         "/web/*",

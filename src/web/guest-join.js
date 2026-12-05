@@ -1,12 +1,12 @@
 // A guest's way into a watch party from an invite link (guest-party.js): the link checked before
 // anything is drawn, then the name form for one that can still let them in, the party for a
-// guest already in it, or one line for a dead link (guest-invite.js). The party's own page is
+// guest already in it, or nothing for a dead link. The party's own page is
 // guest-party.js's: `joinForm` draws the form and `enter` the party, with the server's clock as
 // this browser sees it.
 
 import { api, h, show } from "/web/lib.js";
 import { timed } from "/web/party-clock.js";
-import { DEAD_LINK, opening } from "/web/guest-invite.js";
+import { opening } from "/web/guest-invite.js";
 
 // Asks about the invite before drawing anything: the form only for one that can let them in.
 export async function openInvite(invite, clock, enter, joinForm) {
@@ -29,17 +29,18 @@ export async function openInvite(invite, clock, enter, joinForm) {
   if (next === "join") return joinForm(invite);
   if (next === "party") {
     // The spent link leaves the address bar, as it does on joining.
-    history.replaceState(null, "", "#/guest");
+    history.replaceState(null, "", "/#/guest");
     return enter(party);
   }
   sayDead();
 }
 
-// All a link that can't let anyone in shows (guest-invite.js), and all the guests' own address
-// shows anyone who isn't in a party (guest.js).
+// What a link that can't let anyone in shows, and the guests' own address anyone who isn't in a
+// party (guest.js): nothing at all, no words, no title, nothing of what it was for. A link of
+// today's form isn't even served once it can't (`/g/…`, party_guests.rs); this is for older ones.
 export function sayDead() {
-  show("", h("p", { class: "status", role: "status" }, DEAD_LINK));
-  document.title = DEAD_LINK;
+  show("");
+  document.title = "";
 }
 
 // The name this browser gave last time, offered again: only the name, never any access, which
