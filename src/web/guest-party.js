@@ -102,7 +102,7 @@ function joinForm(invite) {
       const joined = await timed(clock, () => api("/party/join", { method: "POST", body: { invite, name: name.value } }));
       keepName(name.value.trim());
       // The link's secret is spent; it leaves the address bar and the history.
-      history.replaceState(null, "", "#/guest");
+      history.replaceState(null, "", "/#/guest");
       enter(joined);
     } catch (err) {
       said.textContent = err.message;

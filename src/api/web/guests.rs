@@ -49,6 +49,15 @@ pub(crate) fn for_guests(path: &str) -> bool {
             .is_some_and(|name| GUEST_FILES.contains(&name))
 }
 
+/// The page at `/` for a request through a way that opens `opens`: the household's, or the
+/// guests' own through a way for guests alone ([`top_page`]); a guest link's address serves it
+/// too.
+pub(crate) fn top(opens: Option<Opens>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let page = top_page(opens).unwrap_or(super::INDEX);
+    super::file("text/html; charset=utf-8", super::ALWAYS_ASK, page).into_response()
+}
+
 /// The page at `/` for a request through a way that opens `opens`: the guests' own through one
 /// that opens nothing of the household's; None for the household's page.
 pub(super) fn top_page(opens: Option<Opens>) -> Option<&'static str> {

@@ -1,0 +1,5 @@
+Decision: A watch party link's address names its invite by a lookup, a hash of its secret that lets no one in: `/g/{lookup}#/guest/{secret}`, the secret still only after `#`, so opening a link never sends it to a server. The server serves the page at that address only while the link can let its opener in (unused places, within its day, its party going, and through a guest's tunnel only the tunnel's own invite) or a guest it let in is still in the party, to come back by. Otherwise it answers 404 with no body and no-store: no page, nothing of what the link was for or whose. A link of the earlier form (`/#/guest/{secret}`), and the guests' own address opened without one, show a blank page with no words and no title once they can't let anyone in. Once in, the address bar moves to `/#/guest`.
+
+Why: A dead link that opened a page saying it didn't work still showed that a Melete server was there and what the link had been for. The server never sees what's after `#`, so it couldn't tell a dead link from a live one before; a lookup in the path lets it refuse without the secret ever reaching it, its logs or a proxy's.
+
+Date: 2026-12-04

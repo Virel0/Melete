@@ -334,7 +334,8 @@ fn one() -> i64 {
 
 /// Makes an invite link for people with no account: it lets in as many guests as `people` says
 /// (1 to 5, one when there's no body or it's null), once each, within a day, to this party alone. The secret
-/// goes after `#`, so the link's opening never sends it to a server.
+/// goes after `#`, so the link's opening never sends it to a server; the path names the invite
+/// by a lookup that lets no one in ([`guests::link_path`]).
 async fn invite(
     State(state): State<PartyState>,
     Extension(current): Extension<CurrentUser>,
@@ -346,7 +347,7 @@ async fn invite(
     let (secret, expires_at) = guests::invite_for(&state.pool, who, id, people)
         .await?
         .map_err(refused)?;
-    let path = format!("/#/guest/{secret}");
+    let path = guests::link_path(&secret);
     let config = crate::settings::load(&state.pool).await?;
     let body = json!({
         "invite": secret,

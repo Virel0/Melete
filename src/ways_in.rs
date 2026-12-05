@@ -61,9 +61,9 @@ impl Part {
     }
 }
 
-/// What a request for `path` reaches.
+/// What a request for `path` reaches; a guest link's address (`/g/…`) is the page, as `/` is.
 pub fn part(path: &str) -> Part {
-    if path == "/" || crate::api::web::for_guests(path) {
+    if path == "/" || path.starts_with("/g/") || crate::api::web::for_guests(path) {
         return Part::Always;
     }
     // The household's page: its scripts and styles go where signing in does.
@@ -586,6 +586,9 @@ mod tests {
         assert_eq!(part("/"), Part::Always);
         assert_eq!(part("/web/app.js"), Part::Account);
         assert_eq!(part("/web/guest.js"), Part::Always);
+        // A guest link's address is the page, where `/` is.
+        assert_eq!(part(&format!("/g/{}", "a1".repeat(16))), Part::Always);
+        assert_eq!(part("/gx/else"), Part::Admin, "only the links' own prefix");
         assert_eq!(
             part("/somewhere/else"),
             Part::Admin,

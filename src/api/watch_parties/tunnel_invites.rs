@@ -62,7 +62,7 @@ pub(super) async fn make(
     };
     let body = json!({
         "invite": secret,
-        "path": format!("/#/guest/{secret}"),
+        "path": crate::watch_party::guests::link_path(&secret),
         "expires_at": expires_at,
         "address": made.address.to_string(),
         "server": format!("http://{}", tunnel.own_address()),

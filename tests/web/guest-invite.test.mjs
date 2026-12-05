@@ -5,17 +5,16 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/guest-invite.js", import.meta.url), "utf8");
-const { DEAD_LINK, inviteIn, opening, withoutInvite } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { inviteIn, opening, withoutInvite } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 test("a usable invite opens the name form", () => {
   assert.equal(opening(true, false), "join");
   assert.equal(opening(true, true), "join");
 });
 
-test("a dead invite shows one line, unless this browser is in a party already", () => {
+test("a dead invite shows nothing, unless this browser is in a party already", () => {
   assert.equal(opening(false, false), "dead");
   assert.equal(opening(false, true), "party");
-  assert.equal(DEAD_LINK, "This link doesn't work. Ask for a new one.");
 });
 
 test("the invite in an address is the whole link's code or nothing", () => {
@@ -25,7 +24,7 @@ test("the invite in an address is the whole link's code or nothing", () => {
   }
 });
 
-test("the guests' address without an invite shows a stranger only the dead link", () => {
+test("the guests' address without an invite shows a stranger nothing", () => {
   // `#/guest` too: it's what the party's page goes by, so anyone can type it.
   for (const hash of ["", "#/", "#/guest", "#/guest/x", "#/movies"]) {
     assert.equal(withoutInvite(hash, false), "dead", hash);
