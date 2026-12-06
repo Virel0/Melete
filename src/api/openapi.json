@@ -6119,7 +6119,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "An album's cover image",
-        "description": "The image in its folder (as is), else the picture in a track's tags, else the Cover Art Archive's 500-pixel front cover for its release group (fetched once, then served from the cache). With `size`, a JPEG that many pixels wide at most, made once from that cover and kept (never wider than the cover itself), so a row needn't download a large folder image. Clients may keep it a day.",
+        "description": "The image in its folder (as is), else the picture in a track's tags, else the Cover Art Archive's 500-pixel front cover for its release group (fetched once, then served from the cache), else the cover found by name on Deezer or Apple's iTunes (with album covers by name on, `MELETE_COVERS_BY_NAME`: looked up in the background by the album's artist and title, and used only when the result's artist and title are the album's; kept, and still served once the setting is turned off). With `size`, a JPEG that many pixels wide at most, made once from that cover and kept (never wider than the cover itself), so a row needn't download a large folder image. Clients may keep it a day.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "Album id.", "schema": {"type": "integer"}},
           {"name": "size", "in": "query", "required": false, "description": "Width in pixels: 160 for rows, 400 for grids and shelves, 600 for players, 800 for page headers. Leave out for the cover as it is.", "schema": {"type": "integer", "enum": [160, 400, 600, 800]}}
@@ -12383,6 +12383,7 @@
                 "stem-splitting",
                 "following",
                 "artist-portraits",
+                "album-covers",
                 "for-you",
                 "rss-sync",
                 "import-lists",
@@ -19264,7 +19265,7 @@
           "duration_seconds": {"type": ["number", "null"]},
           "cover": {
             "type": ["string", "null"],
-            "description": "The cover's URL (needs a signed-in user), or null when the album has none: an image in its folder, a picture in a track's tags, or the Cover Art Archive's for its MusicBrainz release group (only with MusicBrainz matching on)."
+            "description": "The cover's URL (needs a signed-in user), or null when the album has none: an image in its folder, a picture in a track's tags, the Cover Art Archive's for its MusicBrainz release group (only with MusicBrainz matching on), or one found by name on Deezer or Apple's iTunes (album covers by name, `MELETE_COVERS_BY_NAME`; the background lookup finds one, so a new album has none until then)."
           },
           "motion_cover": {
             "type": ["string", "null"],
@@ -19842,7 +19843,7 @@
           "duration_seconds": {"type": ["number", "null"]},
           "cover": {
             "type": ["string", "null"],
-            "description": "The cover's URL (needs a signed-in user), or null when the album has none: an image in its folder, a picture in a track's tags, or the Cover Art Archive's for its MusicBrainz release group (only with MusicBrainz matching on)."
+            "description": "The cover's URL (needs a signed-in user), or null when the album has none: an image in its folder, a picture in a track's tags, the Cover Art Archive's for its MusicBrainz release group (only with MusicBrainz matching on), or one found by name on Deezer or Apple's iTunes (album covers by name, `MELETE_COVERS_BY_NAME`; the background lookup finds one, so a new album has none until then)."
           },
           "motion_cover": {
             "type": ["string", "null"],
@@ -23083,6 +23084,7 @@
             "enum": [
               "tmdb",
               "musicbrainz",
+              "album_covers",
               "lyrics",
               "translation",
               "romanisation",
@@ -23728,6 +23730,7 @@
               "stem-splitting",
               "following",
               "artist-portraits",
+              "album-covers",
               "for-you",
               "rss-sync",
               "import-lists",

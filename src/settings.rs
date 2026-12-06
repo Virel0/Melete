@@ -87,6 +87,12 @@ pub async fn artist_portraits(pool: &SqlitePool) -> sqlx::Result<bool> {
     )
 }
 
+/// Whether albums with no cover of their own and none from the Cover Art Archive are looked up
+/// by name on Deezer, then Apple's iTunes (`MELETE_COVERS_BY_NAME`); off by default.
+pub async fn covers_by_name(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(value(pool, "MELETE_COVERS_BY_NAME").await?.as_deref() == Some("on"))
+}
+
 /// Whether For You is made from ListenBrainz (`MELETE_LISTENBRAINZ`); off by default, and only
 /// with MusicBrainz on.
 pub async fn listenbrainz(pool: &SqlitePool) -> sqlx::Result<bool> {

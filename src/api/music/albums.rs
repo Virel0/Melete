@@ -12,6 +12,8 @@ pub(in super::super) const ALBUM_COLUMNS: &str =
     a.cover_file IS NOT NULL OR EXISTS (SELECT 1 FROM music_tracks t
         WHERE t.album_id = a.id AND t.missing_since IS NULL AND t.has_picture = 1) AS own_cover,
     coalesce(r.cover_front, 0) AS archive_cover,
+    EXISTS (SELECT 1 FROM album_named_covers n WHERE n.album_id = a.id AND n.digest IS NOT NULL
+        AND n.artist = a.artist_name AND n.title = a.title) AS named_cover,
     a.motion_file IS NOT NULL AS motion,
     (SELECT c.colours FROM music_cover_colours c WHERE c.album_id = a.id) AS colours,
     coalesce(a.match_release_id, a.mb_release_id) AS mb_release_id,
@@ -34,6 +36,8 @@ pub(in super::super) struct AlbumRow {
     pub(super) duration_seconds: Option<f64>,
     pub(super) own_cover: bool,
     pub(super) archive_cover: bool,
+    /// A cover found by name for the album as it's named now ([`crate::named_covers`]).
+    pub(super) named_cover: bool,
     pub(super) motion: bool,
     /// The cover's colours, as the cover-colouring job worked them out.
     pub(super) colours: Option<String>,
@@ -57,7 +61,7 @@ pub(in super::super) struct Shown {
 
 impl AlbumRow {
     pub(in super::super) fn to_json(&self, shown: Shown) -> Value {
-        let has_cover = self.own_cover || (shown.archive && self.archive_cover);
+        let has_cover = self.own_cover || (shown.archive && self.archive_cover) || self.named_cover;
         json!({
             "id": self.id,
             "title": self.title,

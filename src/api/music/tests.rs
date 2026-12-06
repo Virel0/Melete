@@ -1050,5 +1050,6 @@ async fn albums_carry_their_release_groups_types_from_the_match() {
 }
 
 mod library_portraits;
+mod named_covers;
 mod portraits;
 mod search_covers;

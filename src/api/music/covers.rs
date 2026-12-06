@@ -1,5 +1,5 @@
-//! Album covers and motion covers: from disk, the cache or Cover Art Archive, served with their
-//! image type.
+//! Album covers and motion covers: from disk, the cache, Cover Art Archive or a lookup by name,
+//! served with their image type.
 
 use super::*;
 
@@ -182,7 +182,8 @@ pub(super) async fn resized(
 }
 
 /// The album's cover: the image in its folder, else a picture in a track's tags, else the Cover
-/// Art Archive's for its release group (fetched once, with MusicBrainz matching on).
+/// Art Archive's for its release group (fetched once, with MusicBrainz matching on), else one
+/// found by name ([`crate::named_covers`], served whatever its setting now).
 async fn find_cover(state: &MusicState, id: i64) -> Result<Found, ApiError> {
     let row = cover_row(&state.pool, id).await?;
     if let Some(file) = &row.cover_file {
@@ -217,17 +218,33 @@ async fn find_cover(state: &MusicState, id: i64) -> Result<Found, ApiError> {
         keep(&state.covers, &cached, &bytes).await;
         return Ok(Found::Bytes { bytes, name });
     }
-    // The Cover Art Archive's, for a matched release group that has one. The id names cache
-    // files, so only a real MusicBrainz id (hex and dashes) is used.
+    let archive = archive_cover(state, &row).await;
+    if let Ok(Some(found)) = archive {
+        return Ok(found);
+    }
+    // One found by name, for an album the archive has none for.
+    if let Some((name, path)) = crate::named_covers::kept(&state.pool, &state.covers, id).await? {
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => return Ok(Found::Bytes { bytes, name }),
+            Err(err) => tracing::warn!(error = %err, "a cover found by name can't be read"),
+        }
+    }
+    archive.and_then(|found| found.ok_or_else(no_cover))
+}
+
+/// The Cover Art Archive's cover, for a matched release group that has one (fetched once, with
+/// MusicBrainz matching on); none when there's none or it's not asked.
+async fn archive_cover(state: &MusicState, row: &CoverRow) -> Result<Option<Found>, ApiError> {
+    // The id names cache files, so only a real MusicBrainz id (hex and dashes) is used.
     let group = row.release_group.as_deref();
     let group = group.filter(|g| crate::library::tags::is_mbid(g));
     let (Some(coverart), Some(group), true) = (&state.coverart, group, row.archive_cover) else {
-        return Err(no_cover());
+        return Ok(None);
     };
     let name = format!("rg:{group}");
     let cached = state.covers.join(format!("rg-{group}.img"));
     if let Ok(bytes) = tokio::fs::read(&cached).await {
-        return Ok(Found::Bytes { bytes, name });
+        return Ok(Some(Found::Bytes { bytes, name }));
     }
     let miss = state.covers.join(format!("rg-{group}.none"));
     let recent_miss = tokio::fs::metadata(&miss)
@@ -235,18 +252,18 @@ async fn find_cover(state: &MusicState, id: i64) -> Result<Found, ApiError> {
         .and_then(|m| m.modified())
         .is_ok_and(|t| SystemTime::now().duration_since(t).unwrap_or_default() < MISS_FOR);
     if recent_miss {
-        return Err(no_cover());
+        return Ok(None);
     }
     match coverart.front(group).await {
         Ok(coverart::Fetched::Image { bytes, .. }) if image_type(&bytes).is_some() => {
             keep(&state.covers, &cached, &bytes).await;
             // Its colours can be worked out now it's here.
             crate::jobs::COVERS.notify_one();
-            Ok(Found::Bytes { bytes, name })
+            Ok(Some(Found::Bytes { bytes, name }))
         }
         Ok(_) => {
             keep(&state.covers, &miss, b"").await;
-            Err(no_cover())
+            Ok(None)
         }
         Err(err) => Err(ApiError::new(StatusCode::BAD_GATEWAY, format!("{err:#}"))),
     }

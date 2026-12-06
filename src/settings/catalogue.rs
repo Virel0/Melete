@@ -162,6 +162,7 @@ pub const SERVICES: &[Service] = &[
         ],
     },
     musicbrainz::MUSICBRAINZ,
+    musicbrainz::ALBUM_COVERS,
     Service {
         key: "lyrics",
         name: "Lyrics (LRCLIB)",

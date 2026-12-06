@@ -63,6 +63,10 @@ pub struct Config {
     /// For You from ListenBrainz (`MELETE_LISTENBRAINZ=on`; off by default, and only with
     /// MusicBrainz on, since it goes by MusicBrainz ids).
     pub listenbrainz: bool,
+    /// Covers looked up by name on Deezer, then Apple's iTunes, for albums with none of their own
+    /// and none from the Cover Art Archive (`MELETE_COVERS_BY_NAME=on`; off by default, since
+    /// each album's artist and title leave the server).
+    pub covers_by_name: bool,
     /// Synced lyrics for imported albums from LRCLIB (`MELETE_LYRICS=lrclib`; off by default,
     /// since each track's title, artist, album and length leave the server).
     pub lyrics: bool,
@@ -221,13 +225,7 @@ impl Config {
         // Converted high frame rates: read where movies are decided on (`search`).
         switch(&get, crate::search::frame_rate::ALLOW_SETTING)?;
         check_ratings_country(&get)?;
-        // Posters of titles not in the library: read where they're served (`settings`), checked
-        // here.
-        if let Some(other) =
-            get("MELETE_DISCOVERY_POSTERS").filter(|v| !matches!(v.as_str(), "" | "on" | "off"))
-        {
-            anyhow::bail!("MELETE_DISCOVERY_POSTERS={other:?} should be on or off");
-        }
+        check_discovery_posters(&get)?;
         // Covers of music not in the library: read where they're offered (`settings`).
         switch(&get, "MELETE_SEARCH_COVERS")?;
         // Artists' portraits: read where they're offered (`settings`).
@@ -265,6 +263,7 @@ impl Config {
             party_url: party_url(&get)?,
             musicbrainz,
             listenbrainz,
+            covers_by_name: switch(&get, "MELETE_COVERS_BY_NAME")?,
             lyrics,
             song_albums,
             auto_dj,

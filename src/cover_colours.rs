@@ -7,7 +7,8 @@
 //! two are those softened toward the background. Also the cover's palette: its few main colours,
 //! for a gradient behind it where it's shown on a screen of another shape. Covers are read with ffmpeg, which Melete
 //! already runs, scaled to 48 by 48. Only covers already on the server are read: a folder's, a
-//! track's tags', or a Cover Art Archive one fetched already. Nothing is fetched for this.
+//! track's tags', a Cover Art Archive one fetched already, or one found by name. Nothing is
+//! fetched for this.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -293,6 +294,12 @@ async fn cover(
         && let Ok(bytes) = tokio::fs::read(covers.join(format!("rg-{group}.img"))).await
     {
         return Ok(Some((format!("rg:{group}"), bytes)));
+    }
+    // One found by name, as the cover route serves it.
+    if let Some((name, path)) = crate::named_covers::kept(pool, covers, album).await?
+        && let Ok(bytes) = tokio::fs::read(&path).await
+    {
+        return Ok(Some((name, bytes)));
     }
     Ok(None)
 }
