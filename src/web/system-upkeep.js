@@ -24,6 +24,7 @@ const TASKS = {
   trailers: "Trailers",
   "stem-splitting": "Splitting tracks into parts (Auto DJ)",
   following: "Followed artists",
+  "album-covers": "Album covers by name",
   "rss-sync": "RSS sync",
   "import-lists": "Import lists",
   "offline-copies": "Offline copies",

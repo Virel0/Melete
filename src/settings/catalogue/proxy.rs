@@ -71,6 +71,18 @@ pub(super) const PROXY: Service = Service {
             ON,
         ),
         field(
+            Via::Deezer.setting(),
+            "Deezer through the proxy",
+            "Album covers looked up by name, from api.deezer.com and its image server.",
+            ON,
+        ),
+        field(
+            Via::Itunes.setting(),
+            "Apple iTunes through the proxy",
+            "Album covers looked up by name, from itunes.apple.com and its image server.",
+            ON,
+        ),
+        field(
             Via::ListenBrainz.setting(),
             "ListenBrainz through the proxy",
             "For You, from labs.api.listenbrainz.org and api.listenbrainz.org.",

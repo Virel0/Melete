@@ -101,6 +101,7 @@ pub(super) fn on(config: &Config, key: &str) -> bool {
     match key {
         "tmdb" => config.tmdb_token.is_some(),
         "musicbrainz" => config.musicbrainz,
+        "album_covers" => config.covers_by_name,
         "lyrics" => config.lyrics,
         "translation" => config.translation.is_some(),
         "romanisation" => config.romanisation,

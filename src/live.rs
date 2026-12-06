@@ -68,6 +68,8 @@ struct Built {
     wikimedia: Option<Arc<crate::wikimedia::Client>>,
     /// ListenBrainz, for For You: there with it on and MusicBrainz, and only then.
     listenbrainz: Option<Arc<crate::listenbrainz::Client>>,
+    /// Deezer and Apple's iTunes, for album covers by name: there with that on, and only then.
+    named_covers: Option<Arc<crate::named_covers::Client>>,
     /// LRCLIB for the apps' lyrics, on with lyrics for imports.
     lyrics: Option<Arc<lrclib::Client>>,
     /// LibreTranslate for translating lyrics, when it's set up.
@@ -104,10 +106,7 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
             ffprobe: fixed.ffprobe.clone(),
         },
         coverart: coverart.clone(),
-        lyrics: match config.lyrics {
-            true => Some(lrclib::Client::new()?),
-            false => None,
-        },
+        lyrics: config.lyrics.then(lrclib::Client::new).transpose()?,
     });
     let (slskd, slskd_downloads) = match &config.slskd {
         Some(settings) => (
@@ -169,6 +168,7 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
         musicbrainz,
         wikimedia,
         listenbrainz,
+        named_covers: named_covers(config)?,
         lyrics: match config.lyrics {
             true => Some(Arc::new(lrclib::Client::new()?)),
             false => None,
@@ -182,6 +182,14 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
         },
         song_albums: config.song_albums,
     })
+}
+
+/// Deezer and Apple's iTunes, for album covers by name, when that is on.
+fn named_covers(config: &Config) -> anyhow::Result<Option<Arc<crate::named_covers::Client>>> {
+    match config.covers_by_name {
+        true => Ok(Some(Arc::new(crate::named_covers::Client::new()?))),
+        false => Ok(None),
+    }
 }
 
 /// The torrent downloads' tasks, when downloads are on: following them in Deluge, replacing
@@ -325,6 +333,13 @@ fn spawn(fixed: &Fixed, built: &Built) -> Vec<JoinHandle<()>> {
         None => {
             tasks.push(tokio::spawn(crate::for_you::forget_while_off(pool.clone())));
         }
+    }
+    if let Some(client) = &built.named_covers {
+        tasks.push(tokio::spawn(crate::named_covers::run(
+            pool.clone(),
+            client.clone(),
+            fixed.data_dir.join("artwork").join("music"),
+        )));
     }
     if built.song_albums {
         tracing::info!("a requested song's album is wanted once the song is in");

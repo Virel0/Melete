@@ -4,7 +4,8 @@
 //!
 //! An album's cover is the image in its folder, else the picture in a track's tags, else the
 //! Cover Art Archive's for its MusicBrainz release group (fetched once when first asked for,
-//! and only with MusicBrainz matching on). A motion cover is a looping video in its folder.
+//! and only with MusicBrainz matching on), else one found by name in the background
+//! ([`crate::named_covers`]). A motion cover is a looping video in its folder.
 //! Covers of music not in the library are served by release group, and artists' portraits by
 //! the artist's MusicBrainz id, only those a search for a request offered
 //! ([`crate::search_covers`], [`crate::artist_portraits`]). The library's artists' portraits

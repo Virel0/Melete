@@ -12,6 +12,17 @@ pub(super) fn check_scan_schedule(get: &impl Fn(&str) -> Option<String>) -> anyh
     Ok(())
 }
 
+/// `MELETE_DISCOVERY_POSTERS`, checked: on, off or empty. Posters of titles not in the library
+/// are read where they're served (`settings`).
+pub(super) fn check_discovery_posters(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<()> {
+    if let Some(other) =
+        get("MELETE_DISCOVERY_POSTERS").filter(|v| !matches!(v.as_str(), "" | "on" | "off"))
+    {
+        bail!("MELETE_DISCOVERY_POSTERS={other:?} should be on or off");
+    }
+    Ok(())
+}
+
 /// `MELETE_RATINGS_COUNTRY`, checked: one whose ratings Melete reads. Read where it's used, as
 /// it can change while running.
 pub(super) fn check_ratings_country(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<()> {

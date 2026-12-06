@@ -73,6 +73,7 @@ mod music_release;
 mod music_requests;
 mod music_spatial;
 mod musicbrainz;
+mod named_covers;
 mod offline;
 mod oidc;
 mod opensubtitles;

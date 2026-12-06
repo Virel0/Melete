@@ -1,6 +1,8 @@
 //! MusicBrainz's settings: matching music, the covers of music not in the library that a search
 //! for a request may show, artists' portraits, and For You from ListenBrainz, which go by the
-//! MusicBrainz ids matching gives.
+//! MusicBrainz ids matching gives. Beside them, album covers looked up by name on Deezer and
+//! then Apple's iTunes, for albums with none of their own and none from the Cover Art Archive
+//! ([`crate::named_covers`]), which needs no MusicBrainz.
 
 use super::*;
 
@@ -36,4 +38,18 @@ pub(super) const MUSICBRAINZ: Service = Service {
             Input::Toggle { on: "on" },
         ),
     ],
+};
+
+pub(super) const ALBUM_COVERS: Service = Service {
+    key: "album_covers",
+    name: "Album covers by name",
+    group: Group::Metadata,
+    purpose: "Covers for albums that have none, from Deezer or Apple",
+    about: "Covers for albums in the library with no image in their folder, no picture in their tracks' tags and none from the Cover Art Archive, such as mixtapes. Each such album's artist and title, and nothing else, go to Deezer's search (api.deezer.com), and to Apple's iTunes search (itunes.apple.com) only when Deezer has none; a cover is used only when its artist and title are the album's. The cover is fetched once from that service's image server (Deezer's dzcdn.net, Apple's mzstatic.com), which sees the server's address, and kept. Turned off, nothing more is looked up, and covers already found are still shown.",
+    fields: &[field(
+        "MELETE_COVERS_BY_NAME",
+        "Look up missing album covers by name",
+        "In the background, 20 albums an hour; each album is asked about once, and again after 90 days when neither had a cover. No account needed.",
+        Input::Toggle { on: "on" },
+    )],
 };
