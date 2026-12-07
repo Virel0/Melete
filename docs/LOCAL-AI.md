@@ -124,7 +124,8 @@ A download is checked before it's imported, and these would only ever hold one f
 
 ### Finding and recommending
 
-- **Search by description, with no outside model.** The answer is always a title in the
+- **Search by description, with no outside model.** (On a server without tier 2, layer 3 below
+  can be OpenRouter's, sent the phrase alone, as search is today.) The answer is always a title in the
   library, and Melete already keeps what describes each one: its premise, genres, top-billed
   cast with their characters, key crew and franchise (TMDB's data, migration 0086). Three
   layers, each working without the next:
@@ -285,9 +286,15 @@ knows exactly which files it runs.
 - **The database**: the models a server has and their state; each title's vector, kept with the
   model version and a digest of the text it was made from, so a changed premise or a new model
   is embedded again in the background; later, tracks' vectors and each person's taste model.
-- **Settings**: a Local AI group, one switch per feature, plus the backend (`auto`, `cpu`) and a
-  thread limit. Search by description gets a choice of where it's answered: locally, or by
-  OpenRouter when an admin has set it up.
+- **Settings**: a Local AI group with the backend (`auto`, `cpu`) and a thread limit, and for
+  each feature who answers it: off, local, or OpenRouter. OpenRouter is offered only for what
+  a hosted language model can do with text and only once an admin has set it up: the third
+  layer of search, picks, mix rules, and translating lyrics and subtitles. So a NAS can run tier
+  1 locally and hand those tier 2 tasks to OpenRouter, as today. What leaves the server for each
+  is what leaves it today (the phrase typed, the lines to translate), shown beside the choice.
+  Never offered to OpenRouter: anything that would send the household's audio or pictures
+  (speech to text, stem separation, frames), and anything that decides what is shown to whom
+  from a person's records when a local model can.
 - **The API**: what apps call stays as it is. `/api/v1/ai/search`, `/api/v1/ai/music/search`,
   `/api/v1/ai/music/mix` and `/api/v1/ai/picks` answer from the local models or from OpenRouter,
   as an admin chose, with the same answers, so Mneme and Aoide need no change. New admin routes
