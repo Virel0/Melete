@@ -1,7 +1,8 @@
 # Melete's own AI (proposal)
 
 Status: a proposal. Nothing here is built yet. Decided so far: permissive weights only (rule 5),
-models published by the project itself (rule 4), and OpenRouter kept as an admin's option.
+models published by the project itself (rule 4), Rust only (rule 9), and OpenRouter kept as an
+admin's option.
 Each step below becomes its own issue and decision when it's taken up.
 
 Melete's AI features today go to an outside service, OpenRouter, or need a GPU sidecar. This
@@ -55,6 +56,11 @@ below only covers what a rule can't.
    being transcoded, as stem separation does today.
 8. **What is learned from a household stays there.** Models trained on a household's plays or
    library are trained on its server and never leave it.
+9. **Rust only.** Models are defined, trained, converted and run in Rust: no Python, no C++
+   runtime. The weights are only numbers, so a model made elsewhere is used by loading its
+   weights into a Rust definition of it, or by distilling it into a smaller one (see Training
+   our own). The stem separator, which is Python today, is ported when a Rust version matches
+   it.
 
 ## Hardware tiers
 
@@ -195,11 +201,18 @@ done on each server need no GPU:
 2. **Per-person taste models** on top of the embeddings, trained on each server the same way:
    one small model per person over the vectors of what they finished, abandoned, liked or
    skipped. Well under a second per person on a CPU.
-3. **Distilled small models.** For tasks that need language (a mood into mix rules), the project
-   makes a public training set once, from phrases it writes, never from a household's data,
-   labels it with a large model, and fine-tunes a small open model on it; the result ships as a
-   download like any other model. The large model's terms must allow training on its answers;
-   some providers forbid it.
+3. **Distilled small models, written in Rust.** A large model (the teacher) answers a task over
+   many examples, and a far smaller model (the student) is trained to give the same answers.
+   The student needn't resemble the teacher: it's a model of the project's own, defined and
+   trained in Rust with Burn, sized for a NAS, and doing one task only. For a mood into mix
+   rules, the student isn't a language model at all: a small text encoder with one output per
+   rule (genres, energy, tempo, decade), a few MB. For search, a small embedding model trained
+   to place titles and phrases where a large embedding model does. The project does this once,
+   on its own GPU, from inputs it writes or that are permissively licensed, never a household's
+   data, and ships the student like any other model. The teacher counts as a source like any
+   other: an open model under a permissive licence, or a hosted one whose terms allow training
+   on its answers (many forbid training a competing model). The student does its one task well
+   and nothing else, which is the point.
 4. **Fine-tuning a published model** (a frame classifier, an embedding model) on a public
    dataset where it falls short, when a test set shows it does.
 
@@ -213,16 +226,16 @@ without making anything worse (a credits skip that cuts into a scene is worse th
   background jobs, which are Melete's. Pieria's part is the input: the decoded audio and frames
   a model reads. If an app (the Linux music player, say) later runs the same models on the
   device, the model code moves into a crate of its own that both use.
-- **ONNX as the model format, ONNX Runtime to run it** (proposed). Models are published as ONNX
-  files, the format their makers export to, so the server and the apps use the same file.
-  ONNX Runtime (through the `ort` crate) runs them with the fastest CPU kernels and 8-bit
-  models, and reaches integrated graphics through OpenVINO on Intel, which is what a NAS has;
-  it also runs on Apple devices (Core ML) and Android. `candle`, the pure-Rust alternative, is
-  simpler to build but slower on a CPU, has no way to use integrated graphics, and needs each
-  model's architecture written in Rust. ONNX Runtime is a C++ library: it's pinned and built
-  from source in the `-ai` image, and loaded at run time, so Melete's own image stays as it is
-  and runs with tier 0 when it's not there. `tract`, a pure-Rust ONNX runner for CPUs, is the
-  fallback if the C++ library proves a burden for the smallest models.
+- **Burn to define, train and run models** (proposed). Burn is a pure-Rust framework that both
+  trains and runs models, on the CPU or, through `wgpu`, on any GPU with Vulkan or Metal:
+  the integrated graphics a NAS has (Intel, AMD), a discrete GPU, and Apple devices, with no
+  vendor's library. It loads published weights (safetensors, PyTorch files) into a model
+  written in Rust and can turn an ONNX file into Rust code. `tract`, a pure-Rust runner for
+  ONNX files on CPUs, is the alternative for the smallest models if it proves faster there;
+  `candle` runs models on CPUs and NVIDIA or Apple GPUs but has no way to reach integrated
+  graphics on a NAS. Step 1 measures them on NAS-class hardware before one is settled.
+- **Kept apart from Melete's own image**: the models and the code that runs them come in the
+  `-ai` image variant, so Melete's own image stays as it is and runs with tier 0 without them.
 - **Tier 1 in Melete itself**, in-process, at low priority.
 - **Tier 2 in a sidecar** beside Melete, as the stem separator is: a container of its own, on the
   GPU, talking through a folder of job files, publishing no port. One sidecar for all Tier 2
@@ -232,8 +245,8 @@ without making anything worse (a credits skip that cuts into a scene is worse th
 - **Decoding through Pieria** in time: the frames and audio a model reads come from the same
   engine that probes and repackages the files, in place of ffmpeg.
 - **Clients**: the server does the work by default, and the apps ask it. An app may run a
-  published model itself where that helps (offline, or to spare the server), from the same
-  files, and uses its platform's own on-device frameworks where they exist (the iPhone app
+  published model itself where that helps (offline, or to spare the server): the Linux app,
+  being Rust, with the same code and files, and uses its platform's own on-device frameworks where they exist (the iPhone app
   already translates lyrics that way).
 
 ## Steps
@@ -251,7 +264,8 @@ without making anything worse (a credits skip that cuts into a scene is worse th
 
 ## To decide
 
-- Confirming ONNX Runtime over `candle` once step 1 measures both on NAS-class hardware.
+- Settling Burn (or `tract` for the smallest models) once step 1 measures them on NAS-class
+  hardware.
 - Building Melete for arm64 as well: releases are amd64 only today, and many NAS are ARM.
 - The name and layout of the models repository.
 - How machine-made subtitles and lyrics are marked to viewers.
