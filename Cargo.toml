@@ -73,7 +73,7 @@ lindera = { version = "=6.2.0", default-features = false, features = ["embed-ipa
 # Folding accents (NFD) when matching imported track lists.
 unicode-normalization = "=0.1.26"
 serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = { version = "=1.0.154", features = ["raw_value"] }
+serde_json = { version = "=1.0.157", features = ["raw_value"] }
 sha1 = "=0.11.0"
 sha2 = "=0.11.1"
 # The tunnel's TCP/IP in userspace: IPv4 and TCP only, nothing routed or forwarded. Cubic, so
