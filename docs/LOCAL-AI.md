@@ -38,7 +38,7 @@ below only covers what a rule can't.
    and a model both answer, the rule wins.
 4. **Nothing leaves the server, and models come only from Melete.** Every model is published
    by the project, from the same place as Melete itself, so a server downloads nothing from
-   anyone it doesn't already trust for Melete. A models repository of the project's own holds
+   anyone it doesn't already trust for Melete. The project's models repository, Helicon, holds
    how each model is made (the source weights' licence and checksum, the conversion and
    quantisation, the test results) and publishes the files it makes as release assets and as an
    image variant (`<version>-ai`, as `-stems` and `-trailers` are today), each with its
@@ -252,9 +252,9 @@ without making anything worse (a credits skip that cuts into a scene is worse th
 
 ## Layout
 
-### A models repository of the project's own
+### Helicon, the models repository
 
-A Rust workspace, separate from Melete so the weights and training never weigh on it:
+Helicon (`github.com/Virel0/Helicon`) is a Rust workspace, separate from Melete so the weights and training never weigh on it:
 
 | Part | What |
 |---|---|
@@ -366,7 +366,6 @@ from the project's own release, and with the `-ai` image not even that.
 - Whether `tract` runs the smallest models faster than Burn's CPU backend, from step 1's
   measurements.
 - Building Melete for arm64 as well: releases are amd64 only today, and many NAS are ARM.
-- The name and layout of the models repository.
 - How machine-made subtitles and lyrics are marked to viewers.
 - The exact NAS-class machine tier 1 is measured on (a low-power x86 CPU with integrated
   graphics, at first).
