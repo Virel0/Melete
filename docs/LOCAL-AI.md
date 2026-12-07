@@ -293,8 +293,7 @@ knows exactly which files it runs.
   1 locally and hand those tier 2 tasks to OpenRouter, as today. What leaves the server for each
   is what leaves it today (the phrase typed, the lines to translate), shown beside the choice.
   Never offered to OpenRouter: anything that would send the household's audio or pictures
-  (speech to text, stem separation, frames), and anything that decides what is shown to whom
-  from a person's records when a local model can.
+  (speech to text, stem separation, frames).
 - **The API**: what apps call stays as it is. `/api/v1/ai/search`, `/api/v1/ai/music/search`,
   `/api/v1/ai/music/mix` and `/api/v1/ai/picks` answer from the local models or from OpenRouter,
   as an admin chose, with the same answers, so Mneme and Aoide need no change. New admin routes
