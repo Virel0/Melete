@@ -1,11 +1,14 @@
 # Melete's own AI (proposal)
 
-Status: a proposal. Nothing here is built yet. Decided so far: permissive weights only (rule 5).
+Status: a proposal. Nothing here is built yet. Decided so far: permissive weights only (rule 5),
+models published by the project itself (rule 4), and OpenRouter kept as an admin's option.
 Each step below becomes its own issue and decision when it's taken up.
 
 Melete's AI features today go to an outside service, OpenRouter, or need a GPU sidecar. This
 proposal is for models that run on the server itself, so a household gets the same features
-without sending anything out, and on the smallest hardware that can do each job.
+without sending anything out, and on the smallest hardware that can do each job. The target is
+the hardware Melete itself is meant to run on: a NAS or a small low-power PC, with a few CPU
+cores, integrated graphics and a few GB of memory to spare, not a gaming GPU.
 
 ## What uses a model today
 
@@ -32,9 +35,16 @@ below only covers what a rule can't.
    imports, renames, moves or deletes anything, and never picks which title a download is. In a
    check it can hold something for an admin (fail closed), never wave it through. Where a rule
    and a model both answer, the rule wins.
-4. **Nothing leaves the server.** Models are downloaded once from their publishers when a
-   feature is turned on, checked against a pinned checksum, and kept in a models folder; never
-   in the image or this repository, as the stem separator's are today. Nothing is sent back.
+4. **Nothing leaves the server, and models come only from Melete.** Every model is published
+   by the project, from the same place as Melete itself, so a server downloads nothing from
+   anyone it doesn't already trust for Melete. A models repository of the project's own holds
+   how each model is made (the source weights' licence and checksum, the conversion and
+   quantisation, the test results) and publishes the files it makes as release assets and as an
+   image variant (`<version>-ai`, as `-stems` and `-trailers` are today), each with its
+   checksum and build provenance. Melete checks each file against the checksum it was released
+   with; an admin can also place the files in the models folder by hand, for a server with no
+   internet. Nothing is sent back. The source weights are permissively licensed (rule 5), which
+   allows publishing them again; the licences and attributions ship beside them.
 5. **Permissive weights only.** A model's weights are checked like a dependency: only weights
    under a permissive licence (Apache-2.0, MIT, BSD, CC-BY, CC0) are used, and the same for the
    data a model shipped by the project is trained on. Weights that forbid commercial use or add
@@ -51,7 +61,7 @@ below only covers what a rule can't.
 | Tier | Needs | Runs |
 |---|---|---|
 | 0 | Nothing | Today's rules. Every feature works without a model, as now |
-| 1 | Any CPU, ~1 GB of memory free | Small models (tens to a few hundred MB, 8-bit): text and audio embeddings, voice activity, language identification, tiny classifiers, per-person taste models |
+| 1 | Any CPU a NAS has, ~1 GB of memory free; integrated graphics used when there | Small models (tens to a few hundred MB, 8-bit): text and audio embeddings, voice activity, language identification, tiny classifiers, per-person taste models |
 | 2 | A GPU, or a fast CPU and patience | Speech to text, separating music or dialogue, a small local language model |
 
 An admin page, Local AI, lists each feature with its tier, its model's size and licence, and how
@@ -125,7 +135,8 @@ A download is checked before it's imported, and these would only ever hold one f
      library or a discovery list). It never invents an answer: it only shapes the question the
      first two layers answer.
 
-  OpenRouter becomes an option for households that want it, not the way search works. What a
+  OpenRouter stays as it is today, an option an admin turns on with a key, not the way search
+  works. What a
   local model can't know is a film it has never seen described, so a phrase naming a title
   that's in neither the library nor TMDB's lists is answered by the description alone.
 - **Titles like one, and picks.** The same vectors give "more like this" with nothing sent. A
@@ -202,9 +213,17 @@ without making anything worse (a credits skip that cuts into a scene is worse th
   background jobs, which are Melete's. Pieria's part is the input: the decoded audio and frames
   a model reads. If an app (the Linux music player, say) later runs the same models on the
   device, the model code moves into a crate of its own that both use.
-- **Tier 1 in Melete itself**, in Rust: ONNX Runtime (the `ort` crate) or `candle`. Either way,
-  libraries are pinned and built from source or from pinned binaries, never fetched at build
-  time unchecked.
+- **ONNX as the model format, ONNX Runtime to run it** (proposed). Models are published as ONNX
+  files, the format their makers export to, so the server and the apps use the same file.
+  ONNX Runtime (through the `ort` crate) runs them with the fastest CPU kernels and 8-bit
+  models, and reaches integrated graphics through OpenVINO on Intel, which is what a NAS has;
+  it also runs on Apple devices (Core ML) and Android. `candle`, the pure-Rust alternative, is
+  simpler to build but slower on a CPU, has no way to use integrated graphics, and needs each
+  model's architecture written in Rust. ONNX Runtime is a C++ library: it's pinned and built
+  from source in the `-ai` image, and loaded at run time, so Melete's own image stays as it is
+  and runs with tier 0 when it's not there. `tract`, a pure-Rust ONNX runner for CPUs, is the
+  fallback if the C++ library proves a burden for the smallest models.
+- **Tier 1 in Melete itself**, in-process, at low priority.
 - **Tier 2 in a sidecar** beside Melete, as the stem separator is: a container of its own, on the
   GPU, talking through a folder of job files, publishing no port. One sidecar for all Tier 2
   models, so the GPU has one queue.
@@ -212,8 +231,10 @@ without making anything worse (a credits skip that cuts into a scene is worse th
   few tens of MB for a large library.
 - **Decoding through Pieria** in time: the frames and audio a model reads come from the same
   engine that probes and repackages the files, in place of ffmpeg.
-- **Clients** use their platform's on-device frameworks where they exist (the iPhone app already
-  translates lyrics that way), and otherwise ask the server.
+- **Clients**: the server does the work by default, and the apps ask it. An app may run a
+  published model itself where that helps (offline, or to spare the server), from the same
+  files, and uses its platform's own on-device frameworks where they exist (the iPhone app
+  already translates lyrics that way).
 
 ## Steps
 
@@ -230,11 +251,12 @@ without making anything worse (a credits skip that cuts into a scene is worse th
 
 ## To decide
 
-- ONNX Runtime or `candle` for Tier 1 (more hardware supported against pure Rust).
-- How OpenRouter is offered beside local search once that exists: as a fallback when local
-  search finds nothing, or only when an admin picks it.
+- Confirming ONNX Runtime over `candle` once step 1 measures both on NAS-class hardware.
+- Building Melete for arm64 as well: releases are amd64 only today, and many NAS are ARM.
+- The name and layout of the models repository.
 - How machine-made subtitles and lyrics are marked to viewers.
-- The smallest hardware Tier 1 is tested on.
+- The exact NAS-class machine tier 1 is measured on (a low-power x86 CPU with integrated
+  graphics, at first).
 
 Candidate models for each step, with their licences checked, are chosen when the step is taken
 up: model releases move quickly, and a licence or a size noted now would be stale by then.
