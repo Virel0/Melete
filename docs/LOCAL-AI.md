@@ -1,7 +1,7 @@
 # Melete's own AI (proposal)
 
-Status: a proposal. Nothing here is built or decided yet; each step below becomes its own issue
-and decision when it's taken up.
+Status: a proposal. Nothing here is built yet. Decided so far: permissive weights only (rule 5).
+Each step below becomes its own issue and decision when it's taken up.
 
 Melete's AI features today go to an outside service, OpenRouter, or need a GPU sidecar. This
 proposal is for models that run on the server itself, so a household gets the same features
@@ -35,9 +35,10 @@ below only covers what a rule can't.
 4. **Nothing leaves the server.** Models are downloaded once from their publishers when a
    feature is turned on, checked against a pinned checksum, and kept in a models folder; never
    in the image or this repository, as the stem separator's are today. Nothing is sent back.
-5. **Weights are checked like dependencies.** Only weights under an open licence that allows
-   this use are shipped. Many published weights forbid commercial use or add use restrictions;
-   those are left out.
+5. **Permissive weights only.** A model's weights are checked like a dependency: only weights
+   under a permissive licence (Apache-2.0, MIT, BSD, CC-BY, CC0) are used, and the same for the
+   data a model shipped by the project is trained on. Weights that forbid commercial use or add
+   use restrictions are left out, however good.
 6. **The cheapest model that does the job**, quantised where that holds the quality, chosen
    against a test set with a number it must reach before it's offered.
 7. **Background work yields.** One job at a time, at low priority, and never while a video is
@@ -107,14 +108,37 @@ A download is checked before it's imported, and these would only ever hold one f
 
 ### Finding and recommending
 
-- **Search by description, locally.** A small multilingual text embedding model turns each
-  title's premise, genres and keywords into a vector once, and a search phrase into one; the
-  nearest titles in the library answer. A household's library is small enough to search every
-  vector each time, with no index. Tier 1. It covers "a heist in space" but not "like Inception
-  but funny", which needs a model that knows films: OpenRouter stays for that, optional.
+- **Search by description, with no outside model.** The answer is always a title in the
+  library, and Melete already keeps what describes each one: its premise, genres, top-billed
+  cast with their characters, key crew and franchise (TMDB's data, migration 0086). Three
+  layers, each working without the next:
+  1. *Embeddings* (Tier 1). A small multilingual text embedding model turns each title's
+     description into a vector once, and a search phrase into one; the nearest titles answer.
+     A household's library is small enough to compare every vector each time, with no index.
+     This covers what a title is about: "a heist in space", "a sad film about a dog".
+  2. *Filters from the phrase* (Tier 1). Names of people, years, decades, genres and running
+     times in the phrase are matched against the library's own records, so "90s Tom Hanks
+     comedies under two hours" narrows by cast, year and length before the embeddings rank.
+  3. *A small local language model* (Tier 2). For phrases the first two don't parse ("like
+     Inception but funny"), it turns the phrase into filters and a description to embed, using
+     what Melete knows of a title named in it (its premise and genres, from TMDB, if it's in the
+     library or a discovery list). It never invents an answer: it only shapes the question the
+     first two layers answer.
+
+  OpenRouter becomes an option for households that want it, not the way search works. What a
+  local model can't know is a film it has never seen described, so a phrase naming a title
+  that's in neither the library nor TMDB's lists is answered by the description alone.
 - **Titles like one, and picks.** The same vectors give "more like this" with nothing sent. A
   per-person taste model, trained on the server from what each person finished, abandoned,
   liked or skipped, ranks them. Tier 1, kilobytes per person, retrained nightly.
+- **Looking things up on the web.** Picks and "for you" don't need a web search: TMDB's similar
+  titles and trending lists (already an outside service, sending a title's id only) and
+  ListenBrainz give what's new and what's like something, and the local models rank them. A
+  general web search would add little and cost much: searches built from someone's viewing
+  would describe their taste to a search engine. So it isn't done for picks. At most, as a later
+  option of its own, off by default and through the proxy: a search someone types and sends
+  themselves, the phrase alone, through a search API or a self-hosted metasearch, its results
+  read by the local model as in layer 3 above.
 - **Mixes from a mood.** An audio and text embedding model (CLAP-style) places each track by
   how it sounds, so "rainy night jazz" matches the music, not only its tags. Each track is read
   once in the background; a phrase is one quick step. Tier 1 to ask, Tier 2 to read a large
@@ -148,11 +172,18 @@ A download is checked before it's imported, and these would only ever hold one f
 ## Training our own
 
 Training large models from scratch isn't realistic: the data and the GPU time are far beyond a
-household project, and a household's own history is far too small. Four kinds are:
+household project, and a household's own history is far too small. Four kinds are, and the two
+done on each server need no GPU:
 
 1. **Self-labelled classifiers**, trained on each server from what its own rules found: credits
-   frames first. Small enough to train in minutes on a CPU.
-2. **Per-person taste models** on top of the embeddings, trained on each server.
+   frames first. Only the last layer is trained: a published image model, unchanged, turns
+   each frame into a few hundred numbers (running a model, not training one), and a tiny model
+   on top learns which numbers mean credits. That's thousands of examples of a few hundred
+   numbers each, a few seconds on any CPU; the slow part is reading the frames, which credits
+   detection does already.
+2. **Per-person taste models** on top of the embeddings, trained on each server the same way:
+   one small model per person over the vectors of what they finished, abandoned, liked or
+   skipped. Well under a second per person on a CPU.
 3. **Distilled small models.** For tasks that need language (a mood into mix rules), the project
    makes a public training set once, from phrases it writes, never from a household's data,
    labels it with a large model, and fine-tunes a small open model on it; the result ships as a
@@ -166,6 +197,11 @@ without making anything worse (a credits skip that cuts into a scene is worse th
 
 ## How it would run
 
+- **In Melete, not Pieria.** Pieria reads, repackages, decodes and encodes media and nothing
+  more, and makes no network requests; models need downloads, a household's records and
+  background jobs, which are Melete's. Pieria's part is the input: the decoded audio and frames
+  a model reads. If an app (the Linux music player, say) later runs the same models on the
+  device, the model code moves into a crate of its own that both use.
 - **Tier 1 in Melete itself**, in Rust: ONNX Runtime (the `ort` crate) or `candle`. Either way,
   libraries are pinned and built from source or from pinned binaries, never fetched at build
   time unchecked.
@@ -182,22 +218,21 @@ without making anything worse (a credits skip that cuts into a scene is worse th
 ## Steps
 
 1. Groundwork: the models folder, downloads checked against pinned checksums, the Local AI admin
-   page with tiers and measurements; text embeddings for search by description and titles like
-   one.
+   page with tiers and measurements; search by description with no outside model (embeddings
+   and filters from the phrase) and titles like one.
 2. Voice activity for syncing subtitles; language identification for untagged tracks.
 3. The credits classifier, self-labelled, and scenes after the credits.
 4. The voice stem for where someone sings; per-person taste models.
 5. Speech to text: subtitles, recaps with nothing to compare, lyrics.
 6. Audio and text embeddings for mixes.
-7. A distilled small model for mix rules; a better local translation model.
+7. A small local language model: the third layer of search, mix rules (distilled), and a better
+   local translation model.
 
 ## To decide
 
 - ONNX Runtime or `candle` for Tier 1 (more hardware supported against pure Rust).
-- Which weight licences are accepted: permissive only (Apache-2.0, MIT, BSD, CC-BY, CC0), as
-  for dependencies, or also open weights with use restrictions.
-- Whether search by description keeps OpenRouter once local search exists, and how the two are
-  offered.
+- How OpenRouter is offered beside local search once that exists: as a fallback when local
+  search finds nothing, or only when an admin picks it.
 - How machine-made subtitles and lyrics are marked to viewers.
 - The smallest hardware Tier 1 is tested on.
 
