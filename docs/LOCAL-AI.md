@@ -1,8 +1,8 @@
 # Melete's own AI (proposal)
 
 Status: a proposal. Nothing here is built yet. Decided so far: permissive weights only (rule 5),
-models published by the project itself (rule 4), Rust only (rule 9), and OpenRouter kept as an
-admin's option.
+models published by the project itself (rule 4), Rust only with Burn (rule 9), and OpenRouter
+kept as an admin's option.
 Each step below becomes its own issue and decision when it's taken up.
 
 Melete's AI features today go to an outside service, OpenRouter, or need a GPU sidecar. This
@@ -226,14 +226,14 @@ without making anything worse (a credits skip that cuts into a scene is worse th
   background jobs, which are Melete's. Pieria's part is the input: the decoded audio and frames
   a model reads. If an app (the Linux music player, say) later runs the same models on the
   device, the model code moves into a crate of its own that both use.
-- **Burn to define, train and run models** (proposed). Burn is a pure-Rust framework that both
+- **Burn to define, train and run models.** Burn is a pure-Rust framework that both
   trains and runs models, on the CPU or, through `wgpu`, on any GPU with Vulkan or Metal:
   the integrated graphics a NAS has (Intel, AMD), a discrete GPU, and Apple devices, with no
   vendor's library. It loads published weights (safetensors, PyTorch files) into a model
   written in Rust and can turn an ONNX file into Rust code. `tract`, a pure-Rust runner for
   ONNX files on CPUs, is the alternative for the smallest models if it proves faster there;
   `candle` runs models on CPUs and NVIDIA or Apple GPUs but has no way to reach integrated
-  graphics on a NAS. Step 1 measures them on NAS-class hardware before one is settled.
+  graphics on a NAS. Step 1 measures Burn's CPU and `wgpu` backends on NAS-class hardware.
 - **Kept apart from Melete's own image**: the models and the code that runs them come in the
   `-ai` image variant, so Melete's own image stays as it is and runs with tier 0 without them.
 - **Tier 1 in Melete itself**, in-process, at low priority.
@@ -248,6 +248,73 @@ without making anything worse (a credits skip that cuts into a scene is worse th
   published model itself where that helps (offline, or to spare the server): the Linux app,
   being Rust, with the same code and files, and uses its platform's own on-device frameworks where they exist (the iPhone app
   already translates lyrics that way).
+
+## Layout
+
+### A models repository of the project's own
+
+A Rust workspace, separate from Melete so the weights and training never weigh on it:
+
+| Part | What |
+|---|---|
+| `crates/models` | Each model's definition in Burn, and its inference: the text encoder, the frame classifier, the taste model, voice activity, language identification. No files, no network, no clock: it's given numbers and gives numbers back, so Melete, the Linux app and training share it |
+| `crates/convert` | Loads a published model's weights (safetensors) into its definition, shrinks them to 8 bits where the test set allows, and writes Burn's record |
+| `crates/train` | Distillation and fine-tuning, run by the project on its own GPU; a teacher's answers are read from files made beforehand |
+| `crates/eval` | Each model's test set and the number it must reach; a release fails if one falls short |
+| `models.toml` | Every published model: name, version, tier, size, the source weights' licence, attribution and checksum, and the published file's checksum |
+
+A release publishes each model's file and the licences beside it, with checksums and build
+provenance. Melete pins the `models` crate and the manifest's version, so each Melete version
+knows exactly which files it runs.
+
+### In Melete
+
+- **`src/local_ai/`, the groundwork**: the catalogue of models this version runs (from the
+  pinned manifest); the models folder (`<config>/models`, or the files the `-ai` image already
+  carries), each file checked against its checksum before it's loaded; fetching a model from the
+  project's release when it isn't there, through the proxy like any outside service, the only
+  request this part makes; the backend (`wgpu` when the server has a GPU it can use, else the
+  CPU, with a thread limit); one queue of background work at low priority that waits while a
+  video is transcoded; and measurements per model, for the admin page. A model is loaded when
+  a job or a search needs it and dropped when idle, so a NAS doesn't hold it in memory for
+  nothing.
+- **One module per feature, beside the code it serves**: search by description beside
+  `src/ai/` (step 1), the credits classifier in `src/segments/`, subtitle sync in
+  `src/subtitles/`, language identification beside `src/track_picks.rs`, taste models beside
+  `src/for_you/`. Each uses the groundwork and nothing else of the others.
+- **The database**: the models a server has and their state; each title's vector, kept with the
+  model version and a digest of the text it was made from, so a changed premise or a new model
+  is embedded again in the background; later, tracks' vectors and each person's taste model.
+- **Settings**: a Local AI group, one switch per feature, plus the backend (`auto`, `cpu`) and a
+  thread limit. Search by description gets a choice of where it's answered: locally, or by
+  OpenRouter when an admin has set it up.
+- **The API**: what apps call stays as it is. `/api/v1/ai/search`, `/api/v1/ai/music/search`,
+  `/api/v1/ai/music/mix` and `/api/v1/ai/picks` answer from the local models or from OpenRouter,
+  as an admin chose, with the same answers, so Mneme and Aoide need no change. New admin routes
+  list the features and models with their state and measurements, and fetch or remove a model.
+- **The admin page, Local AI**: each feature with its tier, model, size, licence, state (not
+  fetched, ready, indexing 1,200 of 4,000) and measured time per item on this server, and its
+  switch.
+- **Tier 2 work in a second process**: the same `melete` binary started as a worker in a
+  container of its own, given the GPU, reading jobs from a folder as the stem separator does
+  today, so a GPU driver's crash never takes the server down.
+- **Images**: Melete's own image is unchanged and runs tier 0. `<version>-ai` adds the models and
+  the GPU's user-space drivers (Mesa's Vulkan drivers for Intel and AMD); the compose file passes
+  the GPU device through, as hardware transcoding on Intel and AMD will need too (#580).
+
+### Search by description, step 1, end to end
+
+1. After a scan or a metadata refresh, each movie's and series' text is put together from what
+   Melete keeps (title, premise, genres, top-billed cast and characters, key crew, franchise).
+   When its digest changed, it's queued, and the text encoder turns it into a vector.
+2. A search phrase is read for names, years, decades, genres and running times, matched against
+   the library's own records: those narrow the candidates to what fits, and only to titles the
+   asking user may see.
+3. The rest of the phrase is embedded, and the candidates are ranked by how near their vectors
+   are; the answer has the shape `/api/v1/ai/search` gives today.
+
+Nothing leaves the server at any point; the only outside request is fetching the model once,
+from the project's own release, and with the `-ai` image not even that.
 
 ## Steps
 
@@ -264,8 +331,8 @@ without making anything worse (a credits skip that cuts into a scene is worse th
 
 ## To decide
 
-- Settling Burn (or `tract` for the smallest models) once step 1 measures them on NAS-class
-  hardware.
+- Whether `tract` runs the smallest models faster than Burn's CPU backend, from step 1's
+  measurements.
 - Building Melete for arm64 as well: releases are amd64 only today, and many NAS are ARM.
 - The name and layout of the models repository.
 - How machine-made subtitles and lyrics are marked to viewers.
