@@ -302,6 +302,32 @@ knows exactly which files it runs.
   the GPU's user-space drivers (Mesa's Vulkan drivers for Intel and AMD); the compose file passes
   the GPU device through, as hardware transcoding on Intel and AMD will need too (#580).
 
+### Models: a few shared ones, not one per feature
+
+Most features share a model and add a small part on top: one encoder turns text, sound or
+frames into numbers, and a head of a few kilobytes to a few MB turns those numbers into a
+feature's answer. Sizes are rough, at 8 bits, until each model is chosen.
+
+| Model | Tier | Rough size | Features |
+|---|---|---|---|
+| Text encoder (multilingual) | 1 | 30 to 120 MB | Search by description, titles like one, picks, the mix-rules and phrase heads |
+| Audio and text encoder | 1 | 100 to 200 MB | Mixes from a mood, music search by sound, genre and mood for untagged music, tracks like one, music taste |
+| Image encoder | 1 | 5 to 20 MB | Credits over pictures, scenes after the credits, later camera copies and burned-in subtitles |
+| Voice activity | 1 | 2 MB | Subtitle sync; finding speech for the models below |
+| Spoken language identification | 1 | 20 to 80 MB | Untagged audio tracks, downloads in the wrong language |
+| Beats and downbeats | 1 | a few MB | The Auto DJ on hard music |
+| Speech to text | 2 | 0.5 to 1.5 GB | Subtitles where there are none, recaps with nothing to compare, lyrics |
+| Translation | 2 | 0.3 to 1 GB | Translating subtitles and lyrics |
+| Small language model | 2 | 1 to 2 GB | The third layer of search |
+| Stem separation (ported) | 2 | 0.3 to 0.6 GB | The Auto DJ, sing-along, where someone sings, lyrics |
+
+Heads the project ships on top of the encoders: mix rules, reading a search phrase, genre and
+mood. Heads each server trains for itself and never downloads: the credits classifier and each
+person's taste. Text language identification for subtitles needs no model: counting letter
+sequences is enough.
+
+All of tier 1 together is a few hundred MB on disk; each is loaded only while it's working.
+
 ### Search by description, step 1, end to end
 
 1. After a scan or a metadata refresh, each movie's and series' text is put together from what
