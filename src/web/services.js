@@ -50,6 +50,35 @@ const NEEDS_WHY = {
   tmdb: "Needs TMDB's API Read Access Token, which isn't set. Set it above and save TMDB, then this can be turned on.",
 };
 
+// How to start what runs beside Melete for a service (`turn_on`): Melete has no Docker socket,
+// so compose starts it, from the files added to COMPOSE_FILE in .env. Names only, never values.
+function turnOnSteps(s) {
+  const t = s.turn_on;
+  const code = (text) => h("code", {}, text);
+  const listed = (names) => names.flatMap((n, i) => (i ? [", ", code(n)] : [code(n)]));
+  const line = `COMPOSE_FILE=${["compose.yaml", ...t.compose_files].join(":")}`;
+  return h(
+    "details",
+    { class: "service-about" },
+    h("summary", {}, "Run it beside Melete"),
+    h(
+      "ol",
+      {},
+      t.env.length ? h("li", {}, "In .env, set ", listed(t.env), ". .env.example says what each one is.") : null,
+      h(
+        "li",
+        {},
+        "Add ",
+        listed(t.compose_files),
+        " to COMPOSE_FILE in .env, after compose.yaml and any files already there, for example: ",
+        code(line),
+      ),
+      h("li", {}, "Run ", code("docker compose up -d"), " in Melete's folder."),
+      h("li", {}, s.testable ? "Set it up here, then test it." : "Turn it on here."),
+    ),
+  );
+}
+
 // A feature whose service is off: its settings shown as they are, but nothing to change, save
 // or test until that one is set up; `why` is the paragraph saying so.
 function blocked(inputs, saving, test, why) {
@@ -141,6 +170,7 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
     note,
     why,
     s.component && h("p", { class: "note" }, s.component.set_up ? `The ${s.component.name} is set up.` : `The ${s.component.name} isn't set up, so this can't run yet.`),
+    s.turn_on && turnOnSteps(s),
     saving,
     s.testable && tested,
     extra,

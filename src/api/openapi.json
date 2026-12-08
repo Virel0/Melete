@@ -23077,7 +23077,7 @@
       },
       "OutsideService": {
         "type": "object",
-        "required": ["key", "name", "group", "page", "purpose", "about", "on", "testable", "component", "fields", "needs"],
+        "required": ["key", "name", "group", "page", "purpose", "about", "on", "testable", "component", "fields", "needs", "turn_on"],
         "properties": {
           "key": {
             "type": "string",
@@ -23151,6 +23151,24 @@
             "type": ["string", "null"],
             "enum": ["tmdb", null],
             "description": "The service it only works with, by key (trending and similar titles need TMDB), or null. The web UI shows it under that service, with its switches disabled while that one is off."
+          },
+          "turn_on": {
+            "type": ["object", "null"],
+            "description": "What runs beside Melete for it and how to start that, or null when nothing does. Melete has no Docker socket: compose starts it, from the files added to COMPOSE_FILE in .env.",
+            "required": ["compose_files", "env"],
+            "properties": {
+              "compose_files": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "The compose files to add after compose.yaml, in the order they go in, e.g. [\"compose.vpn.yaml\", \"compose.soulseek.yaml\"]."
+              },
+              "env": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": "What those files need set in .env first, by name; .env.example says what each is. Names only, never values."
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false

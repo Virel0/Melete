@@ -58,6 +58,8 @@ pub struct ServiceView {
     /// The service it only works with, by key, when there's one: it's shown under that one, and
     /// stays off while that one is.
     pub needs: Option<&'static str>,
+    /// What runs beside Melete for it, and how to start that, if anything does.
+    pub turn_on: Option<TurnOn>,
     /// Its settings, in the order they're shown.
     pub fields: Vec<FieldView>,
 }
@@ -85,6 +87,70 @@ fn component(config: &Config, key: &str) -> Option<Component> {
         }),
         _ => None,
     }
+}
+
+/// A container that runs beside Melete for a service, and how it's started: Melete has no
+/// Docker socket, so compose starts it, from the files added to `COMPOSE_FILE` in `.env`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct TurnOn {
+    /// The compose files to add after `compose.yaml`, in the order they go in.
+    pub compose_files: &'static [&'static str],
+    /// What those files need set in `.env` first, by name; `.env.example` says what each is.
+    pub env: &'static [&'static str],
+}
+
+const VPN_FILE: &str = "compose.vpn.yaml";
+const VPN_ENV: [&str; 3] = [
+    "MELETE_GLUETUN_ENV_FILE",
+    "MELETE_GLUETUN_PROXY_PASSWORD",
+    "MELETE_GLUETUN_ROLES_FILE",
+];
+
+/// What runs beside Melete for service `key`, if anything: Soulseek and trailers go through the
+/// VPN, so its file comes first.
+pub fn turn_on(key: &str) -> Option<TurnOn> {
+    let (compose_files, env): (&[&str], &[&str]) = match key {
+        "slskd" => (
+            &[VPN_FILE, "compose.soulseek.yaml"],
+            &[
+                VPN_ENV[0],
+                VPN_ENV[1],
+                VPN_ENV[2],
+                "MELETE_GLUETUN_CONTROL_KEY",
+                "MELETE_SLSKD_API_KEY",
+                "MELETE_SLSKD_APP_DIR",
+                "MELETE_SLSKD_DOWNLOADS_DIR",
+                "MELETE_SLSKD_WEB_PASSWORD",
+                "MELETE_SLSKD_WEB_USERNAME",
+                "MELETE_SOULSEEK_PASSWORD",
+                "MELETE_SOULSEEK_USERNAME",
+            ],
+        ),
+        "trailers" => (
+            &[VPN_FILE, "compose.trailers.yaml"],
+            &[
+                VPN_ENV[0],
+                VPN_ENV[1],
+                VPN_ENV[2],
+                "MELETE_TRAILER_JOBS_DIR",
+            ],
+        ),
+        "vpn" => (&[VPN_FILE], &VPN_ENV),
+        "flaresolverr" => (&["compose.flaresolverr.yaml"], &[]),
+        "translation" => (&["compose.libretranslate.yaml"], &[]),
+        "auto_dj" => (
+            &["compose.stems.yaml"],
+            &[
+                "MELETE_MUSIC_DIR",
+                "MELETE_STEMS_DATA_DIR",
+                "MELETE_STEMS_JOBS_DIR",
+                "MELETE_STEMS_MODELS_DIR",
+            ],
+        ),
+        "certificates" => (&["compose.tls-acme.yaml"], &["MELETE_TLS_PORT"]),
+        _ => return None,
+    };
+    Some(TurnOn { compose_files, env })
 }
 
 /// The service a feature only works with, by key: trending and similar titles and trailers
@@ -156,6 +222,7 @@ pub fn views(
             testable: crate::service_check::connects(service.key),
             component: component(config, service.key),
             needs: needs(service.key),
+            turn_on: turn_on(service.key),
             fields: service
                 .fields
                 .iter()
@@ -220,5 +287,53 @@ mod tests {
                 assert_eq!(of(&token, needed).0, None, "{}", view.key);
             }
         }
+    }
+
+    /// The names a compose file stops on when they aren't set (`${NAME:?...}`).
+    fn required(file: &str) -> std::collections::BTreeSet<String> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        let text = std::fs::read_to_string(&path).unwrap();
+        text.split("${")
+            .skip(1)
+            .filter_map(|rest| rest.split_once(":?").map(|(name, _)| name))
+            .filter(|name| name.chars().all(|c| c.is_ascii_uppercase() || c == '_'))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    #[test]
+    fn what_to_set_before_starting_is_what_the_compose_files_need() {
+        let views = with(&[]);
+        let mut seen = 0;
+        for view in &views {
+            let Some(turn_on) = view.turn_on else {
+                continue;
+            };
+            seen += 1;
+            let needed: std::collections::BTreeSet<String> = turn_on
+                .compose_files
+                .iter()
+                .flat_map(|file| required(file))
+                .collect();
+            let listed: std::collections::BTreeSet<String> =
+                turn_on.env.iter().map(|n| (*n).to_owned()).collect();
+            assert_eq!(listed, needed, "{}", view.key);
+            assert_eq!(
+                listed.len(),
+                turn_on.env.len(),
+                "{} lists a name twice",
+                view.key
+            );
+            // What shares the VPN's network comes after it.
+            for (at, file) in turn_on.compose_files.iter().enumerate() {
+                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+                let text = std::fs::read_to_string(&path).unwrap();
+                if text.contains("service:gluetun") {
+                    let before = turn_on.compose_files.get(..at).unwrap_or_default();
+                    assert!(before.contains(&VPN_FILE), "{}", view.key);
+                }
+            }
+        }
+        assert_eq!(seen, 7);
     }
 }
