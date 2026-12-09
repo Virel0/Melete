@@ -43,4 +43,8 @@ COPY avatars /usr/share/melete/avatars
 ENV XDG_CACHE_HOME=/transcode/.cache
 USER melete
 EXPOSE 8100
+# Marks a Melete that stopped answering unhealthy; the server's own watchdog ends it after two
+# minutes without an answer, so the restart policy starts it again.
+HEALTHCHECK --interval=30s --timeout=15s --start-period=2m --retries=3 \
+    CMD ["/usr/local/bin/melete", "healthcheck"]
 CMD ["/usr/local/bin/melete"]

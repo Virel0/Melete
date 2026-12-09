@@ -12,6 +12,7 @@ pub(crate) const USAGE: &str = "usage:
   melete user reset-password <name> [--remove-second-factor | --keep-second-factor]
                                           set a new generated password and sign the user out everywhere;
                                           asks whether to remove their second factor, when they have one
+  melete healthcheck                      whether the running server answers (the image's healthcheck)
   melete backup                           copy the database into the data folder's backups
   melete restore [<copy>]                 list the copies, or put one in place of the database, with
                                           Melete stopped (docker compose run --rm melete melete restore <copy>)

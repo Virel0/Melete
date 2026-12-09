@@ -46,6 +46,7 @@ mod follow;
 mod for_you;
 mod fulfil;
 mod gluetun;
+mod healthcheck;
 mod history;
 mod imdb;
 mod import;
@@ -154,6 +155,10 @@ async fn main() -> anyhow::Result<()> {
     if cli::help(&args) {
         return Ok(());
     }
+    // The image's healthcheck: asks the running server, opening nothing.
+    if matches!(args.as_slice(), [only] if only == "healthcheck") {
+        std::process::exit(healthcheck::command());
+    }
     own_service::check()?;
     if show_seedbox_host_key(&args).await? {
         return Ok(());
@@ -247,6 +252,8 @@ async fn main() -> anyhow::Result<()> {
     let app = live
         .service()
         .into_make_service_with_connect_info::<std::net::SocketAddr>();
+    // A server that stops answering ends, so the container's restart policy starts it again.
+    healthcheck::watch(config.bind);
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;

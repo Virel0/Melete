@@ -1,0 +1,5 @@
+Decision: A hung Melete restarts on its own. A thread outside the async runtime asks the server's own `GET /api/v1/health`, on the loopback address, every 30 seconds with a 10-second limit; after four unanswered asks in a row it logs why and ends the process, and `restart: unless-stopped` starts it again. The image's `HEALTHCHECK` runs `melete healthcheck`, which asks the same and exits 0 or 1, so `docker ps` shows a Melete that stopped answering as unhealthy. Both read only the status line, need no login and no extra tool in the image, and the health route says nothing beyond up and the version, as it already did. Asks from inside the container are allowed by every way in.
+
+Why: Docker restarts a container when its process exits, not when a healthcheck fails; that needs a helper such as autoheal, which holds the Docker socket and is root-equivalent, or an orchestrator. A watchdog in the process restarts a hang with what's already there. Asking over HTTP checks what people use, the listener and the runtime that answers it, and two minutes leaves room for a slow moment without keeping a hung server for long.
+
+Date: 2026-12-09
