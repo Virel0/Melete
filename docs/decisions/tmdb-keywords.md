@@ -1,0 +1,5 @@
+Decision: Melete keeps each film's and series' TMDB keywords (`keywords` on `tmdb_movies` and `tmdb_series`, a JSON array of names in TMDB's order), for search by description: the local text encoder reads a title as its name, genres, keywords and description. A background step after the metadata refresh asks TMDB for the keywords of present titles that have none yet, at most 200 of each kind a run, one request a title (`/movie/{id}/keywords`, `/tv/{id}/keywords`), in English, since TMDB's keywords are English only. A title is asked once; a title TMDB no longer has keeps an empty list, and a failed request leaves it for the next run. What leaves the server: the title's TMDB id, to TMDB, which already has it.
+
+Why: Searches that describe a mood or a subject often name what a catalogue records about a title (a setting, a theme, a kind of story) rather than words its overview uses, and an encoder that reads genres and keywords finds more of them. A separate request a title, as companies were filled, leaves the details request and everything that depends on its exact form unchanged. Keywords rarely change, so asking once is enough.
+
+Date: 2026-12-08

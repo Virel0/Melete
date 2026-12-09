@@ -392,6 +392,11 @@ async fn refresh_the_rest(pool: &sqlx::SqlitePool, tmdb: &tmdb::Client) {
         Ok(_) => {}
         Err(err) => tracing::warn!(error = format!("{err:#}"), "fetching companies stopped"),
     }
+    match metadata::refresh_keywords(pool, tmdb).await {
+        Ok(fetched) if fetched > 0 => tracing::info!(fetched, "titles' keywords fetched"),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = format!("{err:#}"), "fetching keywords stopped"),
+    }
     match metadata::refresh_scores(pool, tmdb).await {
         Ok(fetched) if fetched > 0 => tracing::info!(fetched, "TMDB scores fetched"),
         Ok(_) => {}
