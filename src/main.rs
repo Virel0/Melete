@@ -52,6 +52,7 @@ mod imdb;
 mod import;
 mod indexers;
 mod jellyfin;
+mod jellyfin_import;
 mod jobs;
 mod languages;
 mod library;

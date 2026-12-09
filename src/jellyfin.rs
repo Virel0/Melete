@@ -1,10 +1,10 @@
-//! The old Jellyfin server, asked only by `melete import aoide` for the pictures of playlists
-//! whose artwork was a Jellyfin item, and only when the admin running it gives the server's
-//! address and API key for that run. Nothing is kept: the key is used for that run's requests,
-//! in Jellyfin's own `Authorization` header (never in a URL), and each request names only the
-//! item whose primary image it asks for. The server is the household's own, so it's reached
-//! direct, never through the proxy. Redirects aren't followed, so the key goes to that server
-//! alone.
+//! The old Jellyfin server, asked only by an admin's import: `melete import aoide` for the
+//! pictures of playlists whose artwork was a Jellyfin item, and `melete import jellyfin` for its
+//! users and what each watched, and only when the admin running it gives the server's address
+//! and API key for that run. Nothing is kept: the key is used for that run's requests, in
+//! Jellyfin's own `Authorization` header (never in a URL), and each request names only what it
+//! asks for. The server is the household's own, so it's reached direct, never through the
+//! proxy. Redirects aren't followed, so the key goes to that server alone.
 
 use std::time::Duration;
 
@@ -17,6 +17,8 @@ use crate::config::Secret;
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the server may take to accept a connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// The most bytes one JSON answer may be: a page of items with their user data is far less.
+pub const MAX_ANSWER_BYTES: usize = 32 * 1024 * 1024;
 
 /// A client for one Jellyfin server, holding the key it was given.
 pub struct Client {
@@ -48,10 +50,13 @@ pub enum Failure {
     KeyRefused,
     /// Any other answer that isn't the image (a redirect, a server error).
     Failed,
-    /// The image is larger than Melete keeps for a playlist.
+    /// The image is larger than Melete keeps for a playlist, or an answer larger than
+    /// [`MAX_ANSWER_BYTES`].
     TooLarge,
     /// Not a JPEG, PNG or WebP image, by its type or its bytes.
     NotAnImage,
+    /// An answer that isn't the JSON asked for.
+    NotJson,
 }
 
 impl Failure {
@@ -66,6 +71,7 @@ impl Failure {
             Failure::Failed => "server error",
             Failure::TooLarge => "larger than 5 MB",
             Failure::NotAnImage => "not a JPEG, PNG or WebP image",
+            Failure::NotJson => "not the answer expected",
         }
     }
 }
@@ -136,6 +142,44 @@ impl Client {
             base,
             authorization,
         })
+    }
+
+    /// The JSON the server answers at `path` (its segments, under the address given) with
+    /// `query`, at most [`MAX_ANSWER_BYTES`].
+    pub async fn json(
+        &self,
+        path: &[&str],
+        query: &[(&str, &str)],
+    ) -> Result<serde_json::Value, Failure> {
+        let mut url = self.base.clone();
+        url.path_segments_mut()
+            .map_err(|_| Failure::Failed)?
+            .pop_if_empty()
+            .extend(path);
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let mut response = self
+            .http
+            .get(url)
+            .header(AUTHORIZATION, self.authorization.clone())
+            .send()
+            .await
+            .map_err(|err| transport(&err))?;
+        match response.status().as_u16() {
+            200 => {}
+            404 => return Err(Failure::NotFound),
+            401 | 403 => return Err(Failure::KeyRefused),
+            _ => return Err(Failure::Failed),
+        }
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await.map_err(|err| transport(&err))? {
+            if bytes.len() + chunk.len() > MAX_ANSWER_BYTES {
+                return Err(Failure::TooLarge);
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        serde_json::from_slice(&bytes).map_err(|_| Failure::NotJson)
     }
 
     /// The item's primary image, at most 5 MB and of a type Melete keeps for playlists.

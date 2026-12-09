@@ -22,7 +22,7 @@ mod discover;
 mod downloads;
 mod episode_orders;
 mod events;
-mod favourites;
+pub(crate) mod favourites;
 mod filler_skip;
 mod high_frame_rate;
 mod import;

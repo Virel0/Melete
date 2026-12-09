@@ -319,6 +319,35 @@ read-only, but importing needs write access: drop `:ro` from a library's mount a
 Melete's user write to that folder on the host. Until then, finished downloads wait on the
 seedbox.
 
+### Coming from Jellyfin
+
+Point Melete's libraries at the same folders Jellyfin reads; the files stay as they are. Once
+Melete has scanned and matched them, bring over what each person watched, where they stopped,
+and their favourite movies and series, from the Jellyfin server while it still runs:
+
+1. In Jellyfin, make an API key (Dashboard → API Keys) and put it in a file, for example
+   `/config/jellyfin.key` inside Melete's container.
+2. Create a Melete user for each person (`docker exec melete melete user add alice`).
+3. Run a dry run, which writes nothing and says what it would do:
+
+   ```sh
+   docker exec melete melete import jellyfin http://192.168.1.10:8096 \
+     --key-file /config/jellyfin.key \
+     --user <jellyfin-user-id>=alice --skip-user <another-jellyfin-user-id>
+   ```
+
+   Every Jellyfin user has to be mapped to a Melete user with `--user` or left out with
+   `--skip-user`; the first run lists them with their ids. The key can also come from
+   `MELETE_IMPORT_JELLYFIN_KEY`, but never from the command line.
+4. Read the report, then run the same command with `--apply`. Delete the key file, and the key
+   in Jellyfin.
+
+Titles are found by their TMDB id and episodes by their series' TMDB id with season and episode
+numbers, never by name; what isn't found is listed and left. Nothing Melete already has goes
+back: a watched file stays watched, a position further along stays, and running it twice
+changes nothing more. Melete keeps favourite movies and series, not episodes. Music history
+comes over separately, with `melete import aoide`.
+
 ## Backups and restore
 
 Melete copies its database with SQLite itself, so a copy taken while it runs is whole. Copies
@@ -396,6 +425,7 @@ with what leaves the server.
 | Import lists (TMDB, IMDb, Rotten Tomatoes) | Adding titles to the wanted list | Which chart or list to read |
 | Radarr, Sonarr, Lidarr, Prowlarr imports | Bringing over lists, profiles and indexers | Run by an admin; the API key given is used for that import (Prowlarr's is kept for its feeds) |
 | The old Jellyfin server, during `melete import aoide --jellyfin` | Playlists' artwork chosen from Jellyfin items | Run by an admin; each artwork item's id, with the API key given for that run in Jellyfin's `Authorization` header. Direct, never through the proxy; nothing is kept |
+| The old Jellyfin server, during `melete import jellyfin` | Each person's watched marks, positions and favourites | Run by an admin; a request for the server's users and, for each user mapped, their movies, series and episodes, with the API key given for that run in Jellyfin's `Authorization` header. Direct, never through the proxy; nothing is kept |
 
 Peer-to-peer traffic happens only on the seedbox or in slskd. The web UI loads nothing from
 outside Melete.
