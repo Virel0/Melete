@@ -93,6 +93,16 @@ pub async fn covers_by_name(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_COVERS_BY_NAME").await?.as_deref() == Some("on"))
 }
 
+/// Whether search memory is on (`MELETE_SEARCH_MEMORY`): what each person opens and plays
+/// after a search by description moves it up in their next same search. On unless set to
+/// `off`.
+pub async fn search_memory(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(value(pool, "MELETE_SEARCH_MEMORY").await?.as_deref() != Some("off"))
+}
+
+/// Search memory's choices: on, the default, or off.
+pub const SEARCH_MEMORY_CHOICES: &[Choice] = &[Choice::new("on", "On"), Choice::new("off", "Off")];
+
 /// Whether For You is made from ListenBrainz (`MELETE_LISTENBRAINZ`); off by default, and only
 /// with MusicBrainz on.
 pub async fn listenbrainz(pool: &SqlitePool) -> sqlx::Result<bool> {

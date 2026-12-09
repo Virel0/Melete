@@ -128,7 +128,24 @@ pub(super) async fn report_progress(
         .fetch_one(&pool)
         .await?
     };
+    for_search_memory(&pool, &current, file_id, &report, finished).await?;
     Ok(Json(progress_json(&progress)))
+}
+
+/// With search memory on, how far a title opened from a search by description was played
+/// (`crate::search_memory::played`).
+async fn for_search_memory(
+    pool: &SqlitePool,
+    current: &CurrentUser,
+    file_id: i64,
+    report: &ProgressReport,
+    finished: bool,
+) -> sqlx::Result<()> {
+    if crate::search_memory::on(pool).await? {
+        let (user, position) = (current.user.id, report.position_seconds);
+        crate::search_memory::played(pool, user, file_id, position, finished, unix_now()).await?;
+    }
+    Ok(())
 }
 
 pub(super) enum Viewing {

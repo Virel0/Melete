@@ -1638,7 +1638,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "full",
         "summary": "Find movies or series by describing them",
-        "description": "The description goes to OpenRouter, and nothing else: no titles from the library, nothing about who asked. The model answers with up to 30 titles it knows; those in the library come back in `results` (best fit first, as lists show them), and every suggestion in `suggested`, with its id here or null, so an app can offer to request the rest. A title counts when its title or original title is the suggestion's (case, accents, punctuation and a leading article aside) and its year is at most one off. Each user may search 30 times an hour, music searches and mixes included.",
+        "description": "With search memory on (MELETE_SEARCH_MEMORY, on by default), what this person opened and watched after the same search before (the same words, case, accents and punctuation aside) moves up in `results`, at most three places, and a title they gave up on within three minutes moves down; it's theirs alone, kept on the server. The description goes to OpenRouter, and nothing else: no titles from the library, nothing about who asked. The model answers with up to 30 titles it knows; those in the library come back in `results` (best fit first, as lists show them), and every suggestion in `suggested`, with its id here or null, so an app can offer to request the rest. A title counts when its title or original title is the suggestion's (case, accents, punctuation and a leading article aside) and its year is at most one off. Each user may search 30 times an hour, music searches and mixes included.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiSearchRequest"}}}
@@ -1668,6 +1668,40 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
+      }
+    },
+    "/api/v1/ai/search/{id}/opened": {
+      "post": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Say which result of a search by description was opened",
+        "description": "For search memory: an app calls this when someone opens one of a search's `results`. Plays of that title's files in the next day count for the search too, from the progress the app already reports: watched past ten minutes or to the end counts most, and stopped within three minutes counts against it. Nothing is kept with search memory off.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The search's id, `search` in its answer.", "schema": {"type": "integer"}}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["id"], "properties": {"id": {"type": "integer", "description": "The movie's or series' id, as the search's results gave it."}}, "additionalProperties": false}}}
+        },
+        "responses": {
+          "204": {"description": "Done"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No search of yours with this id answered with that title, or it was forgotten",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
+    "/api/v1/me/search-memory": {
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Forget your searches by description and what you chose from them",
+        "description": "Search memory, yours only: results stop moving for you at once.",
+        "responses": {"204": {"description": "Done"}, "401": {"$ref": "#/components/responses/Unauthorized"}}
       }
     },
     "/api/v1/ai/music/search": {
@@ -15657,10 +15691,11 @@
       },
       "AiSearch": {
         "type": "object",
-        "required": ["results", "suggested"],
+        "required": ["results", "suggested", "search"],
         "properties": {
           "results": {"type": "array", "items": {"$ref": "#/components/schemas/ListItem"}},
-          "suggested": {"type": "array", "items": {"$ref": "#/components/schemas/AiSuggestion"}}
+          "suggested": {"type": "array", "items": {"$ref": "#/components/schemas/AiSuggestion"}},
+          "search": {"type": ["integer", "null"], "description": "This search's id with search memory on and something found, for POST /api/v1/ai/search/{id}/opened when one of `results` is opened; null otherwise."}
         },
         "additionalProperties": false
       },
