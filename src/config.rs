@@ -27,7 +27,7 @@ pub use reading::*;
 pub use services::*;
 pub use tls::Tls;
 
-const DEFAULT_BIND: SocketAddr =
+pub(crate) const DEFAULT_BIND: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED), 8100);
 
 /// Settings read from `MELETE_*` environment variables.
