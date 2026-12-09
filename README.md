@@ -56,9 +56,9 @@ or share material you don't have the rights to.
 - Wanted lists for movies, series, artists, albums and songs, imported from Radarr, Sonarr and
   Lidarr or added by hand, with quality profiles and custom formats imported from them and
   editable in Melete.
-- Indexers imported from Prowlarr, any Torznab indexer added by hand, and built-in presets for
-  public trackers. Every release decision is stored with its scoring breakdown, so "why did it
-  grab this?" has an answer.
+- Indexers imported from Prowlarr, any Torznab indexer added by hand, and some public trackers.
+  Every release decision is stored with its scoring breakdown, so "why did it grab this?" has an
+  answer.
 - Downloads through Deluge on a seedbox, copied home over SFTP with the host key pinned, and
   imported into the right folder; music also through Soulseek via slskd. RSS sync, upgrades,
   a blocklist, and import lists from TMDB, IMDb and Rotten Tomatoes.
