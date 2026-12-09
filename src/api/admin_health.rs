@@ -58,6 +58,10 @@ async fn health(
     if let Some(finding) = crate::proxy::finding() {
         admin_health::system_problem(&mut health, finding);
     }
+    // Whether the seedbox link is post-quantum is known to the latest connection to it.
+    if let Some(finding) = crate::seedbox::finding() {
+        admin_health::system_problem(&mut health, finding);
+    }
     // Ways a trusted proxy opens the household's parts by are known to the ways in, which
     // hand themselves to every request they let through.
     for finding in ways.map(|Extension(w)| w.findings()).unwrap_or_default() {
