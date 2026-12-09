@@ -418,6 +418,14 @@ pub const SERVICES: &[Service] = &[
                 "\"Featured for you\" and titles like one, chosen by the model. Off by default: each person's recent viewing goes to OpenRouter, as above.",
                 Input::Toggle { on: "on" },
             ),
+            field(
+                "MELETE_SEARCH_MEMORY",
+                "Search memory",
+                "What each person opens and watches after a search by description moves it up a few places the next time they search the same words. On by default. Each person's own, kept on the server for a year and never sent anywhere; anyone can clear theirs on their Account page. Turning it off forgets it all.",
+                Input::Choice {
+                    options: crate::settings::SEARCH_MEMORY_CHOICES,
+                },
+            ),
         ],
     },
     features::AUTO_DJ,

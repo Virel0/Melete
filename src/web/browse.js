@@ -34,6 +34,17 @@ const PAGES = {
   movies: { kind: "movies", anime: null, noun: ["movie", "movies"] },
 };
 
+// Tells Melete which result of a search by description was opened, for search memory (`search`
+// is null with it off); never in the way of opening it.
+function saysOpened(li, search, id) {
+  if (search !== null) {
+    li.querySelector("a")?.addEventListener("click", () => {
+      api(`/ai/search/${search}/opened`, { method: "POST", body: { id } }).catch(() => {});
+    });
+  }
+  return li;
+}
+
 // A list item's card with its badge. `/movies` and `/series` items don't say their kind, so
 // it's added for badgeOf.
 function card(kind, item, watching) {
@@ -301,7 +312,9 @@ function describeIt(kind, noun, watching) {
         ? `${plural(answer.results.length, noun[0], noun[1])} here fit.`
         : `Nothing in the library fits; ${missing.length ? "these might:" : "try other words."}`;
       const parts = [
-        answer.results.length ? h("ul", { class: "grid shelf" }, answer.results.map((item) => card(kind, item, watching))) : null,
+        answer.results.length
+          ? h("ul", { class: "grid shelf" }, answer.results.map((item) => saysOpened(card(kind, item, watching), answer.search, item.id)))
+          : null,
         missing.length
           ? h(
               "p",

@@ -138,8 +138,8 @@ pub(super) async fn settle_upgrades(pool: &sqlx::SqlitePool) {
     }
 }
 
-/// Forgets discovery posters, covers of music not in the library, artists' portraits and
-/// diagnostics reports past their time.
+/// Forgets discovery posters, covers of music not in the library, artists' portraits,
+/// diagnostics reports and searches remembered past their time.
 pub(super) async fn forget_old(pool: &sqlx::SqlitePool, artwork_dir: &std::path::Path) {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -154,6 +154,11 @@ pub(super) async fn forget_old(pool: &sqlx::SqlitePool, artwork_dir: &std::path:
             error = format!("{err:#}"),
             "couldn't delete old diagnostics reports"
         ),
+    }
+    match crate::search_memory::prune(pool, now).await {
+        Ok(forgotten) if forgotten > 0 => tracing::info!(forgotten, "forgot old searches"),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = format!("{err:#}"), "couldn't forget old searches"),
     }
 }
 

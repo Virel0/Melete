@@ -99,6 +99,7 @@ mod runtime_checks;
 mod search;
 mod search_covers;
 mod search_keys;
+mod search_memory;
 mod search_missing;
 mod secrets;
 mod seedbox;

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router, middleware};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -22,6 +22,7 @@ use super::media::{add_list_fields, artwork_url};
 use crate::ai::{self, Client, Failure, Suggestion, TitleKind};
 use crate::search::comparable;
 
+mod memory;
 mod music;
 
 /// Each search costs money on the household's account, so each user gets this many an hour,
@@ -55,6 +56,8 @@ pub fn routes_with(pool: SqlitePool, client: Option<Arc<Client>>, recent: Arc<Se
         .route("/api/v1/ai/search", post(search))
         .route("/api/v1/ai/music/search", post(music::search))
         .route("/api/v1/ai/music/mix", post(music::mix))
+        .route("/api/v1/ai/search/{id}/opened", post(memory::opened))
+        .route("/api/v1/me/search-memory", delete(memory::forget))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
         .with_state(AiState {
             pool,
@@ -146,6 +149,9 @@ fn failed(failure: Failure) -> ApiError {
 
 /// Movies or series in the library that fit a description: the titles the model suggests
 /// that are here, best fit first, and every title it suggested, with its id here or null.
+/// With search memory on, what this person opened and watched after the same search moves up
+/// (`crate::search_memory`), and the search is kept, its id in `search`, for the app to say
+/// which result was opened.
 async fn search(
     State(state): State<AiState>,
     Extension(current): Extension<CurrentUser>,
@@ -180,6 +186,7 @@ async fn search(
             }
         }
     }
+    let search = memory::remember(&state.pool, &current, kind, query, &mut results).await?;
     add_list_fields(
         &state.pool,
         current.user.id,
@@ -187,7 +194,9 @@ async fn search(
         &mut results,
     )
     .await?;
-    Ok(Json(json!({ "results": results, "suggested": suggested })))
+    Ok(Json(
+        json!({ "results": results, "suggested": suggested, "search": search }),
+    ))
 }
 
 #[derive(sqlx::FromRow)]

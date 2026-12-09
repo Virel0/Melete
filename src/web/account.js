@@ -45,6 +45,7 @@ export async function account(ctx) {
     listeningGroup(),
     appearanceGroup(),
     reportGroup(ctx),
+    searchMemoryGroup(),
     linking,
     group("Sessions and API keys", h("p", { class: "note" }, "Each device you sign in on, and each key, until it's signed out or goes unused for 90 days."), sessions.list, signInChanges(twoFactor.changes)),
     group("Quick Connect", h("p", { class: "note" }, "Sign in a TV or a new device without typing your password on it: choose Quick Connect there and enter the code it shows."), ...quick),
@@ -52,6 +53,35 @@ export async function account(ctx) {
     devices,
     group("About", h("p", {}, `Melete ${health.version}. `, h("a", { href: "#/settings/licences" }, "Licences"), " for the libraries the web UI uses.")),
   ];
+}
+
+// Search memory: what you open and watch after a search by description comes up first the
+// next time you search the same words. Clearing it is yours alone and can't be undone.
+function searchMemoryGroup() {
+  const actions = h("div", { class: "row-actions" });
+  const clear = h("button", { type: "button", class: "quiet" }, "Forget my searches");
+  clear.addEventListener("click", () =>
+    confirmInline(actions, {
+      question: "Forget what you searched by description and what you chose? This can't be undone.",
+      confirm: "Forget them",
+      run: async () => {
+        await api("/me/search-memory", { method: "DELETE" });
+        actions.replaceChildren(clear);
+        announce("Forgot your searches");
+        clear.focus();
+      },
+    }),
+  );
+  actions.append(clear);
+  return group(
+    "Searches",
+    h(
+      "p",
+      { class: "note" },
+      "What you open and watch after describing what you're after moves up a few places the next time you describe it the same way. It's yours alone, kept on this server for a year.",
+    ),
+    actions,
+  );
 }
 
 // Changing your password; `refreshTokens` redraws the sessions, which it signs out.
