@@ -24,7 +24,8 @@ pub fn svg(text: &str) -> Option<String> {
 #[cfg(test)]
 pub mod testing {
     /// What a scanner reads from `svg` as [`super::svg`] draws it: the dark modules are
-    /// rectangles `M{left} {top}h{width}v{height}H{left}V{top}` in one path.
+    /// rectangles in the one black path, each `M{left} {top}h{width}v{height}` followed by
+    /// whatever closes it (`H{left}V{top}`, or `h-{width}z`).
     pub fn read(svg: &str) -> String {
         let size = |name: &str| -> usize {
             let at = svg.find(&format!(" {name}=\"")).unwrap() + name.len() + 3;
@@ -32,7 +33,11 @@ pub mod testing {
         };
         let (width, height) = (size("width"), size("height"));
         let mut dark = vec![false; width * height];
-        let path = svg
+        let dark_path = svg
+            .split("<path")
+            .find(|path| path.contains("fill=\"#000000\""))
+            .unwrap();
+        let path = dark_path
             .split(" d=\"")
             .nth(1)
             .unwrap()
@@ -41,7 +46,7 @@ pub mod testing {
             .unwrap();
         for rect in path.split('M').filter(|r| !r.is_empty()) {
             let numbers: Vec<usize> = rect
-                .split(|c: char| c.is_ascii_alphabetic() || c == ' ')
+                .split(|c: char| c.is_ascii_alphabetic() || c == ' ' || c == '-')
                 .filter(|n| !n.is_empty())
                 .map(|n| n.parse().unwrap())
                 .collect();
