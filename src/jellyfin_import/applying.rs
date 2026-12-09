@@ -3,7 +3,8 @@
 use super::*;
 
 /// Writes a plan, in one transaction. Each write keeps what's further along, so a change made
-/// since the plan isn't undone.
+/// since the plan isn't undone; a person given favourites has their favourites' version raised,
+/// so the apps hear of them.
 ///
 /// # Errors
 ///
@@ -13,6 +14,13 @@ pub async fn apply(melete: &SqlitePool, plan: &Plan) -> anyhow::Result<()> {
     let now = unix_now();
     for person in &plan.people {
         let user = person.melete_id;
+        if person
+            .writes
+            .iter()
+            .any(|write| matches!(write, Write::FavouriteMovie(_) | Write::FavouriteSeries(_)))
+        {
+            crate::api::favourites::bump(&mut *tx, user).await?;
+        }
         for write in &person.writes {
             match write {
                 Write::Watched {

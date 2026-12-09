@@ -250,6 +250,15 @@ async fn brings_over_what_each_person_watched_by_tmdb_id_and_lists_the_rest() {
         ]
     );
     assert_eq!(favourites(&pool).await, [(Some(1), None), (None, Some(1))]);
+    let alice: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'alice'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::api::favourites::version(&pool, alice).await.unwrap(),
+        1,
+        "the apps hear of the new favourites"
+    );
     assert!(progress(&pool, "bob").await.is_empty());
 
     // Again: nothing more to write, and nothing changes.
@@ -262,6 +271,10 @@ async fn brings_over_what_each_person_watched_by_tmdb_id_and_lists_the_rest() {
     let settled = progress(&pool, "alice").await;
     apply(&pool, &again).await.unwrap();
     assert_eq!(progress(&pool, "alice").await, settled);
+    assert_eq!(
+        crate::api::favourites::version(&pool, alice).await.unwrap(),
+        1
+    );
 
     // The key went in the header alone, never in an address.
     let asked = asked.lock().unwrap();

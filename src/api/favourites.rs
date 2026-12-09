@@ -93,7 +93,8 @@ pub async fn event(pool: &SqlitePool, user_id: i64) -> sqlx::Result<Option<Strin
     ))
 }
 
-async fn bump(pool: &SqlitePool, user_id: i64) -> sqlx::Result<()> {
+/// Raises a user's favourites version, so the event stream says they changed.
+pub(crate) async fn bump(pool: impl sqlx::SqliteExecutor<'_>, user_id: i64) -> sqlx::Result<()> {
     sqlx::query(
         "INSERT INTO favourite_versions (user_id, version) VALUES (?, 1)
          ON CONFLICT (user_id) DO UPDATE SET version = version + 1",
