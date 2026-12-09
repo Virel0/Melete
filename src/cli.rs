@@ -24,7 +24,12 @@ pub(crate) const USAGE: &str = "usage:
                      [--jellyfin <address> [--jellyfin-key-file <path>]] [--apply]
                                           import the Jellyfin aoide-sidecar's sync data (a dry run without --apply);
                                           with --jellyfin, playlists' chosen artwork is fetched from the old server,
-                                          its API key read from the file or MELETE_IMPORT_JELLYFIN_KEY";
+                                          its API key read from the file or MELETE_IMPORT_JELLYFIN_KEY
+  melete import jellyfin <address> [--user <jellyfin-id>=<name>]... [--skip-user <jellyfin-id>]...
+                         [--key-file <path>] [--apply]
+                                          import what each person watched, where they stopped and their
+                                          favourites from the Jellyfin server at <address> (a dry run without
+                                          --apply), its API key read from the file or MELETE_IMPORT_JELLYFIN_KEY";
 
 /// Prints the usage, plainly, when the command line asks for it alone (`--help`, `-h` or
 /// `help`), saying whether it did.
@@ -117,6 +122,7 @@ pub(crate) async fn run_command(pool: &sqlx::SqlitePool, args: &[String]) -> any
             }
         }
         ["import", "aoide", rest @ ..] => aoide::import::run(pool, rest).await?,
+        ["import", "jellyfin", rest @ ..] => crate::jellyfin_import::run(pool, rest).await?,
         ["backup"] => {
             let data_dir = crate::config::Config::data_dir_from_env();
             let copy = backup::by_hand(pool, &data_dir).await?;

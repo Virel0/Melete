@@ -17,7 +17,7 @@ use sqlx::migrate::Migrator;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteConnection};
 use sqlx::{ConnectOptions, Connection, SqlitePool};
 
-mod dates;
+pub(crate) mod dates;
 mod listing;
 mod pruning;
 pub mod restore;
