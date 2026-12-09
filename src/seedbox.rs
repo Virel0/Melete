@@ -1,7 +1,8 @@
 //! The seedbox over SFTP: the only code that talks to it. Its host key is pinned:
 //! a server presenting any key but `MELETE_SEEDBOX_HOST_KEY` is dropped during the handshake,
 //! before the password is sent. There's no trusting a key on first use; `host_key` shows what a
-//! server presents so an admin can check it and pin it.
+//! server presents so an admin can check it and pin it. Each connection notes the key exchange
+//! it agreed on, and admin health warns while the latest one isn't post-quantum.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -11,7 +12,54 @@ use russh::keys::{HashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::SftpSession;
 use serde::Serialize;
 
+use crate::admin_health::{Finding, Level};
 use crate::config;
+
+/// Key exchanges that stay private even against a quantum computer later: traffic recorded
+/// today can't be decrypted with one. Melete offers the first; OpenSSH 9.9 and later answers
+/// with it.
+const POST_QUANTUM: [&str; 3] = [
+    "mlkem768x25519-sha256",
+    "sntrup761x25519-sha512",
+    "sntrup761x25519-sha512@openssh.com",
+];
+
+/// The key exchange the latest connection to the seedbox agreed on.
+static AGREED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Notes the key exchange a connection to the seedbox agreed on, logging its name (and nothing
+/// about the seedbox) when it changes.
+fn agreed(name: &str) {
+    let mut agreed = AGREED.lock().unwrap_or_else(PoisonError::into_inner);
+    if agreed.as_deref() != Some(name) {
+        if POST_QUANTUM.contains(&name) {
+            tracing::info!(key_exchange = name, "the seedbox link is post-quantum");
+        } else {
+            tracing::warn!(key_exchange = name, "the seedbox link isn't post-quantum");
+        }
+        *agreed = Some(name.to_owned());
+    }
+}
+
+/// What admin health says while the latest connection to the seedbox agreed on a key exchange
+/// that isn't post-quantum: downloads still work, but what's copied could be decrypted later.
+pub fn finding() -> Option<Finding> {
+    let agreed = AGREED.lock().unwrap_or_else(PoisonError::into_inner);
+    finding_for(agreed.as_deref())
+}
+
+fn finding_for(agreed: Option<&str>) -> Option<Finding> {
+    let name = agreed.filter(|name| !POST_QUANTUM.contains(name))?;
+    Some(Finding {
+        level: Level::Problem,
+        code: "seedbox_not_post_quantum",
+        message: format!(
+            "The seedbox's SSH server agreed on the key exchange {name}, which isn't post-quantum: downloads work, but copies recorded on the way could be decrypted later by a quantum computer. A seedbox on OpenSSH 9.9 or later agrees on mlkem768x25519-sha256; ask your provider to update it."
+        ),
+        count: 0,
+        id: None,
+    })
+}
 
 /// How long connecting, the handshake and signing in may take. (A handshake cut off by it
 /// leaves russh's own session task to end at its inactivity timeout; nothing was sent.)
@@ -59,10 +107,12 @@ fn fingerprint(key: &PublicKeyOrCertificate) -> String {
     }
 }
 
-/// Accepts the server's key only when it's the pinned one, and notes what it presented.
+/// Accepts the server's key only when it's the pinned one, and notes what it presented and the
+/// key exchange agreed on.
 struct Pin {
     pinned: Option<String>,
     presented: Arc<Mutex<Option<String>>>,
+    key_exchange: Arc<Mutex<Option<String>>>,
 }
 
 impl client::Handler for Pin {
@@ -79,6 +129,19 @@ impl client::Handler for Pin {
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(presented);
         Ok(accepted)
+    }
+
+    async fn kex_done(
+        &mut self,
+        _shared_secret: Option<&[u8]>,
+        names: &russh::Names,
+        _session: &mut client::Session,
+    ) -> Result<(), Self::Error> {
+        *self
+            .key_exchange
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(names.kex.as_ref().to_owned());
+        Ok(())
     }
 }
 
@@ -120,6 +183,7 @@ pub async fn host_key(host: &str, port: u16) -> Result<String, Error> {
     let pin = Pin {
         pinned: None,
         presented: presented.clone(),
+        key_exchange: Arc::default(),
     };
     let connected = tokio::time::timeout(CONNECT_TIMEOUT, open(host, port, pin)).await;
     if let Some(key) = presented
@@ -146,6 +210,9 @@ pub struct Seedbox {
 pub struct Connection {
     /// The SFTP session, for reading the seedbox's files.
     pub sftp: SftpSession,
+    /// The key exchange the connection agreed on, for tests (admin health reads the latest).
+    #[cfg(test)]
+    pub key_exchange: Option<String>,
     // Kept so the SSH connection outlives the SFTP session.
     _handle: client::Handle<Pin>,
 }
@@ -191,9 +258,11 @@ impl Seedbox {
     /// fails or takes over 30 seconds, and [`Error::Sftp`] when the SFTP session can't be opened.
     pub async fn connect(&self) -> Result<Connection, Error> {
         let presented = Arc::new(Mutex::new(None));
+        let key_exchange = Arc::new(Mutex::new(None));
         let pin = Pin {
             pinned: Some(self.settings.host_key.clone()),
             presented: presented.clone(),
+            key_exchange: key_exchange.clone(),
         };
         let connected = tokio::time::timeout(
             CONNECT_TIMEOUT,
@@ -214,6 +283,13 @@ impl Seedbox {
                 });
             }
         };
+        let key_exchange = key_exchange
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        if let Some(name) = &key_exchange {
+            agreed(name);
+        }
         let signed_in = tokio::time::timeout(
             CONNECT_TIMEOUT,
             handle
@@ -236,6 +312,8 @@ impl Seedbox {
             .map_err(|err| Error::Sftp(err.to_string()))?;
         Ok(Connection {
             sftp,
+            #[cfg(test)]
+            key_exchange,
             _handle: handle,
         })
     }
@@ -333,12 +411,31 @@ pub mod testing {
 
     /// [`start`], listening at `bind` (e.g. "[::1]:0").
     pub async fn start_at(root: &Path, bind: &str) -> Running {
+        serve(root, bind, russh::Preferred::default()).await
+    }
+
+    /// [`start`] for a server that offers only a classical key exchange, as OpenSSH before 9.9
+    /// does with Melete.
+    pub async fn start_classical(root: &Path) -> Running {
+        let preferred = russh::Preferred {
+            kex: std::borrow::Cow::Borrowed(&[
+                russh::kex::CURVE25519,
+                russh::kex::EXTENSION_SUPPORT_AS_SERVER,
+                russh::kex::EXTENSION_OPENSSH_STRICT_KEX_AS_SERVER,
+            ]),
+            ..Default::default()
+        };
+        serve(root, "127.0.0.1:0", preferred).await
+    }
+
+    async fn serve(root: &Path, bind: &str, preferred: russh::Preferred) -> Running {
         let key = host_key(7);
         let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
         let config = Arc::new(russh::server::Config {
             keys: vec![key],
             auth_rejection_time: std::time::Duration::from_millis(10),
             auth_rejection_time_initial: Some(std::time::Duration::ZERO),
+            preferred,
             ..Default::default()
         });
         let passwords = Arc::new(Mutex::new(Vec::new()));
@@ -681,6 +778,41 @@ mod tests {
         let err = wrong.test(&[]).await.unwrap_err();
         assert_eq!(err, Error::Rejected);
         assert!(!err.to_string().contains("nope"));
+    }
+
+    #[tokio::test]
+    async fn notes_the_key_exchange_and_warns_when_it_isnt_post_quantum() {
+        let root = tempfile::tempdir().unwrap();
+        let current = testing::start(root.path()).await;
+        let seedbox = Seedbox::new(settings(current.port, &current.fingerprint, "pw"));
+        let connection = seedbox.connect().await.unwrap();
+        assert_eq!(
+            connection.key_exchange.as_deref(),
+            Some("mlkem768x25519-sha256")
+        );
+        assert_eq!(finding_for(connection.key_exchange.as_deref()), None);
+
+        let old = testing::start_classical(root.path()).await;
+        let seedbox = Seedbox::new(settings(old.port, &old.fingerprint, "pw"));
+        let connection = seedbox.connect().await.unwrap();
+        assert_eq!(
+            connection.key_exchange.as_deref(),
+            Some("curve25519-sha256")
+        );
+        let warning = finding_for(connection.key_exchange.as_deref()).unwrap();
+        assert_eq!(
+            (warning.level, warning.code),
+            (Level::Problem, "seedbox_not_post_quantum")
+        );
+        assert!(warning.message.contains("curve25519-sha256"));
+        assert!(warning.message.contains("OpenSSH 9.9"));
+        assert!(
+            !warning.message.contains("127.0.0.1") && !warning.message.contains("pw"),
+            "{}",
+            warning.message
+        );
+        // Nothing known yet: nothing to say.
+        assert_eq!(finding_for(None), None);
     }
 
     #[tokio::test]
