@@ -72,6 +72,13 @@
 .service-about { margin-block: 0 var(--space-4); }
 .service-about summary { cursor: pointer; color: var(--muted); }
 .service-about summary:hover { color: var(--text); }
+/* The local AI's models and their files, under its settings. */
+.local-ai-model { margin-block: var(--space-4); }
+.local-ai-model h5 .state { font-size: var(--step--1); font-weight: 400; vertical-align: middle; }
+.local-ai-files { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--space-3); }
+.local-ai-file p { margin: 0; }
+.local-ai-file code { font-size: 0.9em; }
+.local-ai-sum { overflow-wrap: anywhere; word-break: break-all; }
 .rows details { margin-block-start: var(--space-2); }
 .rows summary { cursor: pointer; color: var(--muted); }
 .rows summary:hover { color: var(--text); }
