@@ -117,9 +117,25 @@ mod making {
                         "embedding titles for local search stopped"
                     ),
                 }
+                if let Err(err) = crowding(&pool).await {
+                    tracing::warn!(
+                        error = format!("{err:#}"),
+                        "the library's crowding for picks couldn't be worked out"
+                    );
+                }
             },
         )
         .await;
+    }
+
+    /// With the local AI on, works out the crowding picks by taste need, when a title's
+    /// isn't known.
+    async fn crowding(pool: &SqlitePool) -> anyhow::Result<()> {
+        if super::super::on(pool).await? {
+            let threads = super::super::threads(pool).await?;
+            super::super::taste::work_out_crowding(pool, threads).await?;
+        }
+        Ok(())
     }
 
     /// With the local AI on, gives every title [`due`] its vector from `model`, made by
@@ -238,12 +254,14 @@ mod making {
             "INSERT INTO tmdb_movie_vectors (tmdb_id, model, digest, vector, made_at)
              VALUES (?, ?, ?, ?, ?)
              ON CONFLICT (tmdb_id) DO UPDATE SET model = excluded.model,
-                 digest = excluded.digest, vector = excluded.vector, made_at = excluded.made_at"
+                 digest = excluded.digest, vector = excluded.vector, made_at = excluded.made_at,
+                 crowding = NULL"
         } else {
             "INSERT INTO tmdb_series_vectors (tmdb_id, model, digest, vector, made_at)
              VALUES (?, ?, ?, ?, ?)
              ON CONFLICT (tmdb_id) DO UPDATE SET model = excluded.model,
-                 digest = excluded.digest, vector = excluded.vector, made_at = excluded.made_at"
+                 digest = excluded.digest, vector = excluded.vector, made_at = excluded.made_at,
+                 crowding = NULL"
         };
         sqlx::query(sql)
             .bind(title.tmdb_id)
