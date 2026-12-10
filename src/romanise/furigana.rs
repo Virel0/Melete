@@ -3,11 +3,9 @@
 //! kanji only. The kana written in a word stay as they are (the ら of 眠ら), and so do kana,
 //! Latin letters and everything else between words. Nothing leaves the server.
 
-use std::borrow::Cow;
-
 use serde::Serialize;
 
-use super::{is_kana, is_kanji, segmenter, to_hiragana};
+use super::{is_kana, is_kanji, to_hiragana, words};
 
 /// A piece of a line: its text as written, and over kanji, how they're read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -24,11 +22,10 @@ pub fn ruby(text: &str, japanese: bool) -> Option<Vec<Piece>> {
     if !japanese || !text.chars().any(is_kanji) {
         return None;
     }
-    let mut tokens = segmenter()?.segment(Cow::Borrowed(text)).ok()?;
     let mut pieces = Vec::new();
     let mut done = 0;
-    for token in tokens.iter_mut() {
-        let (start, end) = (token.byte_start, token.byte_end);
+    for word in words(text)? {
+        let (start, end) = (word.start, word.end);
         if start < done
             || end > text.len()
             || !text.is_char_boundary(start)
@@ -44,10 +41,10 @@ pub fn ruby(text: &str, japanese: bool) -> Option<Vec<Piece>> {
             push(&mut pieces, surface, None);
             continue;
         }
-        let reading = token
-            .details()
+        let reading = word
+            .details
             .get(7)
-            .filter(|r| !r.is_empty() && **r != "*")
+            .filter(|r| !r.is_empty() && *r != "*")
             .map(|r| r.chars().map(to_hiragana).collect::<String>());
         match reading {
             Some(reading) => {
