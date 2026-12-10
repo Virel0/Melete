@@ -55,6 +55,9 @@ pub static ALBUM_COVERS: Notify = Notify::const_new();
 /// Wakes the making of For You lists (someone's is due, or an admin running it from Tasks).
 pub static FOR_YOU: Notify = Notify::const_new();
 
+/// Wakes the embedding of titles for local search (an admin running it from Tasks).
+pub static TITLE_VECTORS: Notify = Notify::const_new();
+
 /// Wakes the library scan now rather than at its next run, every library whole.
 pub fn request_rescan() {
     scans::ask_whole();

@@ -61,6 +61,7 @@ mod listen;
 mod listenbrainz;
 mod lists;
 mod live;
+mod local_ai;
 mod logging;
 mod lrclib;
 mod lyrics;
@@ -207,6 +208,7 @@ async fn main() -> anyhow::Result<()> {
     let transcoder = start_transcoder(&config)?;
     log_ways_in(&config.ways_in);
     start_stems(&pool, &config, &transcoder);
+    local_ai::start(&pool, &config.data_dir, &transcoder);
     // Compressing for Make room: only what an admin queued, never while video is converted.
     tokio::spawn(make_room::compressing::run(
         pool.clone(),

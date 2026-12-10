@@ -1,6 +1,6 @@
 # Melete's own AI (proposal)
 
-Status: a proposal. Nothing here is built yet. Decided so far: permissive weights only (rule 5),
+Status: a proposal, being built from step 1: the groundwork is in (`src/local_ai.rs`, built with the `local-ai` feature). Decided so far: permissive weights only (rule 5),
 models published by the project itself (rule 4), Rust only with Burn (rule 9), and OpenRouter
 kept as an admin's option.
 Each step below becomes its own issue and decision when it's taken up.

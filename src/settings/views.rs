@@ -184,6 +184,7 @@ pub(super) fn on(config: &Config, key: &str) -> bool {
         "intro_detection" => config.intro_detection,
         "trickplay" => config.trickplay,
         "offline_copies" => config.offline_copies,
+        "local_ai" => config.local_ai,
         // Whole scans always run, on their schedule; Make room is always there to look at.
         "scans" | "make_room" => true,
         "discovery" => config.discovery,

@@ -87,6 +87,13 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+      - name: Local AI
+        # The local AI's code is built only with its feature (`docs/LOCAL-AI.md`): checked here
+        # on its own, its tests with a tiny model, so Melete's own build stays as it is.
+        run: |
+          cargo clippy --locked --all-targets --features local-ai -- -D warnings
+          cargo test --locked --features local-ai local_ai
+
       - name: Shell scripts
         run: |
           mapfile -d '' scripts < <(git ls-files -z -- '*.sh')
@@ -104,12 +111,12 @@ jobs:
         # allowed: it is the crypto provider of rustls (HTTPS) and of russh (the seedbox's SFTP).
         run: |
           banned='^(openssl|openssl-sys|native-tls) '
-          found=$(cargo tree --locked --target all --edges normal,build,dev --prefix none --format '{p}' \
+          found=$(cargo tree --locked --all-features --target all --edges normal,build,dev --prefix none --format '{p}' \
             | grep -E "$banned" | cut -d ' ' -f 1 | sort -u || true)
           if [ -n "$found" ]; then
             while read -r name; do
               echo "::error title=Banned dependency::$name is in the dependency tree"
-              cargo tree --locked --target all --edges normal,build,dev --invert "$name"
+              cargo tree --locked --all-features --target all --edges normal,build,dev --invert "$name"
             done <<< "$found"
             exit 1
           fi
@@ -181,6 +188,19 @@ jobs:
         if: steps.cache-audit.outputs.cache-hit != 'true'
         run: cargo install --locked cargo-audit --version "$CARGO_AUDIT_VERSION"
 
+      - name: Crates the audit ignores stay out of the build
+        # zip 0.6.6 and zstd-safe are in Cargo.lock only as optional parts of Burn (its tch
+        # backend); the audit below ignores their advisories only while no build has them.
+        run: |
+          for crate in zip@0.6.6 zstd-safe; do
+            if cargo tree --locked --all-features --target all --edges normal,build,dev -i "$crate" 2>/dev/null | grep -q .; then
+              echo "::error title=Ignored advisory now built::$crate is in the build; remove its audit ignores and update it"
+              cargo tree --locked --all-features --target all --edges normal,build,dev -i "$crate"
+              exit 1
+            fi
+          done
+          echo "Neither zip 0.6.6 nor zstd-safe is built."
+
       - name: Audit dependencies
         # Fails on any known vulnerability in Cargo.lock; warnings (unmaintained, yanked) are
         # listed without failing.
@@ -195,4 +215,13 @@ jobs:
         # builds on stable; x25519's x-only multiplication isn't affected either way. The 5.x
         # copy (russh) is on the fixed 5.1.0. Remove the ignore when gotatun moves to
         # x25519-dalek 3.
-        run: cargo audit --file Cargo.lock --ignore RUSTSEC-2026-0459 --ignore RUSTSEC-2026-0620
+        # RUSTSEC-2026-0367, 0368, 0369, 0429, 0545 and 0548 (zip 0.6.6) and RUSTSEC-2026-0403
+        # (zstd-safe 5, through that zip): ignored because they're only in Cargo.lock, never
+        # in the build. They come with tch, the libtorch backend Burn offers, which the local
+        # AI doesn't use; Cargo lists every optional dependency in the lock all the same. The
+        # step before fails if either is ever built, which ends these ignores.
+        run: |
+          cargo audit --file Cargo.lock --ignore RUSTSEC-2026-0459 --ignore RUSTSEC-2026-0620 \
+            --ignore RUSTSEC-2026-0367 --ignore RUSTSEC-2026-0368 --ignore RUSTSEC-2026-0369 \
+            --ignore RUSTSEC-2026-0429 --ignore RUSTSEC-2026-0545 --ignore RUSTSEC-2026-0548 \
+            --ignore RUSTSEC-2026-0403
