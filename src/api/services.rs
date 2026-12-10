@@ -354,6 +354,7 @@ mod tests {
         let own = [
             "auto_dj",
             "intro_detection",
+            "local_ai",
             "make_room",
             "offline_copies",
             "scans",

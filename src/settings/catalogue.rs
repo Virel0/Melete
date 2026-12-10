@@ -419,10 +419,10 @@ pub const SERVICES: &[Service] = &[
     },
     features::SCANS,
     make_room::MAKE_ROOM,
+    features::LOCAL_AI,
     features::INTRO_DETECTION,
     features::TRICKPLAY,
     features::OFFLINE_COPIES,
-    features::LOCAL_AI,
     Service {
         key: "opensubtitles",
         name: "OpenSubtitles",
