@@ -82,7 +82,7 @@ export function localAiCard(ctx) {
     again.disabled = true;
     shown.replaceChildren(h("p", { class: "note" }, "Checking the models' files…"));
     try {
-      shown.replaceChildren(...facts(await api("/admin/local-ai")));
+      shown.replaceChildren(...facts(await api("/admin/local-ai")).flat());
     } catch (err) {
       if (err instanceof SignedOut) return ctx.signedOut();
       shown.replaceChildren(h("p", { class: "error" }, `Couldn't check: ${err.message}`));
