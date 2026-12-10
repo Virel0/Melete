@@ -422,6 +422,7 @@ pub const SERVICES: &[Service] = &[
     features::INTRO_DETECTION,
     features::TRICKPLAY,
     features::OFFLINE_COPIES,
+    features::LOCAL_AI,
     Service {
         key: "opensubtitles",
         name: "OpenSubtitles",

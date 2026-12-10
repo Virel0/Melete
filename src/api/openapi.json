@@ -12348,6 +12348,23 @@
         }
       }
     },
+    "/api/v1/admin/local-ai": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Melete's own models and their files",
+        "description": "Whether this build runs Melete's own models (built: a build with the local AI; without it nothing runs and the files are only checked), whether an admin turned the local AI on (MELETE_LOCAL_AI) and how many cores it may use (MELETE_LOCAL_AI_THREADS, by default half the server's), each model this version runs with the state of each of its files in the data folder's models/ folder, and how many of the library's titles matched on TMDB have a vector from the current text encoder. A file is ready only with exactly the size and SHA-256 listed; one not checked since it changed is read whole, which takes a moment for a large one. Nothing outside the server is contacted.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAi"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/admin/system/disk": {
       "get": {
         "tags": ["Admin"],
@@ -12418,6 +12435,7 @@
                 "following",
                 "artist-portraits",
                 "album-covers",
+                "title-vectors",
                 "for-you",
                 "rss-sync",
                 "import-lists",
@@ -23144,7 +23162,8 @@
               "vpn",
               "webhook",
               "email",
-              "party"
+              "party",
+              "local_ai"
             ]
           },
           "name": {"type": "string"},
@@ -23625,6 +23644,56 @@
         "properties": {"deleted": {"type": "integer", "description": "How many reports went."}},
         "additionalProperties": false
       },
+      "LocalAi": {
+        "type": "object",
+        "required": ["built", "on", "threads", "models", "titles"],
+        "properties": {
+          "built": {"type": "boolean", "description": "Whether this build can run models (built with the local AI)."},
+          "on": {"type": "boolean", "description": "Whether an admin turned the local AI on (MELETE_LOCAL_AI)."},
+          "threads": {"type": "integer", "minimum": 1, "description": "How many cores the models may use at once."},
+          "models": {"type": "array", "items": {"$ref": "#/components/schemas/LocalAiModel"}, "description": "Each model this version runs, in the order the Local AI page lists them."},
+          "titles": {
+            "type": "object",
+            "required": ["titles", "embedded"],
+            "properties": {
+              "titles": {"type": "integer", "description": "Movies and series matched on TMDB, each TMDB entry once."},
+              "embedded": {"type": "integer", "description": "Those with a vector from the current text encoder."}
+            }
+          }
+        }
+      },
+      "LocalAiModel": {
+        "type": "object",
+        "required": ["id", "task", "tier", "licence", "attribution", "state", "files"],
+        "properties": {
+          "id": {"type": "string", "description": "Its name and version, e.g. text-encoder-1."},
+          "task": {"type": "string", "description": "What it's for."},
+          "tier": {"type": "integer", "enum": [1, 2], "description": "The hardware it needs: 1 runs on any CPU, 2 wants a GPU."},
+          "licence": {"type": "string", "description": "Its weights' licence, an SPDX identifier."},
+          "attribution": {"type": "string", "description": "Who made the weights it's made from, and how they were changed."},
+          "state": {"$ref": "#/components/schemas/LocalAiFileState"},
+          "files": {
+            "type": "array",
+            "description": "Its weights first, then what's needed beside them.",
+            "items": {
+              "type": "object",
+              "required": ["name", "what", "sha256", "bytes", "state"],
+              "properties": {
+                "name": {"type": "string", "description": "Its name in the models folder."},
+                "what": {"type": "string"},
+                "sha256": {"type": "string", "description": "The SHA-256 it must have, in lower-case hex."},
+                "bytes": {"type": "integer", "description": "The size it must have."},
+                "state": {"$ref": "#/components/schemas/LocalAiFileState"}
+              }
+            }
+          }
+        }
+      },
+      "LocalAiFileState": {
+        "type": "string",
+        "enum": ["missing", "unreadable", "wrong_size", "wrong_checksum", "ready"],
+        "description": "A file's state in the models folder (for a model: ready when every file is, else its first file's that isn't): not there, there but unreadable, another size (another version, or cut short), the right size with other bytes, or the listed file."
+      },
       "AdminHealth": {
         "type": "object",
         "required": ["areas"],
@@ -23785,6 +23854,7 @@
               "following",
               "artist-portraits",
               "album-covers",
+              "title-vectors",
               "for-you",
               "rss-sync",
               "import-lists",

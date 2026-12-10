@@ -67,6 +67,9 @@ pub struct Config {
     /// and none from the Cover Art Archive (`MELETE_COVERS_BY_NAME=on`; off by default, since
     /// each album's artist and title leave the server).
     pub covers_by_name: bool,
+    /// Melete's own models, run on the server (`MELETE_LOCAL_AI=on`; off by default, and only
+    /// does anything in a build with the `local-ai` feature).
+    pub local_ai: bool,
     /// Synced lyrics for imported albums from LRCLIB (`MELETE_LYRICS=lrclib`; off by default,
     /// since each track's title, artist, album and length leave the server).
     pub lyrics: bool,
@@ -264,6 +267,7 @@ impl Config {
             musicbrainz,
             listenbrainz,
             covers_by_name: switch(&get, "MELETE_COVERS_BY_NAME")?,
+            local_ai: switch(&get, "MELETE_LOCAL_AI")?,
             lyrics,
             song_albums,
             auto_dj,

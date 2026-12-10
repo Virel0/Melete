@@ -72,7 +72,7 @@ lofty = "=0.25.5"
 lindera = { version = "=6.2.0", default-features = false, features = ["embed-ipadic"] }
 # Folding accents (NFD) when matching imported track lists.
 unicode-normalization = "=0.1.26"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
@@ -89,6 +89,16 @@ tower = { version = "=0.5.3", default-features = false, features = ["util"] }
 tower-http = { version = "=0.7.1", features = ["fs"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
+# The local AI (`--features local-ai`): the project's own models, defined in Burn and run on
+# the CPU, from Helicon at a pinned commit. Melete's own build leaves them out.
+burn = { version = "=0.22.1", default-features = false, features = ["std", "flex", "rayon", "simd"], optional = true }
+helicon-models = { git = "https://github.com/Virel0/Helicon", rev = "fc8991d9e397a0fb7b9d43de2438f673a5e0aa75", default-features = false, features = ["flex"], optional = true }
+# The local AI's own threads, so a model never takes every core. In the build already
+# through Burn, at this version.
+rayon = { version = "=1.12.0", optional = true }
+
+[features]
+local-ai = ["dep:burn", "dep:helicon-models", "dep:rayon"]
 
 [dev-dependencies]
 # Throwaway certificates for the HTTPS tests, and a stand-in CA signing what it's asked to.

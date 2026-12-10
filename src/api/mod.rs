@@ -30,6 +30,7 @@ mod indexers;
 mod languages;
 mod listen;
 mod lists;
+mod local_ai;
 mod local_artwork;
 mod make_room;
 mod manage;
@@ -271,6 +272,10 @@ pub fn server_with(
             ffprobe.clone(),
             crate::offline::folder(transcoder.root()),
             crate::trickplay::folder(data_dir),
+        ))
+        .merge(local_ai::routes(
+            pool.clone(),
+            crate::local_ai::folder(data_dir),
         ));
     let search = crate::search_missing::Sources {
         tmdb: tmdb.clone(),
