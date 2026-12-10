@@ -30,6 +30,7 @@ mod indexers;
 mod languages;
 mod listen;
 mod lists;
+mod local_ai;
 mod local_artwork;
 mod make_room;
 mod manage;
@@ -164,6 +165,8 @@ pub struct Kept {
     pub ai_searches: Arc<ai::Searches>,
     /// What AI picks may spend: each user's calls in the last hour, and those running.
     pub ai_budget: Arc<crate::ai::Budget>,
+    /// Search by description with the local AI, holding its encoder between searches.
+    pub local_search: Arc<crate::local_ai::search::Searcher>,
     /// Melete's own WireGuard tunnel, once it's started; empty while it's off.
     pub tunnel: Arc<crate::tunnel::Slot>,
 }
@@ -250,7 +253,8 @@ pub fn server_with(
         ai_client.clone(),
     ));
     let router = title_routes(router, &pool, artwork_dir, images, artwork, &tmdb, &slskd);
-    let router = account_routes(router, &pool, kept, oidc_client, limiter, ai_client)
+    let ai = (ai_client, crate::local_ai::folder(data_dir));
+    let router = account_routes(router, &pool, kept, oidc_client, limiter, ai)
         .merge(stems::routes(pool.clone()))
         .merge(music_stems::routes(pool.clone(), stems_dir))
         .merge(services::routes(pool.clone(), reload))

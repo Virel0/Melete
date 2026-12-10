@@ -1,0 +1,90 @@
+//! Melete's own AI, run on the server with no outside service (`docs/LOCAL-AI.md`).
+//!
+//! The models are the project's, from Helicon, and are only ever loaded from the models folder
+//! (`<data>/models`): each file must be the one [`catalogue`] names, by size and SHA-256, or it
+//! isn't loaded. Until Helicon releases them, an admin places the files there by hand. The code
+//! that runs the models is built only with the `local-ai` feature; without it, the files are
+//! still checked and listed, and nothing runs.
+//!
+//! Off by default (`MELETE_LOCAL_AI`). Turned on, the text encoder turns each movie's and
+//! series' text into a vector in the background ([`vectors`]), a few at a time, on at most
+//! `MELETE_LOCAL_AI_THREADS` cores, and never while a video is transcoded.
+
+use std::path::{Path, PathBuf};
+
+use sqlx::SqlitePool;
+
+pub mod catalogue;
+pub mod files;
+pub mod search;
+#[cfg(feature = "local-ai")]
+pub mod text;
+pub mod vectors;
+
+#[cfg(test)]
+pub mod testing;
+#[cfg(test)]
+mod tests;
+
+/// The folder the models are read from, under Melete's data folder.
+pub fn folder(data_dir: &Path) -> PathBuf {
+    data_dir.join("models")
+}
+
+/// Starts the local AI's background work, in a build with the `local-ai` feature: titles
+/// embedded for local search. It does nothing until an admin turns the local AI on.
+pub fn start(
+    pool: &SqlitePool,
+    data_dir: &Path,
+    transcoder: &std::sync::Arc<crate::transcode::Transcoder>,
+) {
+    #[cfg(feature = "local-ai")]
+    tokio::spawn(vectors::run(
+        pool.clone(),
+        folder(data_dir),
+        transcoder.clone(),
+    ));
+    #[cfg(not(feature = "local-ai"))]
+    {
+        let _ = (pool, data_dir, transcoder);
+        tracing::debug!("this build has no local AI");
+    }
+}
+
+/// Whether this build can run models: built with the `local-ai` feature.
+pub const BUILT: bool = cfg!(feature = "local-ai");
+
+/// Whether an admin turned the local AI on (`MELETE_LOCAL_AI`); off by default.
+///
+/// # Errors
+///
+/// When the settings can't be read.
+pub async fn on(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(crate::settings::value(pool, "MELETE_LOCAL_AI")
+        .await?
+        .as_deref()
+        == Some("on"))
+}
+
+/// How many cores the models may use (`MELETE_LOCAL_AI_THREADS`): by default half the
+/// server's, at least one, so a model never takes the whole machine.
+///
+/// # Errors
+///
+/// When the settings can't be read.
+pub async fn threads(pool: &SqlitePool) -> sqlx::Result<usize> {
+    let set = crate::settings::value(pool, "MELETE_LOCAL_AI_THREADS").await?;
+    Ok(threads_from(
+        set.as_deref(),
+        std::thread::available_parallelism().map_or(1, usize::from),
+    ))
+}
+
+/// The thread count `set` asks for, on a server with `cores`: a whole number from 1 to
+/// `cores`, else half of `cores`.
+fn threads_from(set: Option<&str>, cores: usize) -> usize {
+    let cores = cores.max(1);
+    set.and_then(|s| s.trim().parse::<usize>().ok())
+        .filter(|&n| n >= 1)
+        .map_or((cores / 2).max(1), |n| n.min(cores))
+}

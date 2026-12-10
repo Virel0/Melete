@@ -1,10 +1,13 @@
-//! AI features (`crate::ai`), for everyone signed in, off unless OpenRouter is set up.
-//! The first: finding movies or series in the library by describing them. Only the words
-//! typed go to OpenRouter; the model answers with titles it knows, and Melete looks for those
-//! in the library itself, so nothing about the library leaves the server. Music by
+//! AI features (`crate::ai`), for everyone signed in, off unless OpenRouter is set up or the
+//! local AI answers. The first: finding movies or series in the library by describing them.
+//! With the local AI on and its encoder ready (and search not handed to OpenRouter), the
+//! titles nearest the description answer, and nothing leaves the server. Otherwise only the
+//! words typed go to OpenRouter; the model answers with titles it knows, and Melete looks for
+//! those in the library itself, so nothing about the library leaves the server. Music by
 //! description is in `music`.
 
 use std::collections::{HashMap, VecDeque};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -20,14 +23,20 @@ use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 use super::media::{add_list_fields, artwork_url};
 use crate::ai::{self, Client, Failure, Suggestion, TitleKind};
+use crate::local_ai::search::Searcher;
 use crate::search::comparable;
 
+#[cfg(all(test, feature = "local-ai"))]
+mod local_tests;
 mod memory;
 mod music;
 
 /// Each search costs money on the household's account, so each user gets this many an hour,
 /// movies, series and music together.
 const SEARCHES_PER_HOUR: usize = 30;
+
+/// How many titles a search by the local AI gives, nearest first.
+const LOCAL_RESULTS: usize = 20;
 
 /// When each user's searches in the last hour were made.
 pub type Searches = Mutex<HashMap<i64, VecDeque<Instant>>>;
@@ -37,16 +46,25 @@ struct AiState {
     pool: SqlitePool,
     client: Option<Arc<Client>>,
     recent: Arc<Searches>,
+    local: Arc<Searcher>,
+    models: Arc<PathBuf>,
 }
 
 /// The AI routes with a count of their own, for tests.
 #[cfg(test)]
 pub fn routes(pool: SqlitePool, client: Option<Arc<Client>>) -> Router {
-    routes_with(pool, client, Arc::default())
+    let models = PathBuf::from("/path/to/no/models");
+    routes_with(pool, client, Arc::default(), (Arc::default(), models))
 }
 
-/// The AI routes, counting searches in `recent`, which outlasts the API being set up afresh.
-pub fn routes_with(pool: SqlitePool, client: Option<Arc<Client>>, recent: Arc<Searches>) -> Router {
+/// The AI routes, counting searches in `recent` and searching with `local`, which outlast the
+/// API being set up afresh, the local AI's models being in `models`.
+pub fn routes_with(
+    pool: SqlitePool,
+    client: Option<Arc<Client>>,
+    recent: Arc<Searches>,
+    (local, models): (Arc<Searcher>, PathBuf),
+) -> Router {
     let auth = AppState {
         pool: pool.clone(),
         limiter: Arc::default(),
@@ -63,12 +81,16 @@ pub fn routes_with(pool: SqlitePool, client: Option<Arc<Client>>, recent: Arc<Se
             pool,
             client,
             recent,
+            local,
+            models: Arc::new(models),
         })
 }
 
-/// Whether the apps should offer AI features.
-async fn about(State(state): State<AiState>) -> Json<Value> {
-    Json(json!({ "enabled": state.client.is_some() }))
+/// Whether the apps should offer AI features: OpenRouter is set up, or the local AI answers
+/// search by description.
+async fn about(State(state): State<AiState>) -> Result<Json<Value>, ApiError> {
+    let enabled = state.client.is_some() || state.local.answers(&state.pool, &state.models).await?;
+    Ok(Json(json!({ "enabled": enabled })))
 }
 
 #[derive(Deserialize)]
@@ -115,9 +137,21 @@ fn ready<'a>(
     let Some(client) = &state.client else {
         return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "AI features aren't set up; an admin can add an OpenRouter key under Settings",
+            "AI features aren't set up; an admin can turn on the local AI or add an OpenRouter key under Settings",
         ));
     };
+    let description = described(description)?;
+    if !allowed(&state.recent, current.user.id, Instant::now()) {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("that's {SEARCHES_PER_HOUR} searches this hour; try again later"),
+        ));
+    }
+    Ok((client, description))
+}
+
+/// The trimmed description, when it's 1 to [`ai::MAX_DESCRIPTION`] characters.
+fn described(description: &str) -> Result<&str, ApiError> {
     let description = description.trim();
     if description.is_empty() || description.chars().count() > ai::MAX_DESCRIPTION {
         return Err(ApiError::new(
@@ -128,13 +162,7 @@ fn ready<'a>(
             ),
         ));
     }
-    if !allowed(&state.recent, current.user.id, Instant::now()) {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            format!("that's {SEARCHES_PER_HOUR} searches this hour; try again later"),
-        ));
-    }
-    Ok((client, description))
+    Ok(description)
 }
 
 /// OpenRouter's failure for the person who asked: busy is theirs to wait out, the rest is the
@@ -147,8 +175,10 @@ fn failed(failure: Failure) -> ApiError {
     ApiError::new(status, failure.to_string())
 }
 
-/// Movies or series in the library that fit a description: the titles the model suggests
-/// that are here, best fit first, and every title it suggested, with its id here or null.
+/// Movies or series in the library that fit a description. From the local AI: the titles
+/// nearest it, nearest first, and no suggestions. From OpenRouter: the titles the model
+/// suggests that are here, best fit first, and every title it suggested, with its id here or
+/// null.
 /// With search memory on, what this person opened and watched after the same search moves up
 /// (`crate::search_memory`), and the search is kept, its id in `search`, for the app to say
 /// which result was opened.
@@ -157,11 +187,16 @@ async fn search(
     Extension(current): Extension<CurrentUser>,
     Json(body): Json<Search>,
 ) -> Result<Json<Value>, ApiError> {
-    let (client, query) = ready(&state, &current, &body.query)?;
     let kind = match body.kind {
         Kind::Movies => TitleKind::Movie,
         Kind::Series => TitleKind::Series,
     };
+    if state.local.answers(&state.pool, &state.models).await? {
+        let query = described(&body.query)?;
+        let mut results = nearest(&state, &current, kind, query).await?;
+        return finish(&state, &current, kind, query, &mut results, Vec::new()).await;
+    }
+    let (client, query) = ready(&state, &current, &body.query)?;
     let suggestions = client.suggest(kind, query).await.map_err(failed)?;
     let library = present(&state.pool, &current.access, kind).await?;
     let mut results = Vec::new();
@@ -176,22 +211,65 @@ async fn search(
         }));
         for p in here {
             if seen.insert(p.id) {
-                results.push(json!({
-                    "id": p.id,
-                    "title": p.title,
-                    "year": p.year,
-                    "poster": artwork_url("w342", p.poster_path.clone()),
-                    "matched": p.match_status.as_deref() == Some("matched"),
-                }));
+                results.push(result(p));
             }
         }
     }
-    let search = memory::remember(&state.pool, &current, kind, query, &mut results).await?;
+    finish(&state, &current, kind, query, &mut results, suggested).await
+}
+
+/// A title in the library as a search result.
+fn result(p: &Present) -> Value {
+    json!({
+        "id": p.id,
+        "title": p.title,
+        "year": p.year,
+        "poster": artwork_url("w342", p.poster_path.clone()),
+        "matched": p.match_status.as_deref() == Some("matched"),
+    })
+}
+
+/// The [`LOCAL_RESULTS`] titles of `kind` the user may see whose vectors lie nearest
+/// `query`, nearest first; titles without a vector aren't among them.
+async fn nearest(
+    state: &AiState,
+    current: &CurrentUser,
+    kind: TitleKind,
+    query: &str,
+) -> Result<Vec<Value>, ApiError> {
+    let near = state
+        .local
+        .nearness(&state.pool, &state.models, kind, query)
+        .await?;
+    let library = present(&state.pool, &current.access, kind).await?;
+    let mut ranked: Vec<(f32, &Present)> = library
+        .iter()
+        .filter_map(|p| Some((*near.get(&p.tmdb_id?)?, p)))
+        .collect();
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.id.cmp(&b.1.id)));
+    Ok(ranked
+        .into_iter()
+        .take(LOCAL_RESULTS)
+        .map(|(_, p)| result(p))
+        .collect())
+}
+
+/// The answer to a search: `results`, moved by search memory and given their list fields,
+/// and what the model `suggested`.
+async fn finish(
+    state: &AiState,
+    current: &CurrentUser,
+    kind: TitleKind,
+    query: &str,
+    results: &mut Vec<Value>,
+    suggested: Vec<Value>,
+) -> Result<Json<Value>, ApiError> {
+    let search = memory::remember(&state.pool, current, kind, query, results).await?;
     add_list_fields(
         &state.pool,
         current.user.id,
         matches!(kind, TitleKind::Series),
-        &mut results,
+        results,
     )
     .await?;
     Ok(Json(
@@ -202,6 +280,7 @@ async fn search(
 #[derive(sqlx::FromRow)]
 struct Present {
     id: i64,
+    tmdb_id: Option<i64>,
     title: String,
     original_title: Option<String>,
     year: Option<i64>,
@@ -217,14 +296,15 @@ async fn present(
 ) -> sqlx::Result<Vec<Present>> {
     let sql = match kind {
         TitleKind::Movie => format!(
-            "SELECT x.id, COALESCE(t.title, x.parsed_title) AS title, t.original_title,
+            "SELECT x.id, x.match_tmdb_id AS tmdb_id, COALESCE(t.title, x.parsed_title) AS title,
+                 t.original_title,
                  COALESCE(t.year, x.parsed_year) AS year, t.poster_path, x.match_status
              FROM movies x LEFT JOIN tmdb_movies t ON t.tmdb_id = x.match_tmdb_id
              WHERE x.missing_since IS NULL AND {} ORDER BY x.id",
             access.movie_sql("x")
         ),
         TitleKind::Series => format!(
-            "SELECT x.id, COALESCE(t.name, x.parsed_title) AS title,
+            "SELECT x.id, x.match_tmdb_id AS tmdb_id, COALESCE(t.name, x.parsed_title) AS title,
                  t.original_name AS original_title, COALESCE(t.year, x.parsed_year) AS year,
                  t.poster_path, x.match_status
              FROM series x LEFT JOIN tmdb_series t ON t.tmdb_id = x.match_tmdb_id
