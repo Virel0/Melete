@@ -1,0 +1,214 @@
+//! Search by description with the local text encoder: a phrase becomes a vector, and the
+//! titles whose vectors ([`super::vectors`]) lie nearest answer. The encoder is loaded for the
+//! first search and kept while searches come, then let go after ten minutes without one, so a
+//! small server doesn't hold it for nothing.
+
+use std::collections::HashMap;
+use std::path::Path;
+
+use sqlx::SqlitePool;
+
+use super::catalogue::{Model, TEXT_ENCODER};
+use super::files::{self, State};
+use crate::ai::TitleKind;
+
+/// Who answers search by description (`MELETE_AI_SEARCH`): the local AI when it can, unless
+/// an admin chose OpenRouter.
+pub const SEARCH_SETTING: &str = "MELETE_AI_SEARCH";
+
+/// The choices for [`SEARCH_SETTING`]: the first is the default.
+pub const SEARCH_CHOICES: &[crate::settings::Choice] = &[
+    crate::settings::Choice::new("local", "Local AI"),
+    crate::settings::Choice::new("openrouter", "OpenRouter"),
+];
+
+/// Search by description on this server, holding the encoder between searches; it outlasts
+/// the API being set up afresh. Nothing is loaded until a search.
+pub struct Searcher {
+    /// The encoder whose files must be ready and whose vectors are compared.
+    model: Model,
+    #[cfg(feature = "local-ai")]
+    config: fn() -> helicon_models::TextEncoderConfig,
+    #[cfg(feature = "local-ai")]
+    held: std::sync::Arc<tokio::sync::Mutex<Option<held::Held>>>,
+}
+
+impl Default for Searcher {
+    /// Melete's text encoder.
+    fn default() -> Self {
+        Self {
+            model: TEXT_ENCODER,
+            #[cfg(feature = "local-ai")]
+            config: helicon_models::TextEncoderConfig::granite_107m_multilingual,
+            #[cfg(feature = "local-ai")]
+            held: std::sync::Arc::default(),
+        }
+    }
+}
+
+impl Searcher {
+    /// A searcher with another encoder than Melete's, for tests.
+    #[cfg(all(test, feature = "local-ai"))]
+    pub fn with(model: Model, config: fn() -> helicon_models::TextEncoderConfig) -> Self {
+        Self {
+            model,
+            config,
+            held: std::sync::Arc::default(),
+        }
+    }
+
+    /// Whether search by description answers here, the models being in `folder`: in a build
+    /// with the local AI, turned on, not handed to OpenRouter, and with the text encoder's
+    /// files ready.
+    ///
+    /// # Errors
+    ///
+    /// When the settings can't be read.
+    pub async fn answers(&self, pool: &SqlitePool, folder: &Path) -> sqlx::Result<bool> {
+        if !super::BUILT || !super::on(pool).await? {
+            return Ok(false);
+        }
+        let chosen = crate::settings::value(pool, SEARCH_SETTING).await?;
+        if chosen.as_deref() == Some("openrouter") {
+            return Ok(false);
+        }
+        let (folder, model) = (folder.to_path_buf(), self.model);
+        let checked = tokio::task::spawn_blocking(move || files::check(&folder, &model))
+            .await
+            .unwrap_or_default();
+        Ok(!checked.is_empty() && files::model_state(&checked) == State::Ready)
+    }
+
+    /// How near each title of `kind` with a vector from the encoder is to `phrase`, by TMDB
+    /// id: from -1 to 1, higher nearer. The encoder is loaded from `folder` if it isn't held.
+    ///
+    /// # Errors
+    ///
+    /// When the encoder can't be loaded or run, or the vectors can't be read; always in a
+    /// build without the local AI.
+    pub async fn nearness(
+        &self,
+        pool: &SqlitePool,
+        folder: &Path,
+        kind: TitleKind,
+        phrase: &str,
+    ) -> anyhow::Result<HashMap<i64, f32>> {
+        #[cfg(feature = "local-ai")]
+        {
+            let model = held::model(&self.held, folder, self.model, self.config, pool).await?;
+            let phrase = phrase.to_owned();
+            let wanted = tokio::task::spawn_blocking(move || model.embed_phrase(&phrase)).await??;
+            let sql = match kind {
+                TitleKind::Movie => {
+                    "SELECT tmdb_id, vector FROM tmdb_movie_vectors WHERE model = ?"
+                }
+                TitleKind::Series => {
+                    "SELECT tmdb_id, vector FROM tmdb_series_vectors WHERE model = ?"
+                }
+            };
+            let rows: Vec<(i64, Vec<u8>)> = sqlx::query_as(sql)
+                .bind(self.model.id)
+                .fetch_all(pool)
+                .await?;
+            Ok(rows
+                .into_iter()
+                .filter_map(|(id, blob)| {
+                    let vector = super::vectors::from_blob(&blob)?;
+                    Some((id, dot(&wanted, &vector)?))
+                })
+                .collect())
+        }
+        #[cfg(not(feature = "local-ai"))]
+        {
+            let _ = (pool, folder, kind, phrase, self.model);
+            anyhow::bail!("this build has no local AI")
+        }
+    }
+
+    /// Whether the encoder is loaded now, for tests.
+    #[cfg(all(test, feature = "local-ai"))]
+    pub async fn holds(&self) -> bool {
+        self.held.lock().await.is_some()
+    }
+}
+
+/// The dot product of two vectors of one width (their likeness, both being unit length).
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "used only by the local AI")
+)]
+fn dot(a: &[f32], b: &[f32]) -> Option<f32> {
+    (a.len() == b.len()).then(|| a.iter().zip(b).map(|(x, y)| x * y).sum())
+}
+
+#[cfg(feature = "local-ai")]
+mod held {
+    use std::path::Path;
+    use std::sync::{Arc, Weak};
+    use std::time::Instant;
+
+    use helicon_models::TextEncoderConfig;
+    use sqlx::SqlitePool;
+    use tokio::sync::Mutex;
+
+    use super::super::catalogue::Model;
+    use super::super::text::TextModel;
+
+    /// How long the encoder is kept after the last search.
+    pub const IDLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+    /// The loaded encoder and when it was last asked for.
+    pub struct Held {
+        model: Arc<TextModel>,
+        used: Instant,
+    }
+
+    /// The encoder in `slot`, else `model` made by `config` from `folder`; noted as used now.
+    /// One loaded here is let go [`IDLE`] after it was last used.
+    pub async fn model(
+        slot: &Arc<Mutex<Option<Held>>>,
+        folder: &Path,
+        model: Model,
+        config: fn() -> TextEncoderConfig,
+        pool: &SqlitePool,
+    ) -> anyhow::Result<Arc<TextModel>> {
+        let mut held = slot.lock().await;
+        if let Some(held) = held.as_mut() {
+            held.used = Instant::now();
+            return Ok(held.model.clone());
+        }
+        let threads = super::super::threads(pool).await?;
+        let folder = folder.to_path_buf();
+        let loaded = tokio::task::spawn_blocking(move || {
+            TextModel::load(&folder, &model, &config(), threads)
+        })
+        .await??;
+        let loaded = Arc::new(loaded);
+        *held = Some(Held {
+            model: loaded.clone(),
+            used: Instant::now(),
+        });
+        tokio::spawn(let_go_when_idle(Arc::downgrade(slot)));
+        Ok(loaded)
+    }
+
+    /// Lets the encoder in `slot` go once it has gone [`IDLE`] unused; ends then, or when
+    /// the searcher is gone.
+    async fn let_go_when_idle(slot: Weak<Mutex<Option<Held>>>) {
+        loop {
+            tokio::time::sleep(IDLE / 10).await;
+            let Some(slot) = slot.upgrade() else {
+                return;
+            };
+            let mut held = slot.lock().await;
+            match held.as_ref() {
+                None => return,
+                Some(h) if h.used.elapsed() >= IDLE => {
+                    *held = None;
+                    return;
+                }
+                Some(_) => {}
+            }
+        }
+    }
+}

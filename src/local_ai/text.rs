@@ -18,6 +18,7 @@ pub struct TextModel {
     encoder: TextEncoder,
     tokens: Tokens,
     passage_prefix: &'static str,
+    query_prefix: &'static str,
     device: Device,
     threads: rayon::ThreadPool,
 }
@@ -83,6 +84,7 @@ impl TextModel {
             encoder,
             tokens,
             passage_prefix: config.passage_prefix,
+            query_prefix: config.query_prefix,
             device,
             threads,
         })
@@ -105,6 +107,19 @@ impl TextModel {
                 vectors.extend(self.encoder.encode(&ids, &self.device)?);
             }
             Ok(vectors)
+        })
+    }
+
+    /// The unit-length vector of a search phrase. Blocking: run it off the async threads.
+    ///
+    /// # Errors
+    ///
+    /// When the phrase can't be read into tokens, or the vector can't be read back.
+    pub fn embed_phrase(&self, phrase: &str) -> Result<Vec<f32>, helicon_models::Error> {
+        self.threads.install(|| {
+            let ids = self.tokens.ids(&format!("{}{phrase}", self.query_prefix))?;
+            let mut vectors = self.encoder.encode(&[ids], &self.device)?;
+            Ok(vectors.pop().unwrap_or_default())
         })
     }
 }

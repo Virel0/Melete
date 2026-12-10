@@ -16,10 +16,13 @@ use sqlx::SqlitePool;
 
 pub mod catalogue;
 pub mod files;
+pub mod search;
 #[cfg(feature = "local-ai")]
 pub mod text;
 pub mod vectors;
 
+#[cfg(test)]
+pub mod testing;
 #[cfg(test)]
 mod tests;
 
