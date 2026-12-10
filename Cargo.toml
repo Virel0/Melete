@@ -34,7 +34,7 @@ hmac = "=0.13.0"
 # A plain connection through the proxy, for the seedbox's SFTP: hyper-util's SOCKS5 and HTTP
 # CONNECT handshakes, and TLS to an HTTPS proxy, checked as reqwest checks it. All in the build
 # already through reqwest, at these versions and with these features: naming them adds no crate.
-http = "=1.5.0"
+http = "=1.6.0"
 # Reading the body of a request to the ACME CA, as instant-acme hands it over; in the build
 # already through axum.
 http-body-util = "=0.1.5"
@@ -56,20 +56,20 @@ regex = "=1.13.2"
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "json", "query", "form", "socks"] }
 # Email alerts to admins (SMTP with STARTTLS or TLS through rustls and aws-lc-rs, as the rest
 # of the build). No hostname feature: the greeting doesn't name the server.
-lettre = { version = "=0.11.24", default-features = false, features = ["smtp-transport", "builder", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
+lettre = { version = "=0.11.25", default-features = false, features = ["smtp-transport", "builder", "tokio1-rustls", "aws-lc-rs", "rustls-platform-verifier"] }
 # A tunnel invite's WireGuard config as a QR code, drawn as SVG on the server for the page; no
 # image library, no dependencies of its own.
 qrcode = { version = "=0.15.0", default-features = false, features = ["svg"] }
 russh = { version = "=0.65.4", default-features = false, features = ["aws-lc-rs"] }
 russh-sftp = "=3.0.1"
-rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+rustls = { version = "=0.23.47", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rustls-platform-verifier = "=0.7.1"
 scraper = { version = "=0.29.0", default-features = false }
 # Reads music tags and audio properties in-process (ID3, Vorbis comments, MP4 atoms, APE).
 lofty = "=0.25.5"
 # Reading Japanese lyrics (kanji in context) for their pronunciation, with the IPADIC
 # dictionary built in; its build fetches the dictionary once and checks its MD5.
-lindera = { version = "=6.2.0", default-features = false, features = ["embed-ipadic"] }
+lindera = { version = "=7.3.0", default-features = false, features = ["embed-ipadic"] }
 # Folding accents (NFD) when matching imported track lists.
 unicode-normalization = "=0.1.26"
 serde = { version = "=1.0.229", features = ["derive"] }
