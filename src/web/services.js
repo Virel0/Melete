@@ -12,6 +12,7 @@ import { emptyState, stateLabel } from "/web/page-parts.js";
 import { input, values } from "/web/service-fields.js";
 import { certificateCard } from "/web/certificate-card.js";
 import { vpnCard } from "/web/vpn-card.js";
+import { localAiCard } from "/web/local-ai-card.js";
 
 // The pages, by the name the server gives them.
 const PAGES = { services: "Outside services", features: "Features" };
@@ -158,6 +159,8 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
   if (s.key === "vpn") extra.push(vpnCard(ctx));
   // The certificate's state, the account's CAA records, and getting one now.
   if (s.key === "certificates") extra.push(certificateCard(ctx));
+  // Whether the build can run models, the models' files, and how far titles are read.
+  if (s.key === "local_ai") extra.push(localAiCard(ctx));
   const id = `service-${s.key}`;
   const why = needed && !needed.on ? h("p", { class: "note", id: `${id}-needs` }, NEEDS_WHY[needed.key] ?? `Needs ${needed.name}, which is off. Set it up above, then this can be turned on.`) : null;
   if (why) blocked(inputs, saving, test, why);

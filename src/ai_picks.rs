@@ -160,6 +160,9 @@ pub async fn for_viewer_with(
     user: i64,
     access: &Access,
 ) -> anyhow::Result<Served> {
+    if crate::local_ai::taste::answers(pool).await? {
+        return local_for_viewer(pool, user, access).await;
+    }
     if !on(pool).await? {
         return Ok(Served::none(Status::Off));
     }
@@ -203,6 +206,24 @@ pub async fn for_viewer_with(
         made_at: kept.made_at,
         picks,
         ranked,
+    })
+}
+
+/// A viewer's picks from the local AI, worked out now from the vectors kept: nothing is sent.
+async fn local_for_viewer(pool: &SqlitePool, user: i64, access: &Access) -> anyhow::Result<Served> {
+    let Some(picks) = crate::local_ai::taste::picks(pool, user, access).await? else {
+        let embedding = crate::local_ai::taste::embedding(pool).await?;
+        return Ok(Served::none(if embedding {
+            Status::Working
+        } else {
+            Status::NoHistory
+        }));
+    };
+    Ok(Served {
+        status: Status::Ready,
+        made_at: Some(unix_now()),
+        ranked: picks.iter().cloned().map(Ranked::Library).collect(),
+        picks,
     })
 }
 
@@ -304,6 +325,15 @@ pub async fn like(
     user: i64,
     access: &Access,
 ) -> anyhow::Result<Like> {
+    if crate::local_ai::taste::answers(pool).await? {
+        return Ok(
+            match crate::local_ai::taste::like(pool, title, user, access).await? {
+                Some(picks) => Like::Made(picks),
+                None if crate::local_ai::taste::embedding(pool).await? => Like::Making,
+                None => Like::Off,
+            },
+        );
+    }
     let (true, Some(client)) = (on(pool).await?, client) else {
         return Ok(Like::Off);
     };

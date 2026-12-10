@@ -8,7 +8,9 @@
 //!
 //! Off by default (`MELETE_LOCAL_AI`). Turned on, the text encoder turns each movie's and
 //! series' text into a vector in the background ([`vectors`]), a few at a time, on at most
-//! `MELETE_LOCAL_AI_THREADS` cores, and never while a video is transcoded.
+//! `MELETE_LOCAL_AI_THREADS` cores, and never while a video is transcoded. Search by
+//! description ([`search`]), "Featured for you" and titles like one ([`taste`]) answer from
+//! those vectors.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +20,7 @@ pub mod catalogue;
 pub mod files;
 pub mod phrase;
 pub mod search;
+pub mod taste;
 #[cfg(feature = "local-ai")]
 pub mod text;
 pub mod vectors;

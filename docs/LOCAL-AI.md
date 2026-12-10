@@ -147,8 +147,9 @@ A download is checked before it's imported, and these would only ever hold one f
   local model can't know is a film it has never seen described, so a phrase naming a title
   that's in neither the library nor TMDB's lists is answered by the description alone.
 - **Titles like one, and picks.** The same vectors give "more like this" with nothing sent. A
-  per-person taste model, trained on the server from what each person finished, abandoned,
-  liked or skipped, ranks them. Tier 1, kilobytes per person, retrained nightly.
+  person's picks are ranked by how much of what they finished or liked lies close to each title,
+  against how crowded the library is there (`helicon_models::taste`): nothing is trained or kept
+  per person, their history is their taste. Built: `src/local_ai/taste.rs`.
 - **Looking things up on the web.** Picks and "for you" don't need a web search: TMDB's similar
   titles and trending lists (already an outside service, sending a title's id only) and
   ListenBrainz give what's new and what's like something, and the local models rank them. A
@@ -199,9 +200,9 @@ done on each server need no GPU:
    on top learns which numbers mean credits. That's thousands of examples of a few hundred
    numbers each, a few seconds on any CPU; the slow part is reading the frames, which credits
    detection does already.
-2. **Per-person taste models** on top of the embeddings, trained on each server the same way:
-   one small model per person over the vectors of what they finished, abandoned, liked or
-   skipped. Well under a second per person on a CPU.
+2. **Per-person taste** on top of the embeddings, with nothing to train: each person's picks
+   are scored from the vectors of what they finished or liked when asked (Helicon measured
+   that counting what they abandoned or skipped made picks worse). Milliseconds on a CPU.
 3. **Distilled small models, written in Rust.** A large model (the teacher) answers a task over
    many examples, and a far smaller model (the student) is trained to give the same answers.
    The student needn't resemble the teacher: it's a model of the project's own, defined and
