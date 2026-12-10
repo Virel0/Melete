@@ -101,14 +101,15 @@ pub(super) fn title_routes(
 
 /// What a signed-in user keeps and does: progress, languages, favourites, playlists, events,
 /// listening together, devices on Melete's own tunnel (and its peers, for admins), signing in
-/// through a provider, and AI searches; and what each user may see, which admins set.
+/// through a provider, AI searches and the local AI's models; and what each user may see,
+/// which admins set.
 pub(super) fn account_routes(
     router: Router,
     pool: &SqlitePool,
     kept: &Kept,
     oidc_client: Option<Arc<crate::oidc::Client>>,
     limiter: Arc<crate::auth::LoginLimiter>,
-    ai_client: Option<Arc<crate::ai::Client>>,
+    (ai_client, models): (Option<Arc<crate::ai::Client>>, PathBuf),
 ) -> Router {
     router
         .merge(progress::routes(pool.clone()))
@@ -130,10 +131,12 @@ pub(super) fn account_routes(
         .merge(tunnel_devices::routes(pool.clone(), kept.tunnel.clone()))
         .merge(tunnel_peers::routes(pool.clone(), kept.tunnel.clone()))
         .merge(oidc::routes(pool.clone(), oidc_client, limiter))
+        .merge(local_ai::routes(pool.clone(), models.clone()))
         .merge(ai::routes_with(
             pool.clone(),
             ai_client,
             kept.ai_searches.clone(),
+            (kept.local_search.clone(), models),
         ))
 }
 

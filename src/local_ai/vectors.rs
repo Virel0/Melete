@@ -260,4 +260,11 @@ mod making {
     pub fn to_blob(vector: &[f32]) -> Vec<u8> {
         vector.iter().flat_map(|x| x.to_le_bytes()).collect()
     }
+
+    /// A vector kept as [`to_blob`] made it; none when the bytes aren't whole floats.
+    pub fn from_blob(blob: &[u8]) -> Option<Vec<f32>> {
+        let (floats, rest) = blob.as_chunks::<4>();
+        (!floats.is_empty() && rest.is_empty())
+            .then(|| floats.iter().map(|b| f32::from_le_bytes(*b)).collect())
+    }
 }

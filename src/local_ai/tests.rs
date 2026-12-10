@@ -1,41 +1,13 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
-use super::catalogue::{File, Model};
+use super::catalogue::Model;
 use super::files::{State, check, model_state, read_checked};
+use super::testing::model_of;
 use super::vectors::{Progress, progress};
 use super::*;
-
-/// A catalogue entry for files written by a test, named as given, with each one's bytes.
-fn model_of(files: &[(&str, &[u8])]) -> Model {
-    let files: Vec<File> = files
-        .iter()
-        .map(|(name, bytes)| File {
-            name: Box::leak(name.to_string().into_boxed_str()),
-            what: "A test file",
-            sha256: Box::leak(hex(bytes).into_boxed_str()),
-            bytes: bytes.len() as u64,
-        })
-        .collect();
-    Model {
-        id: "test-model-1",
-        task: "Tests",
-        tier: 1,
-        licence: "Apache-2.0",
-        attribution: "Its authors",
-        files: Box::leak(files.into_boxed_slice()),
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 
 /// Writes `bytes` to `path`, its time set to `at` seconds, so a check made before it can't
 /// mistake it for the file it replaced.
@@ -185,59 +157,10 @@ async fn progress_counts_each_matched_title_once_and_the_current_models_vectors(
 
 #[cfg(feature = "local-ai")]
 mod making {
-    use helicon_models::{Pooling, Positions, TextEncoderConfig};
-
+    use super::super::testing::{folder, tiny, turn_on};
     use super::super::text::{LoadError, TextModel};
     use super::super::vectors::{due, embed_library, to_blob};
     use super::*;
-
-    const TOKENIZER: &[u8] = include_bytes!("tiny-tokenizer.json");
-
-    /// A tiny encoder with random weights, of the kind Granite is (XLM-RoBERTa positions, the
-    /// first token's vector).
-    fn tiny() -> TextEncoderConfig {
-        TextEncoderConfig {
-            vocab_size: 40,
-            hidden_size: 16,
-            layers: 2,
-            heads: 4,
-            intermediate_size: 32,
-            max_positions: 24,
-            type_vocab_size: 2,
-            layer_norm_eps: 1e-12,
-            padding_id: 1,
-            positions: Positions::Roberta,
-            pooling: Pooling::Cls,
-            query_prefix: "",
-            passage_prefix: "",
-        }
-    }
-
-    /// A folder holding a tiny encoder's weights and tokenizer, and its catalogue entry.
-    fn folder() -> (tempfile::TempDir, Model) {
-        let dir = tempfile::tempdir().unwrap();
-        let weights = dir.path().join("test-model-1.bpk");
-        tiny()
-            .init(&burn::tensor::Device::flex())
-            .save(&weights)
-            .unwrap();
-        std::fs::write(dir.path().join("test-model-1-tokenizer.json"), TOKENIZER).unwrap();
-        let weights = std::fs::read(&weights).unwrap();
-        let model = model_of(&[
-            ("test-model-1.bpk", &weights),
-            ("test-model-1-tokenizer.json", TOKENIZER),
-        ]);
-        (dir, model)
-    }
-
-    async fn turn_on(pool: &SqlitePool) {
-        sqlx::query(
-            "INSERT INTO settings (name, value, updated_at) VALUES ('MELETE_LOCAL_AI', 'on', 0)",
-        )
-        .execute(pool)
-        .await
-        .unwrap();
-    }
 
     async fn vectors(pool: &SqlitePool) -> Vec<(String, i64, String, Vec<u8>)> {
         sqlx::query_as(
