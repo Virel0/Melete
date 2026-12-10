@@ -16,6 +16,7 @@ use sqlx::SqlitePool;
 
 pub mod catalogue;
 pub mod files;
+pub mod phrase;
 pub mod search;
 #[cfg(feature = "local-ai")]
 pub mod text;
