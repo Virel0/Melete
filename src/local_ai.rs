@@ -23,6 +23,7 @@ pub mod search;
 pub mod taste;
 #[cfg(feature = "local-ai")]
 pub mod text;
+pub mod timings;
 pub mod vectors;
 
 #[cfg(test)]

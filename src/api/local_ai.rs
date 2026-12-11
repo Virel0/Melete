@@ -15,6 +15,7 @@ use super::ApiError;
 use super::auth::{AppState, require_admin};
 use crate::local_ai::catalogue::{File, MODELS, Model};
 use crate::local_ai::files::{self, State as FileState};
+use crate::local_ai::timings::{self, Timing};
 use crate::local_ai::vectors::{self, Progress};
 
 /// The local AI's admin route, reading the models from `folder`.
@@ -53,6 +54,7 @@ struct ModelView {
     model: Model,
     state: FileState,
     files: Vec<FileView>,
+    timings: Vec<Timing>,
 }
 
 #[derive(Serialize)]
@@ -77,11 +79,16 @@ async fn local_ai(State(state): State<LocalAiState>) -> Result<Json<LocalAi>, Ap
                         .into_iter()
                         .map(|(file, state)| FileView { file, state })
                         .collect(),
+                    timings: Vec::new(),
                 }
             })
             .collect()
     })
     .await?;
+    let mut models: Vec<ModelView> = models;
+    for view in &mut models {
+        view.timings = timings::of(&state.pool, view.model.id).await?;
+    }
     Ok(Json(LocalAi {
         built: crate::local_ai::BUILT,
         on: crate::local_ai::on(&state.pool).await?,

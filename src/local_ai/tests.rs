@@ -249,6 +249,20 @@ mod making {
     }
 
     #[tokio::test]
+    async fn how_long_titles_take_here_is_noted() {
+        let pool = library().await;
+        turn_on(&pool).await;
+        let (dir, model) = folder();
+        assert!(timings::of(&pool, model.id).await.unwrap().is_empty());
+        assert_eq!(embed(&pool, dir.path(), &model).await, 3);
+        let noted = timings::of(&pool, model.id).await.unwrap();
+        assert_eq!(noted.len(), 1);
+        assert_eq!(noted[0].task, timings::Task::Title);
+        assert_eq!(noted[0].items, 3);
+        assert!(noted[0].millis >= 0);
+    }
+
+    #[tokio::test]
     async fn a_new_model_reads_every_title_again() {
         let pool = library().await;
         turn_on(&pool).await;
