@@ -322,7 +322,7 @@ fn suggestion(action: Action, options: &[Action]) -> Suggestion {
 
 #[test]
 fn compressing_and_swapping_come_before_deleting_and_only_whats_suggested_is_deleted() {
-    let pick = |s: &Suggestion, downloads| choose(s, downloads).map(|c| c.action);
+    let pick = |s: &Suggestion, downloads| choose(s, downloads, Tried::default()).map(|c| c.action);
     let all = suggestion(
         Action::Delete,
         &[Action::Delete, Action::Swap, Action::Compress],
@@ -346,6 +346,7 @@ fn the_alert_lists_each_title_what_was_done_and_how_to_undo_it() {
             title: "Alpha (2001)".into(),
             action: Action::Delete,
             saves: 8_000_000_000,
+            moving: false,
         },
         Done {
             id: 2,
@@ -353,6 +354,7 @@ fn the_alert_lists_each_title_what_was_done_and_how_to_undo_it() {
             title: "Gamma".into(),
             action: Action::Compress,
             saves: 4_000_000_000,
+            moving: false,
         },
     ];
     let said = alert(&done);
@@ -369,4 +371,241 @@ fn the_alert_lists_each_title_what_was_done_and_how_to_undo_it() {
     );
     assert!(said.message.contains("Undo"));
     assert!(said.message.contains("30 days"));
+}
+
+/// Makes a title present again, as the scan after putting its files back does.
+async fn rescanned(pool: &SqlitePool, id: i64) {
+    sqlx::query(
+        "UPDATE movies SET missing_since = NULL WHERE id = ?1;
+         UPDATE media_files SET missing_since = NULL WHERE movie_id = ?1",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_title_it_acted_on_lately_isnt_acted_on_again_even_once_undone() {
+    let lib = library().await;
+    turn_on(&lib.pool).await;
+    let done = tick(&lib.pool, low).await.unwrap();
+    undo(&lib.pool, done[0].id).await.unwrap().unwrap();
+    rescanned(&lib.pool, 1).await;
+    // Alpha's back and still the strongest suggestion, and 900 bytes are short again: Gamma
+    // goes, not Alpha.
+    let again: Vec<String> = tick(&lib.pool, low)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|d| d.title)
+        .collect();
+    assert_eq!(again, ["Gamma"]);
+    assert!(lib.root.join("Alpha/Alpha.mkv").is_file());
+}
+
+#[tokio::test]
+async fn undoing_puts_a_wanted_titles_monitoring_back() {
+    let lib = library().await;
+    turn_on(&lib.pool).await;
+    sqlx::query(
+        "INSERT INTO wanted_movies (tmdb_id, title, monitored, source, added_at, movie_id)
+             VALUES (101, 'Alpha', 1, 'manual', 0, 1)",
+    )
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    let monitored = || async {
+        sqlx::query_scalar::<_, i64>("SELECT monitored FROM wanted_movies")
+            .fetch_one(&lib.pool)
+            .await
+            .unwrap()
+    };
+    let done = tick(&lib.pool, low).await.unwrap();
+    assert_eq!(done[0].title, "Alpha");
+    assert_eq!(monitored().await, 0, "removed, it isn't downloaded again");
+    undo(&lib.pool, done[0].id).await.unwrap().unwrap();
+    assert_eq!(monitored().await, 1);
+}
+
+#[tokio::test]
+async fn a_compression_that_failed_isnt_queued_again() {
+    let lib = library().await;
+    turn_on(&lib.pool).await;
+    gamma_compresses(&lib.pool).await;
+    sqlx::query(
+        "INSERT INTO compressions (file_id, state, reason, started_at, finished_at)
+         VALUES (3, 'failed', 'no', 1, 2)",
+    )
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    let done = tick(&lib.pool, low).await.unwrap();
+    assert!(
+        done.iter().all(|d| d.action != Action::Compress),
+        "{done:?}"
+    );
+    let state: String = sqlx::query_scalar("SELECT state FROM compressions")
+        .fetch_one(&lib.pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "failed");
+    let tried = Tried {
+        compress_failed: true,
+        swap_failed: true,
+    };
+    let all = suggestion(
+        Action::Delete,
+        &[Action::Delete, Action::Swap, Action::Compress],
+    );
+    assert_eq!(
+        choose(&all, true, tried).map(|c| c.action),
+        Some(Action::Delete)
+    );
+}
+
+#[tokio::test]
+async fn an_admins_earlier_compression_doesnt_stop_an_undo() {
+    let lib = library().await;
+    turn_on(&lib.pool).await;
+    gamma_compresses(&lib.pool).await;
+    // Gamma's extra file, compressed by an admin long ago.
+    sqlx::raw_sql(
+        "INSERT INTO media_files (id, library_id, rel_path, size, modified_at, added_at,
+             movie_id, first_seen_generation, seen_generation)
+             VALUES (4, 1, 'Gamma/extra.mkv', 10, 1, 1, 3, 1, 1);
+         INSERT INTO compressions (file_id, state, saved, started_at, finished_at)
+             VALUES (4, 'done', 5, 1, 2);",
+    )
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    let done = tick(&lib.pool, low).await.unwrap();
+    assert_eq!(done[0].action, Action::Compress);
+    assert_eq!(
+        undo(&lib.pool, done[0].id).await.unwrap(),
+        Ok(Undone {
+            restored: 0,
+            called_off: 1
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_swap_isnt_called_off_while_its_being_searched_for() {
+    let lib = library().await;
+    sqlx::query(
+        "INSERT INTO make_room_auto_actions (id, library_id, kind, title_id, title, action, saves,
+             acted_at) VALUES (5, 1, 'movie', 1, 'Alpha', 'swap', 10, 1)",
+    )
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    let searching = crate::make_room::swapping::SEARCHING.lock().await;
+    let pool = lib.pool.clone();
+    let undoing = tokio::spawn(async move { undo(&pool, 5).await.unwrap() });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!undoing.is_finished(), "it waits for the search");
+    drop(searching);
+    assert!(undoing.await.unwrap().is_ok());
+}
+
+#[test]
+fn a_removal_still_moving_counts_as_done_and_is_put_back_from_the_trash_page() {
+    use crate::upgrades::{NotRemoved, Removed};
+    assert_eq!(
+        acting::removal(Ok(Removed {
+            files: 1,
+            size: 9,
+            trashed: vec![4]
+        })),
+        Ok((9, vec![4], false))
+    );
+    assert_eq!(
+        acting::removal(Err(NotRemoved::StillMoving("slow".into()))),
+        Ok((0, Vec::new(), true))
+    );
+    assert!(acting::removal(Err(NotRemoved::Failed("no".into()))).is_err());
+    let said = alert(&[Done {
+        id: 1,
+        library: "Movies".into(),
+        title: "Alpha".into(),
+        action: Action::Delete,
+        saves: 1_000_000_000,
+        moving: true,
+    }]);
+    assert!(
+        said.message.contains("put it back from Replaced files"),
+        "{}",
+        said.message
+    );
+}
+
+#[tokio::test]
+async fn a_removal_still_moving_isnt_undone_here() {
+    let lib = library().await;
+    sqlx::query(
+        "INSERT INTO make_room_auto_actions (id, library_id, kind, title_id, title, action, saves,
+             acted_at, moving) VALUES (5, 1, 'movie', 1, 'Alpha', 'delete', 10, 1, 1)",
+    )
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    let refused = undo(&lib.pool, 5).await.unwrap();
+    assert!(
+        matches!(&refused, Err(NotUndone::Failed(why)) if why.contains("Replaced files")),
+        "{refused:?}"
+    );
+}
+
+#[tokio::test]
+async fn what_was_done_is_alerted_even_when_a_run_stops_on_an_error() {
+    let lib = library().await;
+    turn_on(&lib.pool).await;
+    // The log can't be written once Alpha's files are in the trash.
+    sqlx::raw_sql("DROP TABLE make_room_auto_trash")
+        .execute(&lib.pool)
+        .await
+        .unwrap();
+    SENT.with(|sent| sent.borrow_mut().clear());
+    assert!(tick(&lib.pool, low).await.is_err());
+    let sent = SENT.with(|sent| sent.borrow().clone());
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent[0]
+            .message
+            .contains("Alpha (Movies): moved to the trash"),
+        "{}",
+        sent[0].message
+    );
+}
+
+/// Library 1's disk on device 7, library 2's on device 8, both as `low` measures them: two
+/// subvolumes of one pool.
+fn pooled(path: &Path) -> std::io::Result<(u64, Space)> {
+    let (_, space) = low(path)?;
+    Ok((if path.ends_with("other") { 8 } else { 7 }, space))
+}
+
+#[tokio::test]
+async fn libraries_sharing_a_pools_room_are_one_disk() {
+    let lib = library().await;
+    // Beta and Gamma in a second library, on a subvolume of the same pool.
+    let other = lib.root.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    for name in ["Beta", "Gamma"] {
+        std::fs::rename(lib.root.join(name), other.join(name)).unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, path) VALUES (2, 'More', 'movies', ?);
+         UPDATE movies SET library_id = 2 WHERE id IN (2, 3);
+         UPDATE media_files SET library_id = 2 WHERE movie_id IN (2, 3);",
+    )
+    .bind(other.to_string_lossy().into_owned())
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    turn_on(&lib.pool).await;
+    // 1,900 bytes short on the pool: two titles, not two on each.
+    assert_eq!(tick(&lib.pool, pooled).await.unwrap().len(), 2);
 }

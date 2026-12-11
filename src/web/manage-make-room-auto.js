@@ -35,6 +35,7 @@ export function automatic(auto, after) {
 function line(a, after) {
   const what = `${a.title}: ${DONE[a.action] ?? a.action}, about ${size(a.saves)}, ${day(a.acted_at)}`;
   if (a.undone_at) return h("li", {}, `${what}. Undone ${day(a.undone_at)}.`);
+  if (a.moving) return h("li", {}, `${what}. Its files were still moving to the trash: put them back from Replaced files.`);
   const actions = h("span", { class: "row-actions" });
   const undo = h("button", { type: "button", class: "quiet", "aria-label": `Undo: ${a.title} ${DONE[a.action] ?? a.action}` }, "Undo");
   undo.addEventListener("click", () =>

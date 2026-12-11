@@ -120,10 +120,16 @@ pub async fn step(
     let Some((id, file_id, root, rel_path)) = next else {
         return Ok(());
     };
-    sqlx::query("UPDATE compressions SET state = 'running' WHERE id = ?")
-        .bind(id)
-        .execute(pool)
-        .await?;
+    // Claimed only while still waiting: one called off meanwhile isn't run.
+    let claimed =
+        sqlx::query("UPDATE compressions SET state = 'running' WHERE id = ? AND state = 'waiting'")
+            .bind(id)
+            .execute(pool)
+            .await?
+            .rows_affected();
+    if claimed == 0 {
+        return Ok(());
+    }
     let dir = transcoder.root().join("compress");
     tokio::fs::create_dir_all(&dir).await?;
     let out = dir.join(format!("{file_id}.mkv"));

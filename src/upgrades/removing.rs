@@ -28,6 +28,9 @@ pub enum NotRemoved {
     NotFound,
     /// Nothing moved; the reason.
     Failed(String),
+    /// Its files are still moving to the trash on a slow share; they're recorded there once
+    /// the move finishes. The reason, in words.
+    StillMoving(String),
 }
 
 #[derive(sqlx::FromRow)]
@@ -118,7 +121,7 @@ pub async fn remove_title(
             down.saying(),
             down.why
         ))),
-        Settled::StillOut(down) => Err(NotRemoved::Failed(format!(
+        Settled::StillOut(down) => Err(NotRemoved::StillMoving(format!(
             "moving its files is taking long, and {}; they're recorded once the move finishes",
             down.saying()
         ))),

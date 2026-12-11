@@ -11,10 +11,11 @@
 //! measure (or whose library isn't responding) is left alone; space already on its way back
 //! counts as free (what's in that disk's libraries' trash, freed when it's emptied, and what its
 //! own swaps and compressions under way are expected to free), so it never acts twice for the
-//! same shortfall. Each run that acts sends an alert listing what it did; each action can be
-//! undone from the Make room page ([`undo`]).
+//! same shortfall. A title it acted on in the last 30 days, undone or not, isn't acted on again,
+//! nor is a swap or compression tried again that failed or found nothing for that title. Each
+//! run that acts sends an alert listing what it did, even when it stops on an error; each action
+//! can be undone from the Make room page ([`undo`]).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
@@ -24,7 +25,11 @@ use super::{Action, Choice, Suggestion};
 use crate::db::unix_now;
 use crate::disk::Space;
 
+mod acting;
+mod disks;
 mod undo;
+use acting::*;
+use disks::*;
 pub use undo::*;
 
 /// Whether the automatic mode is on: `on` turns it on; anything else is off.
@@ -91,6 +96,9 @@ pub struct Done {
     pub action: Action,
     /// The space it's expected to free, in bytes.
     pub saves: i64,
+    /// Its files were still moving to the trash when it was logged: they're recorded there once
+    /// the move finishes, and put back from Replaced files rather than undone here.
+    pub moving: bool,
 }
 
 /// Looks at free space for as long as the server runs, acting where it's short.
@@ -108,22 +116,43 @@ pub async fn run(pool: SqlitePool) {
 }
 
 /// One look at free space, acting where it's short, within the limits; what it did. Does
-/// nothing while the mode is off.
+/// nothing while the mode is off. What was done is alerted even when it stops on an error.
 ///
 /// # Errors
 ///
 /// When the database can't be read or written.
 pub async fn tick(pool: &SqlitePool, measure: Measure) -> anyhow::Result<Vec<Done>> {
+    let mut done = Vec::new();
+    let ran = act_where_short(pool, measure, &mut done).await;
+    if !done.is_empty() {
+        let said = alert(&done);
+        #[cfg(test)]
+        SENT.with(|sent| sent.borrow_mut().push(said.clone()));
+        crate::alerts::send(pool, &said).await;
+    }
+    ran.map(|()| done)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The alerts this thread's ticks sent, for tests.
+    static SENT: std::cell::RefCell<Vec<crate::alerts::Alert>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Acts on each short disk's suggestions, adding what it did to `done` as it goes.
+async fn act_where_short(
+    pool: &SqlitePool,
+    measure: Measure,
+    done: &mut Vec<Done>,
+) -> anyhow::Result<()> {
     let Some(set) = limits(pool).await? else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let mut left = set.daily - acted_since(pool, unix_now() - DAY).await?;
-    if left <= 0 {
-        return Ok(Vec::new());
-    }
     let disks = disks(pool, measure).await?;
-    if disks.values().all(|d| d.space.free >= set.free) {
-        return Ok(Vec::new());
+    if left <= 0 || disks.iter().all(|d| d.space.free >= set.free) {
+        return Ok(());
     }
     let major = super::major_studios(pool).await?;
     let suggested = super::suggestions(pool, &major).await?;
@@ -131,222 +160,53 @@ pub async fn tick(pool: &SqlitePool, measure: Measure) -> anyhow::Result<Vec<Don
         .await?
         .as_deref()
         == Some("on");
-    let mut done = Vec::new();
-    for disk in disks.values() {
+    for disk in &disks {
         let coming = coming_free(pool, &disk.libraries).await?;
-        let mut needed = i128::from(set.free) - i128::from(disk.space.free) - coming as i128;
-        for s in suggested
-            .iter()
-            .filter(|s| disk.libraries.iter().any(|(id, _)| *id == s.library_id))
-        {
+        let mut needed = i128::from(set.free) - i128::from(disk.space.free) - i128::from(coming);
+        for s in suggested.iter().filter(|s| disk.holds(s.library_id)) {
             if needed <= 0 || left <= 0 {
                 break;
             }
-            let Some(choice) = choose(s, downloads) else {
+            if acted_lately(pool, s).await? {
+                continue;
+            }
+            let Some(choice) = choose(s, downloads, tried(pool, s).await?) else {
                 continue;
             };
             // Turned off meanwhile: nothing more.
             if limits(pool).await?.is_none() {
-                return finish(pool, done).await;
+                return Ok(());
             }
-            let library = disk
-                .libraries
-                .iter()
-                .find(|(id, _)| *id == s.library_id)
-                .map(|(_, name)| name.clone())
-                .unwrap_or_default();
-            if let Some(acted) = act(pool, s, choice, library).await? {
-                needed -= i128::from(acted.saves);
-                left -= 1;
-                done.push(acted);
+            match act(pool, s, choice, disk.name_of(s.library_id), done).await? {
+                Outcome::Done(saves) => {
+                    needed -= i128::from(saves);
+                    left -= 1;
+                }
+                // Its library's share is slow: nothing more until the next look.
+                Outcome::Moving => return Ok(()),
+                Outcome::Skipped => {}
             }
         }
     }
-    finish(pool, done).await
+    Ok(())
 }
 
-/// Sends the alert for what a run did, if anything; what it did.
-async fn finish(pool: &SqlitePool, done: Vec<Done>) -> anyhow::Result<Vec<Done>> {
-    if !done.is_empty() {
-        crate::alerts::send(pool, &alert(&done)).await;
-    }
-    Ok(done)
-}
-
-/// A disk holding libraries, as measured.
-struct Disk {
-    space: Space,
-    /// Its libraries, by id and name.
-    libraries: Vec<(i64, String)>,
-}
-
-/// The disks holding movies and series libraries, by device; a library that can't be measured
-/// in time, or isn't responding, is left out.
-async fn disks(pool: &SqlitePool, measure: Measure) -> sqlx::Result<BTreeMap<u64, Disk>> {
-    let libraries: Vec<(i64, String, String)> = sqlx::query_as(
-        "SELECT id, name, path FROM libraries WHERE kind IN ('movies', 'shows') ORDER BY id",
-    )
-    .fetch_all(pool)
-    .await?;
-    let mut disks: BTreeMap<u64, Disk> = BTreeMap::new();
-    for (id, name, path) in libraries {
-        let at = std::path::PathBuf::from(&path);
-        let folder = at.clone();
-        let measured =
-            crate::library::health::within(&at, crate::library::health::LIMIT, move || {
-                measure(&folder)
-            })
-            .await;
-        match measured {
-            Ok(Ok((device, space))) => {
-                disks
-                    .entry(device)
-                    .or_insert(Disk {
-                        space,
-                        libraries: Vec::new(),
-                    })
-                    .libraries
-                    .push((id, name));
-            }
-            Ok(Err(err)) => {
-                tracing::warn!(library = name, error = %err, "make room couldn't measure free space; left alone");
-            }
-            Err(down) => {
-                tracing::warn!(
-                    library = name,
-                    why = down.why,
-                    "make room left a library that isn't responding alone"
-                );
-            }
-        }
-    }
-    Ok(disks)
-}
-
-/// Space on its way back for `libraries`: what's in their trash, freed when it's emptied, and
-/// what the automatic mode's swaps and compressions still under way are expected to free.
-async fn coming_free(pool: &SqlitePool, libraries: &[(i64, String)]) -> sqlx::Result<i64> {
-    let ids = serde_json::to_string(&libraries.iter().map(|(id, _)| id).collect::<Vec<_>>())
-        .expect("a list of numbers serialises");
-    sqlx::query_scalar(
-        "WITH chosen AS (SELECT value AS id FROM json_each(?1))
-         SELECT coalesce((SELECT sum(size) FROM trashed_files WHERE deleted_at IS NULL
-                 AND restored_at IS NULL AND library_id IN (SELECT id FROM chosen)), 0)
-              + coalesce((SELECT sum(a.saves) FROM make_room_auto_actions a
-                 WHERE a.library_id IN (SELECT id FROM chosen) AND a.undone_at IS NULL
-                   AND a.action IN ('swap', 'compress')
-                   AND (EXISTS (SELECT 1 FROM swaps s JOIN media_files f ON f.id = s.file_id
-                           WHERE s.state IN ('waiting', 'grabbed')
-                             AND a.title_id = CASE a.kind WHEN 'movie' THEN f.movie_id
-                                 ELSE f.series_id END)
-                     OR EXISTS (SELECT 1 FROM compressions c JOIN media_files f ON f.id = c.file_id
-                           WHERE c.state IN ('waiting', 'running')
-                             AND a.title_id = CASE a.kind WHEN 'movie' THEN f.movie_id
-                                 ELSE f.series_id END))), 0)",
-    )
-    .bind(ids)
-    .fetch_one(pool)
-    .await
-}
-
-/// Titles acted on since `since`, undone ones included.
-async fn acted_since(pool: &SqlitePool, since: i64) -> sqlx::Result<i64> {
-    sqlx::query_scalar("SELECT count(*) FROM make_room_auto_actions WHERE acted_at >= ?")
-        .bind(since)
-        .fetch_one(pool)
-        .await
+/// Swaps or compressions of a title that already failed or found nothing, so aren't tried again.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Tried {
+    pub compress_failed: bool,
+    pub swap_failed: bool,
 }
 
 /// What to do with a suggested title: compress it when it can be; else swap it while downloads
-/// are on; else move it to the trash, only when that's what's suggested. None when nothing
-/// fits.
-pub(crate) fn choose(s: &Suggestion, downloads: bool) -> Option<Choice> {
+/// are on; else move it to the trash, only when that's what's suggested. A swap or compression
+/// that already failed or found nothing for it isn't chosen again. None when nothing fits.
+pub(crate) fn choose(s: &Suggestion, downloads: bool, tried: Tried) -> Option<Choice> {
     let of = |action| s.options.iter().find(|c| c.action == action).copied();
     of(Action::Compress)
-        .or_else(|| of(Action::Swap).filter(|_| downloads))
+        .filter(|_| !tried.compress_failed)
+        .or_else(|| of(Action::Swap).filter(|_| downloads && !tried.swap_failed))
         .or_else(|| of(Action::Delete).filter(|_| s.action == Action::Delete))
-}
-
-/// Acts on one title as an admin's action on the Make room page would, and logs it; None when
-/// it couldn't be done (it's left for an admin, and said in the server's log).
-async fn act(
-    pool: &SqlitePool,
-    s: &Suggestion,
-    choice: Choice,
-    library: String,
-) -> anyhow::Result<Option<Done>> {
-    let series = s.kind == "series";
-    let (saves, trashed) = match choice.action {
-        Action::Compress => match super::compressing::start(pool, series, s.id).await? {
-            Ok(_) => (choice.saves, Vec::new()),
-            Err(why) => return skipped(s, format!("{why:?}")),
-        },
-        Action::Swap => match super::swapping::start(pool, series, s.id).await? {
-            Ok(_) => (choice.saves, Vec::new()),
-            Err(why) => return skipped(s, format!("{why:?}")),
-        },
-        Action::Delete => match crate::upgrades::remove_title(pool, series, s.id).await? {
-            Ok(removed) => (removed.size, removed.trashed),
-            Err(why) => return skipped(s, format!("{why:?}")),
-        },
-    };
-    let title = match s.year {
-        Some(year) => format!("{} ({year})", s.title),
-        None => s.title.clone(),
-    };
-    let id = log(pool, s, choice.action, saves, &title, &trashed).await?;
-    Ok(Some(Done {
-        id,
-        library,
-        title,
-        action: choice.action,
-        saves,
-    }))
-}
-
-fn skipped(s: &Suggestion, why: String) -> anyhow::Result<Option<Done>> {
-    tracing::info!(
-        kind = s.kind,
-        id = s.id,
-        why,
-        "make room's automatic mode left a title alone"
-    );
-    Ok(None)
-}
-
-/// Logs one action, with the trash entries a delete made; its id.
-async fn log(
-    pool: &SqlitePool,
-    s: &Suggestion,
-    action: Action,
-    saves: i64,
-    title: &str,
-    trashed: &[i64],
-) -> sqlx::Result<i64> {
-    let mut tx = crate::db::write(pool).await?;
-    let id = sqlx::query(
-        "INSERT INTO make_room_auto_actions (library_id, kind, title_id, title, action, saves,
-             acted_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    )
-    .bind(s.library_id)
-    .bind(s.kind)
-    .bind(s.id)
-    .bind(title)
-    .bind(action_name(action))
-    .bind(saves.max(0))
-    .bind(unix_now())
-    .execute(&mut *tx)
-    .await?
-    .last_insert_rowid();
-    for entry in trashed {
-        sqlx::query("INSERT INTO make_room_auto_trash (action_id, trashed_file_id) VALUES (?, ?)")
-            .bind(id)
-            .bind(entry)
-            .execute(&mut *tx)
-            .await?;
-    }
-    tx.commit().await?;
-    Ok(id)
 }
 
 /// An action as it's stored and served.
@@ -365,6 +225,9 @@ pub(crate) fn alert(done: &[Done]) -> crate::alerts::Alert {
         .iter()
         .map(|d| {
             let what = match d.action {
+                Action::Delete if d.moving => {
+                    "being moved to the trash (slowly: once there, put it back from Replaced files if needed)"
+                }
                 Action::Delete => "moved to the trash",
                 Action::Swap => "to be swapped for a smaller release",
                 Action::Compress => "to be compressed",

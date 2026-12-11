@@ -12337,7 +12337,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Make room's automatic mode and what it did",
-        "description": "Whether the automatic mode is on (MELETE_MAKE_ROOM_AUTO, off by default) and its limits, and every action it took in the last 30 days, the latest first. While on with a level to keep free (MELETE_MAKE_ROOM_AUTO_FREE_GB), it looks every hour at each disk holding a movies or series library (libraries on one file system together); on one with less free than the level, it acts on that disk's suggestions (as GET /api/v1/admin/make-room lists them), the strongest first, until what it expects to free covers the shortfall: compressing a title when its copy compresses, else swapping it while downloads are on, else moving it to its library's trash only when deleting is what's suggested, each through the same code as POST /api/v1/admin/make-room/compress, /swap and /delete. What's in the disk's libraries' trash and what its own swaps and compressions under way are expected to free count as free. A disk it can't measure, or a library not responding, is left alone. At most MELETE_MAKE_ROOM_AUTO_DAILY titles (3 when unset, at most 20) in any 24 hours, undone ones included. Nothing is ever deleted: the trash keeps files 30 days. Each run that acts sends an admin alert (webhook and email, when set up) listing each title, its library, what was done and what it's expected to free.",
+        "description": "Whether the automatic mode is on (MELETE_MAKE_ROOM_AUTO, off by default) and its limits, and every action it took in the last 30 days, the latest first. While on with a level to keep free (MELETE_MAKE_ROOM_AUTO_FREE_GB), it looks every hour at each disk holding a movies or series library (libraries on one file system together); on one with less free than the level, it acts on that disk's suggestions (as GET /api/v1/admin/make-room lists them), the strongest first, until what it expects to free covers the shortfall: compressing a title when its copy compresses, else swapping it while downloads are on, else moving it to its library's trash only when deleting is what's suggested, each through the same code as POST /api/v1/admin/make-room/compress, /swap and /delete. What's in the disk's libraries' trash and what its own swaps and compressions under way are expected to free count as free. A disk it can't measure, or a library not responding, is left alone. At most MELETE_MAKE_ROOM_AUTO_DAILY titles (3 when unset, at most 20) in any 24 hours, undone ones included. A title it acted on in the last 30 days, undone or not, isn't acted on again, and a compression that failed, or a swap that failed or found nothing, isn't tried again for that title. Libraries whose file systems are the same size with as much free (within 1 GiB) count as one disk, as subvolumes of one pool do. A removal whose files are still moving on a slow share counts as done and ends that look. What was done is alerted even when a run stops on an error. Nothing is ever deleted: the trash keeps files 30 days. Each run that acts sends an admin alert (webhook and email, when set up) listing each title, its library, what was done and what it's expected to free.",
         "responses": {
           "200": {
             "description": "The automatic mode",
@@ -12365,7 +12365,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Undo something the automatic mode did",
-        "description": "A title it moved to the trash is put back, file by file, never over anything (a file put back already counts as back); a swap or compression still waiting its turn is called off. One already under way or done isn't called off (409): once its copy is replaced, the old one is in the trash, where Replaced files can put it back. Undoing doesn't give back the day's cap.",
+        "description": "A title it moved to the trash is put back, file by file, never over anything (a file put back already counts as back); a swap or compression it started that's still waiting its turn is called off (one being searched for is waited for first). One already under way or done isn't called off (409): once its copy is replaced, the old one is in the trash, where Replaced files can put it back; nor is a removal whose files were still moving to the trash (`moving`), put back from Replaced files once there. A wanted title that was monitored before is monitored again. Undoing doesn't give back the day's cap, and the title isn't acted on again for 30 days.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {
@@ -19300,7 +19300,7 @@
       },
       "MakeRoomAutoAction": {
         "type": "object",
-        "required": ["id", "library_id", "kind", "title_id", "title", "action", "saves", "acted_at", "undone_at"],
+        "required": ["id", "library_id", "kind", "title_id", "title", "action", "saves", "acted_at", "undone_at", "moving"],
         "properties": {
           "id": {"type": "integer", "description": "The action's id, for undoing it."},
           "library_id": {"type": "integer"},
@@ -19310,7 +19310,8 @@
           "action": {"enum": ["delete", "swap", "compress"], "description": "`delete`: its files moved to the library's trash. `swap`, `compress`: queued as an admin's action would be."},
           "saves": {"type": "integer", "description": "Bytes it was expected to free; for `delete`, its files' size."},
           "acted_at": {"type": "integer", "description": "When, in Unix seconds."},
-          "undone_at": {"type": ["integer", "null"], "description": "When it was undone; null while it stands."}
+          "undone_at": {"type": ["integer", "null"], "description": "When it was undone; null while it stands."},
+          "moving": {"type": "boolean", "description": "A `delete` whose files were still moving to the trash on a slow share when it was logged: they're recorded there once the move finishes, and put back from Replaced files rather than undone here."}
         },
         "additionalProperties": false
       },

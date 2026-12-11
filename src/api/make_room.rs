@@ -79,6 +79,9 @@ async fn delete(
             StatusCode::CONFLICT,
             format!("nothing was moved: {why}"),
         )),
+        Err(crate::upgrades::NotRemoved::StillMoving(why)) => {
+            Err(ApiError::new(StatusCode::CONFLICT, why))
+        }
     }
 }
 
