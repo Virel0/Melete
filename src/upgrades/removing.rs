@@ -18,6 +18,8 @@ pub struct Removed {
     pub files: usize,
     /// Their size together, in bytes.
     pub size: i64,
+    /// Their entries in the trash, for putting them back.
+    pub trashed: Vec<i64>,
 }
 
 /// Why a title wasn't removed.
@@ -80,20 +82,25 @@ pub async fn remove_title(
                 Ok(moved) => moved,
                 Err(why) => return Ok(Err(NotRemoved::Failed(why))),
             };
-            if let Err(err) = record(&pool_after, &title, series, id, &moved).await {
-                // Unrecorded, they'd sit in the trash forever: put them back.
-                let root = root.clone();
-                let back = tokio::task::spawn_blocking(move || put_all_back(&root, &moved)).await?;
-                if let Err(why) = back {
-                    tracing::error!(error = %err, why, "a removed title couldn't be recorded or put back");
+            let trashed = match record(&pool_after, &title, series, id, &moved).await {
+                Ok(trashed) => trashed,
+                Err(err) => {
+                    // Unrecorded, they'd sit in the trash forever: put them back.
+                    let root = root.clone();
+                    let back =
+                        tokio::task::spawn_blocking(move || put_all_back(&root, &moved)).await?;
+                    if let Err(why) = back {
+                        tracing::error!(error = %err, why, "a removed title couldn't be recorded or put back");
+                    }
+                    return Err(anyhow::Error::from(err));
                 }
-                return Err(anyhow::Error::from(err));
-            }
+            };
             let size = moved.iter().map(|m| m.size).sum();
             crate::jobs::request_rescan();
             Ok(Ok(Removed {
                 files: moved.len(),
                 size,
+                trashed,
             }))
         },
     )
@@ -266,14 +273,14 @@ fn prune(root: &Path, top: &str) {
 }
 
 /// Records each moved file in the trash, and the title, its files and extras as gone from the
-/// library, and stops a wanted title being monitored, in one transaction.
+/// library, and stops a wanted title being monitored, in one transaction; the trash entries.
 async fn record(
     pool: &SqlitePool,
     title: &TitleRow,
     series: bool,
     id: i64,
     moved: &[Moved],
-) -> sqlx::Result<()> {
+) -> sqlx::Result<Vec<i64>> {
     let at = unix_now();
     let (table, column, wanted) = if series {
         ("series", "series_id", "wanted_series")
@@ -281,8 +288,9 @@ async fn record(
         ("movies", "movie_id", "wanted_movies")
     };
     let mut tx = crate::db::write(pool).await?;
+    let mut trashed = Vec::new();
     for m in moved {
-        sqlx::query(
+        let entry = sqlx::query(
             "INSERT INTO trashed_files (library_id, rel_path, trash_path, size, download_id,
                  replaced_by, trashed_at, reason)
              VALUES (?, ?, ?, ?, NULL, '', ?, 'removed')",
@@ -294,6 +302,7 @@ async fn record(
         .bind(at)
         .execute(&mut *tx)
         .await?;
+        trashed.push(entry.last_insert_rowid());
     }
     for gone in ["media_files", "media_extras"] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -317,5 +326,6 @@ async fn record(
     .bind(id)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await
+    tx.commit().await?;
+    Ok(trashed)
 }

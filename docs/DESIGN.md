@@ -5,7 +5,10 @@ Lidarr and Prowlarr on a home media server. It serves the library to native clie
 (Mneme for video, Aoide for music) and automates finding, downloading and importing media.
 
 **What must never go wrong:** the existing library is never renamed, moved or deleted
-by the app; a download is never imported to the wrong title; seedbox and indexer
+by the app, except that a file replaced by a confirmed upgrade, one an admin sets aside as the
+wrong file, and one removed, swapped or compressed on Make room, by an admin or by its
+automatic mode (off by default), goes to its library's `.melete-trash` and is deleted 30 days
+later; a download is never imported to the wrong title; seedbox and indexer
 credentials never leave the server.
 
 ## Why one app

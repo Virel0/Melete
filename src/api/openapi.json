@@ -12331,6 +12331,79 @@
         }
       }
     },
+    "/api/v1/admin/make-room/auto": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Make room's automatic mode and what it did",
+        "description": "Whether the automatic mode is on (MELETE_MAKE_ROOM_AUTO, off by default) and its limits, and every action it took in the last 30 days, the latest first. While on with a level to keep free (MELETE_MAKE_ROOM_AUTO_FREE_GB), it looks every hour at each disk holding a movies or series library (libraries on one file system together); on one with less free than the level, it acts on that disk's suggestions (as GET /api/v1/admin/make-room lists them), the strongest first, until what it expects to free covers the shortfall: compressing a title when its copy compresses, else swapping it while downloads are on, else moving it to its library's trash only when deleting is what's suggested, each through the same code as POST /api/v1/admin/make-room/compress, /swap and /delete. What's in the disk's libraries' trash and what its own swaps and compressions under way are expected to free count as free. A disk it can't measure, or a library not responding, is left alone. At most MELETE_MAKE_ROOM_AUTO_DAILY titles (3 when unset, at most 20) in any 24 hours, undone ones included. Nothing is ever deleted: the trash keeps files 30 days. Each run that acts sends an admin alert (webhook and email, when set up) listing each title, its library, what was done and what it's expected to free.",
+        "responses": {
+          "200": {
+            "description": "The automatic mode",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["on", "acting", "free", "daily", "actions"],
+              "properties": {
+                "on": {"type": "boolean", "description": "Turned on."},
+                "acting": {"type": "boolean", "description": "On with a level to keep free, so it acts."},
+                "free": {"type": ["integer", "null"], "description": "Bytes to keep free on each library's disk; null unless acting."},
+                "daily": {"type": ["integer", "null"], "description": "The most titles in any 24 hours; null unless acting."},
+                "actions": {"type": "array", "items": {"$ref": "#/components/schemas/MakeRoomAutoAction"}}
+              },
+              "additionalProperties": false
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/make-room/auto/undo": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Undo something the automatic mode did",
+        "description": "A title it moved to the trash is put back, file by file, never over anything (a file put back already counts as back); a swap or compression still waiting its turn is called off. One already under way or done isn't called off (409): once its copy is replaced, the old one is in the trash, where Replaced files can put it back. Undoing doesn't give back the day's cap.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {"id": {"type": "integer", "description": "The action's id, from GET /api/v1/admin/make-room/auto."}},
+            "additionalProperties": false
+          }}}
+        },
+        "responses": {
+          "200": {
+            "description": "Undone",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["restored", "called_off"],
+              "properties": {
+                "restored": {"type": "integer", "description": "Files put back from the trash."},
+                "called_off": {"type": "integer", "description": "Swaps or compressions called off."}
+              },
+              "additionalProperties": false
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "The automatic mode did no such thing",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "Undone already, or not all of it could be undone (what could be was): a file deleted from the trash, one that couldn't be moved back, or a swap or compression under way",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
     "/api/v1/admin/health": {
       "get": {
         "tags": ["Admin"],
@@ -19222,6 +19295,22 @@
               "additionalProperties": false
             }
           }
+        },
+        "additionalProperties": false
+      },
+      "MakeRoomAutoAction": {
+        "type": "object",
+        "required": ["id", "library_id", "kind", "title_id", "title", "action", "saves", "acted_at", "undone_at"],
+        "properties": {
+          "id": {"type": "integer", "description": "The action's id, for undoing it."},
+          "library_id": {"type": "integer"},
+          "kind": {"enum": ["movie", "series"]},
+          "title_id": {"type": "integer", "description": "The library movie's or series' id."},
+          "title": {"type": "string", "description": "The title and its year, as it was listed."},
+          "action": {"enum": ["delete", "swap", "compress"], "description": "`delete`: its files moved to the library's trash. `swap`, `compress`: queued as an admin's action would be."},
+          "saves": {"type": "integer", "description": "Bytes it was expected to free; for `delete`, its files' size."},
+          "acted_at": {"type": "integer", "description": "When, in Unix seconds."},
+          "undone_at": {"type": ["integer", "null"], "description": "When it was undone; null while it stands."}
         },
         "additionalProperties": false
       },
