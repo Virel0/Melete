@@ -132,6 +132,11 @@ pub async fn follow(pool: SqlitePool, pipeline: std::sync::Arc<Pipeline>) {
                     error = format!("{err:#}"),
                     "couldn't look for torrents left in Deluge"
                 );
+            } else if let Err(err) = clear_leftovers(&pool, &pipeline.deluge).await {
+                tracing::warn!(
+                    error = format!("{err:#}"),
+                    "couldn't remove torrents left in Deluge"
+                );
             }
         }
         tokio::select! {

@@ -175,7 +175,9 @@ function askRemove(page, d, actions) {
     }
   });
   const stays = `Nothing in a library changes but Melete's own unfinished copy, if one was started, and ${d.wanted_movie_id || d.wanted_series_id || d.wanted_album_id || d.wanted_song_id ? "what it was for stays wanted, so it's looked for again" : "nothing else is affected"}.`;
-  const said = h("span", { class: "question" }, `Remove it from this list? ${stays}`);
+  // A torrent Melete added and left in Deluge goes, with its files, once it has seeded.
+  const left = () => (d.source !== "soulseek" && !box.checked ? " Left in Deluge, a torrent Melete added goes, with its files, once it has seeded." : "");
+  const said = h("span", { class: "question" }, `Remove it from this list? ${stays}${left()}`);
   const keepsData = "Also remove the torrent from Deluge (what it downloaded stays on the download server)";
   const delugeLabel = h("label", { for: id }, keepsData);
   dataBox.addEventListener("change", () => {
@@ -184,9 +186,12 @@ function askRemove(page, d, actions) {
     box.disabled = dataBox.checked;
     said.textContent = dataBox.checked
       ? `Remove ${d.title} and delete its files on the download server? They're deleted for good. ${stays}`
-      : `Remove it from this list? ${stays}`;
+      : `Remove it from this list? ${stays}${left()}`;
     go.textContent = dataBox.checked ? "Remove and delete files" : "Remove download";
     delugeLabel.textContent = dataBox.checked ? "Also remove the torrent from Deluge" : keepsData;
+  });
+  box.addEventListener("change", () => {
+    if (!dataBox.checked) said.textContent = `Remove it from this list? ${stays}${left()}`;
   });
   // A Soulseek download has no torrent nor files on the download server to remove.
   const seedbox =
