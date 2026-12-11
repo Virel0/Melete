@@ -48,7 +48,7 @@ pub struct Finding {
     /// disk_nearly_full, tmdb_off, tmdb_refused, tmdb_failing, titles_unmatched,
     /// runtime_checks_failed, requests_no_profile, movies_high_frame_rate,
     /// anime_unstyled_subtitles, proxy_down, library_unreachable, proxy_way_opens_household,
-    /// seedbox_not_post_quantum, download_server_low.
+    /// seedbox_not_post_quantum, download_server_low, download_server_leftovers.
     pub code: &'static str,
     /// In plain words, ready to show.
     pub message: String,

@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// What's asked about a torrent when looking for leftovers: the usual, its label, and when it
+/// was added.
+fn leftover_fields() -> Vec<&'static str> {
+    let mut fields = STATUS_FIELDS.to_vec();
+    fields.extend(["label", "time_added"]);
+    fields
+}
+
 impl Client {
     /// Turns Deluge's Label plugin on unless it is, makes Melete's label unless Deluge has it,
     /// and sets where the label puts finished torrents: `folder`, or nowhere of its own (Deluge's
@@ -65,5 +73,42 @@ impl Client {
                 Err(err)
             }
         }
+    }
+
+    /// The torrents carrying Melete's label, by hash. Fails when Deluge's answer holds one
+    /// without the label, rather than take another's torrent for Melete's.
+    pub async fn labelled(&self) -> Result<HashMap<String, Status>, Error> {
+        self.leftovers(json!({ "label": LABEL }), |s| {
+            s.label.as_deref() == Some(LABEL)
+        })
+        .await
+    }
+
+    /// Every torrent Deluge has in error, by hash, with its label. Fails when Deluge's answer
+    /// holds one that isn't.
+    pub async fn errored(&self) -> Result<HashMap<String, Status>, Error> {
+        self.leftovers(json!({ "state": "Error" }), |s| s.state == "Error")
+            .await
+    }
+
+    async fn leftovers(
+        &self,
+        filter: Value,
+        fits: impl Fn(&Status) -> bool,
+    ) -> Result<HashMap<String, Status>, Error> {
+        let result = self
+            .call(
+                "core.get_torrents_status",
+                json!([filter, leftover_fields()]),
+            )
+            .await?;
+        let found: HashMap<String, Status> =
+            serde_json::from_value(result).map_err(|err| Error::Malformed(err.to_string()))?;
+        if !found.values().all(fits) {
+            return Err(Error::Malformed(
+                "Deluge listed torrents its filter should have left out".into(),
+            ));
+        }
+        Ok(found)
     }
 }
