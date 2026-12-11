@@ -255,8 +255,11 @@ Models, with licences checked when this was written (to be checked again when th
   text directly, with no separate phoneme step (most of those are GPL); and it is built on
   Qwen3, already in Helicon. One gap: the model that reuses a designed voice takes no
   instructions, so each main character gets a few reference clips, one per emotion.
-- **VoxCPM2** (Apache-2.0) reuses a voice and follows a delivery in the same call. It is
-  compared with Qwen3-TTS in a blind listening test on real pages before either is ported.
+- **VoxCPM2** (Apache-2.0) reuses a voice and follows a delivery in the same call. In a blind
+  listening test on eleven scenes from public-domain books, it fitted English characters more
+  often, but Qwen3-TTS sounded more natural in every scene, kept voices steadier, and won
+  every French and Japanese question. Qwen3-TTS is the one to build on; making its characters
+  act more is the open question.
 - **On a server with no GPU**, Kokoro-82M (Apache-2.0) or Kyutai's Pocket TTS (CC-BY-4.0): a
   narrator and a fixed voice per character, without per-line emotion. Kokoro's French relies on
   espeak-ng (GPL), so French on a CPU needs Pocket TTS or another way to phonemes.
@@ -309,5 +312,6 @@ new ones found and downloaded.
 - Whether ebooks and audiobooks share one library or each has its own (one is simpler to link;
   two match how many people keep them).
 - Wikidata and ComicVine: offered as optional sources or left out.
-- Read aloud: Qwen3-TTS with a clip per emotion, or VoxCPM2, chosen by a blind listening test.
+- Read aloud: how Qwen3-TTS acts each character best (a stronger reference clip per emotion, or a
+  voice designed for each line), chosen by a second listening test.
 - How machine-read audio is marked in the app (with machine-made subtitles, `docs/LOCAL-AI.md`).
