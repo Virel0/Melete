@@ -37,6 +37,12 @@ pub struct Status {
     /// Whole copies among the peers it's connected to; None when Deluge doesn't say.
     #[serde(default)]
     pub distributed_copies: Option<f64>,
+    /// Its label in Deluge's Label plugin, when asked for: empty for none.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// When it was added to Deluge, in Unix seconds, when asked for.
+    #[serde(default)]
+    pub time_added: Option<f64>,
 }
 
 impl Status {

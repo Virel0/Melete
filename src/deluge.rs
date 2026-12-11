@@ -538,6 +538,8 @@ pub mod testing {
         pub free_space: Option<i64>,
         /// What each question about free space asked: its parameters.
         pub free_space_asked: Vec<Value>,
+        /// Whether a status filter by label or state is ignored, as an odd Deluge might.
+        pub ignores_filters: bool,
     }
 
     pub type Shared = Arc<Mutex<Fake>>;
@@ -567,6 +569,27 @@ pub mod testing {
     fn error(code: i64, message: &str) -> Response {
         Json(json!({ "result": null, "error": { "code": code, "message": message }, "id": 1 }))
             .into_response()
+    }
+
+    /// The torrents a status filter picks: by hash, label or state (a label or state a torrent
+    /// doesn't say counts as empty), or every one when the fake ignores filters.
+    fn statuses(fake: &Fake, filter: &Value) -> serde_json::Map<String, Value> {
+        let wanted: Option<Vec<String>> = filter
+            .get("id")
+            .and_then(|ids| serde_json::from_value(ids.clone()).ok());
+        fake.torrents
+            .iter()
+            .filter(|(hash, status)| {
+                fake.ignores_filters
+                    || (wanted.as_ref().is_none_or(|w| w.contains(hash))
+                        && ["label", "state"].iter().all(|key| {
+                            filter
+                                .get(*key)
+                                .is_none_or(|want| status.get(*key).unwrap_or(&json!("")) == want)
+                        }))
+            })
+            .map(|(hash, status)| (hash.clone(), status.clone()))
+            .collect()
     }
 
     /// The daemon's plugins, and the Label plugin's methods once the web UI knows them.
@@ -738,15 +761,7 @@ pub mod testing {
                     )
                 }
             }
-            "core.get_torrents_status" => {
-                let wanted: Vec<String> =
-                    serde_json::from_value(params[0]["id"].clone()).unwrap_or_default();
-                let found: serde_json::Map<String, Value> = wanted
-                    .into_iter()
-                    .filter_map(|h| fake.torrents.get(&h).map(|s| (h, s.clone())))
-                    .collect();
-                reply(Value::Object(found))
-            }
+            "core.get_torrents_status" => reply(Value::Object(statuses(&fake, &params[0]))),
             _ => error(2, "Unknown method"),
         }
     }

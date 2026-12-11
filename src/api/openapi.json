@@ -23928,7 +23928,8 @@
               "library_unreachable",
               "proxy_way_opens_household",
               "seedbox_not_post_quantum",
-              "download_server_low"
+              "download_server_low",
+              "download_server_leftovers"
             ],
             "description": "Stable, for apps to act on."
           },

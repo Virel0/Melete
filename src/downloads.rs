@@ -20,6 +20,7 @@ mod fetching;
 mod following;
 mod grabbing;
 mod labels;
+mod leftovers;
 mod records;
 mod removing;
 mod retrying;
@@ -32,6 +33,7 @@ pub use fetching::*;
 pub use following::*;
 pub use grabbing::*;
 pub use labels::*;
+pub use leftovers::*;
 pub use records::*;
 pub use removing::*;
 pub use retrying::*;
@@ -121,6 +123,12 @@ pub async fn follow(pool: SqlitePool, pipeline: std::sync::Arc<Pipeline>) {
                 tracing::warn!(
                     error = format!("{err:#}"),
                     "couldn't check the room on the download server"
+                );
+            }
+            if let Err(err) = find_leftovers(&pool, &pipeline.deluge).await {
+                tracing::warn!(
+                    error = format!("{err:#}"),
+                    "couldn't look for torrents left in Deluge"
                 );
             }
         }

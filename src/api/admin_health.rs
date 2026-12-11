@@ -66,6 +66,10 @@ async fn health(
     if let Some(finding) = crate::downloads::room_finding(&state.pool).await? {
         admin_health::system_problem(&mut health, finding);
     }
+    // Torrents left in Deluge are known to the latest look for them.
+    if let Some(finding) = crate::downloads::leftovers_finding(&state.pool).await? {
+        admin_health::system_note(&mut health, finding);
+    }
     // Ways a trusted proxy opens the household's parts by are known to the ways in, which
     // hand themselves to every request they let through.
     for finding in ways.map(|Extension(w)| w.findings()).unwrap_or_default() {
