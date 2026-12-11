@@ -24,6 +24,7 @@ mod leftovers;
 mod records;
 mod removing;
 mod retrying;
+mod server_files;
 mod space;
 mod stalls;
 
@@ -37,6 +38,7 @@ pub use leftovers::*;
 pub use records::*;
 pub use removing::*;
 pub use retrying::*;
+pub use server_files::*;
 pub use space::*;
 pub use stalls::*;
 

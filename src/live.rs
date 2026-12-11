@@ -206,6 +206,10 @@ fn spawn_downloads(pool: &SqlitePool, built: &Built, tasks: &mut Vec<JoinHandle<
                 pool.clone(),
                 pipeline.clone(),
             )));
+            tasks.push(tokio::spawn(downloads::tidy_folder_hourly(
+                pool.clone(),
+                pipeline.clone(),
+            )));
             tasks.push(tokio::spawn(downloads::watch_stalls(
                 pool.clone(),
                 crate::fulfil::Sources {

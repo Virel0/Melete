@@ -15,6 +15,8 @@ use serde::Serialize;
 use crate::admin_health::{Finding, Level};
 use crate::config;
 
+mod tidy;
+
 /// Key exchanges that stay private even against a quantum computer later: traffic recorded
 /// today can't be decrypted with one. Melete offers the first; OpenSSH 9.9 and later answers
 /// with it.
@@ -208,8 +210,8 @@ pub async fn host_key(host: &str, port: u16) -> Result<String, Error> {
     })
 }
 
-/// The seedbox as configured: its address, pinned host key, sign-in and folders. It reads
-/// only; nothing here writes to or deletes from the seedbox.
+/// The download server as configured: its address, pinned host key, sign-in and folders. It
+/// reads, and deletes only leftovers in Melete's own folder there ([`Connection::remove_unchanged`]).
 pub struct Seedbox {
     settings: config::Seedbox,
 }
@@ -660,15 +662,31 @@ pub mod testing {
             Ok(Name { id, files })
         }
 
+        /// Removes a file, or a link as itself.
+        async fn remove(&mut self, id: u32, filename: String) -> Result<Status, Self::Error> {
+            std::fs::remove_file(self.local(&filename)?).map_err(|_| StatusCode::Failure)?;
+            Ok(ok(id))
+        }
+
+        /// Removes an empty folder.
+        async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, Self::Error> {
+            std::fs::remove_dir(self.local(&path)?).map_err(|_| StatusCode::Failure)?;
+            Ok(ok(id))
+        }
+
         async fn close(&mut self, id: u32, handle: String) -> Result<Status, Self::Error> {
             self.dirs.remove(&handle);
             self.files.remove(&handle);
-            Ok(Status {
-                id,
-                status_code: StatusCode::Ok,
-                error_message: "Ok".into(),
-                language_tag: "en-US".into(),
-            })
+            Ok(ok(id))
+        }
+    }
+
+    fn ok(id: u32) -> Status {
+        Status {
+            id,
+            status_code: StatusCode::Ok,
+            error_message: "Ok".into(),
+            language_tag: "en-US".into(),
         }
     }
 }

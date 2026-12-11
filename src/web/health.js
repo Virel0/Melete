@@ -32,6 +32,7 @@ const WHERE = {
   seedbox_not_post_quantum: () => "#/admin/system/services/seedbox",
   download_server_low: () => "#/admin/system/downloading",
   download_server_leftovers: () => "#/admin/system/downloading",
+  download_server_files: () => "#/admin/system/downloading",
   backup_failed: () => "#/admin/system/backups",
   backup_old: () => "#/admin/system/backups",
   gpu_unavailable: () => "#/admin/system/tasks",

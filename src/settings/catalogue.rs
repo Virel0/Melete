@@ -266,7 +266,7 @@ pub const SERVICES: &[Service] = &[
             field(
                 crate::downloads::FOLDER_SETTING,
                 "Melete's folder",
-                "Deluge's folder for what Melete downloads, such as /home/user/Completed/melete, inside the folder the download server's SFTP copies from. New torrents download there and Melete's label in Deluge moves finished ones there. Empty: Deluge's own folders.",
+                "Deluge's folder for what Melete downloads, such as /home/user/Completed/melete, inside the folder the download server's SFTP copies from. New torrents download there and Melete's label in Deluge moves finished ones there. What's in it that no torrent in Deluge holds is listed under Status and removed once nothing in it has changed for 7 days. Empty: Deluge's own folders, and nothing is removed.",
                 Input::Text,
             ),
             field(
