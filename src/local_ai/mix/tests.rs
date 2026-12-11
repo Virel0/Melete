@@ -43,9 +43,10 @@ fn genres_alone_are_any_of_the_three_likeliest() {
 
 #[test]
 fn beside_other_rules_only_the_likeliest_genre_is_kept() {
+    // The head read this as over 5 minutes; the words say at most 5, and they win.
     let asked = Asked {
         genres: genres(&["Synthpop", "New Wave"]),
-        length: Some(Length::Under(5)),
+        length: Some(Length::Over(5)),
         history: None,
     };
     assert_eq!(
@@ -74,7 +75,33 @@ fn years_come_from_the_words_and_never_from_the_head() {
         json!([{ "field": "year", "op": "greaterThan", "value": 2009 }])
     );
     // A year alone may be part of a name, so it asks nothing.
-    assert_eq!(made(&nothing, "1999 by Prince")["rules"], json!([]));
+    assert_eq!(rules(&nothing, "1999 by Prince").rules, None);
+}
+
+#[test]
+fn a_length_in_so_many_words_is_kept_to_rather_than_the_heads() {
+    let head = |length| Asked {
+        length: Some(length),
+        ..Asked::default()
+    };
+    let rule = |op: &str, ms: i64| json!({ "field": "duration_ms", "op": op, "value": ms });
+    assert_eq!(
+        made(&head(Length::Over(10)), "songs no longer than 4 minutes")["rules"],
+        json!([rule("lessThan", 240_000)])
+    );
+    assert_eq!(
+        made(&head(Length::Under(3)), "des morceaux de plus de 8 minutes")["rules"],
+        json!([rule("greaterThan", 480_000)])
+    );
+    assert_eq!(
+        made(&Asked::default(), "at least 3 minutes and under 6 minutes")["rules"],
+        json!([rule("greaterThan", 180_000), rule("lessThan", 360_000)])
+    );
+    // Without a length in the words, the head's stands.
+    assert_eq!(
+        made(&head(Length::Over(7)), "long instrumental journeys")["rules"],
+        json!([rule("greaterThan", 420_000)])
+    );
 }
 
 #[test]
@@ -128,11 +155,11 @@ fn each_length_and_part_of_the_history_is_its_rule() {
 }
 
 #[test]
-fn asking_nothing_is_any_song() {
-    assert_eq!(
-        made(&Asked::default(), "something nice"),
-        json!({ "match": "all", "limit": LIMIT, "rules": [] })
-    );
+fn reading_nothing_gives_no_rules_and_says_why() {
+    let mix = rules(&Asked::default(), "something nice");
+    assert_eq!(mix.rules, None);
+    assert!(mix.names.is_empty());
+    assert_eq!(mix.rejected, [NOTHING_READ]);
     let favourites = Asked {
         history: Some(History::Favourites),
         ..Asked::default()

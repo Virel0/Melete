@@ -3,7 +3,9 @@
 //! what song length and which part of the listening history it asks for. Those become rules in
 //! Aoide's smart-playlist format, the same answer OpenRouter's mix gives, with nothing sent
 //! anywhere. Years come from the words themselves ([`super::phrase::years`]), which read a
-//! decade or a year as well as the head does. The head finds no names of artists or albums.
+//! decade or a year as well as the head does, and so does a song length stated in so many words
+//! ([`super::phrase::minutes`]), which the head sometimes reads the wrong way round. The head
+//! finds no names of artists or albums.
 //!
 //! The head is loaded by the first mix and kept, being small; the encoder is search's, held
 //! and let go as for searches. Each genre name's vector is kept once made.
@@ -61,9 +63,13 @@ pub struct Asked {
     pub history: Option<History>,
 }
 
-/// `asked`, with the years `description` names, as a mix: rules every app can run, checked as
-/// Melete checks a smart playlist's, and no names. A rule that fails the check is left out with
-/// its reason, never kept to match nothing. Asking nothing is all of no rules: any song.
+/// What [`rules`] says when nothing could be read: no genre, years, length or history.
+pub const NOTHING_READ: &str = "Nothing in the description could be read as a rule.";
+
+/// `asked`, with the years and any song length `description` names, as a mix: rules every app
+/// can run, checked as Melete checks a smart playlist's, and no names. A rule that fails the
+/// check is left out with its reason, never kept to match nothing. When no rule is left the mix
+/// has none, and says why, rather than being every song.
 pub fn rules(asked: &Asked, description: &str) -> Mix {
     let mut others = Vec::new();
     let (from, to) = super::phrase::years(description);
@@ -73,17 +79,7 @@ pub fn rules(asked: &Asked, description: &str) -> Mix {
     if let Some(to) = to {
         others.push(json!({ "field": "year", "op": "lessThan", "value": to + 1 }));
     }
-    let minutes = |m: u32| i64::from(m) * 60_000;
-    match asked.length {
-        Some(Length::Under(m)) => {
-            others.push(json!({ "field": "duration_ms", "op": "lessThan", "value": minutes(m) }));
-        }
-        Some(Length::Over(m)) => {
-            others
-                .push(json!({ "field": "duration_ms", "op": "greaterThan", "value": minutes(m) }));
-        }
-        None => {}
-    }
+    others.extend(length_rules(asked.length, description));
     others.extend(asked.history.map(history_rule));
     let (any, mut wanted) = genre_rules(&asked.genres, !others.is_empty());
     wanted.extend(others);
@@ -95,12 +91,36 @@ pub fn rules(asked: &Asked, description: &str) -> Mix {
             Err(why) => mix.rejected.push(why.to_string()),
         }
     }
+    if kept.is_empty() {
+        mix.rejected.push(NOTHING_READ.to_owned());
+        return mix;
+    }
     let set = json!({ "match": if any { "any" } else { "all" }, "limit": LIMIT, "rules": kept });
     match Rules::from_json(&set) {
         Ok(_) => mix.rules = Some(set),
         Err(why) => mix.rejected.push(why.to_string()),
     }
     mix
+}
+
+/// The song-length rules: those `description` states in so many words
+/// ([`super::phrase::minutes`]: at most is shorter than, at least is longer than), else the
+/// head's.
+fn length_rules(head: Option<Length>, description: &str) -> Vec<Value> {
+    let rule = |op: &str, minutes: i64| json!({ "field": "duration_ms", "op": op, "value": minutes.saturating_mul(60_000) });
+    let (shortest, longest) = super::phrase::minutes(description);
+    if shortest.is_some() || longest.is_some() {
+        let over = shortest.map(|m| rule("greaterThan", m));
+        return over
+            .into_iter()
+            .chain(longest.map(|m| rule("lessThan", m)))
+            .collect();
+    }
+    match head {
+        Some(Length::Under(m)) => vec![rule("lessThan", i64::from(m))],
+        Some(Length::Over(m)) => vec![rule("greaterThan", i64::from(m))],
+        None => Vec::new(),
+    }
 }
 
 /// The rule for a part of the listening history.

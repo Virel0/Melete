@@ -4165,7 +4165,7 @@ checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 [[package]]
 name = "helicon-models"
 version = "0.0.0"
-source = "git+https://github.com/Virel0/Helicon?rev=0809d87a2d27e834b29f9a72fd09f53b24335ce7#0809d87a2d27e834b29f9a72fd09f53b24335ce7"
+source = "git+https://github.com/Virel0/Helicon?rev=cfec538eb5140a5246665c1e8dc8d975cdb529e0#cfec538eb5140a5246665c1e8dc8d975cdb529e0"
 dependencies = [
  "burn",
  "burn-store",

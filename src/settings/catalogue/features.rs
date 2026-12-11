@@ -114,7 +114,7 @@ pub(super) const LOCAL_AI: Service = Service {
         field(
             crate::local_ai::mix::MIX_SETTING,
             "Mixes from a mood",
-            "Who turns a mood into a mix's rules. Local AI: the mix-rules model reads here which of the library's genres fit, and any song length or part of the listening history asked for, with years taken from the words, and nothing is sent anywhere; it finds no names of artists or albums. OpenRouter: the model there writes the rules, as under AI features.",
+            "Who turns a mood into a mix's rules. Local AI: the mix-rules model reads here which of the library's genres fit, and any song length or part of the listening history asked for, with years, and a song length said in so many words, taken from the words; nothing is sent anywhere. It finds no names of artists or albums, and misreads some descriptions. OpenRouter: the model there writes the rules, as under AI features.",
             Input::Choice {
                 options: crate::local_ai::search::SEARCH_CHOICES,
             },

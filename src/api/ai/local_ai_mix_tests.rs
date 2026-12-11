@@ -146,15 +146,15 @@ fn expected(s: &Setup, description: &str, genres: &[&str]) -> Value {
     let reading = head.read(&vectors[0], &names, &device).unwrap();
     let names: Vec<String> = texts[1..].to_vec();
     let made = mix::rules(&mix::asked(&reading.wish, &names), description);
-    json!({ "names": [], "rules": made.rules, "rejected": [] })
+    json!({ "names": [], "rules": made.rules, "rejected": made.rejected })
 }
 
 /// The genres a mix's rules name.
 fn genres_of(body: &Value) -> Vec<String> {
     body["rules"]["rules"]
         .as_array()
-        .unwrap()
-        .iter()
+        .into_iter()
+        .flatten()
         .filter(|r| r["field"] == "genre")
         .map(|r| r["value"].as_str().unwrap().to_owned())
         .collect()
