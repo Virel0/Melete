@@ -1,0 +1,5 @@
+Decision: Make room scores a title by who watched it as well as how much. Someone still uses Melete when their account is under 180 days old, or they signed in, used an API key or played anything in the last 180 days. A title finished only by people who no longer use Melete counts as watched by no one: it adds 20 to the score (reason `watchers_left`) and is no longer worth keeping for having been watched, so it can be suggested for deleting. Two or more people still using Melete having finished it takes 10 away, and one of them having finished one of its files more than once takes 15 away. A title anyone is partway through, has on their list or asked for lately is still never suggested.
+
+Why: A title watched once by someone who left years ago says little about whether the household wants it now, while one several people watched, or someone watched again, is likely to be watched again. Reading activity from sign-ins and plays the server already records keeps it on the server and needs nothing new from anyone.
+
+Date: 2026-12-10
