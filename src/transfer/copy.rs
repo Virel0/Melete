@@ -480,7 +480,8 @@ async fn fetch_rest(
         .map_err(seedbox_error)?;
     let mut buffer = vec![0u8; 256 * 1024];
     while done < file.size {
-        let read = source.read(&mut buffer).await.map_err(seedbox_error)?;
+        let read = source.read(&mut buffer).await;
+        let read = read.map_err(|e| seedbox_error(format!("reading {}: {e}", file.remote)))?;
         if read == 0 {
             break;
         }
