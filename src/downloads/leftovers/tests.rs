@@ -110,8 +110,10 @@ async fn torrents_in_error_are_listed_unless_melete_follows_them() {
     assert_eq!(finding.count, 3);
     assert_eq!(
         finding.message,
-        "In Deluge, 2 torrents carry Melete's label that it no longer follows, and 1 other \
-         torrent is in error. Melete leaves them be: remove them in Deluge if they aren't needed."
+        "In Deluge, 2 torrents carry Melete's label that it no longer follows: each goes, with \
+         its data, once it has seeded as its indexer asks, or as a private tracker might when \
+         Melete doesn't know which. 1 other torrent is in error: Melete leaves it be; remove it \
+         in Deluge if it isn't needed."
     );
     assert!(fake.lock().unwrap().torrents.contains_key(THEIRS));
 }
@@ -146,4 +148,146 @@ async fn an_odd_answer_from_deluge_keeps_the_last_list() {
 async fn no_leftovers_no_finding() {
     let (pool, _, _) = rig().await;
     assert!(leftovers_finding(&pool).await.unwrap().is_none());
+}
+
+/// Lists the leftovers, then counts them as found two hours ago.
+async fn found_long_ago(pool: &SqlitePool, deluge: &deluge::Client) {
+    find_leftovers(pool, deluge).await.unwrap();
+    sqlx::query("UPDATE download_leftovers SET listed_at = listed_at - 7200")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+/// Sets how long a torrent has seeded, in days, and its share ratio.
+fn seeded(fake: &testing::Shared, hash: &str, days: i64, ratio: f64) {
+    let mut fake = fake.lock().unwrap();
+    let status = fake.torrents.get_mut(hash).unwrap();
+    status["seeding_time"] = json!(days * 86_400);
+    status["ratio"] = json!(ratio);
+}
+
+fn removed_with_data(fake: &testing::Shared) -> Vec<String> {
+    let mut removed = fake.lock().unwrap().data_removed.clone();
+    removed.sort();
+    removed
+}
+
+#[tokio::test]
+async fn a_leftover_with_the_label_goes_with_its_data_once_seeded_and_found_an_hour_ago() {
+    let (pool, deluge, fake) = rig().await;
+    for hash in [LEFT, JUST_ADDED, REMOVED, THEIRS, UNDATED, FOLLOWED] {
+        seeded(&fake, hash, 15, 0.0);
+    }
+    in_error(&fake, THEIRS);
+    // Found just now: nothing goes for an hour, whatever Deluge says of when it was added.
+    find_leftovers(&pool, &deluge).await.unwrap();
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+    assert!(removed_with_data(&fake).is_empty());
+
+    found_long_ago(&pool, &deluge).await;
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 2);
+    assert_eq!(removed_with_data(&fake), [LEFT, REMOVED]);
+    let fake = fake.lock().unwrap();
+    for hash in [FOLLOWED, JUST_ADDED, THEIRS, UNDATED] {
+        assert!(fake.torrents.contains_key(hash), "{hash} stays");
+    }
+}
+
+#[tokio::test]
+async fn whose_indexer_is_unknown_seeds_to_a_ratio_of_one_or_two_weeks() {
+    let (pool, deluge, fake) = rig().await;
+    found_long_ago(&pool, &deluge).await;
+    seeded(&fake, LEFT, 13, 0.9);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+    // The general wait asks more: it's kept to.
+    set_general(&pool, "2").await;
+    seeded(&fake, LEFT, 13, 1.5);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+    seeded(&fake, LEFT, 13, 2.0);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 1);
+    assert_eq!(removed_with_data(&fake), [LEFT]);
+
+    // A general wait that isn't a number keeps them all.
+    set_general(&pool, "soon").await;
+    seeded(&fake, REMOVED, 30, 5.0);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn one_taken_off_the_list_seeds_as_its_indexer_asks() {
+    let (pool, deluge, fake) = rig().await;
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at, tracker, seed_ratio)
+         VALUES (1, 'Closed', 'u', '', 1, '[]', '[]', '[]', 'melete', 0, 'private', 3.0),
+                (2, 'Open', 'u', '', 1, '[]', '[]', '[]', 'melete', 0, 'public', NULL);
+         INSERT INTO downloads (id, infohash, title, decision, state, added_here, labelled,
+                 indexer_id, added_at, updated_at)
+         VALUES (5, ?1, 'L', '{}', 'downloading', 1, 'set', 1, 0, 0);
+         DELETE FROM downloads WHERE id = 5;
+         UPDATE downloads SET indexer_id = 2 WHERE id = 2",
+    )
+    .bind(LEFT)
+    .execute(&pool)
+    .await
+    .unwrap();
+    found_long_ago(&pool, &deluge).await;
+    // A private tracker's, past two weeks but short of its ratio of 3: it stays. A public
+    // tracker's goes at once.
+    seeded(&fake, LEFT, 30, 2.0);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 1);
+    assert_eq!(removed_with_data(&fake), [REMOVED]);
+    seeded(&fake, LEFT, 30, 3.0);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 1);
+    assert_eq!(removed_with_data(&fake), [LEFT, REMOVED]);
+}
+
+#[tokio::test]
+async fn one_a_download_follows_again_by_then_stays() {
+    let (pool, deluge, fake) = rig().await;
+    found_long_ago(&pool, &deluge).await;
+    seeded(&fake, LEFT, 30, 5.0);
+    sqlx::query(
+        "INSERT INTO downloads (id, infohash, title, decision, state, added_here, added_at, updated_at)
+         VALUES (6, ?, 'L', '{}', 'downloading', 1, 0, 0)",
+    )
+    .bind(LEFT)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+    // Nor one that has lost the label since it was found.
+    fake.lock().unwrap().torrents.get_mut(REMOVED).unwrap()["label"] = json!("");
+    seeded(&fake, REMOVED, 30, 5.0);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+    assert!(removed_with_data(&fake).is_empty());
+}
+
+#[tokio::test]
+async fn nothing_goes_until_the_label_is_set_up() {
+    let (pool, deluge, fake) = rig_with(false).await;
+    sqlx::query(
+        "INSERT INTO download_leftovers (infohash, kind, listed_at) VALUES (?, 'labelled', 0)",
+    )
+    .bind(LEFT)
+    .execute(&pool)
+    .await
+    .unwrap();
+    seeded(&fake, LEFT, 30, 5.0);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+    assert!(removed_with_data(&fake).is_empty());
+}
+
+/// Sets the general share ratio to wait for.
+async fn set_general(pool: &SqlitePool, ratio: &str) {
+    sqlx::query(
+        "INSERT INTO settings (name, value, updated_at) VALUES (?, ?, 0)
+         ON CONFLICT (name) DO UPDATE SET value = excluded.value",
+    )
+    .bind(crate::downloads::RATIO_SETTING)
+    .bind(ratio)
+    .execute(pool)
+    .await
+    .unwrap();
 }

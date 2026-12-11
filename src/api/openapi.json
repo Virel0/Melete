@@ -12894,7 +12894,7 @@
             "name": "from_deluge",
             "in": "query",
             "required": false,
-            "description": "Also remove the torrent from Deluge. A torrent Deluge no longer has counts as removed.",
+            "description": "Also remove the torrent from Deluge. A torrent Deluge no longer has counts as removed. Without it, a torrent Melete added stays in Deluge until it has seeded as its indexer asks (or as a private tracker might, when the indexer isn't known), then Melete removes it with its data.",
             "schema": {"type": "boolean", "default": false}
           },
           {

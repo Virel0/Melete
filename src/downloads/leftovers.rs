@@ -1,7 +1,8 @@
 //! Torrents left in Deluge that Melete doesn't follow: ones carrying its label that it no
-//! longer follows, and others in error. They're listed for an admin and never removed.
+//! longer follows, and others in error. Both are listed for an admin; those with the label are
+//! removed with their data once seeded ([`clear_leftovers`]), the others never.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::SqlitePool;
 
@@ -12,6 +13,10 @@ use crate::deluge;
 /// How long a torrent with Melete's label may go without a download of Melete's: a grab
 /// records its download just after Deluge takes the torrent.
 const GRACE_SECS: f64 = 3600.0;
+
+mod going;
+
+pub use going::*;
 
 /// Asks Deluge for the torrents with Melete's label and those in error, and keeps the list of
 /// those Melete doesn't follow; returns how many there are. Melete's label is asked about only
@@ -46,13 +51,22 @@ pub async fn find_leftovers(pool: &SqlitePool, deluge: &deluge::Client) -> anyho
         }
     }
     let mut tx = crate::db::write(pool).await?;
+    // When each was first found, by Melete's own clock, kept from one look to the next.
+    let listed: HashMap<String, i64> = sqlx::query_as(
+        "SELECT infohash, listed_at FROM download_leftovers WHERE listed_at IS NOT NULL",
+    )
+    .fetch_all(&mut *tx)
+    .await?
+    .into_iter()
+    .collect();
     sqlx::query("DELETE FROM download_leftovers")
         .execute(&mut *tx)
         .await?;
     for (hash, kind) in &found {
-        sqlx::query("INSERT INTO download_leftovers (infohash, kind) VALUES (?, ?)")
+        sqlx::query("INSERT INTO download_leftovers (infohash, kind, listed_at) VALUES (?, ?, ?)")
             .bind(hash)
             .bind(kind)
+            .bind(listed.get(hash).copied().unwrap_or(now as i64))
             .execute(&mut *tx)
             .await?;
     }
@@ -71,21 +85,23 @@ pub async fn leftovers_finding(pool: &SqlitePool) -> sqlx::Result<Option<Finding
     let mut parts = Vec::new();
     if labelled > 0 {
         parts.push(format!(
-            "{labelled} {} Melete's label that it no longer follows",
+            "{labelled} {} Melete's label that it no longer follows: {} goes, with its data, once it has seeded as its indexer asks, or as a private tracker might when Melete doesn't know which.",
             if labelled == 1 {
                 "torrent carries"
             } else {
                 "torrents carry"
-            }
+            },
+            if labelled == 1 { "it" } else { "each" }
         ));
     }
     if errored > 0 {
         parts.push(format!(
-            "{errored} other {} in error",
+            "{errored} {}{}",
+            if labelled > 0 { "other " } else { "" },
             if errored == 1 {
-                "torrent is"
+                "torrent is in error: Melete leaves it be; remove it in Deluge if it isn't needed."
             } else {
-                "torrents are"
+                "torrents are in error: Melete leaves them be; remove them in Deluge if they aren't needed."
             }
         ));
     }
@@ -95,10 +111,7 @@ pub async fn leftovers_finding(pool: &SqlitePool) -> sqlx::Result<Option<Finding
     Ok(Some(Finding {
         level: Level::Waiting,
         code: "download_server_leftovers",
-        message: format!(
-            "In Deluge, {}. Melete leaves them be: remove them in Deluge if they aren't needed.",
-            parts.join(", and ")
-        ),
+        message: format!("In Deluge, {}", parts.join(" ")),
         count: labelled + errored,
         id: None,
     }))
