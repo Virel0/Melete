@@ -337,3 +337,26 @@ async fn who_watched_a_title_is_read_from_the_library() {
         .collect();
     assert_eq!(found, [(1, 1, 1, false), (2, 2, 0, true)]);
 }
+
+#[test]
+fn a_title_that_fits_someones_taste_is_never_deleted() {
+    assert_eq!(of(&film(8)).unwrap().0, Action::Delete);
+    let liked = Facts {
+        liked: true,
+        ..film(8)
+    };
+    // Its small copy isn't worth swapping, so it's left alone.
+    assert_eq!(of(&liked), None);
+    // A large copy is swapped instead.
+    let large = Facts {
+        wanted: true,
+        ..liked
+    };
+    let large = Facts {
+        size: 60 * GB,
+        ..large
+    };
+    assert_eq!(of(&large).unwrap().0, Action::Swap);
+}
+
+mod taste;

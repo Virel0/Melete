@@ -8,7 +8,8 @@
 //! watched and by whom (how many people still using Melete finished it, whether one watched it
 //! again, or whether everyone who did has stopped using Melete), how long they've sat untouched,
 //! TMDB's score for them, and whether a major studio made them (kept longer: easy to find again,
-//! but also what the household chose to keep). The
+//! but also what the household chose to keep). With the local AI on, a title that fits the
+//! taste of someone still using Melete is kept: it's never suggested for deleting. The
 //! action is the one that keeps the most worth keeping: a copy far larger than it needs to be is
 //! swapped or compressed rather than deleted when the title is still wanted.
 
@@ -21,6 +22,7 @@ pub mod compressing;
 mod people;
 mod studios;
 pub mod swapping;
+mod taste;
 
 const DAY: i64 = 86_400;
 /// A request this recent keeps its title off the list.
@@ -102,6 +104,9 @@ pub(crate) struct Facts {
     pub gone_watchers: i64,
     /// Someone still using Melete finished one of its files more than once.
     pub rewatched: bool,
+    /// It fits the taste of someone still using Melete, as the local AI reads it.
+    #[sqlx(skip)]
+    pub liked: bool,
     /// When anyone last watched any of it.
     pub last_watched: Option<i64>,
     /// When its first file came in.
@@ -119,11 +124,20 @@ pub(crate) struct Facts {
 
 /// Every title worth suggesting, the strongest first, `major` naming extra studios to count as
 /// major beside the built-in list.
-pub async fn suggestions(pool: &SqlitePool, major: &[String]) -> sqlx::Result<Vec<Suggestion>> {
+///
+/// # Errors
+///
+/// When the database can't be read.
+pub async fn suggestions(pool: &SqlitePool, major: &[String]) -> anyhow::Result<Vec<Suggestion>> {
     let now = unix_now();
+    let liked = taste::liked(pool, people::gone_before(now)).await?;
     let mut out: Vec<Suggestion> = facts(pool, now)
         .await?
         .into_iter()
+        .map(|f| Facts {
+            liked: liked.contains(&(f.series, f.id)),
+            ..f
+        })
         .filter_map(|f| suggest(&f, now, major))
         .collect();
     out.sort_by(|a, b| {
@@ -257,12 +271,14 @@ fn rated(f: &Facts) -> bool {
 }
 
 /// The action for a title and the bytes it frees. One worth keeping (watched by someone still
-/// using Melete, well rated, or a major studio's) is compressed when its copy compresses well, else swapped when
+/// using Melete, fitting someone's taste, well rated, or a major studio's) is compressed when its copy compresses well, else swapped when
 /// it's large and on the wanted list (a swap searches with its profile), else left alone; the
 /// rest are deleted.
 fn action(f: &Facts, studio: bool, large: bool, compressible: bool) -> Option<(Action, i64)> {
-    let worth_keeping =
-        people::staying(f) > 0 || studio || (rated(f) && f.tmdb_score.unwrap_or(0.0) >= 7.0);
+    let worth_keeping = people::staying(f) > 0
+        || f.liked
+        || studio
+        || (rated(f) && f.tmdb_score.unwrap_or(0.0) >= 7.0);
     if !worth_keeping {
         return Some((Action::Delete, f.size));
     }
