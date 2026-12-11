@@ -321,3 +321,70 @@ async fn set(pool: &SqlitePool, folder: &str) {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn files_a_download_of_meletes_may_still_read_are_never_leftovers() {
+    let rig = rig().await;
+    // None of these is in Deluge any more; each is a month old.
+    for (id, name, state, removed) in [
+        (1, "Pack.S01-S05", "imported", Some("kept_data")),
+        (2, "Copying", "transferring", None),
+        (3, "Retried", "failed", None),
+        (4, "Cleared", "imported", Some("with_data")),
+    ] {
+        let dir = rig.at(&format!("Completed/melete/{name}"));
+        file(&dir.join(format!("{name}.mkv")), 30);
+        age(&dir, 30);
+        sqlx::query(
+            "INSERT INTO downloads (id, infohash, title, decision, state, added_here, save_path,
+                     name, files, deluge_removed, added_at, updated_at)
+             VALUES (?, lower(hex(randomblob(20))), ?, '{}', ?, 1, ?, ?, json_array(json_object(
+                     'path', ? || '/' || ? || '.mkv', 'size', 4)), ?, 0, 0)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(state)
+        .bind(OWN)
+        .bind(name)
+        .bind(name)
+        .bind(name)
+        .bind(removed)
+        .execute(&rig.pool)
+        .await
+        .unwrap();
+    }
+    rig.tidy().await;
+    assert_eq!(rig.listed().await, ["Cleared", "Fresh", "Linked", "Old"]);
+    rig.listed_long_ago().await;
+    assert_eq!(rig.tidy().await, 3);
+    for name in ["Pack.S01-S05", "Copying", "Retried"] {
+        assert!(
+            rig.at(&format!("Completed/melete/{name}/{name}.mkv"))
+                .exists(),
+            "{name} stays"
+        );
+    }
+    assert!(
+        !rig.at("Completed/melete/Cleared").exists(),
+        "removed with its data: it goes"
+    );
+    assert!(
+        !rig.at("Completed/melete/Old").exists(),
+        "no download has it: it goes"
+    );
+    kept_whatever_happens(&rig);
+
+    // Taken off the list, its files are no download's any more: they go once a week untouched.
+    sqlx::query("DELETE FROM downloads WHERE id = 2")
+        .execute(&rig.pool)
+        .await
+        .unwrap();
+    rig.tidy().await;
+    rig.listed_long_ago().await;
+    assert_eq!(rig.tidy().await, 1);
+    assert!(!rig.at("Completed/melete/Copying").exists());
+    assert!(
+        rig.at("Completed/melete/Pack.S01-S05/Pack.S01-S05.mkv")
+            .exists()
+    );
+}
