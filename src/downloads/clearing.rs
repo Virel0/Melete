@@ -4,6 +4,10 @@
 
 use super::*;
 
+mod by_indexer;
+
+pub use by_indexer::*;
+
 /// What becomes of an imported torrent in Deluge (`MELETE_DELUGE_REMOVE`): never, kept_data or
 /// with_data.
 pub const REMOVE_SETTING: &str = "MELETE_DELUGE_REMOVE";
@@ -81,8 +85,7 @@ impl Clearing {
 }
 
 /// Removes imported torrents Melete added from Deluge, as `clearing` says; returns how many it
-/// removed. One Deluge hasn't listed for half an hour (its daemon lists nothing while it starts)
-/// is noted as gone and left; one Deluge refuses to remove is tried again next time.
+/// removed. Torrents from an indexer whose seeding is set are left to [`clear_by_indexer`].
 pub async fn clear_imported(
     pool: &SqlitePool,
     deluge: &deluge::Client,
@@ -92,17 +95,35 @@ pub async fn clear_imported(
         "SELECT id, infohash FROM downloads
          WHERE source = 'torrent' AND state = 'imported' AND added_here = 1
            AND deluge_removed IS NULL AND infohash IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM indexers i
+                           WHERE i.id = downloads.indexer_id AND i.tracker IS NOT NULL)
          ORDER BY id",
     )
     .fetch_all(pool)
     .await?;
+    let rows = rows
+        .into_iter()
+        .map(|(id, hash)| (id, hash, *clearing))
+        .collect();
+    clear_rows(pool, deluge, rows).await
+}
+
+/// Removes these imported torrents from Deluge, each once it has seeded as its own clearing
+/// says; returns how many it removed. One Deluge hasn't listed for half an hour (its daemon
+/// lists nothing while it starts) is noted as gone and left; one Deluge refuses to remove is
+/// tried again next time.
+async fn clear_rows(
+    pool: &SqlitePool,
+    deluge: &deluge::Client,
+    rows: Vec<(i64, String, Clearing)>,
+) -> anyhow::Result<usize> {
     if rows.is_empty() {
         return Ok(0);
     }
-    let hashes: Vec<String> = rows.iter().map(|(_, h)| h.clone()).collect();
+    let hashes: Vec<String> = rows.iter().map(|(_, h, _)| h.clone()).collect();
     let statuses = deluge.statuses(&hashes).await?;
     let mut removed = 0;
-    for (id, hash) in rows {
+    for (id, hash, clearing) in rows {
         let Some(status) = statuses.get(&hash) else {
             unlisted(pool, id).await?;
             continue;

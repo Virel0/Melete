@@ -314,3 +314,55 @@ async fn release(pool: &SqlitePool) -> i64 {
     .await
     .unwrap()
 }
+
+#[tokio::test]
+async fn making_room_keeps_to_each_indexers_seeding() {
+    let (pool, p, fake) = rig().await;
+    // 1 from a private tracker asking for a ratio of 1, 2 from a public one; 5 from neither.
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at, tracker, seed_ratio)
+         VALUES (1, 'Closed', 'u', '', 1, '[]', '[]', '[]', 'melete', 0, 'private', 1.0),
+                (2, 'Open', 'u', '', 1, '[]', '[]', '[]', 'melete', 0, 'public', NULL);
+         UPDATE downloads SET indexer_id = id WHERE id IN (1, 2)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    set(&pool, MIN_FREE_SETTING, "50").await;
+    // The general wait is more than any has seeded: only the public tracker's goes.
+    set(&pool, RATIO_SETTING, "9").await;
+    free(&fake, 1.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(in_deluge(&fake).await, [OLD, THEIRS, COPYING, NEWEST]);
+    // The private tracker's reaches its ratio: it goes too, the general wait notwithstanding.
+    fake.lock().unwrap().torrents.get_mut(OLD).unwrap()["ratio"] = json!(1.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(in_deluge(&fake).await, [THEIRS, COPYING, NEWEST]);
+}
+
+#[tokio::test]
+async fn a_grab_records_the_indexer_its_result_came_from() {
+    let (pool, p, _fake) = rig().await;
+    let release = release(&pool).await;
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at)
+         VALUES (7, 'Open', 'u', '', 1, '[]', '[]', '[]', 'melete', 0);
+         UPDATE release_decisions SET indexer_id = 7 WHERE id = ?",
+    )
+    .bind(release)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let download = grab(&pool, &p.deluge, &p.fetcher, release)
+        .await
+        .unwrap()
+        .unwrap();
+    let indexer: Option<i64> = sqlx::query_scalar("SELECT indexer_id FROM downloads WHERE id = ?")
+        .bind(download.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(indexer, Some(7));
+}

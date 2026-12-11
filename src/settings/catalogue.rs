@@ -284,7 +284,7 @@ pub const SERVICES: &[Service] = &[
             field(
                 crate::downloads::REMOVE_SETTING,
                 "Remove a torrent once it's imported",
-                "Only torrents Melete added, and only once everything they brought is in the library, never while copying or importing. With its data, Deluge deletes its files on the download server too.",
+                "Only torrents Melete added, and only once everything they brought is in the library, never while copying or importing. With its data, Deluge deletes its files on the download server too. For an indexer set as a public or private tracker under Indexers, that decides when; this still decides whether its data goes.",
                 Input::Choice {
                     options: &[
                         Choice::new("never", "Never"),

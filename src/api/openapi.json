@@ -3521,6 +3521,56 @@
         }
       }
     },
+    "/api/v1/indexers/seeding": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "How torrents from each indexer are seeded",
+        "description": "Every indexer's seeding, by id: null until an admin sets it (PUT /api/v1/indexers/{id}/seeding), when torrents from it follow the general setting for imported torrents.",
+        "responses": {
+          "200": {
+            "description": "Every indexer's, by id",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/IndexerSeeding"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/indexers/{id}/seeding": {
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Set how torrents from an indexer are seeded",
+        "description": "Outlasts imports from Prowlarr; null for every indexer until an admin sets it, and then torrents from it follow the general setting for imported torrents (MELETE_DELUGE_REMOVE and its ratio and hours). A public tracker's torrents are removed from Deluge as soon as everything they brought is in the library; a private tracker's seed to its ratio or hours, whichever comes first, then are removed. Either way only torrents Melete added, never while being copied or imported, and their data goes too only when the general setting says with_data. Torrents grabbed before indexers were recorded with their downloads count as from the one indexer whose results had their title, when only one did.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Indexer id.", "schema": {"type": "integer"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IndexerSeedingChange"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Its seeding as it is now",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/IndexerSeeding"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such indexer",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "422": {
+            "description": "A private tracker without a ratio or hours, a ratio or hours for any other, a number out of range, or a tracker that isn't public, private or null",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/indexers/{id}": {
       "put": {
         "tags": ["Admin"],
@@ -18010,6 +18060,35 @@
             "description": "Usenet indexers, not imported: Melete has no Usenet download client."
           },
           "removed": {"type": "integer", "description": "Indexers imported before that Prowlarr no longer has."}
+        },
+        "additionalProperties": false
+      },
+      "IndexerSeeding": {
+        "type": "object",
+        "required": ["id", "tracker", "ratio", "hours"],
+        "properties": {
+          "id": {"type": "integer", "description": "The indexer's id."},
+          "tracker": {
+            "type": ["string", "null"],
+            "enum": ["public", "private", null],
+            "description": "public: removed from Deluge once imported; private: seeded to ratio or hours first; null: as the general setting for imported torrents says."
+          },
+          "ratio": {"type": ["number", "null"], "description": "For a private tracker, the share ratio to seed to."},
+          "hours": {"type": ["number", "null"], "description": "For a private tracker, the hours to seed for; with a ratio too, whichever comes first."}
+        },
+        "additionalProperties": false
+      },
+      "IndexerSeedingChange": {
+        "type": "object",
+        "required": ["tracker", "ratio", "hours"],
+        "properties": {
+          "tracker": {
+            "type": ["string", "null"],
+            "enum": ["public", "private", null],
+            "description": "public: removed from Deluge once imported; private: seeded to ratio or hours first; null: as the general setting for imported torrents says."
+          },
+          "ratio": {"type": ["number", "null"], "minimum": 0, "maximum": 1000000, "description": "For a private tracker, the share ratio to seed to."},
+          "hours": {"type": ["number", "null"], "minimum": 0, "maximum": 1000000, "description": "For a private tracker, the hours to seed for; with a ratio too, whichever comes first."}
         },
         "additionalProperties": false
       },

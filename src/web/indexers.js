@@ -44,14 +44,22 @@ function lastResult(ix, { sync, by }) {
 
 // ---------- The list ----------
 
+// Each indexer with how its torrents are seeded: null while it follows Downloading's setting.
+function withSeeding(listed, seedings) {
+  const by = new Map(seedings.map((s) => [s.id, s]));
+  return listed.map((ix) => ({ ...ix, seeding: by.get(ix.id)?.tracker ? by.get(ix.id) : null }));
+}
+
 export async function indexerList(ctx) {
-  const [all, rss, health] = await Promise.all([api("/indexers"), lastRss(), currentHealth(true)]);
+  const [listed, seedings, rss, health] = await Promise.all([api("/indexers"), api("/indexers/seeding"), lastRss(), currentHealth(true)]);
   if (!ctx.current()) return [];
+  const all = withSeeding(listed, seedings);
   const page = { ctx, rss, items: all, strip: h("div"), table: h("div"), status: h("p", { class: "form-result", role: "status" }) };
   page.strip.replaceChildren(attentionStrip(health.indexers, HERE) ?? "");
   page.refresh = async (focusOn) => {
     forgetHealth();
-    const [fresh, found] = await Promise.all([api("/indexers"), currentHealth(true)]);
+    const [listed, seedings, found] = await Promise.all([api("/indexers"), api("/indexers/seeding"), currentHealth(true)]);
+    const fresh = withSeeding(listed, seedings);
     page.items = fresh;
     page.strip.replaceChildren(attentionStrip(found.indexers, HERE) ?? "");
     draw(page);
@@ -69,6 +77,13 @@ export async function indexerList(ctx) {
       "Proxy: an indexer switched on goes through the proxy set under ",
       h("a", { href: "#/admin/system/services/proxy" }, "Outside services, Proxy"),
       ", and so do the torrents its results link to. It never goes direct: with the proxy down or unset, it fails. Uindex's pages are fetched by FlareSolverr 3.2.0 or later, which is handed the proxy's address (HTTP or SOCKS5, and never a password); a proxy with a login, an HTTPS one or an older FlareSolverr stops the search. Prowlarr's indexers are reached through Prowlarr, which is what asks the tracker, so their proxy is Prowlarr's own setting: switch one on here only when Prowlarr itself sits elsewhere, reached over the internet.",
+    ),
+    h(
+      "p",
+      { class: "note" },
+      "Seeding: once what a torrent brought is in the library, a public tracker's is removed from Deluge at once and a private tracker's once it has seeded to the ratio or hours set; an indexer not set follows ",
+      h("a", { href: "#/admin/system/downloading" }, "System, Downloading"),
+      ", which also says whether the files go too. Only torrents Melete added are removed.",
     ),
     page.table,
   ];
@@ -134,6 +149,7 @@ function indexerRow(page, ix) {
     }
   });
   const rename = button("Rename", "rename", () => renaming(page, ix, more, rename, change));
+  const seed = button("Seeding…", "seeding", () => seeding(page, ix, more, seed));
   const remove = button("Remove…", "remove", () =>
     askFirst(more, {
       question:
@@ -187,15 +203,80 @@ function indexerRow(page, ix) {
   return {
     cells: [
       h("span", { class: "name" }, ix.name),
-      kindOf(ix),
+      // How its torrents are seeded goes with its kind, once it's set.
+      h("span", {}, kindOf(ix), ix.seeding ? h("span", { class: "why" }, seedingWords(ix)) : ""),
       usedBy(ix.categories),
       toggle,
       proxy,
       lastResult(ix, page.rss),
-      h("div", { class: "row-actions" }, test, rename, remove),
+      h("div", { class: "row-actions" }, test, rename, seed, remove),
     ],
     more,
   };
+}
+
+// How torrents from it are seeded, in words.
+function seedingWords(ix) {
+  const s = ix.seeding;
+  if (!s) return "As for downloads";
+  if (s.tracker === "public") return "Public: removed once imported";
+  const goals = [s.ratio != null ? `ratio ${s.ratio}` : null, s.hours != null ? `${s.hours} h` : null].filter(Boolean);
+  return `Private: seeds to ${goals.join(" or ")}`;
+}
+
+// Setting how its torrents are seeded, in the room under the row; Cancel or Escape puts focus
+// back on the button that opened it.
+function seeding(page, ix, more, opener) {
+  const now = ix.seeding ?? { tracker: null, ratio: null, hours: null };
+  const name = `seeding-${ix.id}`;
+  const option = (value, label, hint) => {
+    const id = `${name}-${value ?? "general"}`;
+    const input = h("input", { type: "radio", name, id, value: value ?? "", checked: now.tracker === value, "aria-describedby": `${id}-hint` });
+    return h("div", { class: "check" }, input, h("label", { for: id }, label, h("span", { class: "hint", id: `${id}-hint` }, ` · ${hint}`)));
+  };
+  const kinds = {
+    box: h(
+      "fieldset",
+      { class: "choices" },
+      h("legend", {}, `How torrents from ${ix.name} are seeded`),
+      option(null, "As for downloads", "removed or kept as set under System, Downloading"),
+      option("public", "Public tracker", "removed from Deluge once everything it brought is in the library"),
+      option("private", "Private tracker", "seeds to the ratio or hours below, whichever comes first, then removed"),
+    ),
+    clear() {},
+  };
+  const number = (key, label, hint) => field(`${name}-${key}`, label, h("input", { type: "number", min: "0", step: "any", inputmode: "decimal", value: now[key] ?? "" }), hint);
+  const ratio = number("ratio", "Share ratio", "For a private tracker, such as 1 or 1.5.");
+  const hours = number("hours", "Hours seeding", "For a private tracker, such as 72.");
+  const back = () => {
+    more.replaceChildren();
+    opener.focus();
+  };
+  const read = (f) => (f.input.value.trim() === "" ? null : Number(f.input.value));
+  const save = form([kinds, ratio, hours], "Save seeding", async () => {
+    const tracker = kinds.box.querySelector("input:checked")?.value || null;
+    const body = { tracker, ratio: tracker === "private" ? read(ratio) : null, hours: tracker === "private" ? read(hours) : null };
+    for (const [f, n] of [[ratio, body.ratio], [hours, body.hours]]) {
+      if (n !== null && !(n >= 0)) {
+        f.fail("Enter a number from 0 up, or leave it empty.");
+        return null;
+      }
+    }
+    if (tracker === "private" && body.ratio === null && body.hours === null) {
+      ratio.fail("A private tracker needs a ratio, hours, or both.");
+      return null;
+    }
+    await api(`/indexers/${ix.id}/seeding`, { method: "PUT", body });
+    announce(`${ix.name}: ${seedingWords({ seeding: tracker ? body : null })}`);
+    await page.refresh(`[data-do="seeding-${ix.id}"]`);
+    return null;
+  });
+  save.querySelector(".form-actions").append(h("button", { type: "button", class: "quiet", onclick: back }, "Cancel"));
+  save.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") back();
+  });
+  more.replaceChildren(save);
+  kinds.box.querySelector("input:checked")?.focus();
 }
 
 // Renaming in the room under the row; Cancel or Escape puts focus back on Rename.
