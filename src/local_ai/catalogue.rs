@@ -65,5 +65,29 @@ pub const TEXT_ENCODER: Model = Model {
     ],
 };
 
+/// The mix-rules head: Helicon's own, reading the text encoder's vectors of a mix's description
+/// and of the library's genre names into what the mix asks for.
+pub const MIX_RULES: Model = Model {
+    id: "mix-rules-1",
+    task: "A mix description into the genres, years, song length and listening history it asks for",
+    tier: 1,
+    licence: "Apache-2.0",
+    attribution: "Trained by Helicon on mix descriptions written by the open model Qwen3-30B-A3B-Instruct-2507 (Apache-2.0); runs beside text-encoder-1",
+    files: &[
+        File {
+            name: "mix-rules-1.bpk",
+            what: "Its weights",
+            sha256: "34d9ba795092fa43497ea1e4e5fc075c1c9db94237e3e8d54188cd024b8b1b04",
+            bytes: 409_108,
+        },
+        File {
+            name: "mix-rules-1-licence.txt",
+            what: "The Apache License 2.0, its weights' licence",
+            sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            bytes: 11_358,
+        },
+    ],
+};
+
 /// Every model this version runs, in the order the Local AI page lists them.
-pub const MODELS: [Model; 1] = [TEXT_ENCODER];
+pub const MODELS: [Model; 2] = [TEXT_ENCODER, MIX_RULES];

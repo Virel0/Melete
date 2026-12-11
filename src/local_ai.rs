@@ -10,7 +10,7 @@
 //! series' text into a vector in the background ([`vectors`]), a few at a time, on at most
 //! `MELETE_LOCAL_AI_THREADS` cores, and never while a video is transcoded. Search by
 //! description ([`search`]), "Featured for you" and titles like one ([`taste`]) answer from
-//! those vectors.
+//! those vectors, and mixes from a mood ([`mix`]) from the mix-rules head.
 
 use std::path::{Path, PathBuf};
 
@@ -18,6 +18,11 @@ use sqlx::SqlitePool;
 
 pub mod catalogue;
 pub mod files;
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "the rules are made only by the local AI")
+)]
+pub mod mix;
 pub mod phrase;
 pub mod search;
 pub mod taste;

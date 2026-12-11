@@ -92,7 +92,7 @@ tracing-subscriber = { version = "=0.3.23", features = ["env-filter"] }
 # The local AI (`--features local-ai`): the project's own models, defined in Burn and run on
 # the CPU, from Helicon at a pinned commit. Melete's own build leaves them out.
 burn = { version = "=0.22.1", default-features = false, features = ["std", "flex", "rayon", "simd"], optional = true }
-helicon-models = { git = "https://github.com/Virel0/Helicon", rev = "fc8991d9e397a0fb7b9d43de2438f673a5e0aa75", default-features = false, features = ["flex"], optional = true }
+helicon-models = { git = "https://github.com/Virel0/Helicon", rev = "cfec538eb5140a5246665c1e8dc8d975cdb529e0", default-features = false, features = ["flex"], optional = true }
 # The local AI's own threads, so a model never takes every core. In the build already
 # through Burn, at this version.
 rayon = { version = "=1.12.0", optional = true }

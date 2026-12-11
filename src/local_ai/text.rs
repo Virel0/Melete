@@ -97,12 +97,32 @@ impl TextModel {
     ///
     /// When a text can't be read into tokens, or the vectors can't be read back.
     pub fn embed_titles(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, helicon_models::Error> {
+        self.embed(texts, self.passage_prefix)
+    }
+
+    /// One unit-length vector for each text as written, with no prefix, in the order given:
+    /// how Helicon reads the texts its heads are trained on. Blocking: run it off the async
+    /// threads.
+    ///
+    /// # Errors
+    ///
+    /// When a text can't be read into tokens, or the vectors can't be read back.
+    pub fn embed_plain(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, helicon_models::Error> {
+        self.embed(texts, "")
+    }
+
+    /// One vector for each of `texts`, each read after `prefix`, [`BATCH`] at a time.
+    fn embed(
+        &self,
+        texts: &[String],
+        prefix: &str,
+    ) -> Result<Vec<Vec<f32>>, helicon_models::Error> {
         self.threads.install(|| {
             let mut vectors = Vec::with_capacity(texts.len());
             for batch in texts.chunks(BATCH) {
                 let ids = batch
                     .iter()
-                    .map(|text| self.tokens.ids(&format!("{}{text}", self.passage_prefix)))
+                    .map(|text| self.tokens.ids(&format!("{prefix}{text}")))
                     .collect::<Result<Vec<_>, _>>()?;
                 vectors.extend(self.encoder.encode(&ids, &self.device)?);
             }

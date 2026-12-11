@@ -2,7 +2,8 @@
 // by the server from the apps' own rules and the listener's listens (`POST /smart-playlists/songs`),
 // each to play or shuffle; and, only when an admin has set AI up, a mix from a mood
 // (`POST /ai/music/mix`), whose rules can be tried and then kept as a smart playlist. The mood
-// alone goes to the AI service, as that route says; the songs are picked here, from the rules.
+// alone goes to the AI service, or nowhere when the local AI makes the mix, as that route says;
+// the songs are picked here, from the rules.
 
 import { SignedOut, api, h, plural, show } from "/web/lib.js";
 import { seesAllMusic, SYNC_CLOSED } from "/web/music-access.js";
@@ -134,7 +135,7 @@ function fromMood() {
     "section",
     { class: "listen-row mix", "aria-labelledby": "mix-mood" },
     h("h2", { id: "mix-mood" }, "From a mood"),
-    h("p", { class: "note" }, "Only the words you type go to the AI service an admin set up, which turns them into rules; the songs are picked here, from your library and listens."),
+    h("p", { class: "note" }, "The words you type are turned into rules by the local AI on this server, or by the AI service an admin set up, which is sent the words and the names of the genres you may see; the songs are picked here, from your library and listens."),
     form,
     said,
     result,

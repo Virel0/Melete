@@ -72,11 +72,26 @@ impl Searcher {
         if chosen.as_deref() == Some("openrouter") {
             return Ok(false);
         }
-        let (folder, model) = (folder.to_path_buf(), self.model);
-        let checked = tokio::task::spawn_blocking(move || files::check(&folder, &model))
-            .await
-            .unwrap_or_default();
-        Ok(!checked.is_empty() && files::model_state(&checked) == State::Ready)
+        Ok(ready(folder, self.model).await)
+    }
+
+    /// Whether the encoder's files in `folder` are all the catalogue's.
+    pub async fn encoder_ready(&self, folder: &Path) -> bool {
+        ready(folder, self.model).await
+    }
+
+    /// The encoder, held between uses as for searches, loaded from `folder` if it isn't held.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be loaded.
+    #[cfg(feature = "local-ai")]
+    pub async fn encoder(
+        &self,
+        pool: &SqlitePool,
+        folder: &Path,
+    ) -> anyhow::Result<std::sync::Arc<super::text::TextModel>> {
+        held::model(&self.held, folder, self.model, self.config, pool).await
     }
 
     /// How near each title of `kind` with a vector from the encoder is to `phrase`, by TMDB
@@ -133,6 +148,15 @@ impl Searcher {
     pub async fn holds(&self) -> bool {
         self.held.lock().await.is_some()
     }
+}
+
+/// Whether every file of `model` in `folder` is the catalogue's.
+pub async fn ready(folder: &Path, model: Model) -> bool {
+    let folder = folder.to_path_buf();
+    let checked = tokio::task::spawn_blocking(move || files::check(&folder, &model))
+        .await
+        .unwrap_or_default();
+    !checked.is_empty() && files::model_state(&checked) == State::Ready
 }
 
 /// The dot product of two vectors of one width (their likeness, both being unit length).
