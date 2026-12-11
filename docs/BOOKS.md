@@ -185,6 +185,7 @@ made in the background and kept; anything made by a model is off until turned on
 | Motion-comic touches | Speech bubbles' positions, key panels (splash pages, reactions), a depth map per panel for a slight parallax | Models (below) |
 | Sound for onomatopoeia | Sound-effect lettering found on the page, and a kind of sound for each | Models (below) |
 | Switching between ebook and audiobook | The audiobook aligned to the text sentence by sentence | Speech to text (below) |
+| Read aloud, a voice for each character | For books with no audiobook: who says each line and how, a cast of voices that fit the characters, and the audio with a time for each sentence | Models (below) |
 
 Moods can also be set by hand: an admin edits a book's chapter moods in the web UI, and a book
 can carry them in a small sidecar file Melete reads, for anyone who wants to author them.
@@ -219,6 +220,66 @@ Manga109-s allows using what a model learns from it, if the model says so. The p
 4. **Depth and upscaling** from permissive models, chosen with their licences checked when the
    step is taken up.
 
+### Read aloud, a voice for each character
+
+Books with no audiobook can be read aloud: a narrator, and a voice for each character that
+sounds the way a reader would imagine them (gruff, nervous, cold; robotic only for a robot),
+each line said the way the scene calls for. Melete makes the audio ahead of the reader's place
+and keeps it, with a time for each sentence, so the app plays and highlights it exactly as it
+does an aligned audiobook. Voices are only ones the project designs or a model ships with:
+never a copy of a real person's voice. Machine-read audio is marked as such in the app.
+
+1. **Who speaks, and how.** Once per book, a character sheet: names and aliases, age, gender,
+   manner. For every quote, its speaker and its delivery: one of about ten emotions, how
+   strongly, and a few words ("whispered, hurried"). Speaker and emotion come from a small model
+   trained in Helicon from the project's teacher's labels on public-domain books, and checked on
+   PDNC, a corpus of novels with every quote's speaker marked (CC-BY-4.0). Published results
+   suggest that's enough: a small encoder finds 94.5% of PDNC's speakers when given the
+   character list, where an 8B language model finds 89.8%. The character sheet is written by a
+   small local language model.
+2. **Casting.** Each character's voice is designed from a description written from the sheet
+   ("an old man, deep and gravelly, slow and warm"). Several candidates are made and checked:
+   transcribed back so every word is there, and compared with the voices already cast so no two
+   characters in a scene sound alike. An admin approves or makes more on a casting page, and
+   anyone can recast a character for themselves in the app. Each voice is kept (its
+   description, seed and a short reference clip) per character per series, so the next book
+   keeps the cast.
+3. **Speaking.** Each line in its character's voice with its delivery, narration in the
+   narrator's. Every line is transcribed back, and one with missing or repeated words is made
+   again.
+
+Models, with licences checked when this was written (to be checked again when the step starts):
+
+- **Qwen3-TTS** (Apache-2.0: code, weights and audio codec) first. English, French and Japanese
+  in one model; voices designed from a description; delivery given as instructions; it reads
+  text directly, with no separate phoneme step (most of those are GPL); and it is built on
+  Qwen3, already in Helicon. One gap: the model that reuses a designed voice takes no
+  instructions, so each main character gets a few reference clips, one per emotion.
+- **VoxCPM2** (Apache-2.0) reuses a voice and follows a delivery in the same call. It is
+  compared with Qwen3-TTS in a blind listening test on real pages before either is ported.
+- **On a server with no GPU**, Kokoro-82M (Apache-2.0) or Kyutai's Pocket TTS (CC-BY-4.0): a
+  narrator and a fixed voice per character, without per-line emotion. Kokoro's French relies on
+  espeak-ng (GPL), so French on a CPU needs Pocket TTS or another way to phonemes.
+- **Left out for their licences:** non-commercial or custom ones (F5-TTS, XTTS, Spark-TTS, Fish
+  Audio, IndexTTS2, Higgs TTS) and ones built on Llama (Orpheus, Sesame CSM). Some of them sound
+  best today: permissive models are about a generation behind the best paid services, most
+  noticeably in acting sustained over a chapter and in French and Japanese delivery.
+
+Manga uses the same voices and casting, with lines taken from the page:
+- speech bubbles found by a permissive detector (RT-DETR models trained on Manga109-s,
+  Apache-2.0) and read by `manga-ocr`;
+- put in reading order with the panels;
+- given a speaker by a model trained on Manga109-s with the Manga109Dialog speaker annotations
+  (CC-BY-4.0), with a vision-language model (Qwen3-VL, Apache-2.0) as the teacher for comics
+  outside Manga109.
+
+The best model that does all of this together (Magi) is non-commercial, so this is the least
+mature part and comes last.
+
+A novel is ten hours of audio or more. With a GPU (tier 2) a book is ready in well under its
+reading time; on a CPU Melete uses the small models and makes only the next few chapters ahead
+of each reader.
+
 ## Steps
 
 The first version is steps 1 to 3: books on disk readable in the app and in other readers, and
@@ -237,6 +298,7 @@ new ones found and downloaded.
 7. **Moods by model** and the ambient sound set.
 8. **Models for panels, bubbles, sound effects, depth and upscaling**, as permissive ones are
    found or trained.
+9. **Read aloud**: a narrator first, then character voices for books, then for manga.
 
 ## To decide
 
@@ -247,3 +309,5 @@ new ones found and downloaded.
 - Whether ebooks and audiobooks share one library or each has its own (one is simpler to link;
   two match how many people keep them).
 - Wikidata and ComicVine: offered as optional sources or left out.
+- Read aloud: Qwen3-TTS with a clip per emotion, or VoxCPM2, chosen by a blind listening test.
+- How machine-read audio is marked in the app (with machine-made subtitles, `docs/LOCAL-AI.md`).
