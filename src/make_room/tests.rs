@@ -234,3 +234,129 @@ fn a_title_lists_every_action_it_can_take_the_suggested_one_first() {
         ]
     );
 }
+
+/// A large wanted copy of a film one person still using Melete finished two years ago.
+fn kept_remux() -> Facts {
+    Facts {
+        wanted: true,
+        watchers: 1,
+        last_watched: Some(NOW - 730 * DAY),
+        ..film(60)
+    }
+}
+
+#[test]
+fn a_title_only_people_who_stopped_using_melete_watched_counts_as_unwatched() {
+    let staying = Facts {
+        watchers: 1,
+        last_watched: Some(NOW - 730 * DAY),
+        ..film(8)
+    };
+    // Someone still here watched it: worth keeping, and its small copy isn't worth swapping.
+    assert_eq!(of(&staying), None);
+    // Everyone who watched it has gone: it's suggested for deleting, and says why.
+    let gone = Facts {
+        gone_watchers: 1,
+        ..staying
+    };
+    assert_eq!(
+        of(&gone),
+        Some((
+            Action::Delete,
+            8 * GB,
+            45,
+            vec!["not_watched_lately", "watchers_left"]
+        ))
+    );
+}
+
+#[test]
+fn several_viewers_or_a_rewatch_keep_a_title_longer() {
+    assert_eq!(of(&kept_remux()).unwrap().2, 40);
+    let several = Facts {
+        watchers: 2,
+        ..kept_remux()
+    };
+    assert_eq!(of(&several).unwrap().2, 30);
+    let rewatched = Facts {
+        rewatched: true,
+        ..kept_remux()
+    };
+    assert_eq!(of(&rewatched).unwrap().2, 25);
+    // Both: too little left to suggest.
+    let both = Facts {
+        watchers: 2,
+        rewatched: true,
+        ..kept_remux()
+    };
+    assert_eq!(of(&both), None);
+    // Two viewers, one gone: one stays, which keeps it but isn't several.
+    let one_left = Facts {
+        watchers: 2,
+        gone_watchers: 1,
+        ..kept_remux()
+    };
+    assert_eq!(of(&one_left).unwrap().2, 40);
+}
+
+#[tokio::test]
+async fn who_watched_a_title_is_read_from_the_library() {
+    let pool = crate::db::open_in_memory().await;
+    let now = unix_now();
+    let long_ago = now - 400 * DAY;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO libraries (id, name, kind, path, category) VALUES (1, 'movies', 'movies',
+             '/m', NULL);
+         INSERT INTO movies (id, library_id, rel_path, parsed_title, seen_generation) VALUES
+             (1, 1, 'One', 'One', 1), (2, 1, 'Two', 'Two', 1);
+         INSERT INTO media_files (id, library_id, rel_path, size, modified_at, added_at,
+             movie_id, first_seen_generation, seen_generation)
+             VALUES (1, 1, 'One/o.mkv', 8000000000, 1, {long_ago}, 1, 1, 1),
+                 (2, 1, 'Two/t.mkv', 8000000000, 1, {long_ago}, 2, 1, 1);
+         -- Signed in last week; gone, with nothing since long ago; new this month.
+         INSERT INTO users (id, username, password_hash, is_admin, created_at) VALUES
+             (1, 'alice', 'x', 0, {long_ago}), (2, 'bob', 'x', 0, {long_ago}),
+             (3, 'carol', 'x', 0, {now} - 20 * 86400);
+         INSERT INTO tokens (user_id, kind, name, token_hash, created_at, last_used_at) VALUES
+             (1, 'session', 'Living room iPad', x'01', {long_ago}, {now} - 7 * 86400),
+             (2, 'session', 'Old phone', x'02', {long_ago}, {long_ago});
+         -- Bob finished the first; Alice finished the second twice, Carol once.
+         INSERT INTO playback_progress (user_id, file_id, position_seconds, watched,
+             play_count, updated_at) VALUES
+             (2, 1, 0, 1, 1, {long_ago}), (1, 2, 0, 1, 2, {long_ago}),
+             (3, 2, 0, 1, 1, {long_ago});"
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let found: Vec<(i64, i64, i64, bool)> = facts(&pool, now)
+        .await
+        .unwrap()
+        .iter()
+        .map(|f| (f.id, f.watchers, f.gone_watchers, f.rewatched))
+        .collect();
+    assert_eq!(found, [(1, 1, 1, false), (2, 2, 0, true)]);
+}
+
+#[test]
+fn a_title_that_fits_someones_taste_is_never_deleted() {
+    assert_eq!(of(&film(8)).unwrap().0, Action::Delete);
+    let liked = Facts {
+        liked: true,
+        ..film(8)
+    };
+    // Its small copy isn't worth swapping, so it's left alone.
+    assert_eq!(of(&liked), None);
+    // A large copy is swapped instead.
+    let large = Facts {
+        wanted: true,
+        ..liked
+    };
+    let large = Facts {
+        size: 60 * GB,
+        ..large
+    };
+    assert_eq!(of(&large).unwrap().0, Action::Swap);
+}
+
+mod taste;
