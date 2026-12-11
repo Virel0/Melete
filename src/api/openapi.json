@@ -3715,7 +3715,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Grab an accepted search result",
-        "description": "Fetches the torrent from the indexer (or takes its magnet link) and adds it to Deluge on the seedbox, then follows it there. Only accepted results can be grabbed, and a torrent already downloaded or downloading isn't grabbed again. A torrent Deluge already has (added by Radarr, say) is followed rather than added twice. A torrent needs MELETE_DOWNLOADS=on. A Soulseek result goes to slskd instead, which needs it set up and sharing nothing: its files are queued in one batch per folder below the album's, into folders of the download's own, and followed there. A song's result is its one file, queued the same way. A Soulseek folder (for a song, the file) isn't grabbed again while a download of it is under way or done. When a Soulseek download of a wanted album or song fails once slskd has it (the peer refused a file, it timed out, errored or was cancelled, or slskd lost it), the next best accepted Soulseek result of the same search from another user is grabbed, up to 3 downloads from a search, unless the album or song is on disk, on its way, or no longer wanted or monitored; the failed download's `message` says what became of the next source, and the next one's starts with why it's from there.",
+        "description": "Fetches the torrent from the indexer (or takes its magnet link) and adds it to Deluge on the download server, then follows it there. Only accepted results can be grabbed, and a torrent already downloaded or downloading isn't grabbed again. A torrent Deluge already has (added by Radarr, say) is followed rather than added twice. A torrent needs MELETE_DOWNLOADS=on. A Soulseek result goes to slskd instead, which needs it set up and sharing nothing: its files are queued in one batch per folder below the album's, into folders of the download's own, and followed there. A song's result is its one file, queued the same way. A Soulseek folder (for a song, the file) isn't grabbed again while a download of it is under way or done. When a Soulseek download of a wanted album or song fails once slskd has it (the peer refused a file, it timed out, errored or was cancelled, or slskd lost it), the next best accepted Soulseek result of the same search from another user is grabbed, up to 3 downloads from a search, unless the album or song is on disk, on its way, or no longer wanted or monitored; the failed download's `message` says what became of the next source, and the next one's starts with why it's from there.",
         "parameters": [
           {
             "name": "id",
@@ -3875,8 +3875,8 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Connect to the seedbox over SFTP and check its folders",
-        "description": "Connects only if the seedbox presents the pinned host key (MELETE_SEEDBOX_HOST_KEY); any other key ends the connection before the password is sent. Then signs in, lists the folder for finished torrents, and checks the folders of completed downloads.",
+        "summary": "Connect to the download server over SFTP and check its folders",
+        "description": "Connects only if the download server presents the pinned host key (MELETE_SEEDBOX_HOST_KEY); any other key ends the connection before the password is sent. Then signs in, lists the folder for finished torrents, and checks the folders of completed downloads.",
         "responses": {
           "200": {
             "description": "OK",
@@ -3885,11 +3885,11 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "409": {
-            "description": "The seedbox isn't set up",
+            "description": "The download server isn't set up",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "502": {
-            "description": "Another host key was presented, the password was refused, the seedbox couldn't be reached, or SFTP failed; the message says which",
+            "description": "Another host key was presented, the password was refused, the download server couldn't be reached, or SFTP failed; the message says which",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -11749,7 +11749,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Outside services and their settings",
-        "description": "TMDB, MusicBrainz, lyrics, slskd, Deluge, the seedbox's SFTP, FlareSolverr and the rest, and Melete's own features, each with its settings: from .env (which wins), saved here, or the default. Secrets are only said to be set. They come group by group, in the order the groups are listed, and within a group in a fixed order.",
+        "description": "TMDB, MusicBrainz, lyrics, slskd, Deluge, the download server's SFTP, FlareSolverr and the rest, and Melete's own features, each with its settings: from .env (which wins), saved here, or the default. Secrets are only said to be set. They come group by group, in the order the groups are listed, and within a group in a fixed order.",
         "responses": {
           "200": {
             "description": "The services",
@@ -11810,7 +11810,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Test an outside service's connection",
-        "description": "As the service is set up, or as it would be with the body's values (the same {values: {...}} saving takes; nothing is saved). TMDB checks the token, MusicBrainz looks up a placeholder artist, slskd must answer, be signed in to Soulseek and share nothing, Deluge must take the password and be connected to its daemon, the seedbox must match its host key and list its folder, FlareSolverr (or a solver that copies its API) must answer, the VPN's Gluetun control server must want Melete's key and say how the tunnel is (one that answers without a key fails), and the proxy is asked, through itself, which address the outside world sees (api.ipify.org answers; that's the one outside request a test makes on purpose, only when asked). A service set to go through the proxy that fails there says so, naming the proxy by its address, never its login. Values that send a service to an address other than the one set up (its URL, host, port, proxy type or issuer) are tried without its stored secrets and usernames, unless the body gives them, and the answer says which were left out; one set in .env can't be left out, so the test isn't tried (ok false, saying why). A setting of Melete's own (testable false) has nothing to connect to, and says so. Nothing about the household is sent. A service that doesn't work is still a 200, with ok false and why.",
+        "description": "As the service is set up, or as it would be with the body's values (the same {values: {...}} saving takes; nothing is saved). TMDB checks the token, MusicBrainz looks up a placeholder artist, slskd must answer, be signed in to Soulseek and share nothing, Deluge must take the password and be connected to its daemon, the download server must match its host key and list its folder, FlareSolverr (or a solver that copies its API) must answer, the VPN's Gluetun control server must want Melete's key and say how the tunnel is (one that answers without a key fails), and the proxy is asked, through itself, which address the outside world sees (api.ipify.org answers; that's the one outside request a test makes on purpose, only when asked). A service set to go through the proxy that fails there says so, naming the proxy by its address, never its login. Values that send a service to an address other than the one set up (its URL, host, port, proxy type or issuer) are tried without its stored secrets and usernames, unless the body gives them, and the answer says which were left out; one set in .env can't be left out, so the test isn't tried (ok false, saying why). A setting of Melete's own (testable false) has nothing to connect to, and says so. Nothing about the household is sent. A service that doesn't work is still a 200, with ok false and why.",
         "parameters": [
           {"name": "key", "in": "path", "required": true, "description": "The service.", "schema": {"type": "string"}}
         ],
@@ -12410,7 +12410,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "What needs attention in each admin area",
-        "description": "Every area (movies, series, music, indexers, requests, system, anime), in that order (anime last, after the areas apps knew before it had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under requests for all of them, and one under each service (movies, series, anime, music) for its own, as each request's `service` places it. Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the seedbox (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the seedbox), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
+        "description": "Every area (movies, series, music, indexers, requests, system, anime), in that order (anime last, after the areas apps knew before it had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under requests for all of them, and one under each service (movies, series, anime, music) for its own, as each request's `service` places it. Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12837,7 +12837,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Remove a download",
-        "description": "A torrent still downloading or waiting on the seedbox, or any download that failed. Nothing in a library is touched but the hidden part file its copy home was written under, if one was started and stopped (\".<file>.<id>.melete-part\", recorded by the copy, deleted only when it's a regular file named so for this download inside a library folder); its wanted title stays wanted, so searches and RSS look for it again. With from_deluge, Deluge removes the torrent first (what it downloaded stays on the seedbox); if Deluge can't be told, nothing is removed.",
+        "description": "A torrent still downloading or waiting on the download server, or any download that failed. Nothing in a library is touched but the hidden part file its copy home was written under, if one was started and stopped (\".<file>.<id>.melete-part\", recorded by the copy, deleted only when it's a regular file named so for this download inside a library folder); its wanted title stays wanted, so searches and RSS look for it again. With from_deluge, Deluge removes the torrent first (what it downloaded stays on the download server); if Deluge can't be told, nothing is removed.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}},
           {
@@ -12851,7 +12851,7 @@
             "name": "delete_data",
             "in": "query",
             "required": false,
-            "description": "Also remove the torrent from Deluge and have Deluge delete what it downloaded on the seedbox, for good (Deluge's own remove-with-data). Nothing in a library is touched.",
+            "description": "Also remove the torrent from Deluge and have Deluge delete what it downloaded on the download server, for good (Deluge's own remove-with-data). Nothing in a library is touched.",
             "schema": {"type": "boolean", "default": false}
           }
         ],
@@ -12908,7 +12908,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Try a failed download again",
-        "description": "For a torrent that finished on the seedbox and then failed to come home (a clash of file names, a library that wasn't writable, tries run out): it's handed back to the transfer, which copies it home from the seedbox without downloading it again, its tries counted from none (state `completed`, its message saying it's trying again). Refused when its release is blocklisted (it was judged not to be the title, or to have nothing in it its viewers understand), when it never finished downloading, when Deluge deleted what it downloaded or no longer has the torrent, and while downloads are off. Deluge is asked whether it still has the torrent, unless it was removed there with its files kept on the seedbox.",
+        "description": "For a torrent that finished on the download server and then failed to come home (a clash of file names, a library that wasn't writable, tries run out): it's handed back to the transfer, which copies it home from the download server without downloading it again, its tries counted from none (state `completed`, its message saying it's trying again). Refused when its release is blocklisted (it was judged not to be the title, or to have nothing in it its viewers understand), when it never finished downloading, when Deluge deleted what it downloaded or no longer has the torrent, and while downloads are off. Deluge is asked whether it still has the torrent, unless it was removed there with its files kept on the download server.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}
         ],
@@ -12924,7 +12924,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "409": {
-            "description": "It hasn't failed, isn't a torrent, never finished downloading, its release is blocklisted, its files are gone from the seedbox or Deluge no longer has it, or downloads are off",
+            "description": "It hasn't failed, isn't a torrent, never finished downloading, its release is blocklisted, its files are gone from the download server or Deluge no longer has it, or downloads are off",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "502": {
@@ -18260,7 +18260,7 @@
           "source": {
             "type": "string",
             "enum": ["torrent", "soulseek"],
-            "description": "A torrent on the seedbox, or a Soulseek user's album folder fetched by slskd."
+            "description": "A torrent on the download server, or a Soulseek user's album folder fetched by slskd."
           },
           "infohash": {
             "type": ["string", "null"],
@@ -18271,14 +18271,14 @@
           "wanted_series_id": {"type": ["integer", "null"]},
           "wanted_album_id": {
             "type": ["integer", "null"],
-            "description": "The wanted album it was grabbed for. Album downloads wait on the seedbox until albums are imported."
+            "description": "The wanted album it was grabbed for. Album downloads wait on the download server until albums are imported."
           },
           "wanted_song_id": {"type": ["integer", "null"], "description": "A Soulseek download of a wanted song."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"]},
           "state": {
             "enum": ["downloading", "completed", "transferring", "imported", "failed"],
-            "description": "downloading: on the seedbox; completed: Deluge has all of it (with the seedbox set up, it's waiting to be copied, or to be tried again: see message); transferring: being copied into the library; imported: in the library; failed: see message."
+            "description": "downloading: on the download server; completed: Deluge has all of it (with the download server set up, it's waiting to be copied, or to be tried again: see message); transferring: being copied into the library; imported: in the library; failed: see message."
           },
           "progress": {"type": "number", "minimum": 0, "maximum": 100},
           "size": {"type": ["integer", "null"], "description": "Bytes."},
@@ -18309,7 +18309,7 @@
         "type": "object",
         "required": ["host_key", "folder", "entries", "completed"],
         "properties": {
-          "host_key": {"type": "string", "description": "The pinned key the seedbox presented (SHA256:...)."},
+          "host_key": {"type": "string", "description": "The pinned key the download server presented (SHA256:...)."},
           "folder": {"type": "string", "description": "The SFTP folder Deluge's finished torrents are in."},
           "entries": {"type": "integer", "description": "How many things are in it."},
           "completed": {

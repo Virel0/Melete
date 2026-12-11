@@ -59,9 +59,9 @@ or share material you don't have the rights to.
 - Indexers imported from Prowlarr, any Torznab indexer added by hand, and some public trackers.
   Every release decision is stored with its scoring breakdown, so "why did it grab this?" has an
   answer.
-- Downloads through Deluge on a seedbox, copied home over SFTP with the host key pinned, and
-  imported into the right folder; music also through Soulseek via slskd. RSS sync, upgrades,
-  a blocklist, and import lists from TMDB, IMDb and Rotten Tomatoes.
+- Downloads through Deluge on a download server (a seedbox, say), copied home over SFTP with
+  the host key pinned, and imported into the right folder; music also through Soulseek via
+  slskd. RSS sync, upgrades, a blocklist, and import lists from TMDB, IMDb and Rotten Tomatoes.
 - Requests: anyone signed in can ask for a movie, a series, an artist, an album or a song, and
   follow its progress; admins approve or let requests through at once.
 
@@ -114,7 +114,7 @@ capabilities.
    Never commit `.env`: it can hold passwords and keys.
 
    `.env` holds only what must exist before Melete starts: the folders, keys and passwords, and
-   connections such as the seedbox's, each optional and left empty in the example. The
+   connections such as the download server's, each optional and left empty in the example. The
    services' other settings, such as turning MusicBrainz or lyrics on, are listed commented out:
    they're usually set in the web UI, under Settings → Outside services. A value set in `.env`
    wins and can't be changed from the web UI, so uncomment one only to fix it for good.
@@ -317,7 +317,7 @@ not to change the library's permissions.
 Library mounts are read-only (`:ro`) in `compose.yaml`. Melete can search and decide with them
 read-only, but importing needs write access: drop `:ro` from a library's mount and let
 Melete's user write to that folder on the host. Until then, finished downloads wait on the
-seedbox.
+download server.
 
 ### Coming from Jellyfin
 
@@ -419,7 +419,7 @@ with what leaves the server.
 | OpenID Connect | Signing in through your own identity provider | Melete's client id and secret and the sign-in code; only the `openid` scope is asked for |
 | Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, and periodic RSS requests |
 | FlareSolverr | Trackers behind Cloudflare's browser check | The tracker page to fetch, to your FlareSolverr |
-| Deluge on a seedbox, and its SFTP | Downloading and copying home | Torrents to grab; SFTP signs in with a pinned host key, so the password goes to no other server |
+| Deluge on a download server, and its SFTP | Downloading and copying home | Torrents to grab; SFTP signs in with a pinned host key, so the password goes to no other server |
 | YouTube, through the VPN (trailer downloads) | A title's trailer, downloaded once | The trailer's YouTube video id, chosen from TMDB's list of the title's videos (which TMDB is asked for by its TMDB id), sent only through the VPN |
 | slskd (Soulseek) | Music searches and downloads | Search words (artist and album, or a song), sent by slskd to the Soulseek network under its account. Melete never connects to peers |
 | Import lists (TMDB, IMDb, Rotten Tomatoes) | Adding titles to the wanted list | Which chart or list to read |
@@ -427,7 +427,7 @@ with what leaves the server.
 | The old Jellyfin server, during `melete import aoide --jellyfin` | Playlists' artwork chosen from Jellyfin items | Run by an admin; each artwork item's id, with the API key given for that run in Jellyfin's `Authorization` header. Direct, never through the proxy; nothing is kept |
 | The old Jellyfin server, during `melete import jellyfin` | Each person's watched marks, positions and favourites | Run by an admin; a request for the server's users and, for each user mapped, their movies, series and episodes, with the API key given for that run in Jellyfin's `Authorization` header. Direct, never through the proxy; nothing is kept |
 
-Peer-to-peer traffic happens only on the seedbox or in slskd. The web UI loads nothing from
+Peer-to-peer traffic happens only on the download server or in slskd. The web UI loads nothing from
 outside Melete.
 
 **What Melete stores**, all in its data folder (`/config`) and transcode folder (`/transcode`):

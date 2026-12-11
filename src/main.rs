@@ -305,7 +305,9 @@ async fn show_seedbox_host_key(args: &[String]) -> anyhow::Result<bool> {
         proxy::apply(cli::proxy_setup().await?);
         let key = seedbox::host_key(host, port).await?;
         println!("{host}:{port} presents the host key {key}");
-        println!("Check it with your seedbox provider, then set MELETE_SEEDBOX_HOST_KEY={key}");
+        println!(
+            "Check it with your download server's provider, then set MELETE_SEEDBOX_HOST_KEY={key}"
+        );
         return Ok(true);
     }
     Ok(false)

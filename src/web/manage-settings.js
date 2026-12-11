@@ -71,7 +71,7 @@ export async function downloadingFor(ctx) {
   return [
     group(
       "Downloading",
-      h("p", { class: "note" }, "Shared by every service and set under System. Torrents go to Deluge on the seedbox and are copied home over SFTP; music can also come through slskd."),
+      h("p", { class: "note" }, "Shared by every service and set under System. Torrents go to Deluge on the download server and are copied home over SFTP; music can also come through slskd."),
       h(
         "ul",
         { class: "rows" },

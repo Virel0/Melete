@@ -393,9 +393,9 @@ pub(super) async fn fetch(
     Ok(staged(Some(partial)))
 }
 
-/// An error from the seedbox, as a stop that's retried later.
-fn seedbox_error(err: russh_sftp::client::error::Error) -> Stop {
-    Stop::Retry(format!("the seedbox: {err}"))
+/// An error from the download server, as a stop that's retried later.
+fn seedbox_error(err: impl std::fmt::Display) -> Stop {
+    Stop::Retry(format!("the download server: {err}"))
 }
 
 /// Checks the file on the seedbox is a regular file of the size Deluge reported.
@@ -408,13 +408,13 @@ async fn check_remote(sftp: &russh_sftp::client::SftpSession, file: &Planned) ->
     // bits include the regular file's).
     if !remote.file_type().is_file() {
         return Err(Stop::Fail(format!(
-            "{} on the seedbox isn't a regular file (a link, say); Melete only fetches files",
+            "{} on the download server isn't a regular file (a link, say); Melete only fetches files",
             file.remote
         )));
     }
     if remote.len() != file.size {
         return Err(Stop::Retry(format!(
-            "{} on the seedbox is {} bytes, not the {} Deluge reported",
+            "{} on the download server is {} bytes, not the {} Deluge reported",
             file.remote,
             remote.len(),
             file.size
@@ -477,12 +477,11 @@ async fn fetch_rest(
     source
         .seek(std::io::SeekFrom::Start(done))
         .await
-        .map_err(|err| Stop::Retry(format!("the seedbox: {err}")))?;
+        .map_err(seedbox_error)?;
     let mut buffer = vec![0u8; 256 * 1024];
     while done < file.size {
-        let read = source.read(&mut buffer).await.map_err(|err| {
-            Stop::Retry(format!("reading {} from the seedbox: {err}", file.remote))
-        })?;
+        let read = source.read(&mut buffer).await;
+        let read = read.map_err(|e| seedbox_error(format!("reading {}: {e}", file.remote)))?;
         if read == 0 {
             break;
         }

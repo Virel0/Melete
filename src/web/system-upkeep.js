@@ -1,6 +1,6 @@
 // Manage → System: Tasks (what runs in the background, how it went, and running one now),
 // Backups (the database's copies, their ages and how going back works) and Downloading
-// (Deluge and the seedbox, set up here; Soulseek is under Indexers).
+// (Deluge and the download server, set up here; Soulseek is under Indexers).
 
 import { group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, number, size } from "/web/lib.js";
@@ -184,7 +184,7 @@ export async function systemBackups(ctx) {
 
 // ---------- Downloading ----------
 
-// Deluge and the seedbox, from Outside services' list: where downloads come from and how they
+// Deluge and the download server, from Outside services' list: where downloads come from and how they
 // come home. Soulseek's settings are under Indexers.
 export async function downloading(ctx) {
   const all = await api("/settings/services");
@@ -196,8 +196,8 @@ export async function downloading(ctx) {
   const facts = h(
     "ul",
     { class: "plain downloading" },
-    h("li", {}, on(deluge, "Torrents: grabbed through Deluge on the seedbox", "Torrents: off, nothing is grabbed")),
-    h("li", {}, on(seedbox, "Finished torrents are copied home from the seedbox", "Finished torrents stay on the seedbox: copying home is off")),
+    h("li", {}, on(deluge, "Torrents: grabbed through Deluge on the download server", "Torrents: off, nothing is grabbed")),
+    h("li", {}, on(seedbox, "Finished torrents are copied home from the download server", "Finished torrents stay on the download server: copying home is off")),
     h("li", {}, on(slskd, "Soulseek: on.", "Soulseek: off."), " ", h("a", { href: "#/admin/indexers/soulseek" }, "Its settings are under Indexers, Soulseek")),
   );
   return [

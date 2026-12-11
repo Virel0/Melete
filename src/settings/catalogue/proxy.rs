@@ -122,13 +122,13 @@ pub(super) const PROXY: Service = Service {
         field(
             Via::Deluge.setting(),
             "Deluge through the proxy",
-            "Its web UI on the seedbox.",
+            "Its web UI on the download server.",
             ON,
         ),
         field(
             Via::Seedbox.setting(),
-            "The seedbox's SFTP through the proxy",
-            "Where finished downloads are fetched from, and the host key the setup command reads. Through an HTTP or HTTPS proxy that lets connections out to the seedbox's SSH port (CONNECT), or SOCKS5.",
+            "The download server's SFTP through the proxy",
+            "Where finished downloads are fetched from, and the host key the setup command reads. Through an HTTP or HTTPS proxy that lets connections out to the download server's SSH port (CONNECT), or SOCKS5.",
             ON,
         ),
         field(

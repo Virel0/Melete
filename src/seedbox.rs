@@ -27,21 +27,27 @@ const POST_QUANTUM: [&str; 3] = [
 /// The key exchange the latest connection to the seedbox agreed on.
 static AGREED: Mutex<Option<String>> = Mutex::new(None);
 
-/// Notes the key exchange a connection to the seedbox agreed on, logging its name (and nothing
-/// about the seedbox) when it changes.
+/// Notes the key exchange a connection to the download server agreed on, logging its name (and nothing
+/// about the download server) when it changes.
 fn agreed(name: &str) {
     let mut agreed = AGREED.lock().unwrap_or_else(PoisonError::into_inner);
     if agreed.as_deref() != Some(name) {
         if POST_QUANTUM.contains(&name) {
-            tracing::info!(key_exchange = name, "the seedbox link is post-quantum");
+            tracing::info!(
+                key_exchange = name,
+                "the download server link is post-quantum"
+            );
         } else {
-            tracing::warn!(key_exchange = name, "the seedbox link isn't post-quantum");
+            tracing::warn!(
+                key_exchange = name,
+                "the download server link isn't post-quantum"
+            );
         }
         *agreed = Some(name.to_owned());
     }
 }
 
-/// What admin health says while the latest connection to the seedbox agreed on a key exchange
+/// What admin health says while the latest connection to the download server agreed on a key exchange
 /// that isn't post-quantum: downloads still work, but what's copied could be decrypted later.
 pub fn finding() -> Option<Finding> {
     let agreed = AGREED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -54,7 +60,7 @@ fn finding_for(agreed: Option<&str>) -> Option<Finding> {
         level: Level::Problem,
         code: "seedbox_not_post_quantum",
         message: format!(
-            "The seedbox's SSH server agreed on the key exchange {name}, which isn't post-quantum: downloads work, but copies recorded on the way could be decrypted later by a quantum computer. A seedbox on OpenSSH 9.9 or later agrees on mlkem768x25519-sha256; ask your provider to update it."
+            "The download server's SSH agreed on the key exchange {name}, which isn't post-quantum: downloads work, but copies recorded on the way could be decrypted later by a quantum computer. A download server on OpenSSH 9.9 or later agrees on mlkem768x25519-sha256; ask your provider to update it."
         ),
         count: 0,
         id: None,
@@ -68,7 +74,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long the whole connection test may take.
 const TEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Why the seedbox couldn't be reached or read. None of them quotes the password.
+/// Why the download server couldn't be reached or read. None of them quotes the password.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error {
     /// The server presented another key than the pinned one: possibly an impostor.
@@ -86,11 +92,13 @@ impl std::fmt::Display for Error {
         match self {
             Error::HostKey { presented } => write!(
                 f,
-                "the seedbox presented the host key {presented}, not the pinned one; nothing was sent. If the seedbox really changed its key, check the new one with your provider and update MELETE_SEEDBOX_HOST_KEY"
+                "the download server presented the host key {presented}, not the pinned one; nothing was sent. If the download server really changed its key, check the new one with your provider and update MELETE_SEEDBOX_HOST_KEY"
             ),
-            Error::Rejected => f.write_str("the seedbox refused the user name and password"),
-            Error::Unreachable(why) => write!(f, "can't reach the seedbox: {why}"),
-            Error::Sftp(why) => write!(f, "the seedbox's SFTP: {why}"),
+            Error::Rejected => {
+                f.write_str("the download server refused the user name and password")
+            }
+            Error::Unreachable(why) => write!(f, "can't reach the download server: {why}"),
+            Error::Sftp(why) => write!(f, "the download server's SFTP: {why}"),
         }
     }
 }
