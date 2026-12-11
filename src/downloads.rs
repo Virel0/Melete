@@ -19,6 +19,7 @@ mod copying;
 mod fetching;
 mod following;
 mod grabbing;
+mod labels;
 mod records;
 mod removing;
 mod retrying;
@@ -29,6 +30,7 @@ pub use copying::*;
 pub use fetching::*;
 pub use following::*;
 pub use grabbing::*;
+pub use labels::*;
 pub use records::*;
 pub use removing::*;
 pub use retrying::*;
@@ -101,6 +103,12 @@ pub async fn follow(pool: SqlitePool, pipeline: std::sync::Arc<Pipeline>) {
         };
         if cleared.is_none_or(|at| at.elapsed() >= FOLLOW_EVERY) {
             cleared = Some(std::time::Instant::now());
+            if let Err(err) = tend_labels(&pool, &pipeline).await {
+                tracing::warn!(
+                    error = format!("{err:#}"),
+                    "couldn't give Melete's torrents its label in Deluge"
+                );
+            }
             if let Err(err) = clear(&pool, &pipeline.deluge).await {
                 tracing::warn!(
                     error = format!("{err:#}"),

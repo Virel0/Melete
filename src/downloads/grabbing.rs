@@ -100,11 +100,19 @@ async fn grab_with(
     if crate::blocklist::blocks(pool, &row.title, Some(&hash)).await? {
         return Ok(Err(Refused::Blocklisted));
     }
-    let (hash, message) = match add_to_deluge(deluge, &torrent, &hash).await? {
+    // Into Melete's folder, with its label, once the label is set up; until then, where Deluge
+    // puts it, and the label follows.
+    let label = deluge.label_set_up().await;
+    let folder = label.clone().flatten();
+    let (hash, message) = match add_to_deluge(deluge, &torrent, &hash, folder.as_deref()).await? {
         Ok(added) => added,
         Err(refused) => return Ok(Err(refused)),
     };
-    let id = insert_download(pool, &row, &hash, &message, only).await?;
+    let labelled = match (&label, &message) {
+        (Some(_), None) => labelled(deluge, &hash).await,
+        _ => None,
+    };
+    let id = insert_download(pool, &row, &hash, &message, only, labelled).await?;
     // Another grab of the same torrent got there first.
     let Some(id) = id else {
         let id = existing(pool, &hash).await?.unwrap_or_default();
@@ -210,20 +218,34 @@ async fn fetch_torrent(
     Ok(Ok((torrent, hash)))
 }
 
-/// Adds the torrent to Deluge: the name Deluge follows it by, and a message when it was there
-/// already.
+/// Gives a torrent Melete just added its label: "set", or "absent" when Deluge no longer has
+/// it; None when that failed, so the label is tried again later.
+async fn labelled(deluge: &deluge::Client, hash: &str) -> Option<&'static str> {
+    match deluge.label(hash).await {
+        Ok(true) => Some("set"),
+        Ok(false) => Some("absent"),
+        Err(err) => {
+            tracing::warn!(error = %err, "couldn't label a torrent in Deluge; trying again later");
+            None
+        }
+    }
+}
+
+/// Adds the torrent to Deluge, downloading into `folder` when there's one: the name Deluge
+/// follows it by, and a message when it was there already.
 async fn add_to_deluge(
     deluge: &deluge::Client,
     torrent: &Torrent,
     hash: &str,
+    folder: Option<&str>,
 ) -> anyhow::Result<Result<(String, Option<String>), Refused>> {
     let added = match torrent {
         Torrent::File(bytes) => {
             deluge
-                .add_torrent_file(&format!("{hash}.torrent"), bytes)
+                .add_torrent_file_in(&format!("{hash}.torrent"), bytes, folder)
                 .await
         }
-        Torrent::Magnet(uri) => deluge.add_magnet(uri).await,
+        Torrent::Magnet(uri) => deluge.add_magnet_in(uri, folder).await,
     };
     // Deluge's own name for the torrent is what it's followed by: for hybrid and v2 torrents
     // it isn't the SHA-1 computed above.
@@ -247,6 +269,7 @@ async fn insert_download(
     hash: &str,
     message: &Option<String>,
     only: Option<Only<'_>>,
+    labelled: Option<&str>,
 ) -> anyhow::Result<Option<i64>> {
     // What it would replace in the library, should it be an upgrade.
     let replaces = match only {
@@ -280,8 +303,8 @@ async fn insert_download(
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO downloads (infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
              season, episode, decision, state, message, added_at, updated_at, replaces, added_here,
-             episodes, seasons)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?, ?, ?, ?)
+             episodes, seasons, labelled)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (infohash) DO NOTHING
          RETURNING id",
     )
@@ -300,6 +323,7 @@ async fn insert_download(
     .bind(message.is_none())
     .bind(episodes)
     .bind(seasons)
+    .bind(labelled)
     .fetch_optional(pool)
     .await?;
     Ok(id)
