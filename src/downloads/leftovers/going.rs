@@ -1,14 +1,11 @@
 //! Torrents with Melete's label that it no longer follows, removed from Deluge with their data
 //! once seeded: as their indexer asks when Melete knows which it was and its seeding is set,
-//! else as a private tracker might ask, at the least. Never one without the label, never one
-//! added or found within the hour, and never one a download of Melete's follows by then.
+//! as chosen for trackers of unknown type when it knows the indexer but not its type, else as
+//! a private tracker might ask, at the least. Never one without the label, never one added or
+//! found within the hour, and never one a download of Melete's follows by then.
 
 use super::*;
-
-/// The least share ratio asked of a torrent whose indexer's seeding Melete doesn't know.
-const UNKNOWN_RATIO: f64 = 1.0;
-/// The least time seeding asked of such a torrent, in seconds: two weeks.
-const UNKNOWN_SEED_SECS: i64 = 14 * 86_400;
+use crate::downloads::Clearing;
 
 /// Removes from Deluge, with their data, the torrents listed as carrying Melete's label that
 /// it no longer follows, each once found over an hour ago, added over an hour ago, and seeded
@@ -35,7 +32,12 @@ pub async fn clear_leftovers(pool: &SqlitePool, deluge: &deluge::Client) -> anyh
         .into_iter()
         .map(|(hash, status)| (hash.to_ascii_lowercase(), status))
         .collect();
-    let general = crate::downloads::Clearing::wait(pool).await?;
+    let general = Clearing::wait(pool).await?;
+    let untyped = if crate::downloads::unknown_as_private(pool).await? {
+        general.map(Clearing::as_private)
+    } else {
+        general
+    };
     let mut removed = 0;
     for hash in found {
         let Some(status) = labelled.get(&hash) else {
@@ -47,7 +49,7 @@ pub async fn clear_leftovers(pool: &SqlitePool, deluge: &deluge::Client) -> anyh
         {
             continue;
         }
-        let Some(goal) = goal(pool, &hash, general).await? else {
+        let Some(goal) = goal(pool, &hash, general, untyped).await? else {
             continue;
         };
         if !goal.seeded_enough(status) || followed(pool, &hash).await? {
@@ -76,13 +78,16 @@ pub async fn clear_leftovers(pool: &SqlitePool, deluge: &deluge::Client) -> anyh
 
 /// The seeding asked of a torrent left in Deluge: its indexer's, when Melete knows which it
 /// came from (its download, or one taken off the list) and that indexer's seeding is set;
-/// otherwise a ratio of 1 or two weeks seeding, or the general wait where it asks more. None
-/// when the general wait isn't a number: it stays, rather than going too soon.
+/// `untyped`, as chosen for trackers of unknown type, when it knows the indexer but it isn't
+/// set as a public or private tracker; otherwise a ratio of 1 or two weeks seeding, or the
+/// `general` wait where it asks more. None when the general wait isn't a number: it stays,
+/// rather than going too soon.
 async fn goal(
     pool: &SqlitePool,
     hash: &str,
-    general: Option<crate::downloads::Clearing>,
-) -> sqlx::Result<Option<crate::downloads::Clearing>> {
+    general: Option<Clearing>,
+    untyped: Option<Clearing>,
+) -> sqlx::Result<Option<Clearing>> {
     let known: Option<(Option<String>, Option<f64>, Option<f64>)> = sqlx::query_as(
         "SELECT tracker, seed_ratio, seed_hours FROM indexers
          WHERE id = coalesce(
@@ -92,16 +97,16 @@ async fn goal(
     .bind(hash)
     .fetch_optional(pool)
     .await?;
-    if let Some((Some(tracker), ratio, hours)) = known
-        && let Some(wait) = crate::downloads::indexer_wait(&tracker, ratio, hours, true)
-    {
-        return Ok(Some(wait));
+    match known {
+        Some((Some(tracker), ratio, hours)) => {
+            if let Some(wait) = crate::downloads::indexer_wait(&tracker, ratio, hours, true) {
+                return Ok(Some(wait));
+            }
+        }
+        Some((None, _, _)) => return Ok(untyped),
+        None => {}
     }
-    Ok(general.map(|general| crate::downloads::Clearing {
-        with_data: true,
-        ratio: Some(general.ratio.unwrap_or(0.0).max(UNKNOWN_RATIO)),
-        seed_for: Some(general.seed_for.unwrap_or(0).max(UNKNOWN_SEED_SECS)),
-    }))
+    Ok(general.map(Clearing::as_private))
 }
 
 /// Whether a download of Melete's follows the torrent now.

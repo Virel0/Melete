@@ -244,6 +244,56 @@ async fn one_taken_off_the_list_seeds_as_its_indexer_asks() {
 }
 
 #[tokio::test]
+async fn one_whose_indexer_has_no_type_seeds_as_chosen_for_trackers_of_unknown_type() {
+    let (pool, deluge, fake) = rig().await;
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at)
+         VALUES (1, 'Unset', 'u', '', 1, '[]', '[]', '[]', 'melete', 0);
+         INSERT INTO downloads (id, infohash, title, decision, state, added_here, labelled,
+                 indexer_id, added_at, updated_at)
+         VALUES (5, ?1, 'L', '{}', 'downloading', 1, 'set', 1, 0, 0);
+         DELETE FROM downloads WHERE id = 5",
+    )
+    .bind(LEFT)
+    .execute(&pool)
+    .await
+    .unwrap();
+    found_long_ago(&pool, &deluge).await;
+    seeded(&fake, LEFT, 13, 0.5);
+    seeded(&fake, REMOVED, 13, 0.5);
+    // Waiting as for a private tracker: short of a ratio of 1 or two weeks, both stay.
+    set_setting(&pool, crate::downloads::UNKNOWN_TRACKERS_SETTING, "private").await;
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 0);
+    seeded(&fake, LEFT, 14, 0.5);
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 1);
+    assert_eq!(removed_with_data(&fake), [LEFT]);
+
+    // Following the general settings, the default: with no general wait, the one whose
+    // indexer is known goes at once; the one whose indexer can't be known still waits.
+    let (pool, deluge, fake) = rig().await;
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at)
+         VALUES (1, 'Unset', 'u', '', 1, '[]', '[]', '[]', 'melete', 0);
+         INSERT INTO downloads (id, infohash, title, decision, state, added_here, labelled,
+                 indexer_id, added_at, updated_at)
+         VALUES (5, ?1, 'L', '{}', 'downloading', 1, 'set', 1, 0, 0);
+         DELETE FROM downloads WHERE id = 5",
+    )
+    .bind(LEFT)
+    .execute(&pool)
+    .await
+    .unwrap();
+    found_long_ago(&pool, &deluge).await;
+    seeded(&fake, LEFT, 0, 0.0);
+    seeded(&fake, REMOVED, 13, 0.5);
+    set_setting(&pool, crate::downloads::UNKNOWN_TRACKERS_SETTING, "general").await;
+    assert_eq!(clear_leftovers(&pool, &deluge).await.unwrap(), 1);
+    assert_eq!(removed_with_data(&fake), [LEFT]);
+}
+
+#[tokio::test]
 async fn one_a_download_follows_again_by_then_stays() {
     let (pool, deluge, fake) = rig().await;
     found_long_ago(&pool, &deluge).await;
@@ -281,12 +331,17 @@ async fn nothing_goes_until_the_label_is_set_up() {
 
 /// Sets the general share ratio to wait for.
 async fn set_general(pool: &SqlitePool, ratio: &str) {
+    set_setting(pool, crate::downloads::RATIO_SETTING, ratio).await;
+}
+
+/// Saves a setting.
+async fn set_setting(pool: &SqlitePool, name: &str, value: &str) {
     sqlx::query(
         "INSERT INTO settings (name, value, updated_at) VALUES (?, ?, 0)
          ON CONFLICT (name) DO UPDATE SET value = excluded.value",
     )
-    .bind(crate::downloads::RATIO_SETTING)
-    .bind(ratio)
+    .bind(name)
+    .bind(value)
     .execute(pool)
     .await
     .unwrap();
