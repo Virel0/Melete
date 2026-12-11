@@ -272,8 +272,14 @@ pub const SERVICES: &[Service] = &[
             field(
                 crate::downloads::MIN_FREE_SETTING,
                 "Room to keep free on the download server, in GB",
-                "Below it, admins are alerted (as set under Alerts), new grabs wait, and Melete removes its own torrents already in the library from Deluge, with their data, oldest first, until there's room; never one short of the seeding asked for below. Empty: not watched.",
+                "Below it, admins are alerted (as set under Alerts), new grabs wait, and Melete removes its own torrents already in the library from Deluge, with their data, oldest first, until there's room; never one short of the seeding asked for below or by its indexer, unless the next setting is on. Empty: not watched.",
                 Input::Number,
+            ),
+            field(
+                crate::downloads::CUTS_SEEDING_SETTING,
+                "Let low room cut seeding short",
+                "Off (the default): a torrent is never removed for room before it has seeded as its indexer or the wait below asks, since a private tracker may ban an account that leaves early. On: when the torrents done seeding don't free enough room, Melete also removes its own torrents already in the library that are still seeding, with their data, those closest to their goal first.",
+                Input::Toggle { on: "on" },
             ),
             field(
                 crate::search::frame_rate::ALLOW_SETTING,

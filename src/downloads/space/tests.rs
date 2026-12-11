@@ -366,3 +366,49 @@ async fn a_grab_records_the_indexer_its_result_came_from() {
         .unwrap();
     assert_eq!(indexer, Some(7));
 }
+
+#[tokio::test]
+async fn low_room_cuts_seeding_short_only_when_let_and_closest_to_its_goal_first() {
+    let (pool, p, fake) = rig().await;
+    // 1 from a private tracker asking for a ratio of 1, at 0.5: halfway. 2 and 5 wait for the
+    // general ratio of 8: 2 at 0.5 is a sixteenth of the way, 5 at 2 a quarter.
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at, tracker, seed_ratio)
+         VALUES (1, 'Closed', 'u', '', 1, '[]', '[]', '[]', 'melete', 0, 'private', 1.0);
+         UPDATE downloads SET indexer_id = 1 WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    set(&pool, MIN_FREE_SETTING, "50").await;
+    set(&pool, RATIO_SETTING, "8").await;
+    free(&fake, 47.0);
+    // Off, the default: nothing short of its seeding goes, however low.
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 0);
+    assert_eq!(in_deluge(&fake).await.len(), 5);
+
+    // On: 3 GB short, the one closest to its goal goes.
+    set(&pool, CUTS_SEEDING_SETTING, "on").await;
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(fake.lock().unwrap().data_removed, [OLD]);
+    // 6 GB short: the next closest, then the next.
+    free(&fake, 44.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 2);
+    assert_eq!(fake.lock().unwrap().data_removed, [OLD, NEWEST, NEWER]);
+    // Never one Melete didn't add, or one still being copied home.
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 0);
+    assert_eq!(in_deluge(&fake).await, [THEIRS, COPYING]);
+}
+
+#[tokio::test]
+async fn cutting_seeding_short_comes_after_what_has_seeded_enough() {
+    let (pool, p, fake) = rig().await;
+    set(&pool, MIN_FREE_SETTING, "50").await;
+    set(&pool, RATIO_SETTING, "1").await;
+    set(&pool, CUTS_SEEDING_SETTING, "on").await;
+    // 3 GB short: the newest has seeded to a ratio of 1, so it goes and nothing is cut short.
+    free(&fake, 47.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(fake.lock().unwrap().data_removed, [NEWEST]);
+}

@@ -82,6 +82,22 @@ impl Clearing {
         self.ratio.is_some_and(|r| status.ratio >= r)
             || self.seed_for.is_some_and(|s| status.seeding_time >= s)
     }
+
+    /// How far a torrent is toward the seeding asked for, 1 or more once it's enough: the
+    /// larger of its ratio and its time seeding, each as a share of what's asked.
+    pub(super) fn progress(&self, status: &deluge::Status) -> f64 {
+        let by_ratio = self
+            .ratio
+            .map(|r| if r > 0.0 { status.ratio / r } else { 1.0 });
+        let by_time = self.seed_for.map(|s| {
+            if s > 0 {
+                status.seeding_time as f64 / s as f64
+            } else {
+                1.0
+            }
+        });
+        by_ratio.into_iter().chain(by_time).fold(0.0, f64::max)
+    }
 }
 
 /// Removes imported torrents Melete added from Deluge, as `clearing` says; returns how many it
