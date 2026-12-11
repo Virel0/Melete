@@ -62,6 +62,10 @@ async fn health(
     if let Some(finding) = crate::seedbox::finding() {
         admin_health::system_problem(&mut health, finding);
     }
+    // The room on the download server is known to its latest check.
+    if let Some(finding) = crate::downloads::room_finding(&state.pool).await? {
+        admin_health::system_problem(&mut health, finding);
+    }
     // Ways a trusted proxy opens the household's parts by are known to the ways in, which
     // hand themselves to every request they let through.
     for finding in ways.map(|Extension(w)| w.findings()).unwrap_or_default() {

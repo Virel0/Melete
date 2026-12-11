@@ -84,6 +84,9 @@ async fn grab_with(
     let Some(link) = row.download_url.as_deref() else {
         return Ok(Err(Refused::NoLink));
     };
+    if low_on_room(pool).await? {
+        return Ok(Err(Refused::NoRoom));
+    }
     let sealing = crate::secrets::sealing(pool).await?;
     let link = crate::secrets::from_store(sealing, crate::secrets::DOWNLOAD_URL, link)?;
     let through = row
