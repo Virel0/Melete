@@ -44,7 +44,7 @@ pub async fn tidy_folder(pool: &SqlitePool, pipeline: &Pipeline) -> anyhow::Resu
         forget(pool).await?;
         return Ok(0);
     };
-    let Some(held) = holding(&pipeline.deluge, &own).await? else {
+    let Some(held) = holding(pool, &pipeline.deluge, &own).await? else {
         return Ok(0);
     };
     let connection = seedbox.connect().await?;
@@ -69,7 +69,7 @@ pub async fn tidy_folder(pool: &SqlitePool, pipeline: &Pipeline) -> anyhow::Resu
         return Ok(0);
     }
     // Asked again just before: a torrent added since the look may hold one now.
-    let Some(held) = holding(&pipeline.deluge, &own).await? else {
+    let Some(held) = holding(pool, &pipeline.deluge, &own).await? else {
         return Ok(0);
     };
     let mut removed = 0;
@@ -105,18 +105,60 @@ pub async fn tidy_folder(pool: &SqlitePool, pipeline: &Pipeline) -> anyhow::Resu
 /// holds, any torrent, Melete's or not; None when Deluge lists none at all (its daemon lists
 /// nothing while it starts), when one is moving its files, or when one holds the folder
 /// itself, so nothing in it can be told apart.
-async fn holding(deluge: &deluge::Client, own: &str) -> anyhow::Result<Option<HashSet<String>>> {
+///
+/// A download Melete still has whose files it may read again holds its names too, whether or
+/// not Deluge still has its torrent: one not imported yet (being downloaded, waiting, being
+/// copied, or failed and tried again), and one imported whose torrent stays in Deluge or was
+/// removed keeping its files (another season of a pack is copied from them later). Only what no
+/// download of Melete's has any more, or one removed with its files, is left to go.
+async fn holding(
+    pool: &SqlitePool,
+    deluge: &deluge::Client,
+    own: &str,
+) -> anyhow::Result<Option<HashSet<String>>> {
     let torrents = deluge.holdings().await?;
     if torrents.is_empty() {
         return Ok(None);
     }
-    Ok(held(own, &torrents))
+    let recorded = recorded(pool).await?;
+    Ok(held(
+        own,
+        torrents.iter().chain(recorded.iter().map(|(h, t)| (h, t))),
+    ))
 }
 
-/// What [`holding`] works out from Deluge's answer.
-pub(super) fn held(
+/// The downloads Melete still has whose files it may read again, as Deluge would name what they
+/// hold: their hash, save folder, name and files as last recorded.
+async fn recorded(pool: &SqlitePool) -> sqlx::Result<Vec<(String, deluge::Holding)>> {
+    let rows: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT infohash, save_path, name, files FROM downloads
+         WHERE source = 'torrent' AND infohash IS NOT NULL AND save_path IS NOT NULL
+           AND (deluge_removed IS NULL OR deluge_removed = 'kept_data')",
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(hash, save_path, name, files)| {
+            let files = files
+                .and_then(|f| serde_json::from_str(&f).ok())
+                .unwrap_or_default();
+            let holding = deluge::Holding {
+                save_path,
+                name: name.unwrap_or_default(),
+                state: "Recorded".into(),
+                files,
+            };
+            (hash, holding)
+        })
+        .collect())
+}
+
+/// What [`holding`] works out from what holds files: each torrent's or download's hash and
+/// what it holds.
+pub(super) fn held<'a>(
     own: &str,
-    torrents: &HashMap<String, deluge::Holding>,
+    torrents: impl IntoIterator<Item = (&'a String, &'a deluge::Holding)>,
 ) -> Option<HashSet<String>> {
     let inside = format!("{own}/");
     let mut held = HashSet::new();
@@ -134,6 +176,7 @@ pub(super) fn held(
             .iter()
             .map(|file| file.path.as_str())
             .chain([torrent.name.as_str()])
+            .filter(|path| !path.is_empty())
             .map(|path| format!("{save}/{}", path.trim_start_matches('/')));
         for path in paths {
             if path == own || own.starts_with(&format!("{path}/")) {
