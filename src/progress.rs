@@ -113,7 +113,7 @@ fn download_message(row: &DownloadRow) -> Option<String> {
         ("completed", _) if row.source == "soulseek" => {
             Some("waiting to be copied from slskd's folder".into())
         }
-        ("completed", _) => Some("waiting to be copied from the seedbox".into()),
+        ("completed", _) => Some("waiting to be copied from the download server".into()),
         _ => None,
     }
 }

@@ -242,8 +242,8 @@ pub const SERVICES: &[Service] = &[
         key: "downloads",
         name: "Deluge",
         group: Group::Downloading,
-        purpose: "Grabbing torrents on the seedbox",
-        about: "Grabbing torrents with Deluge on the seedbox, and removing them once imported when you choose to.",
+        purpose: "Grabbing torrents on the download server",
+        about: "Grabbing torrents with Deluge on the download server, and removing them once imported when you choose to.",
         fields: &[
             field(
                 "MELETE_DOWNLOADS",
@@ -254,7 +254,7 @@ pub const SERVICES: &[Service] = &[
             field(
                 "MELETE_DELUGE_URL",
                 "Deluge's web UI",
-                "As Melete reaches it, e.g. https://seedbox.example/deluge.",
+                "As Melete reaches it, e.g. https://downloads.example/deluge.",
                 Input::Text,
             ),
             field(
@@ -272,11 +272,14 @@ pub const SERVICES: &[Service] = &[
             field(
                 crate::downloads::REMOVE_SETTING,
                 "Remove a torrent once it's imported",
-                "Only torrents Melete added, and only once everything they brought is in the library, never while copying or importing. With its data, Deluge deletes its files on the seedbox too.",
+                "Only torrents Melete added, and only once everything they brought is in the library, never while copying or importing. With its data, Deluge deletes its files on the download server too.",
                 Input::Choice {
                     options: &[
                         Choice::new("never", "Never"),
-                        Choice::new("kept_data", "After import, keep its data on the seedbox"),
+                        Choice::new(
+                            "kept_data",
+                            "After import, keep its data on the download server",
+                        ),
                         Choice::new("with_data", "After import, with its data"),
                     ],
                 },
@@ -297,10 +300,10 @@ pub const SERVICES: &[Service] = &[
     },
     Service {
         key: "seedbox",
-        name: "Seedbox (SFTP)",
+        name: "Download server (SFTP)",
         group: Group::Downloading,
         purpose: "Copying finished torrents home",
-        about: "Copying finished torrents home from the seedbox. Without it, downloads are followed but stay on the seedbox.",
+        about: "Copying finished torrents home from the download server. Without it, downloads are followed but stay on the download server.",
         fields: &[
             field("MELETE_SEEDBOX_HOST", "Host", "", Input::Text),
             field(

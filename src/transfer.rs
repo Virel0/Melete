@@ -283,7 +283,7 @@ pub async fn transfer(
         return Ok(None);
     }
     let claimed = sqlx::query(
-        "UPDATE downloads SET state = 'transferring', message = 'connecting to the seedbox', updated_at = ?
+        "UPDATE downloads SET state = 'transferring', message = 'connecting to the download server', updated_at = ?
          WHERE id = ? AND state = 'completed'",
     )
     .bind(unix_now())

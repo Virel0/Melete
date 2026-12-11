@@ -1,6 +1,6 @@
 // Downloads, for admins: what was grabbed and how far it has got, removing one (and maybe its
-// torrent and files on the seedbox), searching again for a failed one or trying a failed torrent
-// again, and testing the seedbox.
+// torrent and files on the download server), searching again for a failed one or trying a failed torrent
+// again, and testing the download server.
 
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
@@ -9,12 +9,12 @@ import { checking, copyingBar } from "/web/progress.js";
 
 const STATES = {
   downloading: "Downloading",
-  completed: "On the seedbox",
+  completed: "On the download server",
   transferring: "Copying",
   imported: "In the library",
   failed: "Failed",
 };
-// A Soulseek download waits in slskd's folder, not on the seedbox.
+// A Soulseek download waits in slskd's folder, not on the download server.
 const stateName = (d) => (d.source === "soulseek" && d.state === "completed" ? "In slskd's folder" : STATES[d.state] ?? d.state);
 
 // What a download was for, as the admin areas split them.
@@ -24,7 +24,7 @@ export const FOR_AREA = {
   music: (d) => d.wanted_album_id !== null || d.wanted_song_id !== null,
 };
 
-// Which downloads can be removed: a torrent still downloading or waiting on the seedbox,
+// Which downloads can be removed: a torrent still downloading or waiting on the download server,
 // or anything that failed. One being copied home or in the library can't be.
 const removable = (d) => d.state === "failed" || (d.source !== "soulseek" && ["downloading", "completed"].includes(d.state));
 
@@ -61,8 +61,8 @@ export async function downloads(ctx) {
   ctx.onLeave(() => clearInterval(timer));
 
   return [
-    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the seedbox, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.list),
-    group("Seedbox", ...seedboxTest(ctx)),
+    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.list),
+    group("Download server", ...seedboxTest(ctx)),
   ];
 }
 
@@ -148,7 +148,7 @@ function askRemove(page, d, actions) {
   const box = h("input", { type: "checkbox", id, checked: deluge });
   const blockId = `blocklist-${d.id}`;
   const blockBox = h("input", { type: "checkbox", id: blockId });
-  // Deleting its files on the seedbox: Deluge's own remove-with-data, never the library.
+  // Deleting its files on the download server: Deluge's own remove-with-data, never the library.
   const dataId = `delete-data-${d.id}`;
   const dataBox = h("input", { type: "checkbox", id: dataId });
   const go = h("button", { type: "button", class: "danger" }, "Remove download");
@@ -165,7 +165,7 @@ function askRemove(page, d, actions) {
       const how = dataBox.checked ? "?delete_data=true" : box.checked ? "?from_deluge=true" : "";
       await api(`/downloads/${d.id}${how}`, { method: "DELETE" });
       asking.delete(d.id);
-      announce(`Removed ${d.title}${dataBox.checked ? " and deleted its files on the seedbox" : ""}${blockBox.checked ? "; it's blocklisted" : ""}`);
+      announce(`Removed ${d.title}${dataBox.checked ? " and deleted its files on the download server" : ""}${blockBox.checked ? "; it's blocklisted" : ""}`);
       await refresh(page);
     } catch (err) {
       if (err instanceof SignedOut) return ctx.signedOut();
@@ -176,25 +176,25 @@ function askRemove(page, d, actions) {
   });
   const stays = `Nothing in a library changes but Melete's own unfinished copy, if one was started, and ${d.wanted_movie_id || d.wanted_series_id || d.wanted_album_id || d.wanted_song_id ? "what it was for stays wanted, so it's looked for again" : "nothing else is affected"}.`;
   const said = h("span", { class: "question" }, `Remove it from this list? ${stays}`);
-  const keepsData = "Also remove the torrent from Deluge (what it downloaded stays on the seedbox)";
+  const keepsData = "Also remove the torrent from Deluge (what it downloaded stays on the download server)";
   const delugeLabel = h("label", { for: id }, keepsData);
   dataBox.addEventListener("change", () => {
     // Deleting the files takes the torrent out of Deluge with them.
     if (dataBox.checked) box.checked = true;
     box.disabled = dataBox.checked;
     said.textContent = dataBox.checked
-      ? `Remove ${d.title} and delete its files on the seedbox? They're deleted for good. ${stays}`
+      ? `Remove ${d.title} and delete its files on the download server? They're deleted for good. ${stays}`
       : `Remove it from this list? ${stays}`;
     go.textContent = dataBox.checked ? "Remove and delete files" : "Remove download";
     delugeLabel.textContent = dataBox.checked ? "Also remove the torrent from Deluge" : keepsData;
   });
-  // A Soulseek download has no torrent nor seedbox files to remove.
+  // A Soulseek download has no torrent nor files on the download server to remove.
   const seedbox =
     d.source === "soulseek"
       ? []
       : [
           h("div", { class: "check" }, box, delugeLabel),
-          h("div", { class: "check" }, dataBox, h("label", { for: dataId }, "Also delete its files on the seedbox, for good")),
+          h("div", { class: "check" }, dataBox, h("label", { for: dataId }, "Also delete its files on the download server, for good")),
         ];
   actions.replaceChildren(
     said,
@@ -226,7 +226,7 @@ async function searchAgain(page, d, button) {
   draw(page, page.current);
 }
 
-// Trying a failed torrent again: it's copied home from the seedbox once more, without
+// Trying a failed torrent again: it's copied home from the download server once more, without
 // downloading it again. Why not, when it can't be, goes in its row.
 async function tryAgain(page, d, button) {
   const { ctx, found } = page;
@@ -264,10 +264,10 @@ function clearFailed(page) {
   clearBox.replaceChildren(clear);
 }
 
-// Testing the seedbox connection: the button, and where the answer goes.
+// Testing the download server connection: the button, and where the answer goes.
 function seedboxTest(ctx) {
   const testResult = h("div", { role: "status" });
-  const test = h("button", { type: "button", class: "quiet" }, "Test the seedbox connection");
+  const test = h("button", { type: "button", class: "quiet" }, "Test the download server connection");
   test.addEventListener("click", async () => {
     test.disabled = true;
     testResult.replaceChildren(h("p", { class: "status" }, "Connecting…"));
@@ -290,5 +290,5 @@ function seedboxTest(ctx) {
       test.disabled = false;
     }
   });
-  return [h("p", { class: "note" }, "Connects over SFTP only if the seedbox shows the pinned host key, then checks the folders downloads are copied from."), h("div", { class: "form-actions" }, test), testResult];
+  return [h("p", { class: "note" }, "Connects over SFTP only if the download server shows the pinned host key, then checks the folders downloads are copied from."), h("div", { class: "form-actions" }, test), testResult];
 }
