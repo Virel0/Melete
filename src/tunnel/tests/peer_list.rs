@@ -8,13 +8,20 @@ use super::*;
 use crate::tunnel::devices::Added;
 use crate::ways_in::Part;
 
-/// What the tunnel serves here: a list, a film that comes once `film` is told to, and the
-/// admins' peer list.
-fn app(film: Arc<Notify>) -> Router {
+/// A film that says when it's asked for, and comes only once told to.
+#[derive(Clone, Default)]
+struct Film {
+    asked: Arc<Notify>,
+    comes: Arc<Notify>,
+}
+
+/// What the tunnel serves here: a list, the film, and the admins' peer list.
+fn app(film: Film) -> Router {
     let stream = move || {
         let film = film.clone();
         async move {
-            film.notified().await;
+            film.asked.notify_one();
+            film.comes.notified().await;
             "the film"
         }
     };
@@ -24,7 +31,7 @@ fn app(film: Arc<Notify>) -> Router {
         .route("/api/v1/tunnel/peers", get(|| async { "the peers" }))
 }
 
-async fn household(film: Arc<Notify>) -> (SqlitePool, Arc<Tunnel>) {
+async fn household(film: Film) -> (SqlitePool, Arc<Tunnel>) {
     let pool = crate::db::open_in_memory().await;
     let alice = crate::auth::testing::user(&pool, "alice", true).await;
     assert_eq!(alice.id, ALICE);
@@ -82,7 +89,7 @@ async fn status(client: &mut Client, path: &str) -> String {
 
 #[tokio::test]
 async fn a_connected_peers_handshake_bytes_connections_activity_and_endpoint_show() {
-    let film = Arc::new(Notify::new());
+    let film = Film::default();
     let (pool, tunnel) = household(film.clone()).await;
     let (added, mut client) = device(&tunnel, &pool, &[Part::Video, Part::Music]).await;
     let address = added.address;
@@ -92,10 +99,13 @@ async fn a_connected_peers_handshake_bytes_connections_activity_and_endpoint_sho
     assert_eq!((before.last_handshake, before.endpoint), (None, None));
     assert_eq!((before.rx_bytes, before.connections), (0, 0));
     assert_eq!((before.activity, before.last_request_at), (None, None));
-    // While the film is being asked for, its connection is open and the peer is watching.
+    // While the film is being asked for, its connection is open and the peer is watching. The
+    // gate notes a request only once its head has arrived, which can be after the stack counts
+    // its connection: so wait until the film has been asked for.
     let watching = async {
+        film.asked.notified().await;
         let open = once(&tunnel, address, |p| p.connections == 1).await;
-        film.notify_one();
+        film.comes.notify_one();
         open
     };
     let request = get_request("/api/v1/stream/mls_x");
@@ -161,7 +171,7 @@ async fn a_guest_following_their_party_is_in_party() {
 
 #[tokio::test]
 async fn a_device_reaches_the_peer_list_only_with_the_admin_part() {
-    let (pool, tunnel) = household(Arc::default()).await;
+    let (pool, tunnel) = household(Film::default()).await;
     let (_, mut music) = device(&tunnel, &pool, &[Part::Music]).await;
     let peers = status(&mut music, "/api/v1/tunnel/peers").await;
     assert_eq!(peers, "HTTP/1.1 403 Forbidden");
