@@ -19,6 +19,10 @@ use crate::downloads::Pipeline;
 use crate::search::{self, Refused, Shrink, Target};
 use crate::{tmdb, torznab};
 
+/// Held while a swap is searched for and its release grabbed, so a swap called off meanwhile
+/// waits for it and a grab never follows a call-off.
+pub static SEARCHING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The least time between two searches.
 pub const PACE: Duration = Duration::from_secs(15);
 /// How long an indexer at its limit is left out.
@@ -162,6 +166,7 @@ pub async fn step(
     skip: &[i64],
 ) -> anyhow::Result<Vec<i64>> {
     settle(pool).await?;
+    let _searching = SEARCHING.lock().await;
     let Some(next) = next_waiting(pool).await? else {
         return Ok(Vec::new());
     };

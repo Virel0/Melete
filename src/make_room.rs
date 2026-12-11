@@ -19,6 +19,7 @@ use sqlx::SqlitePool;
 
 use crate::db::unix_now;
 
+pub mod auto;
 pub mod compressing;
 mod people;
 mod studios;
@@ -57,6 +58,9 @@ pub enum Action {
 /// One title suggested for making room.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Suggestion {
+    /// The library it's in.
+    #[serde(skip)]
+    pub library_id: i64,
     /// `movie` or `series`.
     pub kind: &'static str,
     pub id: i64,
@@ -92,6 +96,7 @@ pub struct Choice {
 pub(crate) struct Facts {
     pub series: bool,
     pub id: i64,
+    pub library_id: i64,
     pub title: String,
     pub year: Option<i64>,
     pub anime: bool,
@@ -157,6 +162,22 @@ pub async fn suggestions(pool: &SqlitePool, major: &[String]) -> anyhow::Result<
     Ok(out)
 }
 
+/// The studios an admin added to count as major (`MELETE_MAJOR_STUDIOS`, comma-separated).
+///
+/// # Errors
+///
+/// When the settings can't be read.
+pub async fn major_studios(pool: &SqlitePool) -> sqlx::Result<Vec<String>> {
+    Ok(crate::settings::value(pool, "MELETE_MAJOR_STUDIOS")
+        .await?
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
 /// What one title is suggested for, if anything.
 pub(crate) fn suggest(f: &Facts, now: i64, major: &[String]) -> Option<Suggestion> {
     if f.protected || f.size <= 0 {
@@ -183,6 +204,7 @@ pub(crate) fn suggest(f: &Facts, now: i64, major: &[String]) -> Option<Suggestio
     let (action, saves) = action(f, studio, large, compressible)?;
     let options = options(f, compressible, Choice { action, saves });
     Some(Suggestion {
+        library_id: f.library_id,
         kind: if f.series { "series" } else { "movie" },
         id: f.id,
         title: f.title.clone(),
@@ -349,7 +371,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
                  FROM media_files f LEFT JOIN media_probes p ON p.file_id = f.id
                  WHERE f.{column} IS NOT NULL AND f.missing_since IS NULL
              )
-             SELECT {series} AS series, x.id, COALESCE(t.{name}, x.parsed_title) AS title,
+             SELECT {series} AS series, x.id, x.library_id, COALESCE(t.{name}, x.parsed_title) AS title,
                  COALESCE(t.year, x.parsed_year) AS year, {anime} AS anime,
                  (SELECT sum(size) FROM files WHERE title_id = x.id) AS size,
                  COALESCE({runtime}, (SELECT sum(CAST(json_extract(info, '$.duration_seconds')
