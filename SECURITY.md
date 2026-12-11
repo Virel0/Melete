@@ -50,7 +50,10 @@ up:
   mapped in `MELETE_SEEDBOX_PATHS`. Melete deletes data there only through Deluge's own
   remove-with-data: when an admin removes a download and asks for its data to be deleted too,
   or, with a room to keep free set, to make room, and then only torrents Melete added whose
-  files are already in the library, oldest first.
+  files are already in the library, oldest first. The one exception is Melete's own folder
+  there (`MELETE_DELUGE_FOLDER`): what in it no torrent in Deluge holds is deleted over SFTP
+  once nothing in it has changed for 7 days, links as themselves and never followed. Without
+  that folder set, SFTP deletes nothing.
 - It never connects to peer-to-peer networks itself: that happens only on the download server (Deluge)
   or in slskd.
 

@@ -70,6 +70,10 @@ async fn health(
     if let Some(finding) = crate::downloads::leftovers_finding(&state.pool).await? {
         admin_health::system_note(&mut health, finding);
     }
+    // Leftovers in Melete's folder on the download server are known to the latest look.
+    if let Some(finding) = crate::downloads::server_files_finding(&state.pool).await? {
+        admin_health::system_note(&mut health, finding);
+    }
     // Ways a trusted proxy opens the household's parts by are known to the ways in, which
     // hand themselves to every request they let through.
     for finding in ways.map(|Extension(w)| w.findings()).unwrap_or_default() {

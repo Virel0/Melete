@@ -91,6 +91,18 @@ impl Client {
             .await
     }
 
+    /// Every torrent Deluge has, by hash, with where it saves and its files: what it holds on
+    /// the download server.
+    pub async fn holdings(&self) -> Result<HashMap<String, Holding>, Error> {
+        let result = self
+            .call(
+                "core.get_torrents_status",
+                json!([{}, ["save_path", "name", "state", "files"]]),
+            )
+            .await?;
+        serde_json::from_value(result).map_err(|err| Error::Malformed(err.to_string()))
+    }
+
     async fn leftovers(
         &self,
         filter: Value,

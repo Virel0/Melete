@@ -87,3 +87,16 @@ pub(super) const STATUS_FIELDS: [&str; 13] = [
     "total_seeds",
     "distributed_copies",
 ];
+
+/// What a torrent holds on the download server, as [`Client::holdings`] says.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Holding {
+    /// The folder it saves into, as Deluge names it.
+    pub save_path: String,
+    /// Its name: its top folder, or its one file.
+    pub name: String,
+    /// "Seeding", "Moving" and the like.
+    pub state: String,
+    /// Its files, relative to `save_path`; empty for a magnet link without its metadata yet.
+    pub files: Vec<TorrentFile>,
+}
