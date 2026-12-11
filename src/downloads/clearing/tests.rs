@@ -267,3 +267,75 @@ async fn stored_wording_says_download_server() {
         ]
     );
 }
+
+/// The rig with Melete's own torrent from an indexer not set as public or private, seeded to a
+/// ratio of 0.5 for 13 days, and imported torrents removed with their data, with no wait.
+async fn unknown_tracker_rig() -> (SqlitePool, deluge::Client, testing::Shared) {
+    let (pool, deluge, fake) = rig().await;
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at)
+         VALUES (1, 'Unset', 'u', '', 1, '[]', '[]', '[]', 'melete', 0);
+         UPDATE downloads SET indexer_id = 1 WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    set(&pool, REMOVE_SETTING, "with_data").await;
+    fake.lock()
+        .unwrap()
+        .torrents
+        .insert(MINE.into(), seeding(0.5, 13 * 86_400));
+    (pool, deluge, fake)
+}
+
+#[tokio::test]
+async fn a_tracker_of_unknown_type_follows_the_general_wait_by_default() {
+    let (pool, deluge, fake) = unknown_tracker_rig().await;
+    set(&pool, UNKNOWN_TRACKERS_SETTING, "general").await;
+    assert_eq!(clear(&pool, &deluge).await, 1);
+    assert_eq!(in_deluge(&fake).1, [MINE]);
+}
+
+#[tokio::test]
+async fn a_tracker_of_unknown_type_can_wait_as_a_private_trackers() {
+    let (pool, deluge, fake) = unknown_tracker_rig().await;
+    set(&pool, UNKNOWN_TRACKERS_SETTING, "private").await;
+    assert_eq!(clear(&pool, &deluge).await, 0);
+    assert_eq!(in_deluge(&fake).0.len(), 3);
+    // A ratio of 1 is enough.
+    fake.lock()
+        .unwrap()
+        .torrents
+        .insert(MINE.into(), seeding(1.0, 0));
+    assert_eq!(clear(&pool, &deluge).await, 1);
+    assert_eq!(in_deluge(&fake).1, [MINE]);
+
+    // So are two weeks seeding, for one from no indexer.
+    let (pool, deluge, fake) = unknown_tracker_rig().await;
+    set(&pool, UNKNOWN_TRACKERS_SETTING, "private").await;
+    sqlx::query("UPDATE downloads SET indexer_id = NULL")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(clear(&pool, &deluge).await, 0);
+    fake.lock()
+        .unwrap()
+        .torrents
+        .insert(MINE.into(), seeding(0.5, 14 * 86_400));
+    assert_eq!(clear(&pool, &deluge).await, 1);
+    // A general wait asking more is kept: here 21 days.
+    let (pool, deluge, fake) = unknown_tracker_rig().await;
+    set(&pool, UNKNOWN_TRACKERS_SETTING, "private").await;
+    set(&pool, SEED_HOURS_SETTING, "504").await;
+    fake.lock()
+        .unwrap()
+        .torrents
+        .insert(MINE.into(), seeding(0.5, 20 * 86_400));
+    assert_eq!(clear(&pool, &deluge).await, 0);
+    fake.lock()
+        .unwrap()
+        .torrents
+        .insert(MINE.into(), seeding(0.5, 21 * 86_400));
+    assert_eq!(clear(&pool, &deluge).await, 1);
+}
