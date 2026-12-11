@@ -83,31 +83,66 @@ fn segmenter() -> Option<&'static Segmenter> {
         .as_ref()
 }
 
+/// A word of a Japanese line: where it starts and ends in the line, in bytes, and its
+/// details from the dictionary (part of speech first, reading eighth).
+pub(crate) struct Word {
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) details: Vec<String>,
+}
+
+/// A Japanese line's words, in order. Each stretch between spaces is segmented on its own,
+/// so a space ends the context as it does for a reader: segmented whole, "you 君" would read
+/// 君 as the name suffix -kun, since the segmenter skips spaces. None when the dictionary
+/// couldn't be loaded or a stretch couldn't be segmented.
+pub(crate) fn words(text: &str) -> Option<Vec<Word>> {
+    let segmenter = segmenter()?;
+    let mut words = Vec::new();
+    let mut at = 0;
+    for stretch in text.split(|c: char| c.is_ascii_whitespace()) {
+        let offset = at;
+        at += stretch.len() + 1;
+        if stretch.is_empty() {
+            continue;
+        }
+        let mut tokens = segmenter.segment(Cow::Borrowed(stretch)).ok()?;
+        for token in tokens.iter_mut() {
+            let (start, end) = (offset + token.byte_start, offset + token.byte_end);
+            let details = token.details().into_iter().map(str::to_owned).collect();
+            words.push(Word {
+                start,
+                end,
+                details,
+            });
+        }
+    }
+    Some(words)
+}
+
 /// A Japanese line in romaji, word by word: each word's reading from the dictionary (the
 /// particles は, へ and を as they're said), words it doesn't know as written.
 fn japanese_line(text: &str) -> String {
-    let Some(segmenter) = segmenter() else {
-        return kana(text);
-    };
-    let Ok(mut tokens) = segmenter.segment(Cow::Borrowed(text)) else {
+    let Some(found) = words(text) else {
         return kana(text);
     };
     // Each word as kana to read, or as it's written.
     let mut words: Vec<(bool, String)> = Vec::new();
-    for token in tokens.iter_mut() {
-        let surface = token.surface.to_string();
+    for found in found {
+        let Some(surface) = text.get(found.start..found.end).map(str::to_owned) else {
+            continue;
+        };
         if !surface.chars().any(|c| is_kana(c) || is_kanji(c)) {
             words.push((false, surface));
             continue;
         }
-        let details = token.details();
-        let particle = details.first().is_some_and(|d| *d == "助詞");
+        let details = found.details;
+        let particle = details.first().is_some_and(|d| d == "助詞");
         let word = match (surface.as_str(), particle) {
             ("は", true) => (false, "wa".to_owned()),
             ("へ", true) => (false, "e".to_owned()),
             ("を", true) => (false, "o".to_owned()),
-            _ => match details.get(7).filter(|r| !r.is_empty() && **r != "*") {
-                Some(reading) => (true, (*reading).to_owned()),
+            _ => match details.get(7).filter(|r| !r.is_empty() && *r != "*") {
+                Some(reading) => (true, reading.clone()),
                 // Not in the dictionary: kana as written, kanji left as they are.
                 None => (true, surface.clone()),
             },
