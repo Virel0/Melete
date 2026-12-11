@@ -18,6 +18,7 @@ use sqlx::SqlitePool;
 
 pub mod catalogue;
 pub mod files;
+pub mod phrase;
 pub mod search;
 pub mod taste;
 #[cfg(feature = "local-ai")]

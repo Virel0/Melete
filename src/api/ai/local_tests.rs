@@ -183,3 +183,30 @@ async fn a_missing_model_file_hands_search_back() {
     let (status, _) = ask(&s.app, &s.token, "POST", "/api/v1/ai/search", query).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+#[tokio::test]
+async fn what_the_description_asks_besides_its_subject_is_kept_to() {
+    let s = setup().await;
+    let ids = |body: &Value| -> Vec<i64> {
+        body["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_i64().unwrap())
+            .collect()
+    };
+    let query = json!({ "kind": "movies", "query": "a heist from the 90s" });
+    let (status, body) = ask(&s.app, &s.token, "POST", "/api/v1/ai/search", query).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(ids(&body), [2]);
+
+    let query = json!({ "kind": "movies", "query": "science fiction since 2000" });
+    let (_, body) = ask(&s.app, &s.token, "POST", "/api/v1/ai/search", query).await;
+    assert_eq!(ids(&body), [1]);
+
+    // Nothing fits, so nothing is found, rather than the nearest of the rest.
+    let query = json!({ "kind": "movies", "query": "a heist before 1950" });
+    let (status, body) = ask(&s.app, &s.token, "POST", "/api/v1/ai/search", query).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["results"], json!([]));
+}

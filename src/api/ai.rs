@@ -23,6 +23,7 @@ use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 use super::media::{add_list_fields, artwork_url};
 use crate::ai::{self, Client, Failure, Suggestion, TitleKind};
+use crate::local_ai::phrase;
 use crate::local_ai::search::Searcher;
 use crate::search::comparable;
 
@@ -230,7 +231,8 @@ fn result(p: &Present) -> Value {
 }
 
 /// The [`LOCAL_RESULTS`] titles of `kind` the user may see whose vectors lie nearest
-/// `query`, nearest first; titles without a vector aren't among them.
+/// `query`, nearest first, of those that fit what it asks besides ([`phrase`]: years, a
+/// running time, genres, people); titles without a vector aren't among them.
 async fn nearest(
     state: &AiState,
     current: &CurrentUser,
@@ -241,9 +243,20 @@ async fn nearest(
         .local
         .nearness(&state.pool, &state.models, kind, query)
         .await?;
+    let filters = phrase::read(&state.pool, kind, query).await?;
+    let fitting = if filters.is_empty() {
+        None
+    } else {
+        Some(phrase::fitting(&state.pool, kind, &filters).await?)
+    };
     let library = present(&state.pool, &current.access, kind).await?;
     let mut ranked: Vec<(f32, &Present)> = library
         .iter()
+        .filter(|p| {
+            fitting
+                .as_ref()
+                .is_none_or(|f| p.tmdb_id.is_some_and(|t| f.contains(&t)))
+        })
         .filter_map(|p| Some((*near.get(&p.tmdb_id?)?, p)))
         .collect();
     ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.id.cmp(&b.1.id)));
