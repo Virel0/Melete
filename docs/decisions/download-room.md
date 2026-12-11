@@ -1,0 +1,5 @@
+Decision: With a room to keep free set (`MELETE_DELUGE_MIN_FREE_GB`, off when empty or not a number), Melete asks Deluge each minute how much room is left on the disk it downloads to (Melete's folder when one is set). Below the level it alerts admins once and again when there's room, shows `download_server_low` in admin health, refuses new torrent grabs with a conflict until there's room, and removes from Deluge, with their data, its own imported torrents (added by Melete, everything they brought in the library), oldest finished first, until about the room missing is freed. A torrent short of the share ratio or seeding time set for clearing imported torrents is never removed for room. When Deluge can't say how much room there is, nothing changes.
+
+Why: A full download disk stalls every download at once, and nobody looks at the download server until something breaks. Torrents already copied home are the only data on it Melete can free without losing anything, and trackers that ask for seeding can ban an account that leaves early, so their seeding is kept even when that leaves the disk low.
+
+Date: 2026-12-10

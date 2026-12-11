@@ -23,6 +23,7 @@ mod labels;
 mod records;
 mod removing;
 mod retrying;
+mod space;
 mod stalls;
 
 pub use clearing::*;
@@ -34,6 +35,7 @@ pub use labels::*;
 pub use records::*;
 pub use removing::*;
 pub use retrying::*;
+pub use space::*;
 pub use stalls::*;
 
 /// SQL: whether download row `d` brings home `season` (an SQL expression): the season it was
@@ -115,6 +117,12 @@ pub async fn follow(pool: SqlitePool, pipeline: std::sync::Arc<Pipeline>) {
                     "couldn't remove imported torrents from Deluge"
                 );
             }
+            if let Err(err) = watch_room(&pool, &pipeline).await {
+                tracing::warn!(
+                    error = format!("{err:#}"),
+                    "couldn't check the room on the download server"
+                );
+            }
         }
         tokio::select! {
             () = tokio::time::sleep(next_follow(downloading)) => {}
@@ -168,6 +176,8 @@ pub enum Refused {
     /// A series' result from before the series last changed episode order: it was judged as an
     /// episode numbered another way.
     Reordered,
+    /// The download server is under the room to keep free: grabs wait until there's room.
+    NoRoom,
 }
 
 impl std::fmt::Display for Refused {
@@ -188,6 +198,9 @@ impl std::fmt::Display for Refused {
             }
             Refused::Reordered => f.write_str(
                 "the series' episode order changed since it was searched for; search again",
+            ),
+            Refused::NoRoom => f.write_str(
+                "the download server is low on room; grabs wait until there's room again",
             ),
         }
     }

@@ -270,6 +270,12 @@ pub const SERVICES: &[Service] = &[
                 Input::Text,
             ),
             field(
+                crate::downloads::MIN_FREE_SETTING,
+                "Room to keep free on the download server, in GB",
+                "Below it, admins are alerted (as set under Alerts), new grabs wait, and Melete removes its own torrents already in the library from Deluge, with their data, oldest first, until there's room; never one short of the seeding asked for below. Empty: not watched.",
+                Input::Number,
+            ),
+            field(
                 crate::search::frame_rate::ALLOW_SETTING,
                 "Take movies converted to a high frame rate",
                 "Off: a movie release named as made up to 48, 50, 60 or 120 fps (60fps, interpolated) is turned down, as its invented frames may stutter on some players. Films really made so, such as Gemini Man, are always allowed. Series aren't affected.",

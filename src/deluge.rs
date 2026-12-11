@@ -315,6 +315,20 @@ impl Client {
         }
     }
 
+    /// The room left, in bytes, on the disk holding `folder` (Deluge's download folder when
+    /// None); None when Deluge can't say (it answers -1 for a folder it can't find).
+    pub async fn free_space(&self, folder: Option<&str>) -> Result<Option<i64>, Error> {
+        let params = match folder {
+            Some(folder) => json!([folder]),
+            None => json!([]),
+        };
+        let result = self.call("core.get_free_space", params).await?;
+        let bytes = result
+            .as_i64()
+            .ok_or_else(|| Error::Malformed(format!("no free space in {result}")))?;
+        Ok((bytes >= 0).then_some(bytes))
+    }
+
     /// The status of these torrents; ones Deluge doesn't have are left out.
     pub async fn statuses(&self, hashes: &[String]) -> Result<HashMap<String, Status>, Error> {
         if hashes.is_empty() {
@@ -520,6 +534,10 @@ pub mod testing {
         pub labels: HashMap<String, Value>,
         /// The options each torrent was added with, by hash.
         pub added_options: HashMap<String, Value>,
+        /// The room on the download disk, in bytes; Deluge says -1 when None.
+        pub free_space: Option<i64>,
+        /// What each question about free space asked: its parameters.
+        pub free_space_asked: Vec<Value>,
     }
 
     pub type Shared = Arc<Mutex<Fake>>;
@@ -654,6 +672,10 @@ pub mod testing {
             _ if !fake.connected => error(2, "Unknown method"),
             "core.get_enabled_plugins" | "core.enable_plugin" => {
                 plugins(&mut fake, &method, &params)
+            }
+            "core.get_free_space" => {
+                fake.free_space_asked.push(params.clone());
+                reply(json!(fake.free_space.unwrap_or(-1)))
             }
             _ if method.starts_with("label.") => plugins(&mut fake, &method, &params),
             "core.add_torrent_file" | "core.add_torrent_magnet" => {

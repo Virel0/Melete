@@ -35,6 +35,15 @@ impl Clearing {
             Some("with_data") => true,
             _ => return Ok(None),
         };
+        Ok(Self::wait(pool)
+            .await?
+            .map(|wait| Clearing { with_data, ..wait }))
+    }
+
+    /// The seeding to wait for before an imported torrent goes, with its data, whatever
+    /// becomes of imported torrents otherwise; None when a ratio or time to wait for isn't a
+    /// number, rather than removing too soon.
+    pub async fn wait(pool: &SqlitePool) -> sqlx::Result<Option<Clearing>> {
         let mut wait = [None, None];
         for (i, name) in [RATIO_SETTING, SEED_HOURS_SETTING].into_iter().enumerate() {
             let Some(set) = crate::settings::value(pool, name).await? else {
@@ -55,14 +64,14 @@ impl Clearing {
             }
         }
         Ok(Some(Clearing {
-            with_data,
+            with_data: true,
             ratio: wait[0],
             seed_for: wait[1].map(|hours| (hours * 3600.0) as i64),
         }))
     }
 
     /// Whether a torrent has seeded enough to go: no wait asked for, or either one reached.
-    fn seeded_enough(&self, status: &deluge::Status) -> bool {
+    pub(super) fn seeded_enough(&self, status: &deluge::Status) -> bool {
         if self.ratio.is_none() && self.seed_for.is_none() {
             return true;
         }
@@ -161,7 +170,7 @@ async fn unlisted(pool: &SqlitePool, id: i64) -> anyhow::Result<()> {
 }
 
 /// Records what became of an imported torrent in Deluge; false when it was recorded already.
-async fn mark(pool: &SqlitePool, id: i64, how: &str) -> anyhow::Result<bool> {
+pub(super) async fn mark(pool: &SqlitePool, id: i64, how: &str) -> anyhow::Result<bool> {
     let changed = sqlx::query(
         "UPDATE downloads SET deluge_removed = ?, deluge_removed_at = ?
          WHERE id = ? AND state = 'imported' AND deluge_removed IS NULL",

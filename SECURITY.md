@@ -47,8 +47,10 @@ up:
   Jellyfin server when an admin fetches playlists' artwork from it while importing Aoide's
   data. The README's privacy section says what each one is sent.
 - On the download server, SFTP signs in only to the pinned host key, and reaches only the folder
-  mapped in `MELETE_SEEDBOX_PATHS`. Melete deletes data there only when an admin removes a
-  download and asks for its data to be deleted too.
+  mapped in `MELETE_SEEDBOX_PATHS`. Melete deletes data there only through Deluge's own
+  remove-with-data: when an admin removes a download and asks for its data to be deleted too,
+  or, with a room to keep free set, to make room, and then only torrents Melete added whose
+  files are already in the library, oldest first.
 - It never connects to peer-to-peer networks itself: that happens only on the download server (Deluge)
   or in slskd.
 

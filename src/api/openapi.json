@@ -3738,7 +3738,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "409": {
-            "description": "Downloads are off (for a torrent) or slskd isn't set up (for a Soulseek result), the release was turned down or has no link, or it's already a download",
+            "description": "Downloads are off (for a torrent) or slskd isn't set up (for a Soulseek result), the release was turned down or has no link, it's already a download, or (for a torrent) the download server is under the room to keep free (MELETE_DELUGE_MIN_FREE_GB), so grabs wait",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "502": {
@@ -23848,7 +23848,8 @@
               "proxy_down",
               "library_unreachable",
               "proxy_way_opens_household",
-              "seedbox_not_post_quantum"
+              "seedbox_not_post_quantum",
+              "download_server_low"
             ],
             "description": "Stable, for apps to act on."
           },
