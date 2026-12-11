@@ -7,9 +7,10 @@
 // (Replaced files). Swapping searches, slowly, for a release at most 1080p and clearly smaller,
 // which replaces the copy once it's in. Compressing converts its H.264 files to HEVC on the GPU,
 // one at a time, each copy replacing its file once checked. What's under way is listed above
-// the suggestions.
+// the suggestions, and above that the automatic mode and what it did, each with an Undo.
 
 import { confirmInline } from "/web/forms.js";
+import { automatic } from "/web/manage-make-room-auto.js";
 import { SignedOut, api, h, plural, size } from "/web/lib.js";
 import { emptyState, failed, placeholders } from "/web/page-parts.js";
 
@@ -69,7 +70,7 @@ export async function makeRoomFor(ctx) {
 async function load(v, said) {
   const { ctx } = v;
   try {
-    const found = await api("/admin/make-room");
+    const [found, auto] = await Promise.all([api("/admin/make-room"), api("/admin/make-room/auto")]);
     if (!ctx.current()) return;
     const mine = ofService(ctx.service.key);
     v.items = found.items.filter(mine);
@@ -77,7 +78,7 @@ async function load(v, said) {
     const here = new Set(v.items.map(key));
     for (const k of [...v.chosen]) if (!here.has(k)) v.chosen.delete(k);
     v.list = h("div", {}, view(v));
-    v.box.replaceChildren(underWay(found.swapping.filter(mine), found.downloads), compressing(found.compressing.filter(mine)), v.list);
+    v.box.replaceChildren(automatic(auto, (words) => acted(v, words)), underWay(found.swapping.filter(mine), found.downloads), compressing(found.compressing.filter(mine)), v.list);
     v.said.textContent = said ?? "";
     drawBar(v);
   } catch (err) {

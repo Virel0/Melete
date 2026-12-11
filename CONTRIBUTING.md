@@ -1,8 +1,10 @@
 # Contributing to Melete
 
 Thanks for helping. Melete manages people's media libraries, so the rules below are strict on
-purpose: an existing library is never renamed, moved or deleted, a download is never imported
-to the wrong title, and credentials never leave the server.
+purpose: an existing library is never renamed, moved or deleted (a file replaced by an upgrade,
+or removed, swapped or compressed on Make room by an admin or its automatic mode, goes to the
+library's trash for 30 days first), a download is never imported to the wrong title, and
+credentials never leave the server.
 
 Open an issue before a large change, so the design can be agreed first. Report security
 problems privately, as [`SECURITY.md`](SECURITY.md) says.

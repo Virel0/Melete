@@ -215,6 +215,8 @@ async fn main() -> anyhow::Result<()> {
         transcoder.clone(),
         config.ffprobe.clone(),
     ));
+    // Make room's automatic mode: does nothing until an admin turns it on and sets a level.
+    tokio::spawn(make_room::auto::run(pool.clone()));
     remove_made_motion_covers(&config.data_dir);
     start_trailers(&pool, &config, &transcoder).await;
     // Copies are made behind live conversions; the setting is read as each is due.
