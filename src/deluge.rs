@@ -17,9 +17,13 @@ use tokio::sync::Mutex;
 
 use crate::config::Secret;
 
+mod labels;
 mod status;
 
 pub use status::*;
+
+/// The label Melete gives what it adds to Deluge.
+pub const LABEL: &str = "melete";
 
 /// The largest reply read: the status of many torrents with their file lists.
 const MAX_RESPONSE_BYTES: usize = 32 * 1024 * 1024;
@@ -77,6 +81,11 @@ pub struct Client {
     password: Secret,
     /// The session cookie, once logged in.
     session: Mutex<Option<String>>,
+    /// The folder Melete's label was set up with (None for Deluge's own), once it is.
+    label_ready: Mutex<Option<Option<String>>>,
+    /// Whether the web UI was made to connect again to learn a plugin's methods: done once, so
+    /// a plugin that never loads doesn't cut the web UI off from its daemon every minute.
+    reconnected: std::sync::atomic::AtomicBool,
 }
 
 impl Client {
@@ -108,6 +117,8 @@ impl Client {
             url: format!("{}/json", url.trim_end_matches('/')),
             password,
             session: Mutex::new(None),
+            label_ready: Mutex::new(None),
+            reconnected: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -142,6 +153,19 @@ impl Client {
                             message: "Unknown method".into(),
                         });
                     }
+                }
+                // Code 2 for a plugin's method: the web UI learns the daemon's methods as it
+                // connects, so a plugin turned on since isn't known until it connects again.
+                // Once only.
+                Err(Error::Deluge { code: 2, .. })
+                    if attempt == 0
+                        && method.starts_with("label.")
+                        && !self
+                            .reconnected
+                            .swap(true, std::sync::atomic::Ordering::Relaxed) =>
+                {
+                    self.raw(Some(&cookie), "web.disconnect", json!([])).await?;
+                    self.connect(&cookie).await?;
                 }
                 result => return result.map(|(value, _)| value),
             }
@@ -236,19 +260,40 @@ impl Client {
     }
 
     /// Adds a .torrent file; returns its hash.
+    #[cfg(test)]
     pub async fn add_torrent_file(&self, file_name: &str, torrent: &[u8]) -> Result<String, Error> {
+        self.add_torrent_file_in(file_name, torrent, None).await
+    }
+
+    /// Adds a .torrent file to download into `folder` (Deluge's own when None); returns its
+    /// hash.
+    pub async fn add_torrent_file_in(
+        &self,
+        file_name: &str,
+        torrent: &[u8],
+        folder: Option<&str>,
+    ) -> Result<String, Error> {
         use base64::Engine;
         let dump = base64::engine::general_purpose::STANDARD.encode(torrent);
         let result = self
-            .call("core.add_torrent_file", json!([file_name, dump, {}]))
+            .call(
+                "core.add_torrent_file",
+                json!([file_name, dump, add_options(folder)]),
+            )
             .await?;
         hash(result)
     }
 
     /// Adds a magnet link; returns its hash.
+    #[cfg(test)]
     pub async fn add_magnet(&self, uri: &str) -> Result<String, Error> {
+        self.add_magnet_in(uri, None).await
+    }
+
+    /// Adds a magnet link to download into `folder` (Deluge's own when None); returns its hash.
+    pub async fn add_magnet_in(&self, uri: &str, folder: Option<&str>) -> Result<String, Error> {
         let result = self
-            .call("core.add_torrent_magnet", json!([uri, {}]))
+            .call("core.add_torrent_magnet", json!([uri, add_options(folder)]))
             .await?;
         hash(result)
     }
@@ -307,6 +352,14 @@ pub fn local(url: &reqwest::Url) -> bool {
                     .is_some_and(|v4| v4.is_loopback() || v4.is_private())
         }
         Err(_) => host.eq_ignore_ascii_case("localhost"),
+    }
+}
+
+/// What a torrent is added with: the folder it downloads into, when Melete has one.
+fn add_options(folder: Option<&str>) -> Value {
+    match folder {
+        Some(folder) => json!({ "download_location": folder }),
+        None => json!({}),
     }
 }
 
@@ -454,6 +507,19 @@ pub mod testing {
         pub named: HashMap<String, String>,
         /// Torrents removed with their data, by hash.
         pub data_removed: Vec<String>,
+        /// The daemon's plugins turned on.
+        pub plugins: Vec<String>,
+        /// Whether turning a plugin on fails, as for one not installed.
+        pub plugin_refused: bool,
+        /// Whether the web UI knows the Label plugin's methods: it learns them as it connects.
+        pub label_methods: bool,
+        /// Whether the Label plugin's methods stay unknown however often the web UI connects,
+        /// as for a plugin that's on but fails to load.
+        pub label_broken: bool,
+        /// The Label plugin's labels, with their options.
+        pub labels: HashMap<String, Value>,
+        /// The options each torrent was added with, by hash.
+        pub added_options: HashMap<String, Value>,
     }
 
     pub type Shared = Arc<Mutex<Fake>>;
@@ -474,6 +540,65 @@ pub mod testing {
         json!({ "name": name, "state": state, "progress": progress, "total_size": 301000,
                 "save_path": "/home/user/Completed", "is_finished": finished, "message": "OK",
                 "files": [{ "index": 0, "path": format!("{name}/{name}.mkv"), "size": 300000, "offset": 0 }] })
+    }
+
+    fn reply(result: Value) -> Response {
+        Json(json!({ "result": result, "error": null, "id": 1 })).into_response()
+    }
+
+    fn error(code: i64, message: &str) -> Response {
+        Json(json!({ "result": null, "error": { "code": code, "message": message }, "id": 1 }))
+            .into_response()
+    }
+
+    /// The daemon's plugins, and the Label plugin's methods once the web UI knows them.
+    fn plugins(fake: &mut Fake, method: &str, params: &Value) -> Response {
+        match method {
+            "core.get_enabled_plugins" => reply(json!(fake.plugins)),
+            "core.enable_plugin" => {
+                if fake.plugin_refused {
+                    return reply(json!(false));
+                }
+                let plugin = params[0].as_str().unwrap_or_default().to_owned();
+                fake.plugins.push(plugin);
+                reply(json!(true))
+            }
+            _ if method.starts_with("label.") && !fake.label_methods => error(2, "Unknown method"),
+            "label.get_labels" => {
+                let mut labels: Vec<&String> = fake.labels.keys().collect();
+                labels.sort();
+                reply(json!(labels))
+            }
+            "label.add" => {
+                let label = params[0].as_str().unwrap_or_default().to_owned();
+                fake.labels.insert(label, json!({}));
+                reply(Value::Null)
+            }
+            "label.set_options" | "label.set_torrent" => {
+                let unknown =
+                    |what: &str| error(4, &format!("Failure: <class 'Exception'>: Unknown {what}"));
+                let label = params[if method == "label.set_options" { 0 } else { 1 }]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                if !fake.labels.contains_key(&label) {
+                    return unknown("Label");
+                }
+                if method == "label.set_options" {
+                    fake.labels.insert(label, params[1].clone());
+                    return reply(Value::Null);
+                }
+                let hash = params[0].as_str().unwrap_or_default();
+                match fake.torrents.get_mut(hash) {
+                    Some(status) => {
+                        status["label"] = json!(label);
+                        reply(Value::Null)
+                    }
+                    None => unknown("Torrent"),
+                }
+            }
+            _ => error(2, "Unknown method"),
+        }
     }
 
     async fn handle(
@@ -518,9 +643,19 @@ pub mod testing {
             "web.get_hosts" => reply(json!([["c43373b0", "127.0.0.1", 58846, "localclient"]])),
             "web.connect" => {
                 fake.connected = true;
+                fake.label_methods =
+                    fake.plugins.iter().any(|p| p == "Label") && !fake.label_broken;
                 reply(json!(["core.add_torrent_file"]))
             }
+            "web.disconnect" => {
+                fake.connected = false;
+                reply(json!(true))
+            }
             _ if !fake.connected => error(2, "Unknown method"),
+            "core.get_enabled_plugins" | "core.enable_plugin" => {
+                plugins(&mut fake, &method, &params)
+            }
+            _ if method.starts_with("label.") => plugins(&mut fake, &method, &params),
             "core.add_torrent_file" | "core.add_torrent_magnet" => {
                 let hash = match method.as_str() {
                     "core.add_torrent_file" => {
@@ -554,6 +689,13 @@ pub mod testing {
                         ),
                     );
                 }
+                let options = params[if method == "core.add_torrent_file" {
+                    2
+                } else {
+                    1
+                }]
+                .clone();
+                fake.added_options.insert(hash.clone(), options);
                 fake.torrents
                     .insert(hash.clone(), status("Added", "Downloading", 0.0, false));
                 reply(json!(hash))

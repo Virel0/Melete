@@ -47,8 +47,10 @@ pub async fn refresh(pool: &SqlitePool, deluge: &deluge::Client) -> anyhow::Resu
             }
             Some(status) => {
                 // Deluge marks a torrent finished even when moving it afterwards failed (the
-                // Error state); its files may be half moved.
-                let finished = status.is_finished && status.state != "Error";
+                // Error state), and while it's still moving it (Moving): its files may be half
+                // moved, and where it says they are is where they were.
+                let finished =
+                    status.is_finished && !matches!(status.state.as_str(), "Error" | "Moving");
                 let message = match status.state.as_str() {
                     "Error" => format!("Deluge: {}", status.message),
                     state => state.to_owned(),
