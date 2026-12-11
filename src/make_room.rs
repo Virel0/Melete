@@ -5,8 +5,10 @@
 //!
 //! A title is never suggested while anyone is partway through it, has it on their list, or asked
 //! for it in the last [`RECENT_REQUEST_DAYS`] days. The rest are scored on how little they're
-//! watched, how long they've sat untouched, TMDB's score for them, and whether a major studio
-//! made them (kept longer: easy to find again, but also what the household chose to keep). The
+//! watched and by whom (how many people still using Melete finished it, whether one watched it
+//! again, or whether everyone who did has stopped using Melete), how long they've sat untouched,
+//! TMDB's score for them, and whether a major studio made them (kept longer: easy to find again,
+//! but also what the household chose to keep). The
 //! action is the one that keeps the most worth keeping: a copy far larger than it needs to be is
 //! swapped or compressed rather than deleted when the title is still wanted.
 
@@ -16,6 +18,7 @@ use sqlx::SqlitePool;
 use crate::db::unix_now;
 
 pub mod compressing;
+mod people;
 mod studios;
 pub mod swapping;
 
@@ -65,7 +68,7 @@ pub struct Suggestion {
     /// How strongly it's suggested, 0 to 100: the list is ordered by it.
     pub score: i64,
     /// Why, as short codes an app turns into words: `never_watched`, `not_watched_lately`,
-    /// `untouched`, `low_rating`, `large_copy`, `compressible`.
+    /// `watchers_left`, `untouched`, `low_rating`, `large_copy`, `compressible`.
     pub reasons: Vec<&'static str>,
     /// Every action the title can take, the suggested one first, then delete, swap and
     /// compress, each with what it's expected to free.
@@ -95,6 +98,10 @@ pub(crate) struct Facts {
     pub codec: Option<String>,
     /// Users who finished any of it.
     pub watchers: i64,
+    /// Of [`Self::watchers`], those who no longer use Melete.
+    pub gone_watchers: i64,
+    /// Someone still using Melete finished one of its files more than once.
+    pub rewatched: bool,
     /// When anyone last watched any of it.
     pub last_watched: Option<i64>,
     /// When its first file came in.
@@ -200,9 +207,9 @@ fn options(f: &Facts, compressible: bool, suggested: Choice) -> Vec<Choice> {
         .collect()
 }
 
-/// How strongly a title is suggested, 0 to 100, and why: how little it's watched, how long it's
-/// sat untouched, a low score on TMDB and a large copy add; a high score and a major studio take
-/// away.
+/// How strongly a title is suggested, 0 to 100, and why: how little it's watched, everyone who
+/// watched it having gone, how long it's sat untouched, a low score on TMDB and a large copy
+/// add; several viewers still here, a rewatch, a high score and a major studio take away.
 fn score(f: &Facts, now: i64, studio: bool, large: bool) -> (i64, Vec<&'static str>) {
     let mut score = 0;
     let mut reasons = Vec::new();
@@ -221,6 +228,7 @@ fn score(f: &Facts, now: i64, studio: bool, large: bool) -> (i64, Vec<&'static s
         }
         _ => {}
     }
+    score += people::score(f, &mut reasons);
     if f.added.is_some_and(|at| now - at > 365 * DAY) && f.last_watched.is_none() {
         score += 15;
         reasons.push("untouched");
@@ -248,13 +256,13 @@ fn rated(f: &Facts) -> bool {
     f.tmdb_votes.unwrap_or(0) >= 50
 }
 
-/// The action for a title and the bytes it frees. One worth keeping (watched by someone, well
-/// rated, or a major studio's) is compressed when its copy compresses well, else swapped when
+/// The action for a title and the bytes it frees. One worth keeping (watched by someone still
+/// using Melete, well rated, or a major studio's) is compressed when its copy compresses well, else swapped when
 /// it's large and on the wanted list (a swap searches with its profile), else left alone; the
 /// rest are deleted.
 fn action(f: &Facts, studio: bool, large: bool, compressible: bool) -> Option<(Action, i64)> {
     let worth_keeping =
-        f.watchers > 0 || studio || (rated(f) && f.tmdb_score.unwrap_or(0.0) >= 7.0);
+        people::staying(f) > 0 || studio || (rated(f) && f.tmdb_score.unwrap_or(0.0) >= 7.0);
     if !worth_keeping {
         return Some((Action::Delete, f.size));
     }
@@ -270,6 +278,8 @@ fn action(f: &Facts, studio: bool, large: bool, compressible: bool) -> Option<(A
 /// What's known about every present movie and series with files.
 async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
     let recent = now - RECENT_REQUEST_DAYS * DAY;
+    let gone = people::ACTIVE;
+    let viewers = people::COLUMNS;
     let mut all: Vec<Facts> = Vec::new();
     for (series, titles, tmdb, column, name, runtime, kind) in [
         (
@@ -303,7 +313,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
             "l.category IS 'anime'"
         };
         let rows: Vec<Facts> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "WITH files AS (
+            "WITH {gone}, files AS (
                  SELECT f.{column} AS title_id, f.id, f.size, f.added_at, f.modified_at,
                      p.info
                  FROM media_files f LEFT JOIN media_probes p ON p.file_id = f.id
@@ -319,6 +329,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
                  (SELECT count(DISTINCT pp.user_id) FROM playback_progress pp
                      JOIN files fi ON fi.id = pp.file_id
                      WHERE fi.title_id = x.id AND pp.watched = 1) AS watchers,
+                 {viewers},
                  (SELECT max(pp.updated_at) FROM playback_progress pp
                      JOIN files fi ON fi.id = pp.file_id
                      WHERE fi.title_id = x.id AND (pp.watched = 1 OR pp.position_seconds > 0))
@@ -343,6 +354,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
                AND EXISTS (SELECT 1 FROM files WHERE title_id = x.id)"
         )))
         .bind(recent)
+        .bind(people::gone_before(now))
         .fetch_all(pool)
         .await?;
         all.extend(rows);
