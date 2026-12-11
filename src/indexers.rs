@@ -11,6 +11,10 @@ use crate::db::unix_now;
 use crate::import::RefusedToEmpty;
 use crate::{secrets, torznab};
 
+mod seeding;
+
+pub use seeding::*;
+
 /// What an import from Prowlarr did.
 #[derive(Debug, Serialize)]
 pub struct ProwlarrReport {

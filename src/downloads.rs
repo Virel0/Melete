@@ -145,11 +145,13 @@ pub(crate) fn started() {
     STARTED.notify_one();
 }
 
-/// Removes imported torrents from Deluge as the settings say, read afresh each time.
+/// Removes imported torrents from Deluge as the settings say, read afresh each time: the
+/// general one, and each indexer's seeding where it's set.
 async fn clear(pool: &SqlitePool, deluge: &deluge::Client) -> anyhow::Result<()> {
     if let Some(clearing) = Clearing::from_settings(pool).await? {
         clear_imported(pool, deluge, &clearing).await?;
     }
+    clear_by_indexer(pool, deluge).await?;
     Ok(())
 }
 

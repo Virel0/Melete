@@ -16,6 +16,8 @@ pub(super) struct ReleaseRow {
     pub(super) from_soulseek: bool,
     /// Whether the indexer that found it goes through the proxy; None when it's been removed.
     pub(super) through_proxy: Option<bool>,
+    /// The indexer that found it, for its seeding; None when it's been removed.
+    pub(super) indexer_id: Option<i64>,
 }
 
 /// Sends an accepted search result to Deluge and starts following it. Its torrent is fetched
@@ -146,7 +148,8 @@ async fn grabbable(
         "SELECT d.title, d.download_url, d.accepted, d.decision, s.wanted_movie_id,
                 s.wanted_series_id, s.wanted_album_id, s.season, s.episode,
                 d.soulseek IS NOT NULL AS from_soulseek,
-                (SELECT i.proxy FROM indexers i WHERE i.id = d.indexer_id) AS through_proxy
+                (SELECT i.proxy FROM indexers i WHERE i.id = d.indexer_id) AS through_proxy,
+                (SELECT i.id FROM indexers i WHERE i.id = d.indexer_id) AS indexer_id
          FROM release_decisions d JOIN searches s ON s.id = d.search_id
          WHERE d.id = ?",
     )
@@ -306,8 +309,8 @@ async fn insert_download(
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO downloads (infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
              season, episode, decision, state, message, added_at, updated_at, replaces, added_here,
-             episodes, seasons, labelled)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?, ?, ?, ?, ?)
+             episodes, seasons, labelled, indexer_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (infohash) DO NOTHING
          RETURNING id",
     )
@@ -327,6 +330,7 @@ async fn insert_download(
     .bind(episodes)
     .bind(seasons)
     .bind(labelled)
+    .bind(row.indexer_id)
     .fetch_optional(pool)
     .await?;
     Ok(id)

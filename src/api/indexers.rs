@@ -31,6 +31,8 @@ pub fn routes(pool: SqlitePool) -> Router {
         .route("/api/v1/indexers/{id}", put(update).delete(remove))
         .route("/api/v1/indexers/{id}/test", post(test))
         .route("/api/v1/indexers/{id}/proxy", put(route))
+        .route("/api/v1/indexers/seeding", get(seedings))
+        .route("/api/v1/indexers/{id}/seeding", put(seeding))
         .route("/api/v1/indexers/presets/{key}", post(add_preset))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(pool)
@@ -96,6 +98,35 @@ async fn route(
         .await?
         .into_iter()
         .find(|i| i.id == id)
+        .map(Json)
+        .ok_or_else(not_found)
+}
+
+/// `GET /indexers/seeding`: how torrents from each indexer are seeded once imported.
+async fn seedings(
+    State(pool): State<SqlitePool>,
+) -> Result<Json<Vec<indexers::IndexerSeeding>>, ApiError> {
+    Ok(Json(indexers::seedings(&pool).await?))
+}
+
+/// `PUT /indexers/{id}/seeding`: how torrents from it are seeded once imported. Kept across
+/// Prowlarr imports.
+async fn seeding(
+    State(pool): State<SqlitePool>,
+    Path(id): Path<i64>,
+    Json(seeding): Json<indexers::Seeding>,
+) -> Result<Json<indexers::IndexerSeeding>, ApiError> {
+    match indexers::set_seeding(&pool, id, &seeding).await? {
+        Ok(()) => {}
+        Err(indexers::NotSeeded::NotFound) => return Err(not_found()),
+        Err(indexers::NotSeeded::Invalid(why)) => {
+            return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, why));
+        }
+    }
+    indexers::seedings(&pool)
+        .await?
+        .into_iter()
+        .find(|s| s.id == id)
         .map(Json)
         .ok_or_else(not_found)
 }
@@ -641,5 +672,97 @@ mod tests {
         let wrong = json!({ "proxy": "yes" });
         let (status, _) = send(&f, "PUT", &uri, &f.admin, Some(wrong)).await;
         assert!(status.is_client_error(), "{status}");
+    }
+
+    #[tokio::test]
+    async fn admins_set_how_each_indexers_torrents_are_seeded() {
+        let f = fixture().await;
+        let (_, nyaa) = send(&f, "POST", "/api/v1/indexers/presets/nyaa", &f.admin, None).await;
+        let id = nyaa["id"].clone();
+        let (status, listed) = send(&f, "GET", "/api/v1/indexers/seeding", &f.admin, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            listed,
+            json!([{ "id": id, "tracker": null, "ratio": null, "hours": null }]),
+            "as the general setting says until set"
+        );
+        let (status, _) = send(&f, "GET", "/api/v1/indexers/seeding", &f.viewer, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let uri = format!("/api/v1/indexers/{id}/seeding");
+        let private = json!({ "tracker": "private", "ratio": 1.5, "hours": 72.0 });
+        let (status, _) = send(&f, "PUT", &uri, &f.viewer, Some(private.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, changed) = send(&f, "PUT", &uri, &f.admin, Some(private.clone())).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            changed,
+            json!({ "id": id, "tracker": "private", "ratio": 1.5, "hours": 72.0 })
+        );
+        for (wrong, why) in [
+            (
+                json!({ "tracker": "private", "ratio": null, "hours": null }),
+                "needs a ratio",
+            ),
+            (
+                json!({ "tracker": "public", "ratio": 1, "hours": null }),
+                "only a private",
+            ),
+            (
+                json!({ "tracker": null, "ratio": null, "hours": 5 }),
+                "only a private",
+            ),
+            (
+                json!({ "tracker": "both", "ratio": null, "hours": null }),
+                "public, private or null",
+            ),
+            (
+                json!({ "tracker": "private", "ratio": -1, "hours": null }),
+                "from 0 to",
+            ),
+            (
+                json!({ "tracker": "private", "ratio": 2e9, "hours": null }),
+                "from 0 to",
+            ),
+        ] {
+            let (status, body) = send(&f, "PUT", &uri, &f.admin, Some(wrong.clone())).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{wrong}");
+            assert!(
+                body["error"].as_str().unwrap().contains(why),
+                "{wrong}: {body}"
+            );
+        }
+        let (_, listed) = send(&f, "GET", "/api/v1/indexers/seeding", &f.admin, None).await;
+        assert_eq!(listed[0], changed, "a refused change leaves it as it was");
+        // Public keeps no ratio or hours; null hands it back to the general setting.
+        for tracker in [json!("public"), json!(null)] {
+            let asked = json!({ "tracker": tracker, "ratio": null, "hours": null });
+            let (_, changed) = send(&f, "PUT", &uri, &f.admin, Some(asked)).await;
+            assert_eq!(
+                changed,
+                json!({ "id": id, "tracker": tracker, "ratio": null, "hours": null })
+            );
+        }
+        // Renaming it or turning it off leaves it as it is.
+        send(&f, "PUT", &uri, &f.admin, Some(private.clone())).await;
+        let edit = format!("/api/v1/indexers/{id}");
+        send(
+            &f,
+            "PUT",
+            &edit,
+            &f.admin,
+            Some(json!({ "name": "Nyaa.si", "enabled": false })),
+        )
+        .await;
+        let (_, listed) = send(&f, "GET", "/api/v1/indexers/seeding", &f.admin, None).await;
+        assert_eq!(listed[0]["tracker"], "private");
+        let (status, _) = send(
+            &f,
+            "PUT",
+            "/api/v1/indexers/99/seeding",
+            &f.admin,
+            Some(private),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 }

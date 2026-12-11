@@ -115,36 +115,46 @@ fn gb(bytes: i64) -> String {
     format!("{:.1}", bytes as f64 / GB)
 }
 
+/// An imported torrent that could make room: its download, hash, and its indexer's seeding.
+type Room = (i64, String, Option<String>, Option<f64>, Option<f64>);
+
 /// Removes Melete's own imported torrents from Deluge with their data, oldest first, until
 /// about `needed` bytes are freed; returns how many. Only torrents Melete added, only once
 /// everything they brought is in the library, and never one still short of the seeding asked
-/// for (a ratio or time set for trackers that want it).
+/// for: its indexer's when that's set (a private tracker's ratio or hours), else the general
+/// ratio or time set for trackers that want it.
 async fn make_room(
     pool: &SqlitePool,
     deluge: &deluge::Client,
     needed: i64,
 ) -> anyhow::Result<usize> {
-    let wait = Clearing::wait(pool).await?;
-    let rows: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT id, infohash FROM downloads
-         WHERE source = 'torrent' AND state = 'imported' AND added_here = 1
-           AND deluge_removed IS NULL AND infohash IS NOT NULL
-         ORDER BY coalesce(completed_at, added_at), id",
+    let general = Clearing::wait(pool).await?;
+    let rows: Vec<Room> = sqlx::query_as(
+        "SELECT d.id, d.infohash, i.tracker, i.seed_ratio, i.seed_hours
+         FROM downloads d LEFT JOIN indexers i ON i.id = d.indexer_id
+         WHERE d.source = 'torrent' AND d.state = 'imported' AND d.added_here = 1
+           AND d.deluge_removed IS NULL AND d.infohash IS NOT NULL
+         ORDER BY coalesce(d.completed_at, d.added_at), d.id",
     )
     .fetch_all(pool)
     .await?;
     if rows.is_empty() {
         return Ok(0);
     }
-    let hashes: Vec<String> = rows.iter().map(|(_, h)| h.clone()).collect();
+    let hashes: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
     let statuses = deluge.statuses(&hashes).await?;
     let (mut freed, mut removed) = (0, 0);
-    for (id, hash) in rows {
+    for (id, hash, tracker, ratio, hours) in rows {
         if freed >= needed {
             break;
         }
         let Some(status) = statuses.get(&hash) else {
             continue;
+        };
+        // Its indexer's seeding when that's set, else the general wait.
+        let wait = match tracker.as_deref() {
+            Some(tracker) => indexer_wait(tracker, ratio, hours, true),
+            None => general,
         };
         if !wait.is_some_and(|w| w.seeded_enough(status)) {
             continue;
