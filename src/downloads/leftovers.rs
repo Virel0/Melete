@@ -45,7 +45,7 @@ pub async fn find_leftovers(pool: &SqlitePool, deluge: &deluge::Client) -> anyho
             found.push((hash, "errored"));
         }
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::write(pool).await?;
     sqlx::query("DELETE FROM download_leftovers")
         .execute(&mut *tx)
         .await?;
