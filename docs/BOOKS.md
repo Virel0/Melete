@@ -258,8 +258,15 @@ Models, with licences checked when this was written (to be checked again when th
 - **VoxCPM2** (Apache-2.0) reuses a voice and follows a delivery in the same call. In a blind
   listening test on eleven scenes from public-domain books, it fitted English characters more
   often, but Qwen3-TTS sounded more natural in every scene, kept voices steadier, and won
-  every French and Japanese question. Qwen3-TTS is the one to build on; making its characters
-  act more is the open question.
+  every French and Japanese question. Qwen3-TTS's two modes split the job: designing a voice
+  per line acts but drifts from line to line, and reusing a designed voice holds it but barely
+  acts, and stronger reference clips didn't change that.
+- **MOSS-TTSD** (Apache-2.0) reads a whole scene in one pass, up to five speakers, each from a
+  short sample of its designed voice. In a second blind test against Qwen3-TTS reusing the same
+  designed voices, it fitted the characters better (six scenes to two), sounded as natural (four
+  each) and held voices as steadily. Its costs: about 24 GB of GPU memory, odd sounds at the
+  start of some takes, and misread Japanese words. It is the first choice for character voices on
+  a large GPU, with Qwen3-TTS (about 6 GB) for narration alone and smaller GPUs.
 - **On a server with no GPU**, Kokoro-82M (Apache-2.0) or Kyutai's Pocket TTS (CC-BY-4.0): a
   narrator and a fixed voice per character, without per-line emotion. Kokoro's French relies on
   espeak-ng (GPL), so French on a CPU needs Pocket TTS or another way to phonemes.
@@ -312,6 +319,7 @@ new ones found and downloaded.
 - Whether ebooks and audiobooks share one library or each has its own (one is simpler to link;
   two match how many people keep them).
 - Wikidata and ComicVine: offered as optional sources or left out.
-- Read aloud: how Qwen3-TTS acts each character best (a stronger reference clip per emotion, or a
-  voice designed for each line), chosen by a second listening test.
+- Read aloud: catching MOSS-TTSD's odd sounds and Japanese misreadings (more takes, checks on
+  each), women's voices that both models did poorly, and whether its smaller 1.7B version is
+  good enough for smaller GPUs.
 - How machine-read audio is marked in the app (with machine-made subtitles, `docs/LOCAL-AI.md`).
