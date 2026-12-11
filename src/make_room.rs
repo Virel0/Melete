@@ -7,7 +7,8 @@
 //! for it in the last [`RECENT_REQUEST_DAYS`] days. The rest are scored on how little they're
 //! watched and by whom (how many people still using Melete finished it, whether one watched it
 //! again, or whether everyone who did has stopped using Melete), how long they've sat untouched,
-//! TMDB's score for them, and whether a major studio made them (kept longer: easy to find again,
+//! TMDB's score for them, the world's interest in them (popular on TMDB, part of a film series
+//! someone follows, a series still airing), and whether a major studio made them (kept longer: easy to find again,
 //! but also what the household chose to keep). With the local AI on, a title that fits the
 //! taste of someone still using Melete is kept: it's never suggested for deleting. The
 //! action is the one that keeps the most worth keeping: a copy far larger than it needs to be is
@@ -23,6 +24,7 @@ mod people;
 mod studios;
 pub mod swapping;
 mod taste;
+mod world;
 
 const DAY: i64 = 86_400;
 /// A request this recent keeps its title off the list.
@@ -113,6 +115,12 @@ pub(crate) struct Facts {
     pub added: Option<i64>,
     pub tmdb_score: Option<f64>,
     pub tmdb_votes: Option<i64>,
+    /// TMDB's popularity, as last fetched.
+    pub popularity: Option<f64>,
+    /// A film of a collection someone still using Melete follows, having finished another of it.
+    pub followed: bool,
+    /// A series TMDB says is still airing, or yet to.
+    pub airing: bool,
     /// Its companies, as stored (a JSON array of names).
     pub companies: Option<String>,
     /// Someone's partway through it, has it on their list, asked for it lately, or it's being
@@ -223,7 +231,8 @@ fn options(f: &Facts, compressible: bool, suggested: Choice) -> Vec<Choice> {
 
 /// How strongly a title is suggested, 0 to 100, and why: how little it's watched, everyone who
 /// watched it having gone, how long it's sat untouched, a low score on TMDB and a large copy
-/// add; several viewers still here, a rewatch, a high score and a major studio take away.
+/// add; several viewers still here, a rewatch, a high score, the world's interest and a major
+/// studio take away.
 fn score(f: &Facts, now: i64, studio: bool, large: bool) -> (i64, Vec<&'static str>) {
     let mut score = 0;
     let mut reasons = Vec::new();
@@ -243,6 +252,7 @@ fn score(f: &Facts, now: i64, studio: bool, large: bool) -> (i64, Vec<&'static s
         _ => {}
     }
     score += people::score(f, &mut reasons);
+    score += world::score(f);
     if f.added.is_some_and(|at| now - at > 365 * DAY) && f.last_watched.is_none() {
         score += 15;
         reasons.push("untouched");
@@ -297,7 +307,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
     let gone = people::ACTIVE;
     let viewers = people::COLUMNS;
     let mut all: Vec<Facts> = Vec::new();
-    for (series, titles, tmdb, column, name, runtime, kind) in [
+    for (series, titles, tmdb, column, name, runtime, kind, followed, airing) in [
         (
             false,
             "movies",
@@ -306,6 +316,8 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
             "title",
             "t.runtime_minutes * 60.0",
             "movie",
+            world::FOLLOWED_MOVIE,
+            "0".to_owned(),
         ),
         (
             true,
@@ -315,6 +327,8 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
             "name",
             "NULL",
             "series",
+            "0",
+            format!("coalesce(t.status IN {}, 0)", world::AIRING),
         ),
     ] {
         let wanted = if series {
@@ -353,6 +367,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
                  (SELECT min(coalesce(added_at, modified_at)) FROM files WHERE title_id = x.id)
                      AS added,
                  t.score AS tmdb_score, t.score_votes AS tmdb_votes, t.companies,
+                 t.popularity, {followed} AS followed, {airing} AS airing,
                  (EXISTS (SELECT 1 FROM playback_progress pp JOIN files fi ON fi.id = pp.file_id
                      WHERE fi.title_id = x.id AND pp.watched = 0 AND pp.position_seconds > 0)
                   OR EXISTS (SELECT 1 FROM favourites v WHERE v.{column} = x.id)
