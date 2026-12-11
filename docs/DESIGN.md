@@ -5,14 +5,14 @@ Lidarr and Prowlarr on a home media server. It serves the library to native clie
 (Mneme for video, Aoide for music) and automates finding, downloading and importing media.
 
 **What must never go wrong:** the existing library is never renamed, moved or deleted
-by the app; a download is never imported to the wrong title; seedbox and indexer
+by the app; a download is never imported to the wrong title; download server and indexer
 credentials never leave the server.
 
 ## Why one app
 
 A typical stack of separate apps fails because four apps guess about each other:
 
-- Sonarr and Radarr see a torrent finish on a seedbox, but the file reaches the media
+- Sonarr and Radarr see a torrent finish on a download server (a seedbox), but the file reaches the media
   server later through a separate sync script and is then moved again, so imports work
   only some of the time.
 - Jellyfin rescans to find out what the arrs did, and its matching disagrees with theirs.
@@ -444,7 +444,7 @@ put it there, and every download is a tracked job from search to import.
 
 ## Assumptions
 
-- The app runs on the media server and can reach Deluge and the seedbox the same way
+- The app runs on the media server and can reach Deluge and the download server the same way
   Sonarr and Radarr would.
-- Seeding happens only on the seedbox, so the local copy can be moved into the library
+- Seeding happens only on the download server, so the local copy can be moved into the library
   without hardlinks.

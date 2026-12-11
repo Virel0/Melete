@@ -18,7 +18,7 @@ import { fixMatch } from "/web/settings.js";
 import { art } from "/web/cards.js";
 import { checking, copyingBar } from "/web/progress.js";
 
-const DOWNLOAD_STATES = { downloading: "Downloading", completed: "On the seedbox", transferring: "Copying home", imported: "In the library", failed: "Failed" };
+const DOWNLOAD_STATES = { downloading: "Downloading", completed: "On the download server", transferring: "Copying home", imported: "In the library", failed: "Failed" };
 
 export async function titlePage(ctx) {
   const key = ctx.service.key;

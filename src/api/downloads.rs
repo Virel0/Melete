@@ -110,7 +110,7 @@ async fn test_seedbox(State(state): State<DownloadState>) -> Result<Json<TestRep
     let Some(seedbox) = state.pipeline.as_deref().and_then(|p| p.seedbox.as_ref()) else {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "the seedbox isn't set up; MELETE_DOWNLOADS=on with the MELETE_SEEDBOX_* settings sets it up",
+            "the download server isn't set up; MELETE_DOWNLOADS=on with the MELETE_SEEDBOX_* settings sets it up",
         ));
     };
     let deluge_paths: Vec<String> = sqlx::query_scalar(
@@ -223,7 +223,7 @@ async fn retry(
         if !found.contains_key(&retryable.infohash) {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
-                "Deluge no longer has it, so what it downloaded may be gone from the seedbox; search again instead",
+                "Deluge no longer has it, so what it downloaded may be gone from the download server; search again instead",
             ));
         }
     }

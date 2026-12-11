@@ -187,7 +187,7 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
 }
 
 // Where a service lives when it isn't here: slskd is Soulseek's, under Indexers; Deluge and
-// the seedbox are System's Downloading.
+// the download server are System's Downloading.
 const ELSEWHERE = {
   slskd: { href: "#/admin/indexers/soulseek", name: "Indexers, Soulseek" },
   downloads: { href: "#/admin/system/downloading", name: "System, Downloading" },

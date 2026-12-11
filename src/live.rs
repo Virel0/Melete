@@ -199,7 +199,7 @@ fn spawn_downloads(pool: &SqlitePool, built: &Built, tasks: &mut Vec<JoinHandle<
         Some(pipeline) => {
             if pipeline.seedbox.is_none() {
                 tracing::warn!(
-                    "MELETE_SEEDBOX_HOST is not set; finished downloads stay on the seedbox"
+                    "MELETE_SEEDBOX_HOST is not set; finished downloads stay on the download server"
                 );
             }
             tasks.push(tokio::spawn(downloads::follow(

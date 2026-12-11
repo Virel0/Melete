@@ -31,7 +31,7 @@ impl std::fmt::Display for NotRetried {
                 "only a torrent can be tried again; a Soulseek download is searched for again"
             }
             NotRetried::NotFinished => {
-                "it never finished downloading, so there's nothing on the seedbox to bring home; \
+                "it never finished downloading, so there's nothing on the download server to bring home; \
                  search again instead"
             }
             NotRetried::Blocklisted => {

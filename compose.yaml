@@ -61,12 +61,12 @@ services:
       # For trackers behind Cloudflare's browser check (Uindex): a FlareSolverr's URL, e.g.
       # the one Prowlarr uses. Off when empty.
       MELETE_FLARESOLVERR_URL: ${MELETE_FLARESOLVERR_URL:-}
-      # Downloading through Deluge on the seedbox: off unless MELETE_DOWNLOADS=on.
+      # Downloading through Deluge on the download server: off unless MELETE_DOWNLOADS=on.
       MELETE_DOWNLOADS: ${MELETE_DOWNLOADS:-}
       MELETE_DELUGE_URL: ${MELETE_DELUGE_URL:-}
       MELETE_DELUGE_PASSWORD: ${MELETE_DELUGE_PASSWORD:-}
-      # The seedbox's SFTP (port 22 unless set); finished downloads stay on the seedbox until
-      # these are set.
+      # The download server's SFTP (port 22 unless set); finished downloads stay on the
+      # download server until these are set.
       MELETE_SEEDBOX_HOST: ${MELETE_SEEDBOX_HOST:-}
       MELETE_SEEDBOX_PORT: ${MELETE_SEEDBOX_PORT:-}
       MELETE_SEEDBOX_USER: ${MELETE_SEEDBOX_USER:-}
@@ -85,9 +85,9 @@ services:
       # Transcoded segments; also writable by Melete's user.
       - ${MELETE_TRANSCODE_DIR:?set MELETE_TRANSCODE_DIR in .env}:/transcode
       # Read-only until automation is enabled, so nothing can write to the library before then;
-      # finished downloads wait on the seedbox meanwhile. Turning it on: drop ":ro" here, and let
-      # Melete's user write to these folders on the host (new folders and files come out
-      # group-writable).
+      # finished downloads wait on the download server meanwhile. Turning it on: drop ":ro"
+      # here, and let Melete's user write to these folders on the host (new folders and files
+      # come out group-writable).
       - ${MELETE_MOVIES_DIR:?set MELETE_MOVIES_DIR in .env}:/media/movies:ro
       - ${MELETE_SHOWS_DIR:?set MELETE_SHOWS_DIR in .env}:/media/shows:ro
       - ${MELETE_ANIME_DIR:?set MELETE_ANIME_DIR in .env}:/media/anime:ro

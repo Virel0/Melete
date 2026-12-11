@@ -19,8 +19,8 @@ pub(crate) const USAGE: &str = "usage:
   melete secrets clear                    with Melete stopped, clear the stored secrets the data folder's
                                           secrets.key can't open (services' settings, indexers' keys, search links), to
                                           enter them again
-  melete seedbox host-key <host> [port]   show the key a seedbox presents, to pin it (sends nothing; through
-                                          the proxy when the seedbox's SFTP is set to go through it)
+  melete seedbox host-key <host> [port]   show the key the download server presents, to pin it (sends nothing;
+                                          through the proxy when its SFTP is set to go through it)
   melete import aoide <aoide-sync.db> [--user <jellyfin-id>=<name>]... [--skip-user <jellyfin-id>]...
                      [--jellyfin <address> [--jellyfin-key-file <path>]] [--apply]
                                           import the Jellyfin aoide-sidecar's sync data (a dry run without --apply);
