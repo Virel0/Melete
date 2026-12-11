@@ -250,13 +250,13 @@ What the tests showed, and what follows from it:
   better than ones reading line by line. The narrator reads a passage at a time, so a shouted
   line or a grieving one sounds like it without anyone marking it. Whether the trained voices
   keep enough of that is checked when they're made.
-- **Without a GPU**, Kokoro-82M (Apache-2.0) or Kyutai's Pocket TTS (CC-BY-4.0): a plainer
-  narrator, made only a few chapters ahead.
+- **Without a GPU there is no narrator.** Smaller models that run on a CPU sound plainer, and a
+  narrator that's worse than the rest of the feature isn't offered.
 - Left out for their licences: non-commercial or custom ones (F5-TTS, XTTS, Spark-TTS, Fish
   Audio, IndexTTS2, Higgs TTS) and ones built on Llama (Orpheus, Sesame CSM).
 
-A novel is ten hours of audio or more. With a GPU (tier 2) a book is ready in well under its
-reading time; on a CPU Melete makes only the next few chapters ahead of each reader.
+A novel is ten hours of audio or more; with a GPU (tier 2) a book is ready in well under its
+reading time.
 
 ## Steps
 
@@ -289,4 +289,5 @@ new ones found and downloaded.
 - Wikidata and ComicVine: offered as optional sources or left out.
 - How machine-read audio is marked in the app (with machine-made subtitles, `docs/LOCAL-AI.md`).
 - Read aloud: which two or three narrator voices, chosen by listening to designed candidates.
-- Whether manga is read aloud too, by the same narrator, from the text found in its bubbles.
+- Whether manga is read aloud, by the narrator, from the text found in its bubbles: one voice
+  for every character may feel wrong in a comic, so it needs a listening test first.
