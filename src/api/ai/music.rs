@@ -2,7 +2,8 @@
 //! into filters or smart-playlist rules and never picks tracks; the apps run those against the
 //! library as they run their own. What goes to OpenRouter: the words, and the names of the
 //! genres the asker may see (so the model uses the library's own); never a title, an artist,
-//! listening history or who asked. Each call counts as one of the user's AI searches.
+//! listening history or who asked. Each call counts as one of the user's AI searches. A mix
+//! made by the local AI (`crate::local_ai::mix`) sends nothing and isn't counted.
 
 use super::*;
 
@@ -35,22 +36,39 @@ pub(super) async fn search(
 }
 
 /// Smart-playlist rules for a mood, the names it mentioned, and the rules left out with why.
+/// Made here when the local AI answers mixes, with nothing sent and the hourly limit not
+/// counted; otherwise by OpenRouter.
 pub(super) async fn mix(
     State(state): State<AiState>,
     Extension(current): Extension<CurrentUser>,
     Json(body): Json<MusicMix>,
 ) -> Result<Json<Value>, ApiError> {
+    let (pool, models) = (&state.pool, state.models.as_path());
+    if state.mixer.answers(&state.local, pool, models).await? {
+        let description = described(&body.description)?;
+        let genres = genres(pool, &current.access).await?;
+        let mix = state
+            .mixer
+            .mix(&state.local, pool, models, description, &genres)
+            .await?;
+        return Ok(Json(answer(mix)));
+    }
     let (client, description) = ready(&state, &current, &body.description)?;
-    let genres = genres(&state.pool, &current.access).await?;
+    let genres = genres(pool, &current.access).await?;
     let mix = client
         .music_mix(description, &genres)
         .await
         .map_err(failed)?;
-    Ok(Json(json!({
+    Ok(Json(answer(mix)))
+}
+
+/// A mix as the apps read it.
+fn answer(mix: ai::Mix) -> Value {
+    json!({
         "names": mix.names,
         "rules": mix.rules,
         "rejected": mix.rejected,
-    })))
+    })
 }
 
 /// The genres of the tracks present that the user may see, as `/music/genres` names them,

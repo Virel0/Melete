@@ -1622,7 +1622,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Whether AI features are on",
-        "description": "On once an admin sets an OpenRouter key, or turns on the local AI with search by description answered by it and its text encoder's files in place (MELETE_LOCAL_AI, MELETE_AI_SEARCH); apps show their AI features only then. With only the local AI, music search and mixes still need OpenRouter. Open through every way in, as it says only whether AI is on: a music app on a way in without video can read it.",
+        "description": "On once an admin sets an OpenRouter key, or turns on the local AI with search by description or mixes from a mood answered by it and its models' files in place (MELETE_LOCAL_AI, MELETE_AI_SEARCH, MELETE_AI_MIX_BY); apps show their AI features only then. With only the local AI, music search still needs OpenRouter, and so does search by description or mixes when the other is the one answered here. Open through every way in, as it says only whether AI is on: a music app on a way in without video can read it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1748,7 +1748,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "full",
         "summary": "Smart-playlist rules from a mood",
-        "description": "Turns a mood into smart-playlist rules in Aoide's own format (what a playlist's `smartRules` holds), for the app to run against the library and its listening history; the model never picks tracks. What goes to OpenRouter: the description, and the names of up to 300 of the genres of the tracks present that you may see (most tracks first); never a title, an artist, listening history or who asked. A rule whose field and operator don't go together, or whose value is the wrong kind, is left out and its reason given in `rejected`, never kept to match nothing. `rules` is null when the model asked for any of no usable rules, which could only ever be empty. Genre values are as the model wrote them; resolve them against the library's genres. Counts as one of your 30 AI searches an hour.",
+        "description": "Turns a mood into smart-playlist rules in Aoide's own format (what a playlist's `smartRules` holds), for the app to run against the library and its listening history; the model never picks tracks. With the local AI on and making mixes (MELETE_LOCAL_AI, and MELETE_AI_MIX_BY not openrouter) and the text encoder's and mix-rules model's files in place, the rules are made on this server and nothing leaves it: the model reads which of the genres of the tracks present that you may see (up to 300, most tracks first) fit the description, and any song length or part of the listening history it asks for; years come from the words (\"80s\", \"since 2010\", \"between 1995 and 2000\"; a year alone is ignored). Genres alone are `match` `any`, up to 3 `genre` `is` rules with the library's spelling; with any other rule the set is `match` `all` and keeps only the likeliest genre. Lengths are `duration_ms` `lessThan` or `greaterThan`; favourites `liked` `is` true, rarely played `play_count` `lessThan` 3, not heard lately `last_played` `notInTheLast` `-6m`, never played `play_count` `is` 0. `limit` is 40, `names` is empty (it finds no names of artists or albums) and the hourly limit doesn't apply; a description it reads nothing from is `all` of no rules. Otherwise OpenRouter answers, as follows. What goes to OpenRouter: the description, and the names of up to 300 of the genres of the tracks present that you may see (most tracks first); never a title, an artist, listening history or who asked. A rule whose field and operator don't go together, or whose value is the wrong kind, is left out and its reason given in `rejected`, never kept to match nothing. `rules` is null when the model asked for any of no usable rules, which could only ever be empty. Genre values are as the model wrote them; resolve them against the library's genres. Counts as one of your 30 AI searches an hour.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiMusicMixRequest"}}}
@@ -15890,7 +15890,7 @@
           "names": {
             "type": "array",
             "items": {"type": "string"},
-            "description": "Artists, albums, bands, games, films or shows the description named, as the model spelled them, for the app to search the library for."
+            "description": "Artists, albums, bands, games, films or shows the description named, as the model spelled them, for the app to search the library for; always empty from the local AI."
           },
           "rules": {"anyOf": [{"$ref": "#/components/schemas/AiSmartRules"}, {"type": "null"}]},
           "rejected": {"type": "array", "items": {"type": "string"}, "description": "Why each rule left out was."}

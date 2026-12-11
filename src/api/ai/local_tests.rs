@@ -70,7 +70,13 @@ async fn setup() -> Setup {
         pool.clone(),
         None,
         Arc::default(),
-        (searcher.clone(), dir.path().to_path_buf()),
+        (
+            Local {
+                search: searcher.clone(),
+                mixer: Arc::default(),
+            },
+            dir.path().to_path_buf(),
+        ),
     );
     Setup {
         pool,

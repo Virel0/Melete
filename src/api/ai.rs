@@ -23,10 +23,13 @@ use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 use super::media::{add_list_fields, artwork_url};
 use crate::ai::{self, Client, Failure, Suggestion, TitleKind};
+use crate::local_ai::mix::Mixer;
 use crate::local_ai::phrase;
 use crate::local_ai::search::Searcher;
 use crate::search::comparable;
 
+#[cfg(all(test, feature = "local-ai"))]
+mod local_ai_mix_tests;
 #[cfg(all(test, feature = "local-ai"))]
 mod local_tests;
 mod memory;
@@ -48,23 +51,34 @@ struct AiState {
     client: Option<Arc<Client>>,
     recent: Arc<Searches>,
     local: Arc<Searcher>,
+    mixer: Arc<Mixer>,
     models: Arc<PathBuf>,
+}
+
+/// What the local AI keeps between requests: the encoder searches hold, and the mix-rules
+/// head; both outlast the API being set up afresh.
+#[derive(Clone, Default)]
+pub struct Local {
+    /// Search by description, holding the encoder.
+    pub search: Arc<Searcher>,
+    /// Mixes from a mood, holding the head.
+    pub mixer: Arc<Mixer>,
 }
 
 /// The AI routes with a count of their own, for tests.
 #[cfg(test)]
 pub fn routes(pool: SqlitePool, client: Option<Arc<Client>>) -> Router {
     let models = PathBuf::from("/path/to/no/models");
-    routes_with(pool, client, Arc::default(), (Arc::default(), models))
+    routes_with(pool, client, Arc::default(), (Local::default(), models))
 }
 
-/// The AI routes, counting searches in `recent` and searching with `local`, which outlast the
-/// API being set up afresh, the local AI's models being in `models`.
+/// The AI routes, counting searches in `recent` and searching and mixing with `local`, which
+/// outlast the API being set up afresh, the local AI's models being in `models`.
 pub fn routes_with(
     pool: SqlitePool,
     client: Option<Arc<Client>>,
     recent: Arc<Searches>,
-    (local, models): (Arc<Searcher>, PathBuf),
+    (local, models): (Local, PathBuf),
 ) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -82,15 +96,21 @@ pub fn routes_with(
             pool,
             client,
             recent,
-            local,
+            local: local.search,
+            mixer: local.mixer,
             models: Arc::new(models),
         })
 }
 
 /// Whether the apps should offer AI features: OpenRouter is set up, or the local AI answers
-/// search by description.
+/// search by description or mixes from a mood.
 async fn about(State(state): State<AiState>) -> Result<Json<Value>, ApiError> {
-    let enabled = state.client.is_some() || state.local.answers(&state.pool, &state.models).await?;
+    let enabled = state.client.is_some()
+        || state.local.answers(&state.pool, &state.models).await?
+        || state
+            .mixer
+            .answers(&state.local, &state.pool, &state.models)
+            .await?;
     Ok(Json(json!({ "enabled": enabled })))
 }
 

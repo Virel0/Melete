@@ -57,7 +57,8 @@ function progress(view) {
   if (embedded >= titles) return `All ${number.format(titles)} titles matched on TMDB have their vectors.`;
   const left = `${number.format(embedded)} of ${number.format(titles)} titles matched on TMDB have their vectors`;
   if (!view.on) return `${left}. Turn the local AI on to read the rest.`;
-  if (view.models.some((m) => m.state !== "ready")) return `${left}. The rest wait for the model's files.`;
+  // Titles are read by the text encoder alone; another model's files don't hold them up.
+  if (view.models.some((m) => m.id.startsWith("text-encoder-") && m.state !== "ready")) return `${left}. The rest wait for the text encoder's files.`;
   return `${left}. The rest are read in the background, a few at a time, and never while a video is converted.`;
 }
 
