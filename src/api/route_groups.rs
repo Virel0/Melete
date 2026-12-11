@@ -136,7 +136,7 @@ pub(super) fn account_routes(
             pool.clone(),
             ai_client,
             kept.ai_searches.clone(),
-            (kept.local_search.clone(), models),
+            (kept.local_ai.clone(), models),
         ))
 }
 

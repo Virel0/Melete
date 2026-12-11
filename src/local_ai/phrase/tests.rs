@@ -47,6 +47,12 @@ fn running_times_say_how_long_at_most_or_at_least() {
         minutes("at least 90 minutes and under 2 hours"),
         (Some(90), Some(120))
     );
+    // Saying what's too long is saying how long at most.
+    assert_eq!(minutes("nothing over 5 minutes"), (None, Some(5)));
+    assert_eq!(minutes("not over two hours"), (None, Some(120)));
+    assert_eq!(minutes("no longer than 90 minutes"), (None, Some(90)));
+    assert_eq!(minutes("pas plus de 6 minutes"), (None, Some(6)));
+    assert_eq!(minutes("longer than 2 hours"), (Some(120), None));
     assert_eq!(minutes("over a heist"), (None, None));
     assert_eq!(minutes("a two hour heist"), (None, None));
 }

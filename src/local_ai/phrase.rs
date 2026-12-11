@@ -116,6 +116,7 @@ static RUNTIME: LazyLock<Regex> = LazyLock::new(|| {
     regex(
         r"(?x)
         (?P<cmp>under|less\ than|shorter\ than|below|at\ most|no\ more\ than|max(?:imum)?|within
+           |nothing\ over|not\ over|no\ longer\ than
            |moins\ d['’e]|pas\ plus\ d['’e]|au\ plus
            |over|more\ than|longer\ than|above|at\ least|plus\ d['’e]|au\ moins)
         \s*
@@ -157,7 +158,17 @@ pub fn minutes(phrase: &str) -> (Option<i64>, Option<i64>) {
         let total = total.round() as i64;
         let cmp = &c["cmp"];
         let at_most = [
-            "under", "less", "shorter", "below", "at most", "no more", "max", "within",
+            "under",
+            "less",
+            "shorter",
+            "below",
+            "at most",
+            "no more",
+            "max",
+            "within",
+            "nothing over",
+            "not over",
+            "no longer",
         ]
         .iter()
         .chain(&["moins", "pas plus", "au plus"])

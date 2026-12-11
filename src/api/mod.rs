@@ -165,8 +165,9 @@ pub struct Kept {
     pub ai_searches: Arc<ai::Searches>,
     /// What AI picks may spend: each user's calls in the last hour, and those running.
     pub ai_budget: Arc<crate::ai::Budget>,
-    /// Search by description with the local AI, holding its encoder between searches.
-    pub local_search: Arc<crate::local_ai::search::Searcher>,
+    /// Search by description and mixes from a mood with the local AI, holding its models
+    /// between uses.
+    pub local_ai: ai::Local,
     /// Melete's own WireGuard tunnel, once it's started; empty while it's off.
     pub tunnel: Arc<crate::tunnel::Slot>,
 }

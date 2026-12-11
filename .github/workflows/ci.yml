@@ -93,6 +93,7 @@ jobs:
         run: |
           cargo clippy --locked --all-targets --features local-ai -- -D warnings
           cargo test --locked --features local-ai local_ai
+          cargo test --locked --features local-ai api::ai::local_tests
 
       - name: Shell scripts
         run: |

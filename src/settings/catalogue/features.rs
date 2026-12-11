@@ -81,7 +81,7 @@ pub(super) const LOCAL_AI: Service = Service {
     name: "Local AI",
     group: Group::Library,
     purpose: "AI that runs on this server",
-    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\" and titles like one answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. Needs a build with the local AI. Nothing leaves the server.",
+    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\", titles like one and mixes from a mood answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. Needs a build with the local AI. Nothing leaves the server.",
     fields: &[
         field(
             "MELETE_LOCAL_AI",
@@ -107,6 +107,14 @@ pub(super) const LOCAL_AI: Service = Service {
             crate::local_ai::taste::PICKS_SETTING,
             "Featured for you and titles like one",
             "Who picks them. Local AI: worked out here from each person's finished and favourite titles and the titles' vectors, with nothing sent anywhere. OpenRouter: the model there picks them, as under AI features, while AI picks are on.",
+            Input::Choice {
+                options: crate::local_ai::search::SEARCH_CHOICES,
+            },
+        ),
+        field(
+            crate::local_ai::mix::MIX_SETTING,
+            "Mixes from a mood",
+            "Who turns a mood into a mix's rules. Local AI: the mix-rules model reads here which of the library's genres fit, and any song length or part of the listening history asked for, with years, and a song length said in so many words, taken from the words; nothing is sent anywhere. It finds no names of artists or albums, and misreads some descriptions. OpenRouter: the model there writes the rules, as under AI features.",
             Input::Choice {
                 options: crate::local_ai::search::SEARCH_CHOICES,
             },
