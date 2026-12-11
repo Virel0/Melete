@@ -127,7 +127,7 @@ async fn imported_torrents_melete_added_go_keeping_their_data_and_say_so() {
         [(
             "removed_from_deluge".into(),
             Some(1),
-            Some("removed from Deluge; its data stays on the seedbox".into())
+            Some("removed from Deluge; its data stays on the download server".into())
         )]
     );
 
@@ -198,4 +198,72 @@ async fn it_waits_for_the_ratio_or_the_time_seeding_asked_for() {
     // A wait that isn't a number keeps everything, rather than removing too soon.
     set(&pool, RATIO_SETTING, "one and a half").await;
     assert_eq!(Clearing::from_settings(&pool).await.unwrap(), None);
+}
+
+/// History lines and download messages stored before the wording changed say "download
+/// server" once the database is migrated; nothing else about them changes.
+#[tokio::test]
+async fn stored_wording_says_download_server() {
+    use sqlx::migrate::Migrator;
+    use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(
+            SqliteConnectOptions::new()
+                .in_memory(true)
+                .foreign_keys(true),
+        )
+        .await
+        .unwrap();
+    let all = sqlx::migrate!();
+    let before = Migrator {
+        migrations: all
+            .migrations
+            .iter()
+            .filter(|m| m.description != "download server wording")
+            .cloned()
+            .collect(),
+        ..Migrator::DEFAULT
+    };
+    assert_eq!(before.migrations.len() + 1, all.migrations.len());
+    before.run(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO title_events (id, at, kind, service, key, title, message)
+         VALUES (1, 0, 'removed_from_deluge', 'movies', 'm1', 'Dune',
+                 'removed from Deluge; its data stays on the seedbox'),
+                (2, 0, 'failed', 'movies', 'm1', 'Dune', 'The seedbox: connection reset'),
+                (3, 0, 'failed', 'movies', 'm1', 'Dune', 'Deluge: torrent seedbox-pack missing');
+         INSERT INTO downloads (id, infohash, title, decision, state, message, added_at, updated_at)
+         VALUES (1, ?1, 'Dune', '{}', 'failed', 'the seedbox: connection reset', 0, 0),
+                (2, ?2, 'Dune', '{}', 'failed', 'Deluge: torrent seedbox-pack missing', 0, 0)",
+    )
+    .bind(MINE)
+    .bind(THEIRS)
+    .execute(&pool)
+    .await
+    .unwrap();
+    all.run(&pool).await.unwrap();
+    let events: Vec<String> = sqlx::query_scalar("SELECT message FROM title_events ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        events,
+        [
+            "removed from Deluge; its data stays on the download server",
+            "The download server: connection reset",
+            "Deluge: torrent seedbox-pack missing",
+        ]
+    );
+    let messages: Vec<String> = sqlx::query_scalar("SELECT message FROM downloads ORDER BY id")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        messages,
+        [
+            "the download server: connection reset",
+            "Deluge: torrent seedbox-pack missing"
+        ]
+    );
 }

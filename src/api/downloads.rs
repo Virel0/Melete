@@ -776,7 +776,7 @@ mod tests {
             (3, "its release is blocklisted"),
             (4, "never finished downloading"),
             (5, "Deluge no longer has it"),
-            (6, "no longer on the seedbox"),
+            (6, "no longer on the download server"),
             (8, "only a torrent"),
         ] {
             let (status, body) = send(&app, "POST", &retry(id), &token).await;

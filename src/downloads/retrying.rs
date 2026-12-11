@@ -39,7 +39,7 @@ impl std::fmt::Display for NotRetried {
                  nothing in it its viewers understand, and trying again wouldn't change that"
             }
             NotRetried::Gone => {
-                "what it downloaded is no longer on the seedbox; search again instead"
+                "what it downloaded is no longer on the download server; search again instead"
             }
         })
     }

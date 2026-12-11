@@ -107,7 +107,7 @@ async fn check_alone(pool: &SqlitePool, key: &str, config: &Config) -> anyhow::R
         },
         "seedbox" => match config.downloads.as_ref().and_then(|d| d.seedbox.clone()) {
             None => wrong(
-                "Set the seedbox's host, user, password, host key and folders, with downloads on.",
+                "Set the download server's host, user, password, host key and folders, with downloads on.",
             ),
             Some(settings) => seedbox_answers(pool, settings).await?,
         },
@@ -250,7 +250,7 @@ async fn seedbox_answers(
                     "entries"
                 }
             )),
-            Err(err) => wrong(format!("The seedbox: {err}")),
+            Err(err) => wrong(format!("The download server: {err}")),
         },
     )
 }
@@ -343,7 +343,7 @@ mod tests {
             said("seedbox", &none)
                 .await
                 .message
-                .starts_with("Set the seedbox's host")
+                .starts_with("Set the download server's host")
         );
         assert!(said("song_albums", &none).await.ok);
     }
@@ -522,7 +522,7 @@ mod tests {
         )
         .await;
         assert!(
-            !other.ok && other.message.starts_with("The seedbox: "),
+            !other.ok && other.message.starts_with("The download server: "),
             "{other:?}"
         );
     }
