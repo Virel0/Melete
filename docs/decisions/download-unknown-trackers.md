@@ -1,0 +1,5 @@
+Decision: A setting (`MELETE_DELUGE_UNKNOWN_TRACKERS`) says how long a torrent waits whose tracker Melete doesn't know to be public or private: one from an indexer not set as either, or from no indexer. "general", the default, follows the general seeding settings, exactly as before: with no general ratio or hours set, such a torrent can be removed right after import, and to make room. "private" waits as for a private tracker: a share ratio of 1 or two weeks seeding, whichever comes first, or the general wait where that asks more. It applies wherever Melete decides such a torrent has seeded enough: removing imported torrents and making room. Letting low room cut seeding short still cuts it short when on.
+
+Why: A private tracker may ban an account that leaves early, and Melete can't tell an indexer's tracker type unless it is set. Treating unknown trackers as private by default would change when existing setups remove torrents, so the default keeps today's behaviour and the help text says plainly what it means, for admins whose indexers might be private to choose the safe wait.
+
+Date: 2026-12-11

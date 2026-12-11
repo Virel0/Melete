@@ -129,7 +129,8 @@ type Short = (i64, String, f64, i64);
 /// about `needed` bytes are freed; returns how many. Only torrents Melete added, only once
 /// everything they brought is in the library, and never one still short of the seeding asked
 /// for: its indexer's when that's set (a private tracker's ratio or hours), else the general
-/// ratio or time set for trackers that want it. When that isn't enough and an admin let low
+/// ratio or time set for trackers that want it, or a private tracker's at the least when an
+/// admin chose that for trackers of unknown type. When that isn't enough and an admin let low
 /// room cut seeding short, those still seeding go too, closest to their goal first.
 async fn make_room(
     pool: &SqlitePool,
@@ -137,6 +138,11 @@ async fn make_room(
     needed: i64,
 ) -> anyhow::Result<usize> {
     let general = Clearing::wait(pool).await?;
+    let unknown = if unknown_as_private(pool).await? {
+        general.map(Clearing::as_private)
+    } else {
+        general
+    };
     let cuts_seeding = crate::settings::value(pool, CUTS_SEEDING_SETTING)
         .await?
         .as_deref()
@@ -164,10 +170,10 @@ async fn make_room(
         let Some(status) = statuses.get(&hash) else {
             continue;
         };
-        // Its indexer's seeding when that's set, else the general wait.
+        // Its indexer's seeding when that's set, else as asked for trackers of unknown type.
         let wait = match tracker.as_deref() {
             Some(tracker) => indexer_wait(tracker, ratio, hours, true),
-            None => general,
+            None => unknown,
         };
         match wait {
             Some(wait) if wait.seeded_enough(status) => {}
