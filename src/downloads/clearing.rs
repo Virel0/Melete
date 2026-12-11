@@ -15,6 +15,15 @@ pub const REMOVE_SETTING: &str = "MELETE_DELUGE_REMOVE";
 pub const RATIO_SETTING: &str = "MELETE_DELUGE_REMOVE_RATIO";
 /// The hours seeding to wait for first (`MELETE_DELUGE_REMOVE_SEED_HOURS`).
 pub const SEED_HOURS_SETTING: &str = "MELETE_DELUGE_REMOVE_SEED_HOURS";
+/// How long torrents wait whose tracker Melete doesn't know to be public or private: from an
+/// indexer not set as either, or from no indexer (`MELETE_DELUGE_UNKNOWN_TRACKERS`): "general",
+/// the default, follows the general wait; "private" waits as for a private tracker.
+pub const UNKNOWN_TRACKERS_SETTING: &str = "MELETE_DELUGE_UNKNOWN_TRACKERS";
+
+/// The least share ratio asked of a torrent that waits as for a private tracker.
+const PRIVATE_RATIO: f64 = 1.0;
+/// The least time seeding asked of such a torrent, in seconds: two weeks.
+const PRIVATE_SEED_SECS: i64 = 14 * 86_400;
 
 /// When an imported torrent is removed from Deluge, as the settings say.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,6 +83,16 @@ impl Clearing {
         }))
     }
 
+    /// This wait made at least a private tracker's: a share ratio of 1 or two weeks seeding,
+    /// whichever comes first, or this wait's own where it asks more.
+    pub fn as_private(self) -> Clearing {
+        Clearing {
+            ratio: Some(self.ratio.unwrap_or(0.0).max(PRIVATE_RATIO)),
+            seed_for: Some(self.seed_for.unwrap_or(0).max(PRIVATE_SEED_SECS)),
+            ..self
+        }
+    }
+
     /// Whether a torrent has seeded enough to go: no wait asked for, or either one reached.
     pub(super) fn seeded_enough(&self, status: &deluge::Status) -> bool {
         if self.ratio.is_none() && self.seed_for.is_none() {
@@ -82,10 +101,36 @@ impl Clearing {
         self.ratio.is_some_and(|r| status.ratio >= r)
             || self.seed_for.is_some_and(|s| status.seeding_time >= s)
     }
+
+    /// How far a torrent is toward the seeding asked for, 1 or more once it's enough: the
+    /// larger of its ratio and its time seeding, each as a share of what's asked.
+    pub(super) fn progress(&self, status: &deluge::Status) -> f64 {
+        let by_ratio = self
+            .ratio
+            .map(|r| if r > 0.0 { status.ratio / r } else { 1.0 });
+        let by_time = self.seed_for.map(|s| {
+            if s > 0 {
+                status.seeding_time as f64 / s as f64
+            } else {
+                1.0
+            }
+        });
+        by_ratio.into_iter().chain(by_time).fold(0.0, f64::max)
+    }
 }
 
-/// Removes imported torrents Melete added from Deluge, as `clearing` says; returns how many it
-/// removed. Torrents from an indexer whose seeding is set are left to [`clear_by_indexer`].
+/// Whether torrents whose tracker Melete doesn't know to be public or private wait as for a
+/// private tracker; false, the default, when they follow the general wait.
+pub async fn unknown_as_private(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(crate::settings::value(pool, UNKNOWN_TRACKERS_SETTING)
+        .await?
+        .as_deref()
+        == Some("private"))
+}
+
+/// Removes imported torrents Melete added from Deluge, as `clearing` says, or at least as a
+/// private tracker would ask when [`unknown_as_private`]; returns how many it removed. Torrents
+/// from an indexer whose seeding is set are left to [`clear_by_indexer`].
 pub async fn clear_imported(
     pool: &SqlitePool,
     deluge: &deluge::Client,
@@ -101,9 +146,14 @@ pub async fn clear_imported(
     )
     .fetch_all(pool)
     .await?;
+    let clearing = if unknown_as_private(pool).await? {
+        clearing.as_private()
+    } else {
+        *clearing
+    };
     let rows = rows
         .into_iter()
-        .map(|(id, hash)| (id, hash, *clearing))
+        .map(|(id, hash)| (id, hash, clearing))
         .collect();
     clear_rows(pool, deluge, rows).await
 }

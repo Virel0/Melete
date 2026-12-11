@@ -8,6 +8,9 @@ use super::*;
 
 /// The room to keep free on the download server, in GB (`MELETE_DELUGE_MIN_FREE_GB`).
 pub const MIN_FREE_SETTING: &str = "MELETE_DELUGE_MIN_FREE_GB";
+/// Whether low room may cut seeding short (`MELETE_DELUGE_ROOM_CUTS_SEEDING`): "on", or off,
+/// the default.
+pub const CUTS_SEEDING_SETTING: &str = "MELETE_DELUGE_ROOM_CUTS_SEEDING";
 
 const GB: f64 = 1e9;
 
@@ -118,17 +121,32 @@ fn gb(bytes: i64) -> String {
 /// An imported torrent that could make room: its download, hash, and its indexer's seeding.
 type Room = (i64, String, Option<String>, Option<f64>, Option<f64>);
 
+/// A torrent still short of its seeding: its download, hash, how far toward its goal it is
+/// (see [`Clearing::progress`]), and its size.
+type Short = (i64, String, f64, i64);
+
 /// Removes Melete's own imported torrents from Deluge with their data, oldest first, until
 /// about `needed` bytes are freed; returns how many. Only torrents Melete added, only once
 /// everything they brought is in the library, and never one still short of the seeding asked
 /// for: its indexer's when that's set (a private tracker's ratio or hours), else the general
-/// ratio or time set for trackers that want it.
+/// ratio or time set for trackers that want it, or a private tracker's at the least when an
+/// admin chose that for trackers of unknown type. When that isn't enough and an admin let low
+/// room cut seeding short, those still seeding go too, closest to their goal first.
 async fn make_room(
     pool: &SqlitePool,
     deluge: &deluge::Client,
     needed: i64,
 ) -> anyhow::Result<usize> {
     let general = Clearing::wait(pool).await?;
+    let unknown = if unknown_as_private(pool).await? {
+        general.map(Clearing::as_private)
+    } else {
+        general
+    };
+    let cuts_seeding = crate::settings::value(pool, CUTS_SEEDING_SETTING)
+        .await?
+        .as_deref()
+        == Some("on");
     let rows: Vec<Room> = sqlx::query_as(
         "SELECT d.id, d.infohash, i.tracker, i.seed_ratio, i.seed_hours
          FROM downloads d LEFT JOIN indexers i ON i.id = d.indexer_id
@@ -144,6 +162,7 @@ async fn make_room(
     let hashes: Vec<String> = rows.iter().map(|r| r.1.clone()).collect();
     let statuses = deluge.statuses(&hashes).await?;
     let (mut freed, mut removed) = (0, 0);
+    let mut short: Vec<Short> = Vec::new();
     for (id, hash, tracker, ratio, hours) in rows {
         if freed >= needed {
             break;
@@ -151,36 +170,71 @@ async fn make_room(
         let Some(status) = statuses.get(&hash) else {
             continue;
         };
-        // Its indexer's seeding when that's set, else the general wait.
+        // Its indexer's seeding when that's set, else as asked for trackers of unknown type.
         let wait = match tracker.as_deref() {
             Some(tracker) => indexer_wait(tracker, ratio, hours, true),
-            None => general,
+            None => unknown,
         };
-        if !wait.is_some_and(|w| w.seeded_enough(status)) {
-            continue;
+        match wait {
+            Some(wait) if wait.seeded_enough(status) => {}
+            Some(wait) => {
+                short.push((id, hash, wait.progress(status), status.total_size));
+                continue;
+            }
+            None => continue,
         }
-        match deluge.remove(&hash, true).await {
-            Ok(true) => {
-                if mark(pool, id, "with_data").await? {
-                    tracing::info!(
-                        download = id,
-                        "removed an imported torrent with its data to make room"
-                    );
-                    freed += status.total_size.max(0);
-                    removed += 1;
-                }
-            }
-            Ok(false) => {
-                mark(pool, id, "gone").await?;
-            }
-            Err(err) => tracing::warn!(
-                download = id,
-                error = %err,
-                "couldn't remove an imported torrent to make room; trying again later"
-            ),
+        if let Some(size) = remove_for_room(pool, deluge, id, &hash, status.total_size).await? {
+            freed += size;
+            removed += 1;
+        }
+    }
+    if !cuts_seeding || freed >= needed {
+        return Ok(removed);
+    }
+    // Closest to its goal first; the sort is stable, so oldest first among equals.
+    short.sort_by(|a, b| b.2.total_cmp(&a.2));
+    for (id, hash, _, size) in short {
+        if freed >= needed {
+            break;
+        }
+        if let Some(size) = remove_for_room(pool, deluge, id, &hash, size).await? {
+            tracing::warn!(download = id, "cut a torrent's seeding short to make room");
+            freed += size;
+            removed += 1;
         }
     }
     Ok(removed)
+}
+
+/// Removes an imported torrent from Deluge with its data to make room; the room it freed, or
+/// None when it wasn't removed (Deluge no longer had it, or refused).
+async fn remove_for_room(
+    pool: &SqlitePool,
+    deluge: &deluge::Client,
+    id: i64,
+    hash: &str,
+    size: i64,
+) -> anyhow::Result<Option<i64>> {
+    match deluge.remove(hash, true).await {
+        Ok(true) => {
+            if mark(pool, id, "with_data").await? {
+                tracing::info!(
+                    download = id,
+                    "removed an imported torrent with its data to make room"
+                );
+                return Ok(Some(size.max(0)));
+            }
+        }
+        Ok(false) => {
+            mark(pool, id, "gone").await?;
+        }
+        Err(err) => tracing::warn!(
+            download = id,
+            error = %err,
+            "couldn't remove an imported torrent to make room; trying again later"
+        ),
+    }
+    Ok(None)
 }
 
 /// What admin health says while the download server is under the level.

@@ -366,3 +366,111 @@ async fn a_grab_records_the_indexer_its_result_came_from() {
         .unwrap();
     assert_eq!(indexer, Some(7));
 }
+
+#[tokio::test]
+async fn low_room_cuts_seeding_short_only_when_let_and_closest_to_its_goal_first() {
+    let (pool, p, fake) = rig().await;
+    // 1 from a private tracker asking for a ratio of 1, at 0.5: halfway. 2 and 5 wait for the
+    // general ratio of 8: 2 at 0.5 is a sixteenth of the way, 5 at 2 a quarter.
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at, tracker, seed_ratio)
+         VALUES (1, 'Closed', 'u', '', 1, '[]', '[]', '[]', 'melete', 0, 'private', 1.0);
+         UPDATE downloads SET indexer_id = 1 WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    set(&pool, MIN_FREE_SETTING, "50").await;
+    set(&pool, RATIO_SETTING, "8").await;
+    free(&fake, 47.0);
+    // Off, the default: nothing short of its seeding goes, however low.
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 0);
+    assert_eq!(in_deluge(&fake).await.len(), 5);
+
+    // On: 3 GB short, the one closest to its goal goes.
+    set(&pool, CUTS_SEEDING_SETTING, "on").await;
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(fake.lock().unwrap().data_removed, [OLD]);
+    // 6 GB short: the next closest, then the next.
+    free(&fake, 44.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 2);
+    assert_eq!(fake.lock().unwrap().data_removed, [OLD, NEWEST, NEWER]);
+    // Never one Melete didn't add, or one still being copied home.
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 0);
+    assert_eq!(in_deluge(&fake).await, [THEIRS, COPYING]);
+}
+
+#[tokio::test]
+async fn cutting_seeding_short_comes_after_what_has_seeded_enough() {
+    let (pool, p, fake) = rig().await;
+    set(&pool, MIN_FREE_SETTING, "50").await;
+    set(&pool, RATIO_SETTING, "1").await;
+    set(&pool, CUTS_SEEDING_SETTING, "on").await;
+    // 3 GB short: the newest has seeded to a ratio of 1, so it goes and nothing is cut short.
+    free(&fake, 47.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(fake.lock().unwrap().data_removed, [NEWEST]);
+}
+
+/// 1 from an indexer not set as public or private, 2 from no indexer, both done seeding as the
+/// general settings ask (none) but short of a private tracker's ratio of 1 or two weeks.
+async fn unknown_trackers_rig() -> (SqlitePool, Pipeline, testing::Shared) {
+    let (pool, p, fake) = rig().await;
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at)
+         VALUES (1, 'Unset', 'u', '', 1, '[]', '[]', '[]', 'melete', 0);
+         UPDATE downloads SET indexer_id = 1 WHERE id = 1",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    set(&pool, MIN_FREE_SETTING, "50").await;
+    for hash in [OLD, NEWER] {
+        fake.lock().unwrap().torrents.get_mut(hash).unwrap()["seeding_time"] = json!(13 * 86_400);
+    }
+    (pool, p, fake)
+}
+
+#[tokio::test]
+async fn trackers_of_unknown_type_follow_the_general_wait_by_default() {
+    let (pool, p, fake) = unknown_trackers_rig().await;
+    set(&pool, UNKNOWN_TRACKERS_SETTING, "general").await;
+    // 6 GB short, no general wait: both go at once, as before the choice was offered.
+    free(&fake, 44.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 2);
+    let mut removed = fake.lock().unwrap().data_removed.clone();
+    removed.sort();
+    assert_eq!(removed, [OLD, NEWER]);
+}
+
+#[tokio::test]
+async fn trackers_of_unknown_type_can_wait_as_a_private_trackers_through_low_room() {
+    let (pool, p, fake) = unknown_trackers_rig().await;
+    set(&pool, UNKNOWN_TRACKERS_SETTING, "private").await;
+    // 6 GB short: neither has a ratio of 1 or two weeks seeding, so both stay; the newest,
+    // at a ratio of 2, goes.
+    free(&fake, 44.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(fake.lock().unwrap().data_removed, [NEWEST]);
+    // Two weeks seeding for the one from an unset indexer, a ratio of 1 for the one from none.
+    fake.lock().unwrap().torrents.get_mut(OLD).unwrap()["seeding_time"] = json!(14 * 86_400);
+    fake.lock().unwrap().torrents.get_mut(NEWER).unwrap()["ratio"] = json!(1.0);
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 2);
+    assert_eq!(in_deluge(&fake).await, [THEIRS, COPYING]);
+}
+
+#[tokio::test]
+async fn trackers_of_unknown_type_waiting_as_private_are_still_cut_short_when_let() {
+    let (pool, p, fake) = unknown_trackers_rig().await;
+    set(&pool, UNKNOWN_TRACKERS_SETTING, "private").await;
+    set(&pool, RATIO_SETTING, "4").await;
+    free(&fake, 47.0);
+    // The newest, at 2 of the general ratio of 4, is short too: nothing goes.
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 0);
+    // Let cut short: 3 GB short, the closest to its goal goes, 13 of the 14 days seeding.
+    set(&pool, CUTS_SEEDING_SETTING, "on").await;
+    assert_eq!(watch_room(&pool, &p).await.unwrap(), 1);
+    assert_eq!(fake.lock().unwrap().data_removed, [OLD]);
+}
