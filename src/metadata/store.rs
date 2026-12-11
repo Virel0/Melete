@@ -97,6 +97,11 @@ pub(super) fn score(average: Option<f64>) -> Option<f64> {
     average.filter(|a| a.is_finite() && (0.0..=10.0).contains(a))
 }
 
+/// TMDB's popularity as kept: a finite number, not below 0.
+pub(super) fn popularity(popularity: Option<f64>) -> Option<f64> {
+    popularity.filter(|p| p.is_finite() && *p >= 0.0)
+}
+
 pub(super) async fn store_movie(
     pool: &SqlitePool,
     d: &MovieDetails,
@@ -121,8 +126,8 @@ pub(super) async fn store_movie(
         "INSERT INTO tmdb_movies (tmdb_id, imdb_id, title, original_title, release_date, year,
              overview, runtime_minutes, poster_path, backdrop_path, genres, fetched_at,
              language, english_fields, collection_id, original_language, score, score_votes,
-             companies)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             companies, popularity)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (tmdb_id) DO UPDATE SET
              imdb_id = excluded.imdb_id, title = excluded.title,
              original_title = excluded.original_title, release_date = excluded.release_date,
@@ -137,7 +142,7 @@ pub(super) async fn store_movie(
              collection_id = excluded.collection_id,
              original_language = excluded.original_language,
              score = excluded.score, score_votes = excluded.score_votes,
-             companies = excluded.companies, gone_at = NULL",
+             companies = excluded.companies, popularity = excluded.popularity, gone_at = NULL",
     )
     .bind(d.id)
     .bind(non_empty(&d.imdb_id))
@@ -158,6 +163,7 @@ pub(super) async fn store_movie(
     .bind(score(d.vote_average))
     .bind(d.vote_count.unwrap_or(0).max(0))
     .bind(companies(&d.production_companies, &[])?)
+    .bind(popularity(d.popularity))
     .execute(pool)
     .await?;
     // The title is searchable by its folded keys at once, not after the next scan.
@@ -178,8 +184,8 @@ pub(super) async fn store_series(
     sqlx::query(
         "INSERT INTO tmdb_series (tmdb_id, tvdb_id, imdb_id, name, original_name, first_air_date,
              year, overview, status, poster_path, backdrop_path, genres, fetched_at, language,
-             english_fields, original_language, score, score_votes, companies)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             english_fields, original_language, score, score_votes, companies, popularity)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (tmdb_id) DO UPDATE SET
              tvdb_id = excluded.tvdb_id, imdb_id = excluded.imdb_id, name = excluded.name,
              original_name = excluded.original_name, first_air_date = excluded.first_air_date,
@@ -191,7 +197,7 @@ pub(super) async fn store_series(
              language = excluded.language, english_fields = excluded.english_fields,
              original_language = excluded.original_language,
              score = excluded.score, score_votes = excluded.score_votes,
-             companies = excluded.companies, gone_at = NULL",
+             companies = excluded.companies, popularity = excluded.popularity, gone_at = NULL",
     )
     .bind(d.id)
     .bind(ids.and_then(|i| i.tvdb_id))
@@ -212,6 +218,7 @@ pub(super) async fn store_series(
     .bind(score(d.vote_average))
     .bind(d.vote_count.unwrap_or(0).max(0))
     .bind(companies(&d.production_companies, &d.networks)?)
+    .bind(popularity(d.popularity))
     .execute(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM tmdb_episodes WHERE series_tmdb_id = ?")
@@ -271,4 +278,32 @@ pub(super) fn companies(
         }
     }
     serde_json::to_string(&names)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn tmdbs_popularity_is_kept_with_a_title() {
+        let pool = crate::db::open_in_memory().await;
+        let film: MovieDetails =
+            serde_json::from_value(json!({ "id": 5, "title": "Film", "popularity": 42.5 }))
+                .unwrap();
+        store_movie(&pool, &film, 0).await.unwrap();
+        // Something out of range is kept as unknown.
+        let show: SeriesDetails =
+            serde_json::from_value(json!({ "id": 6, "name": "Show", "popularity": -1.0 })).unwrap();
+        store_series(&pool, &show, &[], 0).await.unwrap();
+        let kept: (Option<f64>, Option<f64>) = sqlx::query_as(
+            "SELECT (SELECT popularity FROM tmdb_movies WHERE tmdb_id = 5),
+                 (SELECT popularity FROM tmdb_series WHERE tmdb_id = 6)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(kept, (Some(42.5), None));
+    }
 }

@@ -1,0 +1,5 @@
+Decision: Make room weighs the world's interest in a title, from what TMDB's details already give: a popularity of 50 or more on TMDB, or 10,000 votes or more, takes 10 from its score; a film of a TMDB collection that someone still using Melete follows (they finished another of its films) takes 15; a series TMDB says is still airing or yet to (Returning Series, In Production, Planned, Pilot) takes 15. TMDB's popularity is now kept with each title's details when they're fetched; titles fetched before have none until they're fetched again. Nothing new is asked of TMDB for this. TMDB's trending charts aren't used here: they'd mean a request each time the list is worked out, and the popularity figure already says what's looked at now.
+
+Why: A title the world is watching, the next film of a series the household is following, or a show still putting out seasons is likely to be wanted again; a title nobody looks at any more is the safer one to remove. Reading it from details Melete already fetches keeps what leaves the server exactly as before.
+
+Date: 2026-12-10
