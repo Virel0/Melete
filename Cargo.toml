@@ -21,7 +21,7 @@ base64 = "=0.23.1"
 # decoding them.
 chardetng = "=1.0.0"
 encoding_rs = "=0.8.44"
-fancy-regex = "=0.20.2"
+fancy-regex = "=0.21.0"
 futures-util = { version = "=0.3.34", default-features = false }
 getrandom = "=0.4.3"
 # WireGuard in userspace, for the tunnel (`tunnel`): Mullvad's fork of BoringTun, MPL-2.0. Its
@@ -34,7 +34,7 @@ hmac = "=0.13.0"
 # A plain connection through the proxy, for the seedbox's SFTP: hyper-util's SOCKS5 and HTTP
 # CONNECT handshakes, and TLS to an HTTPS proxy, checked as reqwest checks it. All in the build
 # already through reqwest, at these versions and with these features: naming them adds no crate.
-http = "=1.5.0"
+http = "=1.6.0"
 # Reading the body of a request to the ACME CA, as instant-acme hands it over; in the build
 # already through axum.
 http-body-util = "=0.1.5"
@@ -45,7 +45,7 @@ x509-parser = "=0.18.1"
 hyper = { version = "=1.13.0", default-features = false, features = ["server", "http1"] }
 # Getting HTTPS's certificate from an ACME CA (src/acme): RFC 8555 with renewal information
 # (RFC 9773) and profiles. Its own HTTP client off: requests go through the reqwest below.
-instant-acme = { version = "=0.8.5", default-features = false, features = ["aws-lc-rs", "time", "x509-parser"] }
+instant-acme = { version = "=0.8.6", default-features = false, features = ["aws-lc-rs", "time", "x509-parser"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "client-proxy", "tokio", "server", "http1", "service"] }
 libc = "=0.2.191"
 quick-xml = "=0.42.0"
@@ -62,7 +62,7 @@ lettre = { version = "=0.11.26", default-features = false, features = ["smtp-tra
 qrcode = { version = "=0.15.0", default-features = false, features = ["svg"] }
 russh = { version = "=0.65.4", default-features = false, features = ["aws-lc-rs"] }
 russh-sftp = "=3.0.1"
-rustls = { version = "=0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
+rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rustls-platform-verifier = "=0.7.1"
 scraper = { version = "=0.29.0", default-features = false }
 # Reads music tags and audio properties in-process (ID3, Vorbis comments, MP4 atoms, APE).
