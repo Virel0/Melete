@@ -664,7 +664,11 @@ async fn encodes_segments_and_restarts_on_a_far_seek() {
     let dir = tempfile::tempdir().unwrap();
     let clip = crate::probe::testing::make_long_clip(dir.path(), 60);
     let root = dir.path().join("transcode");
-    let t = Transcoder::new("ffmpeg".into(), Hardware::Software, root.clone(), 4);
+    // At playing speed ffmpeg is about one segment past the first when segment 9 is asked
+    // for, so 9 is far ahead and must restart it. At full speed it can already be within
+    // WAIT_AHEAD of 9, and then waiting is right and nothing restarts.
+    let (_bin, ffmpeg) = crate::transcode::testing::ffmpeg_at_playing_speed();
+    let t = Transcoder::new(ffmpeg, Hardware::Software, root.clone(), 4);
     let plan = real_plan(&clip);
 
     let first = t.segment(b"one", &plan, 0).await.unwrap();
