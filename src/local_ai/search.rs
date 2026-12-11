@@ -97,7 +97,10 @@ impl Searcher {
         {
             let model = held::model(&self.held, folder, self.model, self.config, pool).await?;
             let phrase = phrase.to_owned();
+            let started = std::time::Instant::now();
             let wanted = tokio::task::spawn_blocking(move || model.embed_phrase(&phrase)).await??;
+            let (task, took) = (super::timings::Task::Search, started.elapsed());
+            super::timings::note(pool, self.model.id, task, 1, took).await?;
             let sql = match kind {
                 TitleKind::Movie => {
                     "SELECT tmdb_id, vector FROM tmdb_movie_vectors WHERE model = ?"

@@ -92,3 +92,24 @@ async fn the_setting_turns_it_on_and_limits_its_cores() {
     assert_eq!(body["threads"], 1);
     assert_eq!(body["models"][0]["state"], "missing");
 }
+
+#[tokio::test]
+async fn each_model_says_how_long_it_took_here() {
+    let pool = db::open_in_memory().await;
+    let dir = tempfile::tempdir().unwrap();
+    let took = std::time::Duration::from_millis(640);
+    let title = crate::local_ai::timings::Task::Title;
+    crate::local_ai::timings::note(&pool, "text-encoder-1", title, 32, took)
+        .await
+        .unwrap();
+    let app = routes(pool.clone(), dir.path().to_path_buf());
+    let (status, body) = ask(app, &token(&pool, "alice", true).await).await;
+    assert_eq!(status, StatusCode::OK);
+    let timings = body["models"][0]["timings"].as_array().unwrap();
+    assert_eq!(timings.len(), 1);
+    assert_eq!(timings[0]["task"], "title");
+    assert_eq!(timings[0]["items"], 32);
+    assert_eq!(timings[0]["millis"], 640);
+    assert!(timings[0]["measured_at"].as_i64().unwrap() > 0);
+    assert!(timings[0].get("model").is_none());
+}

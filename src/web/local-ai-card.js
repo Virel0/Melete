@@ -27,6 +27,17 @@ function fileRow(f) {
   );
 }
 
+// How long a model took on this server, per item, from the last time it ran.
+function speed(m) {
+  const each = (t) => (t.millis / t.items < 10 ? (t.millis / t.items).toFixed(1) : number.format(Math.round(t.millis / t.items)));
+  const lines = m.timings.map((t) =>
+    t.task === "title"
+      ? `Reading a title: ${each(t)} ms each, the last time it read ${number.format(t.items)} ${t.items === 1 ? "title" : "titles"}.`
+      : `Reading a search's description: ${each(t)} ms, the last search.`,
+  );
+  return lines.length ? lines.map((line) => h("p", {}, line)) : h("p", { class: "note" }, "Not measured on this server yet: it hasn't run.");
+}
+
 // One model: what it's for, its licence and where it comes from, and its files.
 function modelSection(m) {
   return h(
@@ -34,7 +45,7 @@ function modelSection(m) {
     { class: "local-ai-model", "aria-label": m.id },
     h("h5", {}, m.id, " ", fileState(m.state)),
     h("p", {}, m.task),
-    h("dl", { class: "kv" }, h("dt", {}, "Licence"), h("dd", {}, m.licence), h("dt", {}, "From"), h("dd", {}, m.attribution)),
+    h("dl", { class: "kv" }, h("dt", {}, "Licence"), h("dd", {}, m.licence), h("dt", {}, "From"), h("dd", {}, m.attribution), h("dt", {}, "Speed here"), h("dd", {}, speed(m))),
     h("ul", { class: "local-ai-files" }, m.files.map(fileRow)),
   );
 }

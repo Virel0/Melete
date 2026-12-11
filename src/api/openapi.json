@@ -23664,7 +23664,7 @@
       },
       "LocalAiModel": {
         "type": "object",
-        "required": ["id", "task", "tier", "licence", "attribution", "state", "files"],
+        "required": ["id", "task", "tier", "licence", "attribution", "state", "files", "timings"],
         "properties": {
           "id": {"type": "string", "description": "Its name and version, e.g. text-encoder-1."},
           "task": {"type": "string", "description": "What it's for."},
@@ -23686,7 +23686,22 @@
                 "state": {"$ref": "#/components/schemas/LocalAiFileState"}
               }
             }
+          },
+          "timings": {
+            "type": "array",
+            "description": "How long it last took on this server, per task: reading titles first, then a search's description. Empty until it has run.",
+            "items": {"$ref": "#/components/schemas/LocalAiTiming"}
           }
+        }
+      },
+      "LocalAiTiming": {
+        "type": "object",
+        "required": ["task", "items", "millis", "measured_at"],
+        "properties": {
+          "task": {"type": "string", "enum": ["title", "search"], "description": "Reading titles for their vectors, or reading a search's description."},
+          "items": {"type": "integer", "minimum": 1, "description": "How many it read that time."},
+          "millis": {"type": "integer", "minimum": 0, "description": "How long reading them took, in milliseconds."},
+          "measured_at": {"type": "integer", "description": "When, in Unix seconds."}
         }
       },
       "LocalAiFileState": {

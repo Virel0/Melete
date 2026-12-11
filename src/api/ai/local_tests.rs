@@ -210,3 +210,19 @@ async fn what_the_description_asks_besides_its_subject_is_kept_to() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["results"], json!([]));
 }
+
+#[tokio::test]
+async fn how_long_a_description_takes_here_is_noted() {
+    let s = setup().await;
+    let query = json!({ "kind": "movies", "query": "a heist in space" });
+    let (status, _) = ask(&s.app, &s.token, "POST", "/api/v1/ai/search", query).await;
+    assert_eq!(status, StatusCode::OK);
+    let noted = crate::local_ai::timings::of(&s.pool, s.model.id)
+        .await
+        .unwrap();
+    let search = noted
+        .iter()
+        .find(|t| t.task == crate::local_ai::timings::Task::Search)
+        .unwrap();
+    assert_eq!(search.items, 1);
+}

@@ -61,6 +61,7 @@ mod making {
 
     use super::super::catalogue::{Model, TEXT_ENCODER};
     use super::super::text::TextModel;
+    use super::super::timings::Task;
     use crate::transcode::Transcoder;
 
     /// How often the library is looked over for titles to embed, besides when asked.
@@ -175,8 +176,11 @@ mod making {
             }
             let texts: Vec<String> = step.iter().map(|d| d.text.clone()).collect();
             let encoder = encoder.clone();
+            let started = std::time::Instant::now();
             let vectors =
                 tokio::task::spawn_blocking(move || encoder.embed_titles(&texts)).await??;
+            let took = started.elapsed();
+            super::super::timings::note(pool, model.id, Task::Title, step.len(), took).await?;
             for (title, vector) in step.iter().zip(vectors) {
                 keep(pool, model, title, &vector).await?;
                 done.made += 1;
