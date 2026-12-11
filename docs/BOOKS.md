@@ -185,7 +185,7 @@ made in the background and kept; anything made by a model is off until turned on
 | Motion-comic touches | Speech bubbles' positions, key panels (splash pages, reactions), a depth map per panel for a slight parallax | Models (below) |
 | Sound for onomatopoeia | Sound-effect lettering found on the page, and a kind of sound for each | Models (below) |
 | Switching between ebook and audiobook | The audiobook aligned to the text sentence by sentence | Speech to text (below) |
-| Read aloud, a voice for each character | For books with no audiobook: who says each line and how, a cast of voices that fit the characters, and the audio with a time for each sentence | Models (below) |
+| Read aloud | For books with no audiobook: the book read by a narrator, with a time for each sentence | A speech model (below) |
 
 Moods can also be set by hand: an admin edits a book's chapter moods in the web UI, and a book
 can carry them in a small sidecar file Melete reads, for anyone who wants to author them.
@@ -220,75 +220,43 @@ Manga109-s allows using what a model learns from it, if the model says so. The p
 4. **Depth and upscaling** from permissive models, chosen with their licences checked when the
    step is taken up.
 
-### Read aloud, a voice for each character
+### Read aloud
 
-Books with no audiobook can be read aloud: a narrator, and a voice for each character that
-sounds the way a reader would imagine them (gruff, nervous, cold; robotic only for a robot),
-each line said the way the scene calls for. Melete makes the audio ahead of the reader's place
-and keeps it, with a time for each sentence, so the app plays and highlights it exactly as it
-does an aligned audiobook. Voices are only ones the project designs or a model ships with:
-never a copy of a real person's voice. Machine-read audio is marked as such in the app.
+Books with no audiobook can be read aloud by a narrator. Each person picks one of two or three
+narrator voices the project trains; there is no cast of character voices, now or later.
+Melete makes the audio ahead of the reader's place and keeps it, with a time for each sentence,
+so the app plays and highlights it exactly as it does an aligned audiobook. Machine-read audio
+is marked as such in the app.
 
-1. **Who speaks, and how.** Once per book, a character sheet: names and aliases, age, gender,
-   manner. For every quote, its speaker and its delivery: one of about ten emotions, how
-   strongly, and a few words ("whispered, hurried"). Speaker and emotion come from a small model
-   trained in Helicon from the project's teacher's labels on public-domain books, and checked on
-   PDNC, a corpus of novels with every quote's speaker marked (CC-BY-4.0). Published results
-   suggest that's enough: a small encoder finds 94.5% of PDNC's speakers when given the
-   character list, where an 8B language model finds 89.8%. The character sheet is written by a
-   small local language model.
-2. **Casting.** Each character's voice is designed from a description written from the sheet
-   ("an old man, deep and gravelly, slow and warm"). Several candidates are made and checked:
-   transcribed back so every word is there, and compared with the voices already cast so no two
-   characters in a scene sound alike. An admin approves or makes more on a casting page, and
-   anyone can recast a character for themselves in the app. Each voice is kept (its
-   description, seed and a short reference clip) per character per series, so the next book
-   keeps the cast.
-3. **Speaking.** Each line in its character's voice with its delivery, narration in the
-   narrator's. Every line is transcribed back, and one with missing or repeated words is made
-   again.
+Why a narrator and not a cast: most audiobooks are read by one narrator who shifts a little for
+each character, and what puts people off machine narration is flat delivery, not characters
+sounding alike. Casting by machine is fragile: in blind listening tests on scenes from
+public-domain books, two current models given careful voice descriptions still miscast some
+characters, and in Melete that would happen for every book with nobody to check it. A narrator
+also needs far less: no working out who says each line, no casting, a smaller model.
 
-Models, with licences checked when this was written (to be checked again when the step starts):
+What the tests showed, and what follows from it:
 
-- **Qwen3-TTS** (Apache-2.0: code, weights and audio codec) first. English, French and Japanese
-  in one model; voices designed from a description; delivery given as instructions; it reads
-  text directly, with no separate phoneme step (most of those are GPL); and it is built on
-  Qwen3, already in Helicon. One gap: the model that reuses a designed voice takes no
-  instructions, so each main character gets a few reference clips, one per emotion.
-- **VoxCPM2** (Apache-2.0) reuses a voice and follows a delivery in the same call. In a blind
-  listening test on eleven scenes from public-domain books, it fitted English characters more
-  often, but Qwen3-TTS sounded more natural in every scene, kept voices steadier, and won
-  every French and Japanese question. Qwen3-TTS's two modes split the job: designing a voice
-  per line acts but drifts from line to line, and reusing a designed voice holds it but barely
-  acts, and stronger reference clips didn't change that.
-- **MOSS-TTSD** (Apache-2.0) reads a whole scene in one pass, up to five speakers, each from a
-  short sample of its designed voice. In a second blind test against Qwen3-TTS reusing the same
-  designed voices, it fitted the characters better (six scenes to two), sounded as natural (four
-  each) and held voices as steadily. Its costs: about 24 GB of GPU memory, odd sounds at the
-  start of some takes, and misread Japanese words. It is the first choice for character voices on
-  a large GPU, with Qwen3-TTS (about 6 GB) for narration alone and smaller GPUs.
-- **On a server with no GPU**, Kokoro-82M (Apache-2.0) or Kyutai's Pocket TTS (CC-BY-4.0): a
-  narrator and a fixed voice per character, without per-line emotion. Kokoro's French relies on
-  espeak-ng (GPL), so French on a CPU needs Pocket TTS or another way to phonemes.
-- **Left out for their licences:** non-commercial or custom ones (F5-TTS, XTTS, Spark-TTS, Fish
-  Audio, IndexTTS2, Higgs TTS) and ones built on Llama (Orpheus, Sesame CSM). Some of them sound
-  best today: permissive models are about a generation behind the best paid services, most
-  noticeably in acting sustained over a chapter and in French and Japanese delivery.
-
-Manga uses the same voices and casting, with lines taken from the page:
-- speech bubbles found by a permissive detector (RT-DETR models trained on Manga109-s,
-  Apache-2.0) and read by `manga-ocr`;
-- put in reading order with the panels;
-- given a speaker by a model trained on Manga109-s with the Manga109Dialog speaker annotations
-  (CC-BY-4.0), with a vision-language model (Qwen3-VL, Apache-2.0) as the teacher for comics
-  outside Manga109.
-
-The best model that does all of this together (Magi) is non-commercial, so this is the least
-mature part and comes last.
+- **Qwen3-TTS** (Apache-2.0: code, weights and audio codec) sounded the most natural and kept
+  voices steadiest, in English, French and Japanese. It reads text directly, with no separate
+  phoneme step (most of those are GPL), it is built on Qwen3, already in Helicon, and it needs
+  about 6 GB of GPU memory. It is the model the narrator voices are built on.
+- **Voices that come out the same every time.** Designing a voice from a description gives a
+  slightly different voice each call, and reusing a designed voice from a sample holds it but
+  barely acts. So each narrator voice is trained into the model itself (Qwen3-TTS supports
+  training its base model on one voice), from a voice the project designs, never from a real
+  person's. The result is Apache-2.0 like the model it comes from.
+- **Emotion from the text.** In the tests, the model that read a whole scene at once acted far
+  better than ones reading line by line. The narrator reads a passage at a time, so a shouted
+  line or a grieving one sounds like it without anyone marking it. Whether the trained voices
+  keep enough of that is checked when they're made.
+- **Without a GPU**, Kokoro-82M (Apache-2.0) or Kyutai's Pocket TTS (CC-BY-4.0): a plainer
+  narrator, made only a few chapters ahead.
+- Left out for their licences: non-commercial or custom ones (F5-TTS, XTTS, Spark-TTS, Fish
+  Audio, IndexTTS2, Higgs TTS) and ones built on Llama (Orpheus, Sesame CSM).
 
 A novel is ten hours of audio or more. With a GPU (tier 2) a book is ready in well under its
-reading time; on a CPU Melete uses the small models and makes only the next few chapters ahead
-of each reader.
+reading time; on a CPU Melete makes only the next few chapters ahead of each reader.
 
 ## Steps
 
@@ -308,7 +276,7 @@ new ones found and downloaded.
 7. **Moods by model** and the ambient sound set.
 8. **Models for panels, bubbles, sound effects, depth and upscaling**, as permissive ones are
    found or trained.
-9. **Read aloud**: a narrator first, then character voices for books, then for manga.
+9. **Read aloud**: two or three narrator voices trained by the project, for ebooks.
 
 ## To decide
 
@@ -319,7 +287,6 @@ new ones found and downloaded.
 - Whether ebooks and audiobooks share one library or each has its own (one is simpler to link;
   two match how many people keep them).
 - Wikidata and ComicVine: offered as optional sources or left out.
-- Read aloud: catching MOSS-TTSD's odd sounds and Japanese misreadings (more takes, checks on
-  each), women's voices that both models did poorly, and whether its smaller 1.7B version is
-  good enough for smaller GPUs.
 - How machine-read audio is marked in the app (with machine-made subtitles, `docs/LOCAL-AI.md`).
+- Read aloud: which two or three narrator voices, chosen by listening to designed candidates.
+- Whether manga is read aloud too, by the same narrator, from the text found in its bubbles.
