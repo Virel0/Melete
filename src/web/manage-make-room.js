@@ -20,6 +20,7 @@ const ROUTES = { delete: "/admin/make-room/delete", swap: "/admin/make-room/swap
 const REASONS = {
   never_watched: "Never watched",
   not_watched_lately: "Not watched lately",
+  watchers_left: "Its viewers stopped using Melete",
   untouched: "Untouched for a year",
   low_rating: "Low rating",
   large_copy: "Large copy",
