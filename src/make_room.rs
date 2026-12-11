@@ -7,7 +7,8 @@
 //! for it in the last [`RECENT_REQUEST_DAYS`] days. The rest are scored on how little they're
 //! watched and by whom (how many people still using Melete finished it, whether one watched it
 //! again, or whether everyone who did has stopped using Melete), how long they've sat untouched,
-//! TMDB's score for them, and whether a major studio made them (kept longer: easy to find again,
+//! TMDB's score for them, the world's interest in them (popular on TMDB, part of a film series
+//! someone follows, a series still airing), and whether a major studio made them (kept longer: easy to find again,
 //! but also what the household chose to keep). With the local AI on, a title that fits the
 //! taste of someone still using Melete is kept: it's never suggested for deleting. The
 //! action is the one that keeps the most worth keeping: a copy far larger than it needs to be is
@@ -18,11 +19,13 @@ use sqlx::SqlitePool;
 
 use crate::db::unix_now;
 
+pub mod auto;
 pub mod compressing;
 mod people;
 mod studios;
 pub mod swapping;
 mod taste;
+mod world;
 
 const DAY: i64 = 86_400;
 /// A request this recent keeps its title off the list.
@@ -55,6 +58,9 @@ pub enum Action {
 /// One title suggested for making room.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Suggestion {
+    /// The library it's in.
+    #[serde(skip)]
+    pub library_id: i64,
     /// `movie` or `series`.
     pub kind: &'static str,
     pub id: i64,
@@ -90,6 +96,7 @@ pub struct Choice {
 pub(crate) struct Facts {
     pub series: bool,
     pub id: i64,
+    pub library_id: i64,
     pub title: String,
     pub year: Option<i64>,
     pub anime: bool,
@@ -113,6 +120,12 @@ pub(crate) struct Facts {
     pub added: Option<i64>,
     pub tmdb_score: Option<f64>,
     pub tmdb_votes: Option<i64>,
+    /// TMDB's popularity, as last fetched.
+    pub popularity: Option<f64>,
+    /// A film of a collection someone still using Melete follows, having finished another of it.
+    pub followed: bool,
+    /// A series TMDB says is still airing, or yet to.
+    pub airing: bool,
     /// Its companies, as stored (a JSON array of names).
     pub companies: Option<String>,
     /// Someone's partway through it, has it on their list, asked for it lately, or it's being
@@ -149,6 +162,22 @@ pub async fn suggestions(pool: &SqlitePool, major: &[String]) -> anyhow::Result<
     Ok(out)
 }
 
+/// The studios an admin added to count as major (`MELETE_MAJOR_STUDIOS`, comma-separated).
+///
+/// # Errors
+///
+/// When the settings can't be read.
+pub async fn major_studios(pool: &SqlitePool) -> sqlx::Result<Vec<String>> {
+    Ok(crate::settings::value(pool, "MELETE_MAJOR_STUDIOS")
+        .await?
+        .unwrap_or_default()
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
 /// What one title is suggested for, if anything.
 pub(crate) fn suggest(f: &Facts, now: i64, major: &[String]) -> Option<Suggestion> {
     if f.protected || f.size <= 0 {
@@ -175,6 +204,7 @@ pub(crate) fn suggest(f: &Facts, now: i64, major: &[String]) -> Option<Suggestio
     let (action, saves) = action(f, studio, large, compressible)?;
     let options = options(f, compressible, Choice { action, saves });
     Some(Suggestion {
+        library_id: f.library_id,
         kind: if f.series { "series" } else { "movie" },
         id: f.id,
         title: f.title.clone(),
@@ -223,7 +253,8 @@ fn options(f: &Facts, compressible: bool, suggested: Choice) -> Vec<Choice> {
 
 /// How strongly a title is suggested, 0 to 100, and why: how little it's watched, everyone who
 /// watched it having gone, how long it's sat untouched, a low score on TMDB and a large copy
-/// add; several viewers still here, a rewatch, a high score and a major studio take away.
+/// add; several viewers still here, a rewatch, a high score, the world's interest and a major
+/// studio take away.
 fn score(f: &Facts, now: i64, studio: bool, large: bool) -> (i64, Vec<&'static str>) {
     let mut score = 0;
     let mut reasons = Vec::new();
@@ -243,6 +274,7 @@ fn score(f: &Facts, now: i64, studio: bool, large: bool) -> (i64, Vec<&'static s
         _ => {}
     }
     score += people::score(f, &mut reasons);
+    score += world::score(f);
     if f.added.is_some_and(|at| now - at > 365 * DAY) && f.last_watched.is_none() {
         score += 15;
         reasons.push("untouched");
@@ -297,7 +329,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
     let gone = people::ACTIVE;
     let viewers = people::COLUMNS;
     let mut all: Vec<Facts> = Vec::new();
-    for (series, titles, tmdb, column, name, runtime, kind) in [
+    for (series, titles, tmdb, column, name, runtime, kind, followed, airing) in [
         (
             false,
             "movies",
@@ -306,6 +338,8 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
             "title",
             "t.runtime_minutes * 60.0",
             "movie",
+            world::FOLLOWED_MOVIE,
+            "0".to_owned(),
         ),
         (
             true,
@@ -315,6 +349,8 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
             "name",
             "NULL",
             "series",
+            "0",
+            format!("coalesce(t.status IN {}, 0)", world::AIRING),
         ),
     ] {
         let wanted = if series {
@@ -335,7 +371,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
                  FROM media_files f LEFT JOIN media_probes p ON p.file_id = f.id
                  WHERE f.{column} IS NOT NULL AND f.missing_since IS NULL
              )
-             SELECT {series} AS series, x.id, COALESCE(t.{name}, x.parsed_title) AS title,
+             SELECT {series} AS series, x.id, x.library_id, COALESCE(t.{name}, x.parsed_title) AS title,
                  COALESCE(t.year, x.parsed_year) AS year, {anime} AS anime,
                  (SELECT sum(size) FROM files WHERE title_id = x.id) AS size,
                  COALESCE({runtime}, (SELECT sum(CAST(json_extract(info, '$.duration_seconds')
@@ -353,6 +389,7 @@ async fn facts(pool: &SqlitePool, now: i64) -> sqlx::Result<Vec<Facts>> {
                  (SELECT min(coalesce(added_at, modified_at)) FROM files WHERE title_id = x.id)
                      AS added,
                  t.score AS tmdb_score, t.score_votes AS tmdb_votes, t.companies,
+                 t.popularity, {followed} AS followed, {airing} AS airing,
                  (EXISTS (SELECT 1 FROM playback_progress pp JOIN files fi ON fi.id = pp.file_id
                      WHERE fi.title_id = x.id AND pp.watched = 0 AND pp.position_seconds > 0)
                   OR EXISTS (SELECT 1 FROM favourites v WHERE v.{column} = x.id)

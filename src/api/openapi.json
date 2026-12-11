@@ -12232,7 +12232,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Titles suggested for freeing space",
-        "description": "Movies and series (anime included, marked) suggested for making room, the strongest first, each with one action and the space it's expected to free, and their total. Never suggested: anything someone is partway through, has on their list, or requested in the last 90 days. A title is scored on how little it's watched (never, or not for half a year or a year), everyone who finished it having stopped using Melete (no sign-in, API key use or playing in 180 days; such a title counts as watched by no one), how long it's sat untouched since it came in, a low TMDB score (under 6, on 50 votes or more), and a copy over 10 GB an hour; a high TMDB score (7.5 and up), two or more people still using Melete having finished it, one of them having finished it more than once, and a major studio among its companies (built in, plus MELETE_MAJOR_STUDIOS) count against suggesting it. One worth keeping (watched by someone still using Melete, fitting the taste of someone still using Melete as the local AI reads it (only with the local AI built in and on: among the picks it would make for them), a major studio's, or rated 7 or more) is compressed when its copy is H.264 or older at 5 GB an hour or more (about half saved), else swapped for a release at about 3 GB an hour when its copy is large, else left alone; the rest are deleted. Worked out when asked; nothing is changed.",
+        "description": "Movies and series (anime included, marked) suggested for making room, the strongest first, each with one action and the space it's expected to free, and their total. Never suggested: anything someone is partway through, has on their list, or requested in the last 90 days. A title is scored on how little it's watched (never, or not for half a year or a year), everyone who finished it having stopped using Melete (no sign-in, API key use or playing in 180 days; such a title counts as watched by no one), how long it's sat untouched since it came in, a low TMDB score (under 6, on 50 votes or more), and a copy over 10 GB an hour; a high TMDB score (7.5 and up), two or more people still using Melete having finished it, one of them having finished it more than once, the world's interest (popular on TMDB now, at a popularity of 50 or more, or 10,000 votes or more; a film of a TMDB collection someone still using Melete follows, having finished another of its films; a series TMDB says is still airing or yet to), and a major studio among its companies (built in, plus MELETE_MAJOR_STUDIOS) count against suggesting it. One worth keeping (watched by someone still using Melete, fitting the taste of someone still using Melete as the local AI reads it (only with the local AI built in and on: among the picks it would make for them), a major studio's, or rated 7 or more) is compressed when its copy is H.264 or older at 5 GB an hour or more (about half saved), else swapped for a release at about 3 GB an hour when its copy is large, else left alone; the rest are deleted. Worked out when asked; nothing is changed.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12374,6 +12374,79 @@
           },
           "409": {
             "description": "No file that compresses, or all are queued already",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
+    "/api/v1/admin/make-room/auto": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Make room's automatic mode and what it did",
+        "description": "Whether the automatic mode is on (MELETE_MAKE_ROOM_AUTO, off by default) and its limits, and every action it took in the last 30 days, the latest first. While on with a level to keep free (MELETE_MAKE_ROOM_AUTO_FREE_GB), it looks every hour at each disk holding a movies or series library (libraries on one file system together); on one with less free than the level, it acts on that disk's suggestions (as GET /api/v1/admin/make-room lists them), the strongest first, until what it expects to free covers the shortfall: compressing a title when its copy compresses, else swapping it while downloads are on, else moving it to its library's trash only when deleting is what's suggested, each through the same code as POST /api/v1/admin/make-room/compress, /swap and /delete. What's in the disk's libraries' trash and what its own swaps and compressions under way are expected to free count as free. A disk it can't measure, or a library not responding, is left alone. At most MELETE_MAKE_ROOM_AUTO_DAILY titles (3 when unset, at most 20) in any 24 hours, undone ones included. A title it acted on in the last 30 days, undone or not, isn't acted on again, and a compression that failed, or a swap that failed or found nothing, isn't tried again for that title. Libraries whose file systems are the same size with as much free (within 1 GiB) count as one disk, as subvolumes of one pool do. A removal whose files are still moving on a slow share counts as done and ends that look. What was done is alerted even when a run stops on an error. Nothing is ever deleted: the trash keeps files 30 days. Each run that acts sends an admin alert (webhook and email, when set up) listing each title, its library, what was done and what it's expected to free.",
+        "responses": {
+          "200": {
+            "description": "The automatic mode",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["on", "acting", "free", "daily", "actions"],
+              "properties": {
+                "on": {"type": "boolean", "description": "Turned on."},
+                "acting": {"type": "boolean", "description": "On with a level to keep free, so it acts."},
+                "free": {"type": ["integer", "null"], "description": "Bytes to keep free on each library's disk; null unless acting."},
+                "daily": {"type": ["integer", "null"], "description": "The most titles in any 24 hours; null unless acting."},
+                "actions": {"type": "array", "items": {"$ref": "#/components/schemas/MakeRoomAutoAction"}}
+              },
+              "additionalProperties": false
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/make-room/auto/undo": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Undo something the automatic mode did",
+        "description": "A title it moved to the trash is put back, file by file, never over anything (a file put back already counts as back); a swap or compression it started that's still waiting its turn is called off (one being searched for is waited for first). One already under way or done isn't called off (409): once its copy is replaced, the old one is in the trash, where Replaced files can put it back; nor is a removal whose files were still moving to the trash (`moving`), put back from Replaced files once there. A wanted title that was monitored before is monitored again. Undoing doesn't give back the day's cap, and the title isn't acted on again for 30 days.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {"id": {"type": "integer", "description": "The action's id, from GET /api/v1/admin/make-room/auto."}},
+            "additionalProperties": false
+          }}}
+        },
+        "responses": {
+          "200": {
+            "description": "Undone",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["restored", "called_off"],
+              "properties": {
+                "restored": {"type": "integer", "description": "Files put back from the trash."},
+                "called_off": {"type": "integer", "description": "Swaps or compressions called off."}
+              },
+              "additionalProperties": false
+            }}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "The automatic mode did no such thing",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "Undone already, or not all of it could be undone (what could be was): a file deleted from the trash, one that couldn't be moved back, or a swap or compression under way",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
@@ -19301,6 +19374,23 @@
               "additionalProperties": false
             }
           }
+        },
+        "additionalProperties": false
+      },
+      "MakeRoomAutoAction": {
+        "type": "object",
+        "required": ["id", "library_id", "kind", "title_id", "title", "action", "saves", "acted_at", "undone_at", "moving"],
+        "properties": {
+          "id": {"type": "integer", "description": "The action's id, for undoing it."},
+          "library_id": {"type": "integer"},
+          "kind": {"enum": ["movie", "series"]},
+          "title_id": {"type": "integer", "description": "The library movie's or series' id."},
+          "title": {"type": "string", "description": "The title and its year, as it was listed."},
+          "action": {"enum": ["delete", "swap", "compress"], "description": "`delete`: its files moved to the library's trash. `swap`, `compress`: queued as an admin's action would be."},
+          "saves": {"type": "integer", "description": "Bytes it was expected to free; for `delete`, its files' size."},
+          "acted_at": {"type": "integer", "description": "When, in Unix seconds."},
+          "undone_at": {"type": ["integer", "null"], "description": "When it was undone; null while it stands."},
+          "moving": {"type": "boolean", "description": "A `delete` whose files were still moving to the trash on a slow share when it was logged: they're recorded there once the move finishes, and put back from Replaced files rather than undone here."}
         },
         "additionalProperties": false
       },

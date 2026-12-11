@@ -138,6 +138,10 @@ pub struct MovieDetails {
     /// How many votes the score rests on.
     #[serde(default)]
     pub vote_count: Option<i64>,
+    /// How much people look at it on TMDB lately, unbounded: the most popular titles are in
+    /// the hundreds.
+    #[serde(default)]
+    pub popularity: Option<f64>,
     /// TMDB's translations, asked for when the metadata language isn't English, to fill what
     /// isn't translated.
     #[serde(default)]
@@ -198,6 +202,10 @@ pub struct SeriesDetails {
     /// How many votes the score rests on.
     #[serde(default)]
     pub vote_count: Option<i64>,
+    /// How much people look at it on TMDB lately, unbounded: the most popular titles are in
+    /// the hundreds.
+    #[serde(default)]
+    pub popularity: Option<f64>,
     /// The networks it aired on; empty when TMDB lists none.
     #[serde(default, deserialize_with = "null_as_default")]
     pub networks: Vec<Company>,
