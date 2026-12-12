@@ -222,8 +222,8 @@ Manga109-s allows using what a model learns from it, if the model says so. The p
 
 ### Read aloud
 
-Books with no audiobook can be read aloud by a narrator. Each person picks one of two or three
-narrator voices the project trains; there is no cast of character voices, now or later.
+Books with no audiobook can be read aloud by a narrator: one voice for English books and one for
+French, both made by the project. There is no cast of character voices, now or later.
 Melete makes the audio ahead of the reader's place and keeps it, with a time for each sentence,
 so the app plays and highlights it exactly as it does an aligned audiobook. Machine-read audio
 is marked as such in the app.
@@ -240,16 +240,29 @@ What the tests showed, and what follows from it:
 - **Qwen3-TTS** (Apache-2.0: code, weights and audio codec) sounded the most natural and kept
   voices steadiest, in English, French and Japanese. It reads text directly, with no separate
   phoneme step (most of those are GPL), it is built on Qwen3, already in Helicon, and it needs
-  about 6 GB of GPU memory. It is the model the narrator voices are built on.
+  6 to 8 GB of GPU memory. It is the model the narrator voices are built on.
 - **Voices that come out the same every time.** Designing a voice from a description gives a
   slightly different voice each call, and reusing a designed voice from a sample holds it but
-  barely acts. So each narrator voice is trained into the model itself (Qwen3-TTS supports
-  training its base model on one voice), from a voice the project designs, never from a real
-  person's. The result is Apache-2.0 like the model it comes from.
-- **Emotion from the text.** In the tests, the model that read a whole scene at once acted far
-  better than ones reading line by line. The narrator reads a passage at a time, so a shouted
-  line or a grieving one sounds like it without anyone marking it. Whether the trained voices
-  keep enough of that is checked when they're made.
+  barely acts. Qwen3-TTS can also be trained on one voice, which holds the voice without a
+  sample. Both start from a voice the project designs, never from a real person's, and each
+  narrator uses whichever read better in a blind test: the English one is trained, the French
+  one reuses a sample (narrowly preferred over its trained version). Either way the result is
+  Apache-2.0 like the model.
+- **Trained on calm readings.** The English voice is trained on about 800 public-domain
+  sentences, three readings each, keeping only readings that are word-perfect, true to the
+  voice and natural, and of those the slowest. It reads a few percent slower than the sample
+  it came from, which suits a long book.
+- **A sentence at a time.** Read a paragraph at a time, the voice rushed and ran sentences
+  together; read a sentence at a time, it sounded most natural in blind tests. A little more
+  pause than the model's own goes between sentences, and a longer one at a paragraph's end.
+  English text is tidied first (quotes, dashes, abbreviations such as Dr., broken-off words);
+  French reads best as written.
+- **Emotion from the text, not from labels.** Asking the model for a feeling (angry, sad) on
+  lines of dialogue made readings worse in blind tests, and a whisper never worked, so the
+  narrator gets no emotion labels. It still reads a shouted line or a grieving one from the
+  words themselves.
+- **Women's voices** were designed and trained too, but came out either childlike or flat, and
+  none matched the men in blind tests. They're left out until a voice-design model does better.
 - **Without a GPU there is no narrator.** Smaller models that run on a CPU sound plainer, and a
   narrator that's worse than the rest of the feature isn't offered.
 - Left out for their licences: non-commercial or custom ones (F5-TTS, XTTS, Spark-TTS, Fish
@@ -276,7 +289,8 @@ new ones found and downloaded.
 7. **Moods by model** and the ambient sound set.
 8. **Models for panels, bubbles, sound effects, depth and upscaling**, as permissive ones are
    found or trained.
-9. **Read aloud**: two or three narrator voices trained by the project, for ebooks.
+9. **Read aloud**: the English and French narrators, for ebooks. Their training moves to
+   Helicon's Rust code before either voice is published.
 
 ## To decide
 
@@ -288,6 +302,5 @@ new ones found and downloaded.
   two match how many people keep them).
 - Wikidata and ComicVine: offered as optional sources or left out.
 - How machine-read audio is marked in the app (with machine-made subtitles, `docs/LOCAL-AI.md`).
-- Read aloud: which two or three narrator voices, chosen by listening to designed candidates.
 - Whether manga is read aloud, by the narrator, from the text found in its bubbles: one voice
   for every character may feel wrong in a comic, so it needs a listening test first.
