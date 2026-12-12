@@ -226,6 +226,19 @@ exec ffmpeg "$@"
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         (dir, path)
     }
+
+    /// Writes an ffmpeg that reads its input at playing speed (`-re`), as a viewer's stream
+    /// goes, so a test knows how far it can have got: a fast machine otherwise encodes a short
+    /// clip in a moment. Kept under `target/` like [`ffmpeg_without_gpu`].
+    pub fn ffmpeg_at_playing_speed() -> (tempfile::TempDir, PathBuf) {
+        let target = concat!(env!("CARGO_MANIFEST_DIR"), "/target");
+        std::fs::create_dir_all(target).unwrap();
+        let dir = tempfile::tempdir_in(target).unwrap();
+        let path = dir.path().join("ffmpeg-at-playing-speed");
+        std::fs::write(&path, "#!/bin/sh\nexec ffmpeg -re \"$@\"\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, path)
+    }
 }
 
 #[cfg(test)]
