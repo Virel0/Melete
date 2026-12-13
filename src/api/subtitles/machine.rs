@@ -1,6 +1,7 @@
-//! Subtitles made on the server by the local AI, in a file's subtitle list and behind the
-//! stream link's token: listed beside the others, marked `machine_made`, and served as the
-//! WebVTT they're kept as. Only those made for the file as it is now are listed.
+//! Subtitles made on the server by the local AI, from a video's speech or translated from
+//! another of its subtitles, in a file's subtitle list and behind the stream link's token:
+//! listed beside the others, marked `machine_made`, and served as the WebVTT they're kept as.
+//! Only those made for the file as it is now are listed.
 
 use std::path::PathBuf;
 
@@ -9,15 +10,18 @@ use serde_json::{Value, json};
 use super::super::playback::LoadedFile;
 use super::{ApiError, SubtitleState};
 use crate::local_ai::subtitles::{making, track_id};
+use crate::local_ai::translating;
 
 /// A machine-made subtitle of a file: its id in the list, its language and where it's kept.
 pub(super) struct Machine {
     pub track: String,
     pub language: String,
     pub path: PathBuf,
+    pub title: &'static str,
 }
 
-/// The subtitles made from `file`'s speech for it as it is now, whose file is still there.
+/// The subtitles made from `file`'s speech or translated for it as it is now, whose file is
+/// still there.
 pub(super) async fn made_for(
     state: &SubtitleState,
     file: &LoadedFile,
@@ -39,6 +43,19 @@ pub(super) async fn made_for(
                 track: track_id(&format!("speech:{language}")),
                 language,
                 path,
+                title: "Machine-made",
+            });
+        }
+    }
+    let version = (file.id, file.size, file.modified_at);
+    for (language, _) in translating::made_for(&state.pool, version).await? {
+        let path = translating::path(&state.cache, version, &language);
+        if tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            found.push(Machine {
+                track: track_id(&format!("translated:{language}")),
+                language,
+                path,
+                title: "Machine-translated",
             });
         }
     }
@@ -53,7 +70,7 @@ pub(super) fn listed(machine: &Machine) -> Value {
         "source": "external",
         "codec": "webvtt",
         "language": machine.language,
-        "title": "Machine-made",
+        "title": machine.title,
         "default": false,
         "forced": false,
         "hearing_impaired": false,

@@ -64,6 +64,10 @@ pub static MACHINE_SUBTITLES: Notify = Notify::const_new();
 /// Wakes the reading of tracks for search by sound (an admin running it from Tasks).
 pub static SOUND_VECTORS: Notify = Notify::const_new();
 
+/// Wakes the translating of subtitles (someone asked for one, or an admin running it from
+/// Tasks).
+pub static MACHINE_TRANSLATIONS: Notify = Notify::const_new();
+
 /// Wakes the library scan now rather than at its next run, every library whole.
 pub fn request_rescan() {
     scans::ask_whole();
