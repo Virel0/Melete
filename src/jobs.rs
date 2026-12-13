@@ -58,6 +58,9 @@ pub static FOR_YOU: Notify = Notify::const_new();
 /// Wakes the embedding of titles for local search (an admin running it from Tasks).
 pub static TITLE_VECTORS: Notify = Notify::const_new();
 
+/// Wakes the making of subtitles for videos that have none (an admin running it from Tasks).
+pub static MACHINE_SUBTITLES: Notify = Notify::const_new();
+
 /// Wakes the library scan now rather than at its next run, every library whole.
 pub fn request_rescan() {
     scans::ask_whole();

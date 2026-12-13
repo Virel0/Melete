@@ -10,7 +10,8 @@
 //! series' text into a vector in the background ([`vectors`]), a few at a time, on at most
 //! `MELETE_LOCAL_AI_THREADS` cores, and never while a video is transcoded. Search by
 //! description ([`search`]), "Featured for you" and titles like one ([`taste`]) answer from
-//! those vectors, and mixes from a mood ([`mix`]) from the mix-rules head.
+//! those vectors, and mixes from a mood ([`mix`]) from the mix-rules head. Videos with no
+//! subtitles can be given some made from their speech ([`subtitles`]).
 
 use std::path::{Path, PathBuf};
 
@@ -25,6 +26,11 @@ pub mod files;
 pub mod mix;
 pub mod phrase;
 pub mod search;
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "subtitles are made only by the local AI")
+)]
+pub mod subtitles;
 pub mod taste;
 #[cfg(feature = "local-ai")]
 pub mod text;
@@ -42,21 +48,32 @@ pub fn folder(data_dir: &Path) -> PathBuf {
 }
 
 /// Starts the local AI's background work, in a build with the `local-ai` feature: titles
-/// embedded for local search. It does nothing until an admin turns the local AI on.
+/// embedded for local search, and subtitles made with `ffmpeg`'s help for videos that have
+/// none. It does nothing until an admin turns the local AI on.
 pub fn start(
     pool: &SqlitePool,
     data_dir: &Path,
+    ffmpeg: &Path,
     transcoder: &std::sync::Arc<crate::transcode::Transcoder>,
 ) {
     #[cfg(feature = "local-ai")]
-    tokio::spawn(vectors::run(
-        pool.clone(),
-        folder(data_dir),
-        transcoder.clone(),
-    ));
+    {
+        tokio::spawn(vectors::run(
+            pool.clone(),
+            folder(data_dir),
+            transcoder.clone(),
+        ));
+        tokio::spawn(subtitles::model::run(
+            pool.clone(),
+            folder(data_dir),
+            data_dir.join("subtitles"),
+            ffmpeg.to_path_buf(),
+            transcoder.clone(),
+        ));
+    }
     #[cfg(not(feature = "local-ai"))]
     {
-        let _ = (pool, data_dir, transcoder);
+        let _ = (pool, data_dir, ffmpeg, transcoder);
         tracing::debug!("this build has no local AI");
     }
 }
