@@ -48,6 +48,9 @@ pub struct Download {
     pub import_position: Option<i64>,
     /// While it's copied home: how far that has got.
     pub copied: Option<Copying>,
+    /// A failed download whose wanted item another download brought into the library since it
+    /// was grabbed: that download's id. It no longer counts as a failure. None otherwise.
+    pub superseded_by: Option<i64>,
 }
 
 /// A download as stored: `replaces` is JSON.
@@ -75,6 +78,7 @@ pub(super) struct DownloadRow {
     pub(super) copied: Option<i64>,
     pub(super) copy_total: Option<i64>,
     pub(super) copy_rate: Option<i64>,
+    pub(super) superseded_by: Option<i64>,
 }
 
 impl From<DownloadRow> for Download {
@@ -106,27 +110,35 @@ impl From<DownloadRow> for Download {
             replaces: serde_json::from_str(&r.replaces).unwrap_or_default(),
             import_position: r.import_position,
             copied,
+            superseded_by: r.superseded_by,
         }
     }
 }
 
-pub(super) const DOWNLOAD_COLUMNS: &str =
-    "SELECT id, source, infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
+/// The columns of a [`Download`], from `downloads d`.
+pub(super) fn download_columns() -> String {
+    format!(
+        "SELECT id, source, infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
         wanted_song_id, season, episode, state, progress, size, message, added_at, completed_at, destination,
         copied, copy_total, copy_rate,
         (SELECT json_group_array(json_extract(value, '$.rel_path')) FROM json_each(replaces))
             AS replaces,
+        {} AS superseded_by,
         -- In the order soulseek_import takes them: songs first, then the longest finished.
         CASE WHEN d.state = 'completed' AND d.source = 'soulseek' THEN 1 + (
             SELECT count(*) FROM downloads q WHERE q.state = 'completed' AND q.source = 'soulseek'
               AND (q.wanted_song_id IS NULL, q.completed_at, q.id)
                 < (d.wanted_song_id IS NULL, d.completed_at, d.id)) END AS import_position
-     FROM downloads d";
+     FROM downloads d",
+        superseded_by("d")
+    )
+}
 
 /// One download by id; None when there's no such download.
 pub async fn get(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Download>> {
     let row: Option<DownloadRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{DOWNLOAD_COLUMNS} WHERE id = ?"
+        "{} WHERE id = ?",
+        download_columns()
     )))
     .bind(id)
     .fetch_optional(pool)

@@ -88,30 +88,38 @@ pub(super) async fn search_uindex(
     Ok(items)
 }
 
-/// Uindex's results, read as Prowlarr's definition reads them: each row of `table.sr-table`
-/// with a magnet link. Its categories 1 (movies), 2 (TV) and 7 (anime) are kept. `now` dates
-/// "1.5 years ago".
+/// Uindex's results, read as Prowlarr's definition reads them: each row of its results table
+/// with a magnet link. Its categories 1 (movies), 2 (TV) and 7 (anime) are kept. Both of its
+/// page layouts are read: the one from December 2026 (`table.uk-table`, `td.c-size`, an upload
+/// time in a `<time title="2026-12-08 16:28 UTC">`) and the one before (`table.sr-table`,
+/// `td.sr-col-size`, "1.5 years ago", dated from `now`).
 pub fn parse_uindex(html: &str, now: i64) -> Result<Vec<Item>, Error> {
     use scraper::{Html, Selector};
     // Only called with the selectors written out below, which the tests parse.
     let selector = |css: &str| Selector::parse(css).expect("a valid selector");
     let document = Html::parse_document(html);
-    let (table, rows) = (selector("table.sr-table"), selector("tbody > tr"));
+    let (table, rows) = (
+        selector("table.uk-table, table.sr-table"),
+        selector("tbody > tr"),
+    );
     let (magnet, details, category) = (
         selector(r#"a[href^="magnet:?xt="]"#),
         selector(r#"a[href^="/details.php?id="]"#),
-        selector(r#"a[href^="/search.php?c="]"#),
+        selector(r#"a.uk-cat, a[href^="/search.php?c="]"#),
     );
-    let cell = |name: &str| selector(&format!("td.sr-col-{name}"));
-    let (size, uploaded, seeders, leechers) = (
-        cell("size"),
-        cell("uploaded"),
-        cell("seeders"),
-        cell("leechers"),
+    let cell = |new: &str, old: &str| selector(&format!("td.{new}, td.sr-col-{old}"));
+    let (size, seeders, leechers) = (
+        cell("c-size", "size"),
+        cell("c-seed", "seeders"),
+        cell("c-leech", "leechers"),
     );
+    let (uploaded_at, uploaded_ago) = (selector("td.c-age > time"), selector("td.sr-col-uploaded"));
     let Some(table) = document.select(&table).next() else {
-        // A page without the results table isn't an empty search: something changed.
-        return Err(Error::Malformed("no results table on Uindex's page".into()));
+        // A page without the results table isn't an empty search: Cloudflare's check wasn't
+        // passed, or the site changed its page.
+        return Err(Error::Malformed(
+            "no results table on Uindex's page (Cloudflare's check wasn't passed, or Uindex changed its page)".into(),
+        ));
     };
     let text = |row: &scraper::ElementRef, which: &Selector| -> String {
         row.select(which)
@@ -150,7 +158,7 @@ pub fn parse_uindex(html: &str, now: i64) -> Result<Vec<Item>, Error> {
             .select(&category)
             .next()
             .and_then(|a| a.value().attr("href"))
-            .and_then(|h| h.split("c=").nth(1))
+            .and_then(category_of)
         {
             Some("1") => 2000,
             Some("2") => 5000,
@@ -160,6 +168,10 @@ pub fn parse_uindex(html: &str, now: i64) -> Result<Vec<Item>, Error> {
         if title.is_empty() {
             continue;
         }
+        let published = match row.select(&uploaded_at).next() {
+            Some(time) => time.value().attr("title").and_then(utc_minute),
+            None => ago(&text(&row, &uploaded_ago), now),
+        };
         items.push(Item {
             title,
             guid: Some(format!("uindex:{id}")),
@@ -167,13 +179,42 @@ pub fn parse_uindex(html: &str, now: i64) -> Result<Vec<Item>, Error> {
             size: with_decimal_unit(&text(&row, &size)),
             seeders: text(&row, &seeders).parse().ok(),
             peers: text(&row, &leechers).parse().ok(),
-            published: ago(&text(&row, &uploaded), now),
+            published,
             categories: vec![torznab],
             infohash: Some(hash),
             ..Item::default()
         });
     }
     Ok(items)
+}
+
+/// The `c` of a category link's query string: "/search.php?c=1", "?search=x&c=7".
+fn category_of(href: &str) -> Option<&str> {
+    href.split_once('?')?
+        .1
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("c="))
+}
+
+/// "2026-12-08 16:28 UTC", as Uindex dates an upload, in Unix seconds.
+pub(super) fn utc_minute(text: &str) -> Option<i64> {
+    let (date, rest) = text.trim().split_once(' ')?;
+    let (time, zone) = rest.split_once(' ')?;
+    if zone != "UTC" {
+        return None;
+    }
+    let mut ymd = date.split('-').map(|p| p.parse::<i64>().ok());
+    let (year, month, day) = (ymd.next()??, ymd.next()??, ymd.next()??);
+    let (hour, minute) = time.split_once(':')?;
+    let (hour, minute): (i64, i64) = (hour.parse().ok()?, minute.parse().ok()?);
+    let valid = (1..=12).contains(&month)
+        && (1..=31).contains(&day)
+        && (0..24).contains(&hour)
+        && (0..60).contains(&minute)
+        && ymd.next().is_none();
+    valid.then(|| {
+        crate::backup::dates::days_from_civil(year, month, day) * 86_400 + hour * 3600 + minute * 60
+    })
 }
 
 /// "34.26 GB" (Uindex's sizes, counted in 1024s) as bytes.

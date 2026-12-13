@@ -106,7 +106,7 @@ impl fmt::Display for Error {
                 "the indexer sent more than {} MiB",
                 MAX_RESPONSE_BYTES >> 20
             ),
-            Error::Malformed(reason) => write!(f, "the indexer's reply isn't Torznab: {reason}"),
+            Error::Malformed(reason) => write!(f, "the indexer's reply couldn't be read: {reason}"),
             Error::WebPage(said) => {
                 write!(f, "the indexer answered a web page, not a feed: {said}")
             }
@@ -1095,6 +1095,40 @@ mod tests {
         assert_eq!(ago("3 hours ago", 10_000), Some(10_000 - 3 * 3600));
         assert_eq!(ago("an hour ago", 10_000), Some(10_000 - 3600));
         assert_eq!(ago("yesterday", 10_000), None);
+    }
+
+    const UINDEX_2026_12: &str = include_str!("../tests/fixtures/uindex/search-2026-12.html");
+
+    #[test]
+    fn reads_uindexs_results_in_its_december_2026_layout() {
+        let now = 1_797_000_000;
+        let items = parse_uindex(UINDEX_2026_12, now).unwrap();
+        // Music is left out, and so is a row with no magnet link.
+        assert_eq!(items.len(), 2);
+        let first = &items[0];
+        assert_eq!(first.title, "Dune Part Two 2024 1080p BluRay x264-GRP");
+        assert_eq!((first.seeders, first.peers), (Some(336), Some(45)));
+        assert_eq!(
+            first.size,
+            Some((34.26f64 * 1024.0 * 1024.0 * 1024.0).round() as u64)
+        );
+        assert_eq!(first.categories, [2000]);
+        assert_eq!(
+            first.infohash.as_deref(),
+            Some("468b01356a39b6e5226e1c7ff6edffc55eaa9da4")
+        );
+        assert_eq!(first.guid.as_deref(), Some("uindex:6755052"));
+        // 2026-12-08 16:28 UTC.
+        assert_eq!(first.published, Some(1_796_747_280));
+        // A category link with more in its query string than c.
+        assert_eq!(items[1].categories, [5000]);
+        assert_eq!(items[1].published, Some(1_796_029_500));
+        assert_eq!(other_kinds::utc_minute("2026-12-08 16:28 GMT+1"), None);
+        assert_eq!(other_kinds::utc_minute("2026-13-08 16:28 UTC"), None);
+        // What a page without the table says.
+        let err = parse_uindex("<html><title>Just a moment...</title></html>", now).unwrap_err();
+        assert!(err.to_string().contains("Cloudflare's check"), "{err}");
+        assert!(!err.to_string().contains("Torznab"), "{err}");
     }
 
     /// A Torznab feed as FlareSolverr 3.5's Chrome hands it back: escaped text in a `<pre>`.

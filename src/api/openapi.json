@@ -4565,7 +4565,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "What's on the move",
-        "description": "Every download under way, and those that finished or failed in the last day, newest first (200 at most), each with the step its wanted title stands at; and whole-artist searches queued or running. Admins only for now: requests will show their own.",
+        "description": "Every download under way, and those that finished or failed in the last day, newest first (200 at most), but for a failed one another download has since made up for (`superseded_by` on a download), each with the step its wanted title stands at; and whole-artist searches queued or running. Admins only for now: requests will show their own.",
         "responses": {
           "200": {
             "description": "OK",
@@ -18333,7 +18333,8 @@
           "destination",
           "replaces",
           "import_position",
-          "copied"
+          "copied",
+          "superseded_by"
         ],
         "properties": {
           "id": {"type": "integer"},
@@ -18381,6 +18382,10 @@
           "copied": {
             "anyOf": [{"$ref": "#/components/schemas/Copying"}, {"type": "null"}],
             "description": "While it's being copied home (transferring, before an album's tagging): how far that has got, updated at most once a second. Null otherwise."
+          },
+          "superseded_by": {
+            "type": ["integer", "null"],
+            "description": "A failed download whose wanted item another download brought into the library since it was grabbed (the same movie, album or song, or every episode of the season it was for), whichever was grabbed first: that download's id. It's no longer a failure to act on: admin health doesn't count it and the progress list leaves it out, though it stays failed here until it's removed or failed ones are cleared. Null otherwise, including a failed upgrade of something that was already in the library."
           }
         },
         "additionalProperties": false

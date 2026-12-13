@@ -241,19 +241,21 @@ async fn requests_waiting(pool: &SqlitePool, found: &mut Found) -> anyhow::Resul
 
 /// Downloads that failed, by the service of what they were for: a series' under Anime when the
 /// managed lists and history place it there (wanted as anime, or its folder's library has the
-/// anime category).
+/// anime category). One superseded by another download that brought its item in isn't counted.
 async fn downloads_failed(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
-    let (movies, series, anime, music): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(d.wanted_movie_id),
+    let (movies, series, anime, music): (i64, i64, i64, i64) =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT count(d.wanted_movie_id),
                 count(CASE WHEN t.service = 'series' THEN 1 END),
                 count(CASE WHEN t.service = 'anime' THEN 1 END),
                 count(d.wanted_album_id) + count(d.wanted_song_id)
          FROM downloads d
          LEFT JOIN title_event_titles t ON t.kind = 'series' AND t.wanted_id = d.wanted_series_id
-         WHERE d.state = 'failed'",
-    )
-    .fetch_one(pool)
-    .await?;
+         WHERE d.state = 'failed' AND {} IS NULL",
+            crate::downloads::superseded_by("d")
+        )))
+        .fetch_one(pool)
+        .await?;
     let areas = [
         ("movies", movies),
         ("series", series),
