@@ -42,7 +42,8 @@ export async function titlePage(ctx) {
     key === "anime" && folderId ? api(`/series/${folderId}/unstyled-subtitles`).catch(() => []) : [],
   ]);
   if (!ctx.current()) return [];
-  const mine = loads.filter((d) => (movies ? d.wanted_movie_id : d.wanted_series_id) === t.wanted_id && d.state !== "imported");
+  // Under way or failed; a failure another download made up for is behind it.
+  const mine = loads.filter((d) => (movies ? d.wanted_movie_id : d.wanted_series_id) === t.wanted_id && d.state !== "imported" && !d.superseded_by);
   const v = { ctx, key, kind, movies, t, folder, wanted, profiles, downloads: mine, highFrameRate, unstyled };
   ctx.setTitle?.(t.title);
   return [
