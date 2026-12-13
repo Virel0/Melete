@@ -204,12 +204,15 @@ const DOWNLOAD_COLUMNS: &str = "SELECT d.id, d.source, d.title, d.state, d.progr
      LEFT JOIN wanted_songs so ON so.id = d.wanted_song_id";
 
 /// What's on the move: every download under way, and those that finished or failed in the
-/// last day, newest first; and whole-artist searches queued or running.
+/// last day, newest first, but for a failure another download has since made up for; and
+/// whole-artist searches queued or running.
 pub async fn list(pool: &SqlitePool) -> anyhow::Result<Vec<Progress>> {
     let rows: Vec<DownloadRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{DOWNLOAD_COLUMNS}
-         WHERE d.state IN ('downloading', 'completed', 'transferring') OR d.updated_at >= ?
-         ORDER BY d.updated_at DESC, d.id DESC LIMIT ?"
+         WHERE (d.state IN ('downloading', 'completed', 'transferring') OR d.updated_at >= ?)
+           AND {} IS NULL
+         ORDER BY d.updated_at DESC, d.id DESC LIMIT ?",
+        crate::downloads::superseded_by("d")
     )))
     .bind(unix_now() - RECENT_SECONDS)
     .bind(LIST_LIMIT)

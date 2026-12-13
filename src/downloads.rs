@@ -27,6 +27,7 @@ mod retrying;
 mod server_files;
 mod space;
 mod stalls;
+mod superseded;
 
 pub use clearing::*;
 pub use copying::*;
@@ -41,6 +42,7 @@ pub use retrying::*;
 pub use server_files::*;
 pub use space::*;
 pub use stalls::*;
+pub use superseded::*;
 
 /// SQL: whether download row `d` brings home `season` (an SQL expression): the season it was
 /// grabbed for, or another of a pack of several seasons taken with it (`downloads.seasons`).
@@ -226,7 +228,8 @@ impl std::fmt::Display for Refused {
 /// Every download, newest first.
 pub async fn list(pool: &SqlitePool) -> anyhow::Result<Vec<Download>> {
     let rows: Vec<DownloadRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{DOWNLOAD_COLUMNS} ORDER BY id DESC"
+        "{} ORDER BY id DESC",
+        download_columns()
     )))
     .fetch_all(pool)
     .await?;

@@ -14,8 +14,9 @@ const STATES = {
   imported: "In the library",
   failed: "Failed",
 };
-// A Soulseek download waits in slskd's folder, not on the download server.
-const stateName = (d) => (d.source === "soulseek" && d.state === "completed" ? "In slskd's folder" : STATES[d.state] ?? d.state);
+// A Soulseek download waits in slskd's folder, not on the download server. A failed one
+// another download made up for is no failure to act on.
+const stateName = (d) => (d.superseded_by ? "Another try got it" : d.source === "soulseek" && d.state === "completed" ? "In slskd's folder" : STATES[d.state] ?? d.state);
 
 // What a download was for, as the admin areas split them.
 export const FOR_AREA = {
@@ -79,15 +80,16 @@ function draw(page, items) {
 }
 
 // A row's buttons: Search again for a failed one, Try again for a failed torrent, and Remove
-// for one that can be.
+// for one that can be. A failure another download made up for has nothing left to fetch.
 function rowActions(page, d) {
   const actions = h("div", { class: "row-actions" });
-  if (d.state === "failed" && (d.wanted_movie_id || (d.wanted_series_id && d.season !== null))) {
+  const needed = d.state === "failed" && !d.superseded_by;
+  if (needed && (d.wanted_movie_id || (d.wanted_series_id && d.season !== null))) {
     const again = h("button", { type: "button", class: "quiet", "aria-label": `Search again for ${d.title}` }, "Search again");
     again.addEventListener("click", () => searchAgain(page, d, again));
     actions.append(again);
   }
-  if (d.state === "failed" && d.source !== "soulseek") {
+  if (needed && d.source !== "soulseek") {
     const retry = h("button", { type: "button", class: "quiet", "aria-label": `Try ${d.title} again` }, "Try again");
     retry.addEventListener("click", () => tryAgain(page, d, retry));
     actions.append(retry);
@@ -111,7 +113,7 @@ function downloadRow(d, actions, found) {
       {},
       h("span", { class: "path" }, d.title),
       " ",
-      h("span", { class: `badge state-${d.state}` }, stateName(d)),
+      h("span", { class: d.superseded_by ? "badge" : `badge state-${d.state}` }, stateName(d)),
       d.source === "soulseek" ? [" ", h("span", { class: "badge" }, "Soulseek")] : null,
       checking(d)
         ? h("p", { class: "note" }, "Checking it's the right title by its running time.")
@@ -133,7 +135,11 @@ function downloadRow(d, actions, found) {
           .filter(Boolean)
           .join(", ") + ".",
       ),
-      d.message ? h("p", { class: d.state === "failed" ? "error" : "note" }, d.message) : null,
+      d.superseded_by
+        ? h("p", { class: "note" }, `Another download brought it into the library.${d.message ? ` This one failed: ${d.message}` : ""}`)
+        : d.message
+          ? h("p", { class: d.state === "failed" ? "error" : "note" }, d.message)
+          : null,
       found,
     ),
     actions,
