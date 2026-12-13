@@ -92,4 +92,59 @@ mod encoder {
         .await
         .unwrap();
     }
+
+    /// A byte-level BPE tokenizer of RoBERTa's kind with no merges: a token for each byte, and
+    /// the start, padding and end tokens.
+    pub fn roberta_tokenizer() -> Vec<u8> {
+        use serde_json::{Map, json};
+        let mut vocab = Map::new();
+        for (id, name) in ["<s>", "<pad>", "</s>"].iter().enumerate() {
+            vocab.insert((*name).to_owned(), json!(id));
+        }
+        // GPT-2's byte to character map: printable bytes are themselves, the rest from 256 on.
+        let printable = |b: u8| matches!(b, b'!'..=b'~' | 0xA1..=0xAC | 0xAE..=0xFF);
+        let mut shifted = 0_u32;
+        for byte in 0..=u8::MAX {
+            let c = if printable(byte) {
+                char::from(byte)
+            } else {
+                shifted += 1;
+                char::from_u32(255 + shifted).unwrap()
+            };
+            vocab.insert(c.to_string(), json!(3 + u32::from(byte)));
+        }
+        let added: Vec<_> = ["<s>", "<pad>", "</s>"]
+            .iter()
+            .enumerate()
+            .map(|(id, name)| json!({ "id": id, "content": name, "special": true }))
+            .collect();
+        let level = json!({"type": "ByteLevel", "add_prefix_space": false, "trim_offsets": true, "use_regex": true});
+        serde_json::to_vec(&json!({
+            "version": "1.0",
+            "added_tokens": added,
+            "normalizer": null,
+            "pre_tokenizer": level,
+            "decoder": level,
+            "model": { "type": "BPE", "vocab": vocab, "merges": [] },
+        }))
+        .unwrap()
+    }
+
+    /// A models folder holding CLAP's description encoder with random weights and a
+    /// [`roberta_tokenizer`], and its catalogue entry.
+    pub fn description_folder() -> (tempfile::TempDir, Model) {
+        let dir = tempfile::tempdir().unwrap();
+        let weights = dir.path().join("test-model-1.bpk");
+        helicon_models::DescriptionEncoder::init(&burn::tensor::Device::flex())
+            .save(&weights)
+            .unwrap();
+        let tokenizer = roberta_tokenizer();
+        std::fs::write(dir.path().join("test-model-1-tokenizer.json"), &tokenizer).unwrap();
+        let weights = std::fs::read(&weights).unwrap();
+        let model = model_of(&[
+            ("test-model-1.bpk", &weights),
+            ("test-model-1-tokenizer.json", &tokenizer),
+        ]);
+        (dir, model)
+    }
 }

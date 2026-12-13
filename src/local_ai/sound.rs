@@ -1,6 +1,7 @@
 //! Finding music by how it sounds: the sound encoder (the audio half of LAION CLAP) gives each
-//! track a vector from a few ten-second stretches of it, in the background ([`making`]), for a
-//! description of music to be compared with.
+//! track a vector from a few ten-second stretches of it, in the background ([`making`]), and
+//! a description ("a slow, sad piano piece") becomes a vector beside them with the description
+//! encoder, the same model's text half ([`search`]). The tracks nearest it answer.
 //!
 //! Off by default (`MELETE_LOCAL_AI_SOUND_SEARCH`), and only with the local AI on. Nothing
 //! leaves the server.
@@ -10,6 +11,7 @@ use sqlx::SqlitePool;
 pub mod making;
 #[cfg(feature = "local-ai")]
 pub mod model;
+pub mod search;
 
 #[cfg(test)]
 mod tests;

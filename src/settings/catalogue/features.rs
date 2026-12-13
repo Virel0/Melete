@@ -122,7 +122,7 @@ pub(super) const LOCAL_AI: Service = Service {
         field(
             crate::local_ai::sound::SOUND_SETTING,
             "Search music by its sound",
-            "Reads each song by how it sounds, so music can be found from a description of its sound. The sound encoder reads three ten-second stretches of each song once, in the background, one song at a time and never while a video is transcoded, and keeps a vector of 2 KB for each in the database; about a second a song on eight cores of a desktop CPU. It takes about 280 MB of memory while songs are read. The model's files go in models/ like the others.",
+            "Finds songs by how they sound from a description (\"slow, sad piano\"), shown as \"Sounds like\" beside music asked for by description. The sound encoder reads three ten-second stretches of each song once, in the background, one song at a time and never while a video is transcoded, and keeps a vector of 2 KB for each in the database; about a second a song on eight cores of a desktop CPU. A search reads the description with the description encoder, held for ten minutes after the last search. The sound encoder takes about 280 MB of memory while songs are read, and the description encoder about 500 MB while searches come. The models' files go in models/ like the others.",
             Input::Toggle { on: "on" },
         ),
         field(

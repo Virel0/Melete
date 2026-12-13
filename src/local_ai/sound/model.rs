@@ -1,13 +1,13 @@
-//! The sound encoder, the audio half of CLAP, made from the checked files of the models folder
-//! and run on the CPU on a few threads of its own. And the background task that reads
-//! tracks with it.
+//! The two halves of CLAP, made from the checked files of the models folder and run on the CPU
+//! on a few threads of its own: the sound encoder, which reads tracks, and the description
+//! encoder, which reads what someone searches for. And the background task that reads tracks.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use burn::tensor::Device;
-use helicon_models::SoundEncoder;
+use helicon_models::{Bpe, DescriptionEncoder, SoundEncoder};
 use sqlx::SqlitePool;
 
 use super::super::catalogue::{Model, SOUND_ENCODER};
@@ -74,6 +74,54 @@ impl Hearer for SoundModel {
         Ok(self
             .threads
             .install(|| self.encoder.embed(samples, &self.device))?)
+    }
+}
+
+/// The description encoder, ready to read what someone searches for.
+pub struct DescriptionModel {
+    encoder: DescriptionEncoder,
+    tokens: Bpe,
+    device: Device,
+    threads: rayon::ThreadPool,
+}
+
+impl DescriptionModel {
+    /// The encoder made from `model`'s files in `folder` (its weights, then its tokenizer),
+    /// each checked first, running on at most `threads` cores.
+    ///
+    /// # Errors
+    ///
+    /// When a file isn't the catalogue's, or the model can't be made from them.
+    pub fn load(folder: &Path, model: &Model, threads: usize) -> Result<Self, LoadError> {
+        let mut files = read_all(folder, model)?.into_iter();
+        let (Some(weights), Some(tokenizer)) = (files.next(), files.next()) else {
+            return Err(LoadError::Model(
+                "the catalogue lists no weights or tokenizer".to_owned(),
+            ));
+        };
+        let model = |e: helicon_models::Error| LoadError::Model(e.to_string());
+        let tokens = Bpe::from_bytes(&tokenizer).map_err(model)?;
+        let device = Device::flex();
+        let encoder = DescriptionEncoder::load(weights, &device).map_err(model)?;
+        Ok(Self {
+            encoder,
+            tokens,
+            device,
+            threads: pool(threads, "local-ai-description")?,
+        })
+    }
+
+    /// The unit-length vector of a description. Blocking: run it off the async threads.
+    ///
+    /// # Errors
+    ///
+    /// When the description can't be read into tokens, or the vector can't be read back.
+    pub fn embed(&self, description: &str) -> Result<Vec<f32>, helicon_models::Error> {
+        self.threads.install(|| {
+            let ids = DescriptionEncoder::ids(&self.tokens, description)?;
+            let mut vectors = self.encoder.encode(&[ids], &self.device)?;
+            Ok(vectors.pop().unwrap_or_default())
+        })
     }
 }
 

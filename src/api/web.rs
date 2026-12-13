@@ -805,6 +805,24 @@ mod tests {
         assert!(palette.contains("musicAi().then((on) => (pal.ai = on));"));
     }
 
+    /// Songs that sound like the phrase show apart, under "Sounds like", only while `GET /ai`
+    /// says search by sound answers, and the phrase goes only to Melete's own route for it;
+    /// filters are asked for only while AI features are on.
+    #[test]
+    fn songs_that_sound_like_a_description_show_apart_only_while_search_by_sound_is_on() {
+        let ask = module("music-ask.js");
+        assert!(ask.contains(r#"api("/ai").then((a) => Boolean(a.sound_search), () => false)"#));
+        assert!(ask.contains(
+            r#"api("/ai/music/sound-search", { method: "POST", body: { query: phrase } })"#
+        ));
+        assert!(ask.contains(r#"h("h3", {}, "Sounds like")"#));
+        assert!(ask.contains(r#""aria-label": "Sounds like", hidden: true"#));
+        let set = ask.find("soundsOn = sound;").unwrap();
+        assert!(ask[..set].contains("if (!on || !ctx.current()) return;"));
+        assert!(ask.contains("filtersOn ? askFilters(phrase) : null"));
+        assert!(ask.contains("soundsOn ? askSounds(phrase) : null"));
+    }
+
     /// Every icon a module asks for by name, and every player control's panel (drawn as its
     /// name's icon), is one the icon set has: an unknown name draws an empty button.
     #[test]
