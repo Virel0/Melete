@@ -18,6 +18,12 @@ pub(super) async fn measure(
             .await
             .ok()
             .flatten();
+        // The tag reader can't open every file ffmpeg decodes (FLAC in an Ogg container under a
+        // .flac name, a damaged metadata block): ffprobe tells the length of those.
+        let seconds = match seconds {
+            Some(seconds) => Some(seconds),
+            None => probed_duration(tools, track).await,
+        };
         let seconds = match seconds {
             Some(seconds) if seconds >= loudness::MINIMUM_SECONDS as f64 => seconds,
             // Too short to measure: it neither gets a gain nor counts toward the album's.
@@ -59,6 +65,17 @@ pub(super) async fn measure(
         return (measured, None);
     }
     (measured, album_of(&weighted))
+}
+
+/// The track's length by ffprobe, for one the tag reader can't open.
+async fn probed_duration(tools: &sound::Tools, track: &Path) -> Option<f64> {
+    match crate::probe::probe(&tools.ffprobe, track).await {
+        Ok(info) => info.duration_seconds.filter(|seconds| *seconds > 0.0),
+        Err(err) => {
+            tracing::warn!(file = %track.display(), error = %err, "couldn't tell a track's length");
+            None
+        }
+    }
 }
 
 /// The album's loudness from its tracks' and their lengths: their energy averaged over the

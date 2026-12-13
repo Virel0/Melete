@@ -98,7 +98,10 @@ pub async fn fix(
             Ok(_) => {}
             Err(Retag::Tags(why)) => {
                 tracing::warn!(file = %track.display(), error = why, "couldn't tag a track");
-                untagged.push(file_name(track));
+                untagged.push(match not_as_named(&fixes.tools, track).await {
+                    Some(reason) => format!("{} ({reason})", file_name(track)),
+                    None => file_name(track),
+                });
             }
             Err(Retag::Library(err)) => {
                 return Err(format!("tagging {}: {err}", track.display()));
@@ -364,6 +367,90 @@ mod tests {
             "not from part of the album"
         );
         assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_track_the_tag_reader_cant_open_is_still_measured_by_ffmpeg() {
+        let pool = wanted().await;
+        let dir = tempfile::tempdir().unwrap();
+        let good = tone(dir.path(), "01.flac", 5.0, 0.05, &[]);
+        // FLAC in an Ogg container under a .flac name: the tag reader doesn't know Ogg FLAC,
+        // finds what looks like a frame sync in it, takes the file for AAC and fails to read
+        // it, while ffmpeg decodes it. Which it takes the file for depends on the bytes, so the
+        // clip is made bit-exact.
+        let ogg = dir.path().join("02.flac");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi"])
+            .args(["-i", "sine=f=440:d=5", "-af", "volume=0.5"])
+            .args(["-c:a", "flac", "-frame_size", "1152"])
+            .args(["-fflags", "+bitexact", "-f", "ogg"])
+            .arg(&ogg)
+            .status()
+            .unwrap();
+        assert!(made.success(), "ffmpeg made 02.flac");
+        assert!(open(&ogg).is_err(), "the tag reader can't open it");
+        let before = std::fs::read(&ogg).unwrap();
+        let tracks = vec![good.clone(), ogg.clone()];
+
+        let mut notes = Vec::new();
+        let (measured, album) = measure(&fixes("ffmpeg", None).tools, &tracks, &mut notes).await;
+        assert!(notes.is_empty(), "{notes:?}");
+        assert!(measured.iter().all(Option::is_some), "{measured:?}");
+        let album = album.unwrap();
+        // The loud track the tag reader can't open lifts the album's loudness over the quiet
+        // one's: it was measured.
+        assert!(album.lufs > measured[0].unwrap().lufs + 10.0, "{album:?}");
+
+        let message = fix(
+            &pool,
+            &fixes("ffmpeg", None),
+            9,
+            7,
+            dir.path(),
+            &tracks,
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            message,
+            "in the library; ReplayGain added; couldn't tag 02.flac (it's Ogg FLAC, not FLAC)"
+        );
+        assert_eq!(std::fs::read(&ogg).unwrap(), before, "left as it came");
+        assert_eq!(
+            tag(&good, ItemKey::ReplayGainAlbumGain),
+            Some(gain(album)),
+            "the album's gain, from every track"
+        );
+        assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn says_what_a_file_is_when_its_name_says_otherwise() {
+        let said = |name: &str, container, codec| mismatch(Path::new(name), container, codec);
+        assert_eq!(
+            said("16. Song.flac", "ogg", Some("flac")).as_deref(),
+            Some("it's Ogg FLAC, not FLAC")
+        );
+        assert_eq!(
+            said("a.mp3", "mov,mp4,m4a,3gp,3g2,mj2", Some("aac")).as_deref(),
+            Some("it's MP4 AAC, not MP3")
+        );
+        assert_eq!(
+            said("a.mp3", "flac", Some("flac")).as_deref(),
+            Some("it's FLAC, not MP3")
+        );
+        assert_eq!(
+            said("a.flac", "wav", Some("pcm_s16le")).as_deref(),
+            Some("it's WAV PCM, not FLAC")
+        );
+        // What it's named: the reader failed for another reason, which isn't guessed at.
+        assert_eq!(said("a.flac", "flac", Some("flac")), None);
+        assert_eq!(said("a.m4a", "mov,mp4,m4a,3gp,3g2,mj2", Some("alac")), None);
+        assert_eq!(said("a.opus", "ogg", Some("opus")), None);
+        // A name that says nothing.
+        assert_eq!(said("a.xyz", "ogg", Some("flac")), None);
+        assert_eq!(said("noname", "ogg", Some("flac")), None);
     }
 
     #[tokio::test]
