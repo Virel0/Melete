@@ -194,12 +194,43 @@ pub const SOUND_ENCODER: Model = Model {
     ],
 };
 
+/// The description encoder: the text half of the same CLAP, putting a description of music
+/// beside the sound encoder's vectors.
+pub const DESCRIPTION_ENCODER: Model = Model {
+    id: "description-encoder-1",
+    task: "A description of music into a vector beside the sound encoder's, for finding music by its sound",
+    tier: 1,
+    licence: "Apache-2.0",
+    attribution: "LAION CLAP larger_clap_music_and_speech (Wu, Chen and others, 2023). Changed by Helicon: converted to Burn",
+    files: &[
+        File {
+            name: "description-encoder-1.bpk",
+            what: "Its weights",
+            sha256: "f72c0d1027a9079c09ce4d21c5c63db457f28af8ad9392915563b99b02580ed3",
+            bytes: 501_224_448,
+        },
+        File {
+            name: "description-encoder-1-tokenizer.json",
+            what: "Its tokenizer",
+            sha256: "dc239041d98de27ffc3975473a1a23e3db4c937b23c138c38bbc66588bd247e5",
+            bytes: 2_108_774,
+        },
+        File {
+            name: "description-encoder-1-licence.txt",
+            what: "The Apache License 2.0, its weights' licence",
+            sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            bytes: 11_358,
+        },
+    ],
+};
+
 /// Every model this version runs, in the order the Local AI page lists them.
-pub const MODELS: [Model; 6] = [
+pub const MODELS: [Model; 7] = [
     TEXT_ENCODER,
     MIX_RULES,
     SPEECH_TO_TEXT,
     SPEECH_TO_TEXT_TINY,
     VOICE_ACTIVITY,
     SOUND_ENCODER,
+    DESCRIPTION_ENCODER,
 ];

@@ -74,6 +74,7 @@ async fn setup(openrouter: bool) -> Setup {
     let local = Local {
         search: Arc::new(Searcher::with(encoder, tiny)),
         mixer: Arc::new(Mixer::with(head)),
+        sound: Arc::default(),
     };
     let app = routes_with(
         pool.clone(),

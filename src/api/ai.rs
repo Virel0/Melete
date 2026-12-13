@@ -4,7 +4,7 @@
 //! titles nearest the description answer, and nothing leaves the server. Otherwise only the
 //! words typed go to OpenRouter; the model answers with titles it knows, and Melete looks for
 //! those in the library itself, so nothing about the library leaves the server. Music by
-//! description is in `music`.
+//! description is in `music`, and music by how it sounds, from the local AI alone, in `sound`.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -26,14 +26,18 @@ use crate::ai::{self, Client, Failure, Suggestion, TitleKind};
 use crate::local_ai::mix::Mixer;
 use crate::local_ai::phrase;
 use crate::local_ai::search::Searcher;
+use crate::local_ai::sound::search::SoundSearcher;
 use crate::search::comparable;
 
 #[cfg(all(test, feature = "local-ai"))]
 mod local_ai_mix_tests;
 #[cfg(all(test, feature = "local-ai"))]
+mod local_ai_sound_tests;
+#[cfg(all(test, feature = "local-ai"))]
 mod local_tests;
 mod memory;
 mod music;
+mod sound;
 
 /// Each search costs money on the household's account, so each user gets this many an hour,
 /// movies, series and music together.
@@ -52,17 +56,20 @@ struct AiState {
     recent: Arc<Searches>,
     local: Arc<Searcher>,
     mixer: Arc<Mixer>,
+    sound: Arc<SoundSearcher>,
     models: Arc<PathBuf>,
 }
 
-/// What the local AI keeps between requests: the encoder searches hold, and the mix-rules
-/// head; both outlast the API being set up afresh.
+/// What the local AI keeps between requests: the encoders searches hold, and the mix-rules
+/// head; all outlast the API being set up afresh.
 #[derive(Clone, Default)]
 pub struct Local {
     /// Search by description, holding the encoder.
     pub search: Arc<Searcher>,
     /// Mixes from a mood, holding the head.
     pub mixer: Arc<Mixer>,
+    /// Search by sound, holding the description encoder.
+    pub sound: Arc<SoundSearcher>,
 }
 
 /// The AI routes with a count of their own, for tests.
@@ -89,6 +96,7 @@ pub fn routes_with(
         .route("/api/v1/ai/search", post(search))
         .route("/api/v1/ai/music/search", post(music::search))
         .route("/api/v1/ai/music/mix", post(music::mix))
+        .route("/api/v1/ai/music/sound-search", post(sound::search))
         .route("/api/v1/ai/search/{id}/opened", post(memory::opened))
         .route("/api/v1/me/search-memory", delete(memory::forget))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
@@ -98,12 +106,13 @@ pub fn routes_with(
             recent,
             local: local.search,
             mixer: local.mixer,
+            sound: local.sound,
             models: Arc::new(models),
         })
 }
 
 /// Whether the apps should offer AI features: OpenRouter is set up, or the local AI answers
-/// search by description or mixes from a mood.
+/// search by description or mixes from a mood. And whether music can be found by its sound.
 async fn about(State(state): State<AiState>) -> Result<Json<Value>, ApiError> {
     let enabled = state.client.is_some()
         || state.local.answers(&state.pool, &state.models).await?
@@ -111,7 +120,10 @@ async fn about(State(state): State<AiState>) -> Result<Json<Value>, ApiError> {
             .mixer
             .answers(&state.local, &state.pool, &state.models)
             .await?;
-    Ok(Json(json!({ "enabled": enabled })))
+    let sound_search = state.sound.answers(&state.pool, &state.models).await?;
+    Ok(Json(
+        json!({ "enabled": enabled, "sound_search": sound_search }),
+    ))
 }
 
 #[derive(Deserialize)]

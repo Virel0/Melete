@@ -30,7 +30,7 @@ pub struct Searcher {
     #[cfg(feature = "local-ai")]
     config: fn() -> helicon_models::TextEncoderConfig,
     #[cfg(feature = "local-ai")]
-    held: std::sync::Arc<tokio::sync::Mutex<Option<held::Held>>>,
+    held: held::Slot<super::text::TextModel>,
 }
 
 impl Default for Searcher {
@@ -91,7 +91,16 @@ impl Searcher {
         pool: &SqlitePool,
         folder: &Path,
     ) -> anyhow::Result<std::sync::Arc<super::text::TextModel>> {
-        held::model(&self.held, folder, self.model, self.config, pool).await
+        let (folder, model, config) = (folder.to_path_buf(), self.model, self.config);
+        held::model(&self.held, pool, move |threads| {
+            Ok(super::text::TextModel::load(
+                &folder,
+                &model,
+                &config(),
+                threads,
+            )?)
+        })
+        .await
     }
 
     /// How near each title of `kind` with a vector from the encoder is to `phrase`, by TMDB
@@ -110,7 +119,7 @@ impl Searcher {
     ) -> anyhow::Result<HashMap<i64, f32>> {
         #[cfg(feature = "local-ai")]
         {
-            let model = held::model(&self.held, folder, self.model, self.config, pool).await?;
+            let model = self.encoder(pool, folder).await?;
             let phrase = phrase.to_owned();
             let started = std::time::Instant::now();
             let wanted = tokio::task::spawn_blocking(move || model.embed_phrase(&phrase)).await??;
@@ -164,53 +173,46 @@ pub async fn ready(folder: &Path, model: Model) -> bool {
     not(feature = "local-ai"),
     allow(dead_code, reason = "used only by the local AI")
 )]
-fn dot(a: &[f32], b: &[f32]) -> Option<f32> {
+pub(super) fn dot(a: &[f32], b: &[f32]) -> Option<f32> {
     (a.len() == b.len()).then(|| a.iter().zip(b).map(|(x, y)| x * y).sum())
 }
 
+/// A model loaded for the first request, kept while requests come, and let go after ten
+/// minutes without one.
 #[cfg(feature = "local-ai")]
-mod held {
-    use std::path::Path;
+pub(super) mod held {
     use std::sync::{Arc, Weak};
     use std::time::Instant;
 
-    use helicon_models::TextEncoderConfig;
     use sqlx::SqlitePool;
     use tokio::sync::Mutex;
 
-    use super::super::catalogue::Model;
-    use super::super::text::TextModel;
-
-    /// How long the encoder is kept after the last search.
+    /// How long a model is kept after it was last asked for.
     pub const IDLE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
 
-    /// The loaded encoder and when it was last asked for.
-    pub struct Held {
-        model: Arc<TextModel>,
+    /// A loaded model and when it was last asked for.
+    pub struct Held<T> {
+        model: Arc<T>,
         used: Instant,
     }
 
-    /// The encoder in `slot`, else `model` made by `config` from `folder`; noted as used now.
-    /// One loaded here is let go [`IDLE`] after it was last used.
-    pub async fn model(
-        slot: &Arc<Mutex<Option<Held>>>,
-        folder: &Path,
-        model: Model,
-        config: fn() -> TextEncoderConfig,
-        pool: &SqlitePool,
-    ) -> anyhow::Result<Arc<TextModel>> {
+    /// Where a model is held, when it is.
+    pub type Slot<T> = Arc<Mutex<Option<Held<T>>>>;
+
+    /// The model in `slot`, else the one `load` makes (given the thread count); noted as used
+    /// now. One loaded here is let go [`IDLE`] after it was last used.
+    pub async fn model<T, L>(slot: &Slot<T>, pool: &SqlitePool, load: L) -> anyhow::Result<Arc<T>>
+    where
+        T: Send + Sync + 'static,
+        L: FnOnce(usize) -> anyhow::Result<T> + Send + 'static,
+    {
         let mut held = slot.lock().await;
         if let Some(held) = held.as_mut() {
             held.used = Instant::now();
             return Ok(held.model.clone());
         }
         let threads = super::super::threads(pool).await?;
-        let folder = folder.to_path_buf();
-        let loaded = tokio::task::spawn_blocking(move || {
-            TextModel::load(&folder, &model, &config(), threads)
-        })
-        .await??;
-        let loaded = Arc::new(loaded);
+        let loaded = Arc::new(tokio::task::spawn_blocking(move || load(threads)).await??);
         *held = Some(Held {
             model: loaded.clone(),
             used: Instant::now(),
@@ -219,9 +221,9 @@ mod held {
         Ok(loaded)
     }
 
-    /// Lets the encoder in `slot` go once it has gone [`IDLE`] unused; ends then, or when
-    /// the searcher is gone.
-    async fn let_go_when_idle(slot: Weak<Mutex<Option<Held>>>) {
+    /// Lets the model in `slot` go once it has gone [`IDLE`] unused; ends then, or when
+    /// what holds it is gone.
+    async fn let_go_when_idle<T>(slot: Weak<Mutex<Option<Held<T>>>>) {
         loop {
             tokio::time::sleep(IDLE / 10).await;
             let Some(slot) = slot.upgrade() else {

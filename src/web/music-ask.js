@@ -3,6 +3,8 @@
 // to the AI service an admin set up, through Melete (`POST /ai/music/search`), as the Aoide apps
 // send it; what comes back is filters (genres the library has, years, liked only, an order), which
 // this page runs against the library itself, as the apps do: the AI never picks a song.
+// With search by sound on (`sound_search`), the same phrase also finds the songs that sound like
+// it, on the server alone (`POST /ai/music/sound-search`), shown apart as "Sounds like".
 //
 // askSection(ctx, params) → the section for the Songs page, empty until AI is known to be on;
 // `?ask=` on the page's address runs that phrase at once (the palette's way in).
@@ -19,6 +21,9 @@ const KEEP = 200;
 // Whether AI is on, asked once per page load (it changes only when an admin sets a key).
 let aiOn = null;
 export const musicAi = () => (aiOn ??= api("/ai").then((a) => Boolean(a.enabled), () => false));
+// Whether songs can be found by how they sound, asked once per page load.
+let soundOn = null;
+const soundSearch = () => (soundOn ??= api("/ai").then((a) => Boolean(a.sound_search), () => false));
 
 export const musicAskHref = (phrase) => `#/music/songs?${new URLSearchParams({ ask: phrase })}`;
 
@@ -90,22 +95,21 @@ export function askSection(ctx, params) {
   const button = h("button", { type: "submit" }, "Ask");
   const said = h("div", { class: "music-ask-said", role: "status" });
   const results = h("div", { class: "music-ask-results" });
+  const soundSaid = h("div", { class: "music-ask-said", role: "status" });
+  const soundResults = h("div", { class: "music-ask-results" });
+  const sounds = h("section", { class: "music-ask-sounds", "aria-label": "Sounds like", hidden: true }, h("h3", {}, "Sounds like"), soundSaid, soundResults);
+  const note = h("p", { class: "note" });
   const form = h(
     "form",
     { class: "search-row music-ask-form", novalidate: true },
     h("div", {}, h("label", { for: "music-ask" }, "Ask by description"), input),
     button,
   );
-  const section = h(
-    "section",
-    { class: "music-ask", "aria-label": "Ask by description", hidden: true },
-    form,
-    h("p", { class: "note" }, "What you type goes to the AI service set up for Melete, which answers with genres and years from this library; the songs come from the library itself."),
-    said,
-    results,
-  );
-  const ask = async (phrase) => {
-    if (!hold(button)) return;
+  const section = h("section", { class: "music-ask", "aria-label": "Ask by description", hidden: true }, form, note, said, results, sounds);
+  // What answers here: filters from the AI service, songs by their sound, or both.
+  let filtersOn = false;
+  let soundsOn = false;
+  const askFilters = async (phrase) => {
     said.replaceChildren(h("p", { class: "status" }, "Asking…"));
     results.replaceChildren();
     try {
@@ -120,6 +124,29 @@ export function askSection(ctx, params) {
     } catch (err) {
       if (err instanceof SignedOut) return ctx.signedOut();
       said.replaceChildren(h("p", { class: "error" }, err.status === 429 ? "That's 30 AI searches this hour. Try again later." : err.message));
+    }
+  };
+  const askSounds = async (phrase) => {
+    sounds.hidden = false;
+    soundSaid.replaceChildren(h("p", { class: "status" }, "Listening…"));
+    soundResults.replaceChildren();
+    try {
+      const found = await api("/ai/music/sound-search", { method: "POST", body: { query: phrase } });
+      if (!ctx.current()) return;
+      const tracks = found.results;
+      soundSaid.replaceChildren(
+        h("p", { class: "status" }, tracks.length ? `${plural(tracks.length, "song sounds", "songs sound")} most like that.` : "No songs have been listened to yet. Try again once the library has been read."),
+      );
+      if (tracks.length) soundResults.replaceChildren(...actions(tracks));
+    } catch (err) {
+      if (err instanceof SignedOut) return ctx.signedOut();
+      soundSaid.replaceChildren(h("p", { class: "error" }, err.message));
+    }
+  };
+  const ask = async (phrase) => {
+    if (!hold(button)) return;
+    try {
+      await Promise.all([filtersOn ? askFilters(phrase) : null, soundsOn ? askSounds(phrase) : null]);
     } finally {
       release(button);
     }
@@ -130,8 +157,17 @@ export function askSection(ctx, params) {
     if (!phrase) return input.focus();
     ask(phrase);
   });
-  musicAi().then((on) => {
+  Promise.all([musicAi(), soundSearch()]).then(([ai, sound]) => {
+    const on = ai || sound;
     if (!on || !ctx.current()) return;
+    filtersOn = ai;
+    soundsOn = sound;
+    note.textContent = [
+      ai ? "What you type goes to the AI service set up for Melete, which answers with genres and years from this library; the songs come from the library itself." : null,
+      sound ? "Sounds like: songs found on this server by how they sound, with nothing sent anywhere." : null,
+    ]
+      .filter(Boolean)
+      .join(" ");
     section.hidden = false;
     const asked = params.get("ask")?.trim();
     if (asked) {

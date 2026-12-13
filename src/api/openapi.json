@@ -1622,7 +1622,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Whether AI features are on",
-        "description": "On once an admin sets an OpenRouter key, or turns on the local AI with search by description or mixes from a mood answered by it and its models' files in place (MELETE_LOCAL_AI, MELETE_AI_SEARCH, MELETE_AI_MIX_BY); apps show their AI features only then. With only the local AI, music search still needs OpenRouter, and so does search by description or mixes when the other is the one answered here. Open through every way in, as it says only whether AI is on: a music app on a way in without video can read it.",
+        "description": "On once an admin sets an OpenRouter key, or turns on the local AI with search by description or mixes from a mood answered by it and its models' files in place (MELETE_LOCAL_AI, MELETE_AI_SEARCH, MELETE_AI_MIX_BY); apps show their AI features only then. With only the local AI, music search still needs OpenRouter, and so does search by description or mixes when the other is the one answered here. `sound_search` says, apart from `enabled`, whether music can be found by how it sounds (`POST /api/v1/ai/music/sound-search`, local AI only). Open through every way in, as it says only whether AI is on: a music app on a way in without video can read it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1775,6 +1775,36 @@
           },
           "503": {
             "description": "AI features aren't set up",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/ai/music/sound-search": {
+      "post": {
+        "tags": ["Music"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Tracks that sound like a description",
+        "description": "Finds music by how it sounds, on this server alone: with the local AI and search by sound on (MELETE_LOCAL_AI, MELETE_LOCAL_AI_SOUND_SEARCH) and the description encoder's files in place, the description (\"slow, sad piano\") becomes a vector with the text half of LAION CLAP, and the 20 tracks present that you may see whose sound lies nearest it come back in `results`, nearest first, as the music API shows tracks. Each track's vector is made once in the background by the sound encoder, CLAP's audio half, from three ten-second stretches of it (a quarter, half and three quarters of the way in; the middle of a track under 30 seconds); tracks not read yet aren't among them, and when none are, `results` is empty. `GET /api/v1/ai` says whether this answers (`sound_search`). Nothing leaves the server, and it doesn't count against the hourly limit of AI searches. Unlike `POST /api/v1/ai/music/search`, it answers with tracks, never filters.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiMusicSearchRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiSoundSearch"}}}
+          },
+          "400": {
+            "description": "No query, or one over 300 characters",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "503": {
+            "description": "Search by sound isn't on, or its description encoder's files aren't in place",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -15823,8 +15853,14 @@
       },
       "AiAbout": {
         "type": "object",
-        "required": ["enabled"],
-        "properties": {"enabled": {"type": "boolean"}},
+        "required": ["enabled", "sound_search"],
+        "properties": {
+          "enabled": {"type": "boolean"},
+          "sound_search": {
+            "type": "boolean",
+            "description": "Whether `POST /api/v1/ai/music/sound-search` answers: the local AI and search by sound on, and the description encoder's files in place. Independent of `enabled`."
+          }
+        },
         "additionalProperties": false
       },
       "AiSearchRequest": {
@@ -15867,6 +15903,18 @@
             "description": "What someone wants to hear, in their own words; 1-300 characters."
           }
         }
+      },
+      "AiSoundSearch": {
+        "type": "object",
+        "required": ["results"],
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/MusicTrack"},
+            "description": "Up to 20 tracks, nearest the description first."
+          }
+        },
+        "additionalProperties": false
       },
       "AiMusicFilters": {
         "type": "object",
