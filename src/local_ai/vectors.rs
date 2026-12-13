@@ -46,6 +46,26 @@ pub async fn progress(pool: &SqlitePool) -> sqlx::Result<Progress> {
     Ok(Progress { titles, embedded })
 }
 
+/// The little-endian bytes a vector is kept as.
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "vectors are made only by the local AI")
+)]
+pub fn to_blob(vector: &[f32]) -> Vec<u8> {
+    vector.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// A vector kept as [`to_blob`] made it; none when the bytes aren't whole floats.
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "vectors are read only by the local AI")
+)]
+pub fn from_blob(blob: &[u8]) -> Option<Vec<f32>> {
+    let (floats, rest) = blob.as_chunks::<4>();
+    (!floats.is_empty() && rest.is_empty())
+        .then(|| floats.iter().map(|b| f32::from_le_bytes(*b)).collect())
+}
+
 #[cfg(feature = "local-ai")]
 pub use making::*;
 
@@ -62,6 +82,7 @@ mod making {
     use super::super::catalogue::{Model, TEXT_ENCODER};
     use super::super::text::TextModel;
     use super::super::timings::Task;
+    use super::to_blob;
     use crate::transcode::Transcoder;
 
     /// How often the library is looked over for titles to embed, besides when asked.
@@ -276,17 +297,5 @@ mod making {
             .execute(pool)
             .await?;
         Ok(())
-    }
-
-    /// The little-endian bytes a vector is kept as.
-    pub fn to_blob(vector: &[f32]) -> Vec<u8> {
-        vector.iter().flat_map(|x| x.to_le_bytes()).collect()
-    }
-
-    /// A vector kept as [`to_blob`] made it; none when the bytes aren't whole floats.
-    pub fn from_blob(blob: &[u8]) -> Option<Vec<f32>> {
-        let (floats, rest) = blob.as_chunks::<4>();
-        (!floats.is_empty() && rest.is_empty())
-            .then(|| floats.iter().map(|b| f32::from_le_bytes(*b)).collect())
     }
 }

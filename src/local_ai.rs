@@ -11,7 +11,8 @@
 //! `MELETE_LOCAL_AI_THREADS` cores, and never while a video is transcoded. Search by
 //! description ([`search`]), "Featured for you" and titles like one ([`taste`]) answer from
 //! those vectors, and mixes from a mood ([`mix`]) from the mix-rules head. Videos with no
-//! subtitles can be given some made from their speech ([`subtitles`]).
+//! subtitles can be given some made from their speech ([`subtitles`]), and each track a vector
+//! of how it sounds ([`sound`]).
 
 use std::path::{Path, PathBuf};
 
@@ -26,6 +27,11 @@ pub mod files;
 pub mod mix;
 pub mod phrase;
 pub mod search;
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "tracks are read only by the local AI")
+)]
+pub mod sound;
 #[cfg_attr(
     not(feature = "local-ai"),
     allow(dead_code, reason = "subtitles are made only by the local AI")
@@ -48,8 +54,8 @@ pub fn folder(data_dir: &Path) -> PathBuf {
 }
 
 /// Starts the local AI's background work, in a build with the `local-ai` feature: titles
-/// embedded for local search, and subtitles made with `ffmpeg`'s help for videos that have
-/// none. It does nothing until an admin turns the local AI on.
+/// embedded for local search, subtitles made with `ffmpeg`'s help for videos that have none,
+/// and tracks read for search by sound. It does nothing until an admin turns the local AI on.
 pub fn start(
     pool: &SqlitePool,
     data_dir: &Path,
@@ -67,6 +73,12 @@ pub fn start(
             pool.clone(),
             folder(data_dir),
             data_dir.join("subtitles"),
+            ffmpeg.to_path_buf(),
+            transcoder.clone(),
+        ));
+        tokio::spawn(sound::model::run(
+            pool.clone(),
+            folder(data_dir),
             ffmpeg.to_path_buf(),
             transcoder.clone(),
         ));

@@ -171,11 +171,35 @@ pub const VOICE_ACTIVITY: Model = Model {
     ],
 };
 
+/// The sound encoder: the audio half of LAION CLAP, so music can be found by how it sounds.
+pub const SOUND_ENCODER: Model = Model {
+    id: "sound-encoder-1",
+    task: "Ten seconds of sound into a vector of what it sounds like, for finding music by its sound",
+    tier: 1,
+    licence: "Apache-2.0",
+    attribution: "LAION CLAP larger_clap_music_and_speech (Wu, Chen and others, 2023). Changed by Helicon: converted to Burn",
+    files: &[
+        File {
+            name: "sound-encoder-1.bpk",
+            what: "Its weights",
+            sha256: "3c5eb25da2741a5d1f4e5e7c9df8684acf1645c2fcc1e44140fd4d3b0e47e5fa",
+            bytes: 274_479_616,
+        },
+        File {
+            name: "sound-encoder-1-licence.txt",
+            what: "The Apache License 2.0, its weights' licence",
+            sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            bytes: 11_358,
+        },
+    ],
+};
+
 /// Every model this version runs, in the order the Local AI page lists them.
-pub const MODELS: [Model; 5] = [
+pub const MODELS: [Model; 6] = [
     TEXT_ENCODER,
     MIX_RULES,
     SPEECH_TO_TEXT,
     SPEECH_TO_TEXT_TINY,
     VOICE_ACTIVITY,
+    SOUND_ENCODER,
 ];
