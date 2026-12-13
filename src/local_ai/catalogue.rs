@@ -89,5 +89,93 @@ pub const MIX_RULES: Model = Model {
     ],
 };
 
+/// Speech to text: Whisper large-v3 turbo, for subtitles where a video has none.
+pub const SPEECH_TO_TEXT: Model = Model {
+    id: "speech-to-text-1",
+    task: "Speech into timestamped text, in the language spoken, for subtitles",
+    tier: 2,
+    licence: "MIT",
+    attribution: "Copyright (c) 2022 OpenAI. Changed by Helicon: converted to Burn at 16 bits",
+    files: &[
+        File {
+            name: "speech-to-text-1.bpk",
+            what: "Its weights",
+            sha256: "e4a4f863ff92e09ba801d9910e27fbcdcf154689660ba8c798f14f565ad92fd5",
+            bytes: 1_617_806_336,
+        },
+        File {
+            name: "speech-to-text-1-tokenizer.json",
+            what: "Its tokenizer",
+            sha256: "297b13372ac43916285644fb9687add3cc62ee2a1adb60da3dc25cc94c1871fd",
+            bytes: 2_710_337,
+        },
+        File {
+            name: "speech-to-text-1-licence.txt",
+            what: "The MIT licence, its weights' licence",
+            sha256: "b5d65a59060e68c4ff940e1eddfa6f94b2d68fdf58ed7f4dd57721c997e35e9d",
+            bytes: 1063,
+        },
+    ],
+};
+
+/// The small speech to text model: Whisper tiny, far quicker and far less accurate outside
+/// English.
+pub const SPEECH_TO_TEXT_TINY: Model = Model {
+    id: "speech-to-text-tiny-1",
+    task: "Speech into timestamped text, quickly and less accurately, for subtitles",
+    tier: 1,
+    licence: "Apache-2.0",
+    attribution: "OpenAI. Changed by Helicon: converted to Burn at 16 bits",
+    files: &[
+        File {
+            name: "speech-to-text-tiny-1.bpk",
+            what: "Its weights",
+            sha256: "0ffe9c59aa32c8dcd738c9054cf57b2ec3862ebb6bf48b2a56a4d9fcc386f42e",
+            bytes: 75_535_616,
+        },
+        File {
+            name: "speech-to-text-tiny-1-tokenizer.json",
+            what: "Its tokenizer",
+            sha256: "27fc476bfe7f17299480be2273fc0608e4d5a99aba2ab5dec5374b4482d1a566",
+            bytes: 2_480_466,
+        },
+        File {
+            name: "speech-to-text-tiny-1-licence.txt",
+            what: "The Apache License 2.0, its weights' licence",
+            sha256: "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+            bytes: 11_358,
+        },
+    ],
+};
+
+/// Voice activity: Silero VAD v5, so speech to text reads only where people speak.
+pub const VOICE_ACTIVITY: Model = Model {
+    id: "voice-activity-1",
+    task: "How likely each 32 ms of a recording is to be speech",
+    tier: 1,
+    licence: "MIT",
+    attribution: "Copyright (c) 2020-present Silero Team. Changed by Helicon: converted to Burn",
+    files: &[
+        File {
+            name: "voice-activity-1.bpk",
+            what: "Its weights",
+            sha256: "a5cfad03af023bc5e79e33402d647257d3532c8d5ccc192175f40fd032948304",
+            bytes: 1_239_556,
+        },
+        File {
+            name: "voice-activity-1-licence.txt",
+            what: "The MIT licence, its weights' licence",
+            sha256: "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b",
+            bytes: 1075,
+        },
+    ],
+};
+
 /// Every model this version runs, in the order the Local AI page lists them.
-pub const MODELS: [Model; 2] = [TEXT_ENCODER, MIX_RULES];
+pub const MODELS: [Model; 5] = [
+    TEXT_ENCODER,
+    MIX_RULES,
+    SPEECH_TO_TEXT,
+    SPEECH_TO_TEXT_TINY,
+    VOICE_ACTIVITY,
+];

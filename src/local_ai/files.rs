@@ -77,8 +77,8 @@ fn check_file(folder: &Path, file: &File) -> State {
     {
         return state;
     }
-    let state = match read_checked(folder, file) {
-        Ok(_) => State::Ready,
+    let state = match streamed(folder, file) {
+        Ok(()) => State::Ready,
         Err(state) => state,
     };
     if let Ok(mut checked) = CHECKED.lock() {
@@ -92,6 +92,10 @@ fn check_file(folder: &Path, file: &File) -> State {
 /// # Errors
 ///
 /// The file's [`State`] when it isn't ready.
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "only the local AI loads models")
+)]
 pub fn read_checked(folder: &Path, file: &File) -> Result<Vec<u8>, State> {
     let bytes = match std::fs::read(folder.join(file.name)) {
         Ok(bytes) => bytes,
@@ -107,9 +111,47 @@ pub fn read_checked(folder: &Path, file: &File) -> Result<Vec<u8>, State> {
     Ok(bytes)
 }
 
+/// Checks `file` in `folder` by reading it a piece at a time, so checking a model of a few GB
+/// doesn't hold it all in memory.
+fn streamed(folder: &Path, file: &File) -> Result<(), State> {
+    let mut opened = match std::fs::File::open(folder.join(file.name)) {
+        Ok(opened) => opened,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Err(State::Missing),
+        Err(_) => return Err(State::Unreadable),
+    };
+    let mut hasher = Sha256::new();
+    let mut piece = vec![0_u8; 1 << 20];
+    let mut read: u64 = 0;
+    loop {
+        match std::io::Read::read(&mut opened, &mut piece) {
+            Ok(0) => break,
+            Ok(n) => {
+                hasher.update(piece.get(..n).unwrap_or_default());
+                read += n as u64;
+            }
+            Err(err) if err.kind() == ErrorKind::Interrupted => {}
+            Err(_) => return Err(State::Unreadable),
+        }
+    }
+    if read != file.bytes {
+        return Err(State::WrongSize);
+    }
+    if hex(&hasher.finalize()) != file.sha256 {
+        return Err(State::WrongChecksum);
+    }
+    Ok(())
+}
+
+/// `digest` in lower-case hex.
+fn hex(digest: &[u8]) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// Whether `bytes` have the SHA-256 `hex`, in lower-case hex.
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "only the local AI loads models")
+)]
 fn matches_sha256(bytes: &[u8], hex: &str) -> bool {
-    let digest = Sha256::digest(bytes);
-    let written: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-    written == hex
+    self::hex(&Sha256::digest(bytes)) == hex
 }

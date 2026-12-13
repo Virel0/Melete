@@ -81,7 +81,7 @@ pub(super) const LOCAL_AI: Service = Service {
     name: "Local AI",
     group: Group::Library,
     purpose: "AI that runs on this server",
-    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\", titles like one and mixes from a mood answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. Needs a build with the local AI. Nothing leaves the server.",
+    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\", titles like one and mixes from a mood answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. With a model chosen, it also makes subtitles from the speech of videos that have none. Needs a build with the local AI. Nothing leaves the server.",
     fields: &[
         field(
             "MELETE_LOCAL_AI",
@@ -109,6 +109,14 @@ pub(super) const LOCAL_AI: Service = Service {
             "Who picks them. Local AI: worked out here from each person's finished and favourite titles and the titles' vectors, with nothing sent anywhere. OpenRouter: the model there picks them, as under AI features, while AI picks are on.",
             Input::Choice {
                 options: crate::local_ai::search::SEARCH_CHOICES,
+            },
+        ),
+        field(
+            crate::local_ai::subtitles::SUBTITLES_SETTING,
+            "Subtitles where there are none",
+            "Makes subtitles in the language spoken for videos with none inside them, beside them or fetched, from their speech, in the background, one video at a time and never while a video is transcoded. Kept in the data folder (subtitles/machine/), never in the library, a few hundred KB each. On eight cores of a desktop CPU, the large model reads speech a little slower than it plays, and the small one about 15 times faster, though often wrong outside English; a small server takes many times longer. The model is loaded only while videos are waiting. Machine-made lines can be wrong. The models' files go in models/ like the others.",
+            Input::Choice {
+                options: crate::local_ai::subtitles::SUBTITLES_CHOICES,
             },
         ),
         field(

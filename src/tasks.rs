@@ -23,7 +23,7 @@ pub struct Task {
 }
 
 /// Every background task, in the order the System page lists them.
-pub const TASKS: [Task; 22] = [
+pub const TASKS: [Task; 23] = [
     Task {
         name: "library",
         what: "scans the libraries on their schedule and imported folders at once, probes files, deals with replaced files and the trash, and runs TMDB matching (run now: a whole scan)",
@@ -103,6 +103,11 @@ pub const TASKS: [Task; 22] = [
         name: "title-vectors",
         what: "turns each movie's and series' description into a vector with the local text encoder, for search by description, titles like one and picks, while the local AI is on (needs a build with it)",
         wake: Some(|| jobs::TITLE_VECTORS.notify_one()),
+    },
+    Task {
+        name: "machine-subtitles",
+        what: "makes subtitles from the speech of videos that have none, one at a time with the local speech-to-text model, while the local AI and its subtitles are on (needs a build with it)",
+        wake: Some(|| jobs::MACHINE_SUBTITLES.notify_one()),
     },
     Task {
         name: "for-you",
