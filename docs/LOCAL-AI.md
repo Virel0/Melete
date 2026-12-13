@@ -367,7 +367,8 @@ from the project's own release, and with the `-ai` image not even that.
 - Whether `tract` runs the smallest models faster than Burn's CPU backend, from step 1's
   measurements.
 - Building Melete for arm64 as well: releases are amd64 only today, and many NAS are ARM.
-- How machine-made subtitles and lyrics are marked to viewers.
+- How machine-made lyrics are marked to viewers. Machine-made subtitles are listed with
+  `"machine_made": true` and the title "Machine-made".
 - The exact NAS-class machine tier 1 is measured on (a low-power x86 CPU with integrated
   graphics, at first).
 

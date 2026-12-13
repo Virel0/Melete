@@ -2452,7 +2452,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A file's subtitle tracks",
-        "description": "Embedded tracks and subtitle files beside the video (Movie.srt, Movie.en.srt, Movie.fr.forced.ass…).",
+        "description": "Embedded tracks, subtitle files beside the video (Movie.srt, Movie.en.srt, Movie.fr.forced.ass…), those fetched for it, and those the local AI made for it as it is now (MachineSubtitleTrack, marked `machine_made`).",
         "parameters": [
           {
             "name": "id",
@@ -2467,7 +2467,10 @@
             "description": "OK",
             "content": {
               "application/json": {
-                "schema": {"type": "array", "items": {"$ref": "#/components/schemas/SubtitleTrack"}}
+                "schema": {
+                  "type": "array",
+                  "items": {"oneOf": [{"$ref": "#/components/schemas/SubtitleTrack"}, {"$ref": "#/components/schemas/MachineSubtitleTrack"}]}
+                }
               }
             }
           },
@@ -2563,7 +2566,7 @@
         "tags": ["Playback"],
         "x-melete-access": "public",
         "summary": "A text subtitle track as WebVTT, or an ASS/SSA track as it is",
-        "description": "For the stream link's file (from play or transcode), so a player can load it without headers. `.vtt`: any text track, converted once, then cached; a file beside the video that isn't UTF-8 is read in the encoding the subtitle list gives as its `encoding`. `.ass`: a track the subtitle list marks `ass`, with its styling, positions, fonts and karaoke, for players that draw ASS themselves (the URL is its `ass_url`): an embedded one copied out of the video unchanged once, then cached, in UTF-8; a file beside the video as written, in UTF-8: one in another encoding (the list's `encoding`) converted once, then cached, with nothing but the encoding changed, and a byte-order mark dropped. One whose encoding can't be told for sure is sent byte for byte, in the encoding the Content-Type's charset names. Draw it with the fonts from GET /api/v1/stream/{token}/fonts. 20 MB at most.",
+        "description": "For the stream link's file (from play or transcode), so a player can load it without headers. `.vtt`: any text track, converted once, then cached, or a machine-made one as it's kept; a file beside the video that isn't UTF-8 is read in the encoding the subtitle list gives as its `encoding`. `.ass`: a track the subtitle list marks `ass`, with its styling, positions, fonts and karaoke, for players that draw ASS themselves (the URL is its `ass_url`): an embedded one copied out of the video unchanged once, then cached, in UTF-8; a file beside the video as written, in UTF-8: one in another encoding (the list's `encoding`) converted once, then cached, with nothing but the encoding changed, and a byte-order mark dropped. One whose encoding can't be told for sure is sent byte for byte, in the encoding the Content-Type's charset names. Draw it with the fonts from GET /api/v1/stream/{token}/fonts. 20 MB at most.",
         "security": [],
         "parameters": [
           {
@@ -2578,7 +2581,7 @@
             "in": "path",
             "required": true,
             "description": "A track id from the subtitle list, plus .vtt, or plus .ass for an ASS/SSA track.",
-            "schema": {"type": "string", "pattern": "^(s[0-9]{1,5}|x[0-9a-f]{8})\\.(vtt|ass)$"}
+            "schema": {"type": "string", "pattern": "^(s[0-9]{1,5}|x[0-9a-f]{8}|o[0-9a-f]{8}|m[0-9a-f]{8})\\.(vtt|ass)$"}
           }
         ],
         "responses": {
@@ -9427,7 +9430,10 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/SubtitleTrack"
+                    "oneOf": [
+                      {"$ref": "#/components/schemas/SubtitleTrack"},
+                      {"$ref": "#/components/schemas/MachineSubtitleTrack"}
+                    ]
                   }
                 }
               }
@@ -16727,7 +16733,7 @@
           "track": {
             "type": "string",
             "pattern": "^(s[0-9]{1,5}|x[0-9a-f]{8}|o[0-9a-f]{8})$",
-            "description": "s{index} for an embedded stream; x and 8 hex digits for a file beside the video, derived from its name so it stays put when other files come and go; o and 8 hex digits for one fetched from OpenSubtitles, from its language. Use it in the subtitle URL and a transcode's subtitle, and an s or x one in burn_subtitle."
+            "description": "s{index} for an embedded stream; x and 8 hex digits for a file beside the video, derived from its name so it stays put when other files come and go; o and 8 hex digits for one fetched from OpenSubtitles, from its language (a machine-made one, a MachineSubtitleTrack, has m and 8 hex digits). Use it in the subtitle URL and a transcode's subtitle, and an s or x one in burn_subtitle."
           },
           "source": {
             "enum": ["embedded", "external", "opensubtitles"],
@@ -16756,6 +16762,43 @@
             "type": ["string", "null"],
             "description": "Where the ASS/SSA track is as it is, relative to the stream URL as the WebVTT one is (`subtitles/{track}.ass`): append it to the stream URL after a slash. Draw it with the fonts listed at the stream URL's `fonts` (GET /api/v1/stream/{token}/fonts). null for other tracks."
           }
+        },
+        "additionalProperties": false
+      },
+      "MachineSubtitleTrack": {
+        "type": "object",
+        "description": "A subtitle made on the server by the local AI, from the video's speech: as a SubtitleTrack, with `machine_made`. Its lines can be wrong, so show it as machine-made. Kept in Melete's data folder, never in the library, and served as WebVTT like the others: source external, codec webvtt, title \"Machine-made\", file and encoding null.",
+        "required": [
+          "track",
+          "source",
+          "codec",
+          "language",
+          "title",
+          "default",
+          "forced",
+          "hearing_impaired",
+          "text",
+          "file",
+          "encoding",
+          "ass",
+          "ass_url",
+          "machine_made"
+        ],
+        "properties": {
+          "track": {"type": "string", "pattern": "^m[0-9a-f]{8}$", "description": "m and 8 hex digits, from what it is, so it stays put while other tracks come and go."},
+          "source": {"enum": ["external"], "description": "Not inside the video."},
+          "codec": {"enum": ["webvtt"]},
+          "language": {"type": ["string", "null"]},
+          "title": {"type": ["string", "null"]},
+          "default": {"type": "boolean"},
+          "forced": {"type": "boolean"},
+          "hearing_impaired": {"type": "boolean"},
+          "text": {"type": "boolean"},
+          "file": {"type": "null"},
+          "encoding": {"type": "null"},
+          "ass": {"type": "boolean"},
+          "ass_url": {"type": "null"},
+          "machine_made": {"enum": [true], "description": "Always true: what tells it from a SubtitleTrack, which never has this field."}
         },
         "additionalProperties": false
       },
