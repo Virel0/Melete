@@ -20,6 +20,16 @@ pub mod model;
 #[cfg(test)]
 mod tests;
 
+/// A machine-made subtitle's id in a file's subtitle list: `m` and 8 hex digits from what it
+/// is (`speech:<language>` for one made from the speech), so it stays put while other tracks
+/// come and go.
+pub fn track_id(what: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(format!("machine:{what}").as_bytes());
+    let hex: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
+    format!("m{hex}")
+}
+
 /// Which model makes subtitles for videos that have none (`MELETE_LOCAL_AI_SUBTITLES`).
 pub const SUBTITLES_SETTING: &str = "MELETE_LOCAL_AI_SUBTITLES";
 

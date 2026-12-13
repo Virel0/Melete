@@ -110,8 +110,8 @@ impl TextTrack {
     }
 }
 
-/// Checks the chosen track's id: `s{index}`, or `x` or `o` and 8 hex digits, as the subtitle
-/// list gives them.
+/// Checks the chosen track's id: `s{index}`, or `x`, `o` or `m` and 8 hex digits, as the
+/// subtitle list gives them.
 ///
 /// # Errors
 ///
@@ -119,7 +119,7 @@ impl TextTrack {
 pub(super) fn check_subtitle(subtitle: Option<&str>) -> Result<(), &'static str> {
     let track_id = |t: &str| match t.split_at_checked(1) {
         Some(("s", n)) => (1..=5).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit()),
-        Some(("x" | "o", id)) => {
+        Some(("x" | "o" | "m", id)) => {
             id.len() == 8 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         }
         _ => false,
@@ -205,4 +205,20 @@ async fn styled(
     }
     kept.insert(track.key.clone(), styled);
     styled
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check_subtitle;
+
+    #[test]
+    fn takes_every_kind_of_track_the_subtitle_list_gives() {
+        for track in ["s3", "x1a2b3c4d", "o1a2b3c4d", "m1a2b3c4d"] {
+            assert_eq!(check_subtitle(Some(track)), Ok(()), "{track}");
+        }
+        for track in ["q1a2b3c4d", "m1a2b3c4", "m1A2B3C4D", "m", "s"] {
+            assert!(check_subtitle(Some(track)).is_err(), "{track}");
+        }
+        assert_eq!(check_subtitle(None), Ok(()));
+    }
 }

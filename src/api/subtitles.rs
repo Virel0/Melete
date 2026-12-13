@@ -1,7 +1,9 @@
-//! Subtitle tracks for the apps: a file's list of embedded and external tracks, and text tracks
-//! as WebVTT behind the stream link's token, so players can load them without headers; ASS/SSA
-//! tracks also as they are, with the fonts the video carries.
+//! Subtitle tracks for the apps: a file's list of embedded and external tracks, those fetched
+//! for it and those the local AI made for it, and text tracks as WebVTT behind the stream
+//! link's token, so players can load them without headers; ASS/SSA tracks also as they are,
+//! with the fonts the video carries.
 
+mod machine;
 mod originals;
 
 use std::path::PathBuf;
@@ -76,7 +78,8 @@ pub(super) async fn sidecars_of(video: PathBuf) -> Result<Vec<Sidecar>, ApiError
         })
 }
 
-/// Every subtitle track of a file: embedded (`s{index}`) and files beside it (`x{n}`).
+/// Every subtitle track of a file: embedded (`s{index}`), files beside it (`x{n}`), fetched
+/// (`o…`) and machine-made (`m…`).
 async fn list(
     State(state): State<SubtitleState>,
     Extension(current): Extension<CurrentUser>,
@@ -162,6 +165,9 @@ async fn tracks_of(state: &SubtitleState, id: i64) -> Result<Vec<Value>, ApiErro
     .await?;
     for (f, encoding) in fetched.iter().zip(fetched_encodings) {
         tracks.push(super::subtitle_search::fetched_track(f, encoding));
+    }
+    for made in machine::made_for(state, &file).await? {
+        tracks.push(machine::listed(&made));
     }
     Ok(tracks)
 }
@@ -258,6 +264,11 @@ async fn track(
         // Keyed to the video's version, as embedded tracks are.
         let key = format!("{}-{name}-{}-{}", file.id, file.size, file.modified_at);
         subtitles::webvtt(&state.ffmpeg, &state.cache, &key, Source::Sidecar(&path)).await
+    } else if name.starts_with('m') {
+        let vtt = machine::vtt(&state, &file, name)
+            .await?
+            .ok_or_else(no_track)?;
+        anyhow::Ok(vtt)
     } else if let Some(id) = name.strip_prefix('x') {
         let sidecars = sidecars_of(video).await?;
         let sidecar = sidecars.iter().find(|s| s.id == id).ok_or_else(no_track)?;
@@ -508,5 +519,95 @@ mod tests {
             StatusCode::NOT_FOUND,
             "signing out ends it"
         );
+    }
+
+    #[tokio::test]
+    async fn lists_and_serves_machine_made_subtitles_marked_as_such() {
+        let f = fixture().await;
+        let (size,): (i64,) = sqlx::query_as("SELECT size FROM media_files WHERE id = 1")
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+        let made = "WEBVTT\n\nNOTE Machine-made by speech-to-text-1\n\n00:00.500 --> 00:01.500\nHello there\n";
+        let kept =
+            crate::local_ai::subtitles::making::path(&f._dir.path().join("cache"), 1, size, 1);
+        std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+        std::fs::write(&kept, made).unwrap();
+        sqlx::query(
+            "INSERT INTO machine_subtitles (file_id, size, modified_at, outcome, model, language,
+                 cues, error, made_at) VALUES (1, ?, 1, 'made', 'speech-to-text-1', 'en', 1, NULL, 0)",
+        )
+        .bind(size)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+        let track = crate::local_ai::subtitles::track_id("speech:en");
+        assert!(track.starts_with('m') && track.len() == 9, "{track}");
+
+        let (status, _, body) = get(&f, "/api/v1/files/1/subtitles", true).await;
+        assert_eq!(status, StatusCode::OK);
+        let tracks: Vec<Value> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(tracks.len(), 3, "{tracks:?}");
+        assert_eq!(
+            tracks[2],
+            json!({ "track": track, "source": "external", "codec": "webvtt", "language": "en",
+                    "title": "Machine-made", "default": false, "forced": false,
+                    "hearing_impaired": false, "text": true, "file": null, "encoding": null,
+                    "ass": false, "ass_url": null, "machine_made": true })
+        );
+        assert!(
+            tracks[..2].iter().all(|t| t.get("machine_made").is_none()),
+            "only machine-made ones are marked: {tracks:?}"
+        );
+
+        let token = stream_token(&f).await;
+        let uri = format!("/api/v1/stream/{token}/subtitles/{track}.vtt");
+        let (status, content_type, body) = get(&f, &uri, false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("text/vtt; charset=utf-8"));
+        assert_eq!(String::from_utf8(body).unwrap(), made);
+        for other in ["m00000000.vtt", "m.vtt"] {
+            let uri = format!("/api/v1/stream/{token}/subtitles/{other}");
+            assert_eq!(
+                get(&f, &uri, false).await.0,
+                StatusCode::NOT_FOUND,
+                "{other}"
+            );
+        }
+
+        // Made for another version of the file: neither listed nor served.
+        sqlx::query("UPDATE machine_subtitles SET size = size + 1")
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        let (_, _, body) = get(&f, "/api/v1/files/1/subtitles", true).await;
+        assert_eq!(
+            serde_json::from_slice::<Vec<Value>>(&body).unwrap().len(),
+            2
+        );
+        assert_eq!(
+            get(&f, &uri_of(&token, &track), false).await.0,
+            StatusCode::NOT_FOUND
+        );
+
+        // Made for this version, but its file has gone: not listed.
+        sqlx::query("UPDATE machine_subtitles SET size = size - 1")
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        std::fs::remove_file(&kept).unwrap();
+        let (_, _, body) = get(&f, "/api/v1/files/1/subtitles", true).await;
+        assert_eq!(
+            serde_json::from_slice::<Vec<Value>>(&body).unwrap().len(),
+            2
+        );
+        assert_eq!(
+            get(&f, &uri_of(&token, &track), false).await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    fn uri_of(token: &str, track: &str) -> String {
+        format!("/api/v1/stream/{token}/subtitles/{track}.vtt")
     }
 }

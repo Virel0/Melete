@@ -7,5 +7,4 @@
   (quick, good in English only) or the large one (slow on a CPU, good in many languages), one
   video at a time in the background, never while a video is transcoded. They're kept as WebVTT
   in the data folder (`subtitles/machine/`), never in the library, made again when a file
-  changes, and removed when it goes. Nothing leaves the server. They aren't listed to players
-  yet.
+  changes, and removed when it goes. Nothing leaves the server.
