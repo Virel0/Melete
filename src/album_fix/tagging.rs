@@ -19,6 +19,56 @@ pub(super) fn open(path: &Path) -> Result<lofty::file::TaggedFile, String> {
         .map_err(|err| err.to_string())
 }
 
+/// Why the tag reader may have turned down a file: what it is, when that isn't what its name
+/// says ("it's Ogg FLAC, not FLAC"). None when ffprobe can't tell, or the file is what its
+/// name says, so a damaged file isn't mistaken for an unusual container.
+pub(super) async fn not_as_named(tools: &sound::Tools, track: &Path) -> Option<String> {
+    let info = crate::probe::probe(&tools.ffprobe, track).await.ok()?;
+    let codec = info.audio.first().map(|a| a.codec.as_str());
+    mismatch(track, info.container.as_deref()?, codec)
+}
+
+/// [`not_as_named`] for a container (ffprobe's format name) and codec already known.
+pub(super) fn mismatch(track: &Path, container: &str, codec: Option<&str>) -> Option<String> {
+    let extension = track.extension()?.to_str()?.to_ascii_lowercase();
+    let named = match extension.as_str() {
+        "flac" => "flac",
+        "mp3" => "mp3",
+        "ogg" | "oga" | "opus" => "ogg",
+        "m4a" | "m4b" | "mp4" => "mp4",
+        "aac" => "aac",
+        "wav" => "wav",
+        "aif" | "aiff" => "aiff",
+        "wv" => "wv",
+        "ape" => "ape",
+        "wma" => "asf",
+        "mka" => "matroska",
+        _ => return None,
+    };
+    if container.split(',').any(|format| format == named) {
+        return None;
+    }
+    let container = container.split(',').next().unwrap_or(container);
+    let container = match container {
+        "ogg" => "Ogg".to_owned(),
+        "mov" | "mp4" => "MP4".to_owned(),
+        "matroska" => "Matroska".to_owned(),
+        other => other.to_uppercase(),
+    };
+    let codec = codec.map(|codec| match codec {
+        "opus" => "Opus".to_owned(),
+        "vorbis" => "Vorbis".to_owned(),
+        "wavpack" => "WavPack".to_owned(),
+        pcm if pcm.starts_with("pcm_") => "PCM".to_owned(),
+        other => other.to_uppercase(),
+    });
+    let what = match codec {
+        Some(codec) if codec != container => format!("{container} {codec}"),
+        _ => container,
+    };
+    Some(format!("it's {what}, not {}", extension.to_uppercase()))
+}
+
 pub(super) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
