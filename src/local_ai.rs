@@ -11,8 +11,8 @@
 //! `MELETE_LOCAL_AI_THREADS` cores, and never while a video is transcoded. Search by
 //! description ([`search`]), "Featured for you" and titles like one ([`taste`]) answer from
 //! those vectors, and mixes from a mood ([`mix`]) from the mix-rules head. Videos with no
-//! subtitles can be given some made from their speech ([`subtitles`]), each track a vector
-//! of how it sounds ([`sound`]), and a subtitle can be translated when someone asks
+//! subtitles can be given some made from their speech ([`subtitles`]), music can be found by
+//! how it sounds ([`sound`]), and a subtitle can be translated when someone asks
 //! ([`translating`]).
 
 use std::path::{Path, PathBuf};

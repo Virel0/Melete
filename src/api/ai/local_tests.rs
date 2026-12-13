@@ -74,6 +74,7 @@ async fn setup() -> Setup {
             Local {
                 search: searcher.clone(),
                 mixer: Arc::default(),
+                sound: Arc::default(),
             },
             dir.path().to_path_buf(),
         ),

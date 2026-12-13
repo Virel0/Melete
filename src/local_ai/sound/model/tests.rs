@@ -44,6 +44,10 @@ fn files_that_are_the_catalogues_but_no_model_arent_loaded() {
         SoundModel::load(dir.path(), &model, 1),
         Err(LoadError::Model(_))
     ));
+    assert!(matches!(
+        DescriptionModel::load(dir.path(), &model, 1),
+        Err(LoadError::Model(_))
+    ));
     std::fs::remove_file(dir.path().join("test-model-1.bpk")).unwrap();
     assert!(matches!(
         SoundModel::load(dir.path(), &model, 1),
