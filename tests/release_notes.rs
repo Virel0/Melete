@@ -59,6 +59,18 @@ fn every_image_is_a_whole_env_line_under_its_compose_variable() {
 }
 
 #[test]
+fn the_local_ai_image_is_a_whole_env_line_under_its_compose_variable() {
+    let said = notes(&["ai", IMAGE, "1.2.3", DIGEST]).unwrap();
+    let line = format!("MELETE_AI_IMAGE={IMAGE}:1.2.3-ai@{DIGEST}");
+    assert!(said.lines().any(|l| l == line), "{said}");
+    assert!(read("compose.ai.yaml").contains("image: ${MELETE_AI_IMAGE:-"));
+    // Built and published by the extra images' jobs, so Melete's own image never waits on it.
+    let workflow = read(".github/workflows/release.yml");
+    assert!(workflow.contains("part: [stems, trailers, ai]"));
+    assert!(workflow.contains("- part: ai"));
+}
+
+#[test]
 fn the_notes_still_say_how_to_check_the_image() {
     let said = notes(&["melete", IMAGE, "1.2.3", DIGEST, "owner"]).unwrap();
     assert!(

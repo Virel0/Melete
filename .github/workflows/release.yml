@@ -5,10 +5,12 @@ name: Release
 # publish job builds nothing: it checks that checksum, pushes the archive as it is, attests its
 # build provenance, and makes the GitHub release.
 #
-# The stem separator and the trailer downloader are built and published the same way, as the
-# same package's `<version>-stems` and `<version>-trailers`, in jobs of their own, so a failure
-# there never holds up Melete's own image. Their archives aren't attached to the release: the
-# separator's is over its 2 GB limit (PyTorch with CUDA).
+# The stem separator, the trailer downloader and Melete built with the local AI are built and
+# published the same way, as the same package's `<version>-stems`, `<version>-trailers` and
+# `<version>-ai`, in jobs of their own, so a failure there never holds up Melete's own image.
+# Their archives aren't attached to the release: the separator's is over its 2 GB limit
+# (PyTorch with CUDA). The `-ai` image is the same Dockerfile with the `local-ai` feature; the
+# models aren't in it (docs/LOCAL-AI.md).
 
 on:
   push:
@@ -226,11 +228,21 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [stems, trailers]
+        include:
+          - part: stems
+            context: ./stems
+          - part: trailers
+            context: ./trailers
+          # Melete's own Dockerfile, with its cargo features.
+          - part: ai
+            context: .
+            features: local-ai
     env:
       TAG: ${{ needs.build.outputs.tag }}
       VERSION: ${{ needs.build.outputs.version }}
       PART: ${{ matrix.part }}
+      CONTEXT: ${{ matrix.context }}
+      FEATURES: ${{ matrix.features }}
     steps:
       - name: Make room
         # The runner's preinstalled toolchains Melete never uses; the PyTorch base image alone
@@ -258,17 +270,22 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}:$VERSION-$PART"
           SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
           export SOURCE_DATE_EPOCH
+          features=()
+          if [ -n "$FEATURES" ]; then
+            features=(--build-arg "MELETE_FEATURES=$FEATURES")
+          fi
           mkdir -p dist
           docker buildx build \
             --platform linux/amd64 \
             --provenance=false \
             --sbom=false \
+            "${features[@]}" \
             --label "org.opencontainers.image.source=$SOURCE_URL" \
             --label "org.opencontainers.image.version=$VERSION" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.licenses=GPL-3.0-or-later" \
             --output "type=oci,dest=dist/melete-$VERSION-$PART.oci.tar,name=$image,rewrite-timestamp=true" \
-            "./$PART"
+            "$CONTEXT"
           cd dist
           sha256sum "melete-$VERSION-$PART.oci.tar" > "SHA256SUMS-$PART"
           cat "SHA256SUMS-$PART"
@@ -300,7 +317,7 @@ jobs:
       # One at a time: each adds its line to the release's notes.
       max-parallel: 1
       matrix:
-        part: [stems, trailers]
+        part: [stems, trailers, ai]
     env:
       TAG: ${{ needs.build.outputs.tag }}
       VERSION: ${{ needs.build.outputs.version }}

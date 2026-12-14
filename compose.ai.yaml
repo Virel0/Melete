@@ -1,0 +1,16 @@
+# Melete with the local AI, its own models run on the server (docs/LOCAL-AI.md), in place of its
+# own image: the same program, built with the `local-ai` feature. Off unless added to
+# compose.yaml in .env:
+#   COMPOSE_FILE=compose.yaml:compose.ai.yaml
+# Not together with compose.build.yaml, which would build Melete's own image under this name;
+# build this one as below instead.
+# The image has the code that runs the models, not the models: their files go in models/ in
+# MELETE_CONFIG_DIR (make it if it isn't there; Melete only reads it), placed by hand for now,
+# and each is checked against the size and SHA-256 this version names before it's loaded. The
+# local AI stays off until it's turned on in Features, Local AI; nothing leaves the server.
+
+services:
+  melete:
+    # This version's release; .env can name another, such as one built with
+    #   docker build --build-arg MELETE_FEATURES=local-ai -t melete:ai-dev .
+    image: ${MELETE_AI_IMAGE:-ghcr.io/virel0/melete:0.14.0-ai}
