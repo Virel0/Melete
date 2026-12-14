@@ -72,6 +72,50 @@ fn the_trailer_downloader_runs_this_versions_release_as_meletes_user_behind_the_
 }
 
 #[test]
+fn the_local_ai_image_runs_this_versions_release_in_meletes_place_unless_env_names_another() {
+    let compose = read("compose.ai.yaml");
+    let wanted = format!(
+        "image: ${{MELETE_AI_IMAGE:-ghcr.io/virel0/melete:{}-ai}}",
+        env!("CARGO_PKG_VERSION")
+    );
+    assert_eq!(lines_with(&compose, "image"), [wanted.as_str()]);
+    assert!(
+        lines_with(&compose, "build").is_empty(),
+        "compose.ai.yaml builds nothing"
+    );
+    // Only Melete's image changes: no container, folder or setting of its own.
+    let set: Vec<&str> = compose
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .collect();
+    assert_eq!(set, ["services:", "melete:", wanted.as_str()]);
+}
+
+#[test]
+fn meletes_own_image_is_built_with_no_features_and_the_ai_image_with_the_local_ai() {
+    let dockerfile = read("Dockerfile");
+    assert!(
+        dockerfile.lines().any(|l| l == "ARG MELETE_FEATURES="),
+        "none unless the build asks"
+    );
+    let builds: Vec<&str> = dockerfile
+        .lines()
+        .filter(|l| l.contains("cargo build"))
+        .collect();
+    assert_eq!(builds.len(), 2, "the dependencies, then Melete");
+    for build in builds {
+        assert!(
+            build.contains(r#"${MELETE_FEATURES:+--features "$MELETE_FEATURES"}"#),
+            "{build}"
+        );
+    }
+    let workflow = read(".github/workflows/release.yml");
+    assert!(workflow.contains("features: local-ai"));
+    assert!(workflow.contains(r#"features=(--build-arg "MELETE_FEATURES=$FEATURES")"#));
+}
+
+#[test]
 fn building_from_source_is_an_override() {
     let build = read("compose.build.yaml");
     assert_eq!(lines_with(&build, "build"), ["build: ."]);

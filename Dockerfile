@@ -1,11 +1,14 @@
 # syntax=docker/dockerfile:1
 FROM rust:1.99-slim-trixie@sha256:1a939748a7cbab172de91a014e3804a97af1394a8c844faa67fce9401c4e40fb AS build
 WORKDIR /src
+# Cargo features to build with: none for Melete's own image; the release's `-ai` image is built
+# with local-ai, Melete's own models' code (docs/LOCAL-AI.md). The models aren't in either.
+ARG MELETE_FEATURES=
 
 # Build dependencies first so source edits don't invalidate this layer.
 COPY Cargo.toml Cargo.lock ./
 RUN mkdir src && echo 'fn main() {}' > src/main.rs \
-    && cargo build --release --locked \
+    && cargo build --release --locked ${MELETE_FEATURES:+--features "$MELETE_FEATURES"} \
     && rm -rf src
 
 # Migrations are compiled into the binary.
@@ -13,7 +16,7 @@ COPY migrations ./migrations
 COPY src ./src
 # The filler data is compiled in too.
 COPY data ./data
-RUN touch src/main.rs && cargo build --release --locked
+RUN touch src/main.rs && cargo build --release --locked ${MELETE_FEATURES:+--features "$MELETE_FEATURES"}
 
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad
 # CA certificates for HTTPS to TMDB, a font for burned-in subtitles, and jellyfin-ffmpeg (ffmpeg with NVENC/NVDEC and CUDA
