@@ -223,6 +223,11 @@ pub(super) static SEASON_LIST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[^a-z0-9])(S\d{1,3}(?:[\s._-]+S\d{1,3})+)(?:[^a-z0-9]|$)")
         .expect("a valid pattern")
 });
+/// "S01+02", "S01+S02", "S1+S2+S3", "Season 1+2": a number after every plus, so "HDR10+" and
+/// "DD+5.1" aren't seasons.
+pub(super) static SEASON_PLUS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:^|[^a-z0-9])((?:S|Seasons?[\s._-]?)\d{1,3}(?:[\s._]*\+[\s._]*(?:S|Seasons?[\s._-]?)?\d{1,3})+)(?:[^a-z0-9]|$)").expect("a valid pattern")
+});
 pub(super) static SEASON_ONE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[^a-z0-9])(?:S|Season[\s._-]?)(\d{1,3})(?:[^a-z0-9]|$)")
         .expect("a valid pattern")

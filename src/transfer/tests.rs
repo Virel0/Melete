@@ -1047,6 +1047,7 @@ async fn a_series_download_naming_no_season_fails_closed() {
 
 mod batches;
 mod packs;
+mod season_folders;
 
 #[tokio::test]
 async fn a_copy_waits_for_a_library_not_responding_without_using_up_its_tries() {

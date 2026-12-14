@@ -34,6 +34,26 @@ pub(super) fn in_specials_folder(folders: &[&str]) -> bool {
         .any(|folder| SPECIALS.contains(&folder.trim().to_lowercase().as_str()))
 }
 
+/// The seasons a file's folders name ("Season 2", "S02", "[Group] Show S2 [BD]"), each once; a
+/// folder naming several ("Show S01+02") names none of them.
+pub(super) fn folder_seasons(folders: &[&str]) -> Vec<i64> {
+    use crate::release::Episodes;
+    let mut seasons: Vec<i64> = folders
+        .iter()
+        .filter_map(|folder| match crate::release::parse(folder).episodes {
+            Episodes::Seasons(seasons) => match seasons.as_slice() {
+                &[one] => Some(one),
+                _ => None,
+            },
+            Episodes::Standard { season, .. } => Some(season),
+            _ => None,
+        })
+        .collect();
+    seasons.sort_unstable();
+    seasons.dedup();
+    seasons
+}
+
 /// Of the files a pack holds (each by its place in `paths`, with the episode it is), the ones
 /// brought home: of an episode several videos are, the largest (the first listed, of copies as
 /// large), with the files of that episode beside it; a subtitle of it nearer another copy (in

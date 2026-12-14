@@ -133,6 +133,10 @@ struct Taken {
     season: i64,
     /// None: any episode of the season (a pack of several seasons, recorded for this one).
     episodes: Option<Vec<i64>>,
+    /// A pack of several seasons named by them ("S01+02", the complete series) rather than
+    /// numbered from the first episode across them: its files may number each season from its
+    /// own first episode.
+    by_seasons: bool,
 }
 
 /// What a season pack taken in part, or a pack of several seasons, is brought home for; None
@@ -155,7 +159,8 @@ async fn taken(pool: &SqlitePool, row: &Row) -> anyhow::Result<Result<Option<Tak
         Some(wanted) => crate::search::episode_order(pool, wanted).await?,
         None => Vec::new(),
     };
-    if episodes.is_none() && !several_seasons(&order, &row.title) {
+    let several = several_seasons(&order, &row.title);
+    if episodes.is_none() && !several {
         return Ok(Ok(None));
     }
     let (Some(wanted), Some(Target::Series { season, .. })) = (wanted, target) else {
@@ -168,15 +173,24 @@ async fn taken(pool: &SqlitePool, row: &Row) -> anyhow::Result<Result<Option<Tak
         order,
         season,
         episodes,
+        by_seasons: several
+            && !matches!(
+                crate::release::parse(&row.title).episodes,
+                crate::release::Episodes::Absolute(_)
+            ),
     })))
 }
 
 impl Taken {
     /// The season and episodes a file is, when it's one of the episodes taken, for certain: its
     /// own name gives them (or numbers from the first episode that map to them), every one of
-    /// them taken (any, from a pack of several seasons). Extras, anything in an extras or
-    /// specials folder whatever its name, films and anything else stay behind (None).
-    fn holds(&self, parts: &[&str]) -> Option<copies::Episode> {
+    /// them taken (any, from a pack of several seasons). A season its folders name ("Season 2",
+    /// "Show S02") is the file's: a number in its name is an episode of that season, and a name
+    /// giving another season, or folders giving two, leave it behind. Extras, anything in an
+    /// extras or specials folder whatever its name, films and anything else stay behind (None).
+    /// With it, whether it was read from a number counted from the series' first episode.
+    fn holds(&self, parts: &[&str]) -> Option<(copies::Episode, bool)> {
+        use crate::release::Episodes;
         let (name, folders) = parts.split_last()?;
         if is_extra(parts)
             || in_extras_folder(folders)
@@ -186,8 +200,16 @@ impl Taken {
             return None;
         }
         let named = crate::release::parse(name).episodes;
+        let from_first = matches!(named, Episodes::Absolute(_));
+        let named = match (copies::folder_seasons(folders).as_slice(), named) {
+            ([], named) => named,
+            (&[season], Episodes::Absolute(episodes)) => Episodes::Standard { season, episodes },
+            (&[season], named @ Episodes::Standard { season: own, .. }) if own == season => named,
+            _ => return None,
+        };
+        let from_first = from_first && matches!(named, Episodes::Absolute(_));
         match crate::search::in_order(&self.order, &named) {
-            Ok(crate::release::Episodes::Standard { season, episodes })
+            Ok(Episodes::Standard { season, episodes })
                 if season == self.season
                     && !episodes.is_empty()
                     && self
@@ -195,19 +217,36 @@ impl Taken {
                         .as_ref()
                         .is_none_or(|taken| episodes.iter().all(|e| taken.contains(e))) =>
             {
-                Some((season, episodes))
+                Some(((season, episodes), from_first))
             }
             _ => None,
         }
     }
 
     /// Which of a download's files (by their place in `paths`) come home: those it
-    /// [holds](Self::holds), one copy of each episode ([`copies::one_each`]).
+    /// [holds](Self::holds), one copy of each episode ([`copies::one_each`]). In a pack named by
+    /// its seasons, two videos numbered from the first episode as the same one, in no season's
+    /// folder, may be two seasons' episodes numbered alike rather than two copies: then nothing
+    /// numbered so comes home.
     fn kept(&self, paths: &[(&TorrentFile, Vec<&str>)]) -> std::collections::HashSet<usize> {
-        let held = paths
+        let held: Vec<(usize, copies::Episode, bool)> = paths
             .iter()
             .enumerate()
-            .filter_map(|(i, (_, parts))| Some((i, self.holds(parts)?)))
+            .filter_map(|(i, (_, parts))| {
+                let (episode, from_first) = self.holds(parts)?;
+                Some((i, episode, from_first))
+            })
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let alike = self.by_seasons
+            && held
+                .iter()
+                .filter(|(i, _, from_first)| *from_first && has_extension(&paths[*i].0.path, VIDEO))
+                .any(|(_, episode, _)| !seen.insert(episode));
+        let held = held
+            .into_iter()
+            .filter(|(_, _, from_first)| !(alike && *from_first))
+            .map(|(i, episode, _)| (i, episode))
             .collect();
         copies::one_each(paths, held)
     }
