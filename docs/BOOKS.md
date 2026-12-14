@@ -42,10 +42,12 @@ Decided so far:
 
 ## Libraries and formats
 
-Two new library kinds:
+Three new library kinds:
 
-- `books`: ebooks and audiobooks. An ebook and an audiobook of the same book are linked as one
-  work, so a reader can switch between them.
+- `books`: ebooks.
+- `audiobooks`: audiobooks, in a library of their own, as most people keep them in separate
+  folders. An ebook and an audiobook of the same book are still linked as one work (by title,
+  author and identifiers such as ISBN), so a reader can switch between them.
 - `comics`: manga, comics and webtoons, as series of volumes or chapters.
 
 Folders are read as people keep them today: `Author/Title/` or `Author/Series/01 Title/` for
@@ -55,7 +57,7 @@ folder of files, one per part. Numbers like `10.5` (an extra chapter) sort in pl
 | Format | Read with | Licence | Notes |
 |---|---|---|---|
 | EPUB 2 and 3 | `rbook` | Apache-2.0 | Metadata (OPF), reading order, table of contents (nav or NCX), landmarks |
-| PDF | PDFium through `pdfium-render`, or `hayro` | BSD-3 / Apache-2.0; MIT / Apache-2.0 | Served as is, and as page images for comics in PDF. PDFium is a native library like ffmpeg; `hayro` is pure Rust but not yet hardened against hostile files. MuPDF is AGPL and left out |
+| PDF | `hayro` | MIT / Apache-2.0 | Served as is, and as page images for comics in PDF. Pure Rust, so no native library joins the image; as it is young, pages are drawn with a time and memory limit and a file it can't draw is reported, not retried. PDFium is the fallback if it falls short; MuPDF is AGPL and left out |
 | CBZ | `zip` | MIT | |
 | CB7 | `sevenz-rust2` | Apache-2.0 | |
 | CBR (RAR 4 and 5) | libarchive through `compress-tools` | BSD-2 / MIT | UnRAR's own licence isn't open source, and the pure-Rust RAR readers are a few months old |
@@ -276,7 +278,7 @@ reading time.
 The first version is steps 1 to 3: books on disk readable in the app and in other readers, and
 new ones found and downloaded.
 
-1. **Libraries and the reading API**: the `books` and `comics` kinds, scanning and formats,
+1. **Libraries and the reading API**: the `books`, `audiobooks` and `comics` kinds, scanning and formats,
    metadata from the files, works and editions, manifests, EPUB resources, pages, audio
    chapters, progress, offline. A simple reader in the web UI to check what the app will get.
 2. **Finding and downloading**: requests for books, series and audiobooks from the web UI and
@@ -292,14 +294,16 @@ new ones found and downloaded.
 9. **Read aloud**: the English and French narrators, for ebooks. Their training moves to
    Helicon's Rust code before either voice is published.
 
+## Decided
+
+- PDF pages are drawn with `hayro` (pure Rust), with PDFium as the fallback.
+- Ebooks and audiobooks each have their own library kind, linked as one work.
+
 ## To decide
 
-- PDFium (mature, a native library) or `hayro` (pure Rust, younger) for PDF pages.
 - Whether Manga109-s may be used to train the project's panel and bubble models.
 - Where the ambient sound set comes from (CC0 recordings the project picks and publishes, as it
   does models).
-- Whether ebooks and audiobooks share one library or each has its own (one is simpler to link;
-  two match how many people keep them).
 - Wikidata and ComicVine: offered as optional sources or left out.
 - How machine-read audio is marked in the app (with machine-made subtitles, `docs/LOCAL-AI.md`).
 - Whether manga is read aloud, by the narrator, from the text found in its bubbles: one voice
