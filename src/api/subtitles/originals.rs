@@ -37,6 +37,12 @@ pub(super) async fn ass(
                 .find(|s| s.index == index && subtitles::is_ass(&s.codec))
                 .ok_or_else(no_track)?;
             embedded(state, &file, &video, index).await?
+        } else if name.starts_with('f') {
+            let path = super::styled::script(state, &file, name)
+                .await?
+                .ok_or_else(no_track)?;
+            // Kept as UTF-8: it was checked to be before it was kept.
+            (tokio::fs::read(path).await?, "UTF-8")
         } else if let Some(id) = name.strip_prefix('x') {
             let sidecars = sidecars_of(video).await?;
             let sidecar = sidecars
@@ -106,7 +112,7 @@ pub(super) async fn fonts(
     let file_id = linked_file(&state.pool, &token).await?;
     let file = load_file(&state.pool, &state.ffprobe, file_id).await?;
     let fonts = font_list(&state, &file).await?;
-    let listed = fonts
+    let mut listed: Vec<Value> = fonts
         .iter()
         .map(|f| {
             json!({
@@ -118,6 +124,7 @@ pub(super) async fn fonts(
             })
         })
         .collect();
+    listed.extend(super::styled::fonts(&state, &file, &token).await?);
     Ok(Json(listed))
 }
 
@@ -134,6 +141,12 @@ pub(super) async fn font(
     }
     let index: i64 = font.parse().map_err(|_| no_font())?;
     let file = load_file(&state.pool, &state.ffprobe, file_id).await?;
+    if index >= super::styled::FIRST_FONT {
+        let (path, kind) = super::styled::font(&state, &file, index)
+            .await?
+            .ok_or_else(no_font)?;
+        return serve_font(path, &kind, request).await;
+    }
     let font = font_list(&state, &file)
         .await?
         .into_iter()
@@ -147,11 +160,20 @@ pub(super) async fn font(
         .ok_or_else(no_font)?;
     // Saved under a name of Melete's own, from the index the list holds.
     let path = dir.join(format!("font{}", font.index));
+    serve_font(path, &font.mime_type, request).await
+}
+
+/// A font's bytes at `path`, sent as `mime_type` when that's one fonts are offered as.
+async fn serve_font(
+    path: std::path::PathBuf,
+    mime_type: &str,
+    request: Request,
+) -> Result<Response, ApiError> {
     let mut response = ServeFile::new(path).try_call(request).await?;
     if response.status().is_success() {
         let kind = subtitles::FONT_TYPES
             .iter()
-            .find(|t| **t == font.mime_type)
+            .find(|t| **t == mime_type)
             .copied()
             .unwrap_or("application/octet-stream");
         let headers = response.headers_mut();

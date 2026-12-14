@@ -1549,7 +1549,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "A series' anime episodes without styled subtitles",
-        "description": "Episodes whose file has no ASS/SSA track and no ASS/SSA file beside it, by season and episode, for an anime series (in a library with the anime category, or wanted as anime). Their subtitles show as plain words or not at all; a series search with avoid_group set to an episode's group looks for another release. Specials, files not read as an episode and files not probed yet are left out. Empty for a series that isn't anime or isn't in the library. Health notes each such series in Anime (anime_unstyled_subtitles).",
+        "description": "Episodes whose file has no ASS/SSA track, no ASS/SSA file beside it and no styled subtitles fetched for it as it is now (GET /api/v1/series/{id}/styled-subtitles), by season and episode, for an anime series (in a library with the anime category, or wanted as anime). Their subtitles show as plain words or not at all; a series search with avoid_group set to an episode's group looks for another release. Specials, files not read as an episode and files not probed yet are left out. Empty for a series that isn't anime or isn't in the library. Health notes each such series in Anime (anime_unstyled_subtitles).",
         "parameters": [
           {
             "name": "id",
@@ -1572,6 +1572,27 @@
                 "group": {"type": ["string", "null"], "description": "The release group in the file's name, when it has one."}
               }
             }}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/series/{id}/styled-subtitles": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Styled subtitles fetched for a series' anime episodes",
+        "description": "For a series' Manage page: the styled (ASS) subtitles fetched for its episodes as they are now (each listed with the file's subtitle tracks as a FetchedStyledSubtitleTrack). `feed` says whether a styled subtitles feed address is set (`MELETE_STYLED_SUBTITLES_FEED`, Settings → Outside services).",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The library series' id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StyledSubtitlesOfSeries"}}}
           },
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -2246,6 +2267,28 @@
         }
       }
     },
+    "/api/v1/files/{id}/styled-subtitles": {
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Remove the styled subtitles fetched for a file",
+        "description": "Deletes them and their fonts from Melete's data folder; the episode is without styled subtitles again. The library is never touched.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The episode's file id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "Removed"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "None were fetched for it",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/files/{id}/wrong": {
       "post": {
         "tags": ["Admin"],
@@ -2482,7 +2525,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A file's subtitle tracks",
-        "description": "Embedded tracks, subtitle files beside the video (Movie.srt, Movie.en.srt, Movie.fr.forced.ass…), those fetched for it, and those the local AI made for it as it is now (MachineSubtitleTrack, marked `machine_made`).",
+        "description": "Embedded tracks, subtitle files beside the video (Movie.srt, Movie.en.srt, Movie.fr.forced.ass…), those fetched for it, those the local AI made for it as it is now (MachineSubtitleTrack, marked `machine_made`), and styled subtitles an admin had fetched for it as it is now (FetchedStyledSubtitleTrack, marked `fetched`).",
         "parameters": [
           {
             "name": "id",
@@ -2499,7 +2542,7 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": {"oneOf": [{"$ref": "#/components/schemas/SubtitleTrack"}, {"$ref": "#/components/schemas/MachineSubtitleTrack"}]}
+                  "items": {"oneOf": [{"$ref": "#/components/schemas/SubtitleTrack"}, {"$ref": "#/components/schemas/MachineSubtitleTrack"}, {"$ref": "#/components/schemas/FetchedStyledSubtitleTrack"}]}
                 }
               }
             }
@@ -2650,7 +2693,7 @@
         "tags": ["Playback"],
         "x-melete-access": "public",
         "summary": "The fonts the stream link's file carries",
-        "description": "For players that draw ASS/SSA tracks themselves: the fonts attached to the video (Matroska attachments, as anime releases carry for their styled subtitles), so a track looks as made. Only attachments that are fonts, by their stored type or name, 200 at most, each 64 MB at most; nothing else in the file. Their names and types are the server's reading of what's stored: names without folders, types from a fixed set. Listed once per version of the file, then cached. Behind the stream link's token, so a player can load them without headers. An empty list for a file without fonts.",
+        "description": "For players that draw ASS/SSA tracks themselves: the fonts attached to the video (Matroska attachments, as anime releases carry for their styled subtitles), so a track looks as made. Only attachments that are fonts, by their stored type or name, 200 at most, each 64 MB at most; nothing else in the file. Their names and types are the server's reading of what's stored: names without folders, types from a fixed set. Listed once per version of the file, then cached. Then the fonts kept with styled subtitles an admin had fetched for the file (FetchedStyledSubtitleTrack), with ids from 90000, each checked to be a font by its first bytes. Behind the stream link's token, so a player can load them without headers. An empty list for a file without fonts.",
         "security": [],
         "parameters": [
           {
@@ -9462,7 +9505,8 @@
                   "items": {
                     "oneOf": [
                       {"$ref": "#/components/schemas/SubtitleTrack"},
-                      {"$ref": "#/components/schemas/MachineSubtitleTrack"}
+                      {"$ref": "#/components/schemas/MachineSubtitleTrack"},
+                      {"$ref": "#/components/schemas/FetchedStyledSubtitleTrack"}
                     ]
                   }
                 }
@@ -16860,7 +16904,7 @@
           "track": {
             "type": "string",
             "pattern": "^(s[0-9]{1,5}|x[0-9a-f]{8}|o[0-9a-f]{8})$",
-            "description": "s{index} for an embedded stream; x and 8 hex digits for a file beside the video, derived from its name so it stays put when other files come and go; o and 8 hex digits for one fetched from OpenSubtitles, from its language (a machine-made one, a MachineSubtitleTrack, has m and 8 hex digits). Use it in the subtitle URL and a transcode's subtitle, and an s or x one in burn_subtitle."
+            "description": "s{index} for an embedded stream; x and 8 hex digits for a file beside the video, derived from its name so it stays put when other files come and go; o and 8 hex digits for one fetched from OpenSubtitles, from its language (a machine-made one, a MachineSubtitleTrack, has m and 8 hex digits; fetched styled subtitles, a FetchedStyledSubtitleTrack, f and 8 hex digits). Use it in the subtitle URL and a transcode's subtitle, and an s or x one in burn_subtitle."
           },
           "source": {
             "enum": ["embedded", "external", "opensubtitles"],
@@ -16929,11 +16973,99 @@
         },
         "additionalProperties": false
       },
+      "FetchedStyledSubtitleTrack": {
+        "type": "object",
+        "description": "Styled (ASS) subtitles an admin had fetched for an anime episode that had none (POST /api/v1/files/{id}/styled-subtitles), from the styled subtitles feed, fitted to this file's timing and kept in Melete's data folder, never in the library: as a SubtitleTrack, with `fetched`. Served as ASS at `ass_url` (draw it with the fonts at the stream URL's `fonts`, those kept with it included) and as WebVTT like the others; title \"Styled, fetched\".",
+        "required": [
+          "track",
+          "source",
+          "codec",
+          "language",
+          "title",
+          "default",
+          "forced",
+          "hearing_impaired",
+          "text",
+          "file",
+          "encoding",
+          "ass",
+          "ass_url",
+          "fetched"
+        ],
+        "properties": {
+          "track": {"type": "string", "pattern": "^f[0-9a-f]{8}$", "description": "f and 8 hex digits, from its language."},
+          "source": {"enum": ["external"], "description": "Not inside the video."},
+          "codec": {"enum": ["ass"]},
+          "language": {"type": "string"},
+          "title": {"type": "string"},
+          "default": {"type": "boolean"},
+          "forced": {"type": "boolean"},
+          "hearing_impaired": {"type": "boolean"},
+          "text": {"type": "boolean"},
+          "file": {"type": "null"},
+          "encoding": {"enum": ["UTF-8"]},
+          "ass": {"enum": [true]},
+          "ass_url": {"type": "string", "description": "`subtitles/{track}.ass`, relative to the stream URL."},
+          "fetched": {
+            "type": "object",
+            "required": ["from", "release", "fetched_at"],
+            "description": "What tells it from a SubtitleTrack, which never has this field: where it came from.",
+            "properties": {
+              "from": {"type": "string", "description": "The feed's host."},
+              "release": {"type": "string", "description": "The release it was taken from, as the feed names it."},
+              "fetched_at": {"type": "integer"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "StyledSubtitlesOfSeries": {
+        "type": "object",
+        "required": ["feed", "fetched"],
+        "properties": {
+          "feed": {"type": "boolean", "description": "Whether a styled subtitles feed address is set."},
+          "fetched": {
+            "type": "array",
+            "description": "By season and episode.",
+            "items": {
+              "type": "object",
+              "required": ["file_id", "season", "episode", "track", "language", "from", "release", "fitted_by", "shifts", "lines", "matched", "fonts", "fetched_at"],
+              "properties": {
+                "file_id": {"type": "integer"},
+                "season": {"type": "integer"},
+                "episode": {"type": "integer"},
+                "track": {"type": "string", "description": "Its id in the file's subtitle list."},
+                "language": {"type": "string"},
+                "from": {"type": "string", "description": "The feed's host."},
+                "release": {"type": "string"},
+                "fitted_by": {"enum": ["subtitles", "speech"], "description": "What its timing was checked against: the episode's own plain subtitles, or the speech the local AI heard."},
+                "shifts": {
+                  "type": "array",
+                  "description": "How it was moved: from `from` seconds (in the fetched script's own time) on, by `seconds`. One for a plain offset; more where the video's intro or a cut differs.",
+                  "items": {
+                    "type": "object",
+                    "required": ["from", "seconds"],
+                    "properties": {"from": {"type": "number"}, "seconds": {"type": "number"}},
+                    "additionalProperties": false
+                  }
+                },
+                "lines": {"type": "integer", "description": "Its dialogue lines."},
+                "matched": {"type": "integer", "description": "Those that fit the video."},
+                "fonts": {"type": "integer", "description": "Fonts kept with it."},
+                "fetched_at": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AttachedFont": {
         "type": "object",
         "required": ["id", "file_name", "mime_type", "size", "url"],
         "properties": {
-          "id": {"type": "integer", "description": "Its stream index in the file."},
+          "id": {"type": "integer", "description": "Its stream index in the file; from 90000, its place among the fonts kept with fetched styled subtitles."},
           "file_name": {
             "type": "string",
             "description": "The name stored with it, without folders or control characters; font{id} when it has none. For a renderer's font name lookups and for showing; never a path."
@@ -23502,6 +23634,7 @@
               "certificates",
               "openrouter",
               "opensubtitles",
+              "styled_subtitles",
               "scans",
               "proxy",
               "vpn",

@@ -119,6 +119,7 @@ mod soulseek_downloads;
 mod soulseek_import;
 mod sound;
 mod stems;
+mod styled_subtitles;
 mod subtitles;
 mod sweep;
 mod tasks;

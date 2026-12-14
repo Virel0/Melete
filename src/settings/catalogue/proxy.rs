@@ -96,6 +96,12 @@ pub(super) const PROXY: Service = Service {
             ON,
         ),
         field(
+            Via::StyledSubtitles.setting(),
+            "Styled subtitles feed through the proxy",
+            "Searches and downloads at the feed address set for styled subtitles.",
+            ON,
+        ),
+        field(
             Via::OpenRouter.setting(),
             "OpenRouter through the proxy",
             "",

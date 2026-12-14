@@ -48,6 +48,9 @@ hyper = { version = "=1.13.0", default-features = false, features = ["server", "
 instant-acme = { version = "=0.8.6", default-features = false, features = ["aws-lc-rs", "time", "x509-parser"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["client-legacy", "client-proxy", "tokio", "server", "http1", "service"] }
 libc = "=0.2.191"
+# Unpacking xz-packed subtitles and fonts fetched for styled subtitles (`styled_subtitles`): the
+# xz library, built from its bundled source so no system copy is needed. Already in Cargo.lock.
+liblzma = { version = "=0.4.9", default-features = false, features = ["static"] }
 quick-xml = "=0.42.0"
 # The key and signing request of each certificate Melete asks an ACME CA for, and a stand-in
 # certificate while HTTPS waits for the first one. In the build already through instant-acme.

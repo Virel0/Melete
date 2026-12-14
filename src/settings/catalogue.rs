@@ -402,6 +402,19 @@ pub const SERVICES: &[Service] = &[
         ],
     },
     Service {
+        key: "styled_subtitles",
+        name: "Styled subtitles feed",
+        group: Group::Metadata,
+        purpose: "Styled subtitles for anime episodes that have none",
+        about: "Styled (ASS) subtitles and their fonts for anime episodes that have only plain subtitles or none, from a feed in the AnimeTosho style at an address you enter; Melete has none built in. Only when an admin asks, per episode or per series, from the series' Manage page. Whoever runs that address sees the series' title and episode number searched for, which release's files were asked about, and the server's address; nothing else about the household is sent. Subtitles are kept only when their timing fits the episode's video, in Melete's data folder, never in the library. Empty, nothing is ever asked, and subtitles already fetched are still shown.",
+        fields: &[field(
+            crate::styled_subtitles::feed::SETTING,
+            "Feed address",
+            "The feed's JSON address, https only, such as https://feed.example.org/json. Its operator sees each title and episode number searched.",
+            Input::Text,
+        )],
+    },
+    Service {
         key: "song_albums",
         name: "A song's album",
         group: Group::Downloading,

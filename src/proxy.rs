@@ -106,6 +106,8 @@ pub enum Service {
     /// LRCLIB, for lyrics.
     Lyrics,
     OpenSubtitles,
+    /// The styled subtitles feed at the address an admin entered.
+    StyledSubtitles,
     /// OpenRouter, for AI features.
     OpenRouter,
     /// IMDb's and Rotten Tomatoes' charts, for import lists.
@@ -127,7 +129,7 @@ pub enum Service {
 
 impl Service {
     /// Every service, in the order the settings show them.
-    pub const ALL: [Service; 18] = [
+    pub const ALL: [Service; 19] = [
         Service::Tmdb,
         Service::MusicBrainz,
         Service::CoverArt,
@@ -137,6 +139,7 @@ impl Service {
         Service::ListenBrainz,
         Service::Lyrics,
         Service::OpenSubtitles,
+        Service::StyledSubtitles,
         Service::OpenRouter,
         Service::Lists,
         Service::Translation,
@@ -160,6 +163,7 @@ impl Service {
             Service::ListenBrainz => "MELETE_PROXY_LISTENBRAINZ",
             Service::Lyrics => "MELETE_PROXY_LYRICS",
             Service::OpenSubtitles => "MELETE_PROXY_OPENSUBTITLES",
+            Service::StyledSubtitles => "MELETE_PROXY_STYLED_SUBTITLES",
             Service::OpenRouter => "MELETE_PROXY_OPENROUTER",
             Service::Lists => "MELETE_PROXY_LISTS",
             Service::Translation => "MELETE_PROXY_TRANSLATION",
