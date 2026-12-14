@@ -11,7 +11,7 @@ const SHOW_PACK: &str = "[Group] Show S01+S02 [BD 1080p]";
 /// `title` wanted, TMDB listing `counts[i]` episodes in season i + 1, in the shows library;
 /// and a completed download of `pack` holding `files`, taken for `season` (and `episodes` of
 /// it, when given).
-async fn pack(
+pub(super) async fn pack(
     r: &Rig,
     (title, counts): (&str, &[i64]),
     (pack, files): (&str, &[(String, Vec<u8>)]),
@@ -109,7 +109,7 @@ fn numbered(
 }
 
 /// The names and sizes in `title`'s folder for `season`; none when there's no such folder.
-fn season_folder(r: &Rig, title: &str, season: &str) -> Vec<(String, u64)> {
+pub(super) fn season_folder(r: &Rig, title: &str, season: &str) -> Vec<(String, u64)> {
     let dir = r.local.path().join("shows").join(title).join(season);
     let mut found: Vec<(String, u64)> = std::fs::read_dir(dir)
         .map(|d| {

@@ -228,6 +228,22 @@ pub(super) static SEASON_LIST: LazyLock<Regex> = LazyLock::new(|| {
 pub(super) static SEASON_PLUS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[^a-z0-9])((?:S|Seasons?[\s._-]?)\d{1,3}(?:[\s._]*\+[\s._]*(?:S|Seasons?[\s._-]?)?\d{1,3})+)(?:[^a-z0-9]|$)").expect("a valid pattern")
 });
+/// A part of one season, right after it: "Season 3 Part 1", "Season 3 pt2.", "S03 Pt. 2", "S3
+/// Pt2", "Season 3 Cour 2", "S02 Part Two", "S02 Part II". Parts joined to it ("Parts 1-2",
+/// "Part 1+2", "Part 1 & 2") are in `last`. A spaced dash ("Part 2 - 05") isn't a join.
+pub(super) static SEASON_PART: LazyLock<Regex> = LazyLock::new(|| {
+    let number = r"\d{1,2}|one|two|three|four|iv|i{1,3}";
+    Regex::new(&format!(
+        r"(?i)(?:^|[^a-z0-9])(?:S|Season[\s._-]?)(\d{{1,3}})[\s._-]+(?:Parts?|Pt|Cour)[\s._-]*({number})(?:(?:[\s._]*[+&~][\s._]*|-|[\s._]+and[\s._]+)(?:(?:Parts?|Pt|Cour)[\s._-]*)?(?<last>{number})(?:[^a-z0-9]|$)|[^a-z0-9]|$)"
+    ))
+    .expect("a valid pattern")
+});
+/// "Part" or "Cour" right after a season, whatever follows it ("Pt" may be Portuguese).
+pub(super) static PART_WORD: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(?:parts?|cour)(?:[^a-z]|$)").expect("a valid pattern"));
+/// Audio channels right after a number: "PT.5.1" is Portuguese and 5.1 sound, not part 5.
+pub(super) static CHANNELS_AFTER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[\s.][01](?:[^0-9]|$)").expect("a valid pattern"));
 pub(super) static SEASON_ONE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[^a-z0-9])(?:S|Season[\s._-]?)(\d{1,3})(?:[^a-z0-9]|$)")
         .expect("a valid pattern")

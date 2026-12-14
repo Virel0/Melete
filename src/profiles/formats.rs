@@ -277,7 +277,10 @@ fn release_type(episodes: &Episodes) -> ReleaseType {
             ReleaseType::MultiEpisode
         }
         Episodes::Standard { .. } | Episodes::Absolute(_) => ReleaseType::SingleEpisode,
-        Episodes::Seasons(_) | Episodes::CompleteSeries => ReleaseType::SeasonPack,
+        // A part of a season is still a pack of it.
+        Episodes::Seasons(_) | Episodes::SeasonPart { .. } | Episodes::CompleteSeries => {
+            ReleaseType::SeasonPack
+        }
         // Sonarr counts episode numbers, and a daily episode has none.
         Episodes::Daily(_) | Episodes::None => ReleaseType::Unknown,
     }
@@ -429,6 +432,10 @@ mod tests {
             false,
         )];
         assert!(matches(pack.clone(), name));
+        assert!(matches(
+            pack.clone(),
+            "Show.S01.Part.2.1080p.BluRay.x264-GRP"
+        ));
         assert!(!matches(pack, "Show.S01E01.1080p.BluRay.x264-GRP"));
     }
 }
