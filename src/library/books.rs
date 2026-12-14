@@ -1,6 +1,6 @@
 //! Scanning a books or comics library: each EPUB, PDF or comic archive, and each folder of
-//! images in a comics library, is an edition, with what its own file says about it (EPUBs so
-//! far) or else what its path says. Editions are grouped into works, shared across libraries,
+//! images in a comics library, is an edition, with what its own file says about it (or, when it
+//! says nothing, what its path says). Editions are grouped into works, shared across libraries,
 //! so an ebook and its audiobook can be one work. Files are read again only when new, changed,
 //! or read by an older reader. Nothing on disk is ever written.
 
@@ -14,11 +14,14 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use super::scan::{FoundFile, Media, ScanReport, has_extension, unix_seconds};
 use super::{Library, LibraryKind};
+use crate::books::comicinfo::{self, ComicInfo};
 use crate::books::naming::{self, Number};
-use crate::books::{Direction, Role, epub};
+use crate::books::{Direction, Role, archive::Archive, epub};
 use crate::search_keys::fold;
 
+mod comics;
 mod save;
+use comics::{comic_archive, comic_folder};
 use save::store;
 
 /// Ebooks a books library adopts.
@@ -29,7 +32,7 @@ pub(crate) const COMIC_EXTENSIONS: &[&str] = &["cbz", "cbr", "cb7", "pdf"];
 pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
-const READ_VERSION: i64 = 2;
+const READ_VERSION: i64 = 3;
 /// Files read at once; the library usually sits on a network share.
 const READERS: usize = 4;
 /// Fewest images that make a folder a comic.
@@ -97,6 +100,15 @@ impl Format {
     }
 }
 
+/// A comic's page as found: its image's name in the archive or folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Page {
+    name: String,
+    kind: Option<String>,
+    double: bool,
+    chapter: Option<String>,
+}
+
 /// What one edition says about itself, from its file or else its path.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Read {
@@ -111,6 +123,8 @@ struct Read {
     description: Option<String>,
     subjects: Vec<String>,
     direction: Option<Direction>,
+    age_rating: Option<i64>,
+    pages: Option<Vec<Page>>,
     cover: Option<String>,
     drm: bool,
     error: Option<String>,
@@ -252,6 +266,14 @@ fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
     let mut read = match found.format {
         Format::Epub => match epub::read(&path) {
             Ok(epub) => from_epub(epub),
+            Err(err) => failed(&err),
+        },
+        Format::Cbz => match comic_archive(&path) {
+            Ok(read) => read,
+            Err(err) => failed(&err),
+        },
+        Format::Images => match comic_folder(&path) {
+            Ok(read) => read,
             Err(err) => failed(&err),
         },
         format => Read {

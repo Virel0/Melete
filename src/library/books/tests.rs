@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use super::*;
+use crate::books::archive::testing::zip;
 use crate::books::epub::testing::epub;
 
 async fn library(kind: LibraryKind, root: &Path) -> (SqlitePool, Library) {
@@ -121,6 +122,128 @@ async fn reads_a_books_library() {
     assert_eq!(cover.as_deref(), Some("OEBPS/images/cover art.png"));
 }
 
+const COMIC_INFO: &[u8] = br#"<ComicInfo><Series>Some Manga</Series><Number>3</Number>
+    <Writer>Mangaka</Writer><Manga>YesAndRightToLeft</Manga><AgeRating>Teen</AgeRating>
+    <Pages><Page Image="1" Type="FrontCover"/><Page Image="2" DoublePage="True"/></Pages></ComicInfo>"#;
+
+/// Pages of an edition: name, kind, double, chapter.
+type PageRow = (String, Option<String>, bool, Option<String>);
+
+async fn pages_of(pool: &SqlitePool, rel_path: &str) -> Vec<PageRow> {
+    sqlx::query_as(
+        "SELECT p.name, p.kind, p.double, p.chapter FROM book_pages p
+         JOIN book_editions e ON e.id = p.edition_id WHERE e.rel_path = ? ORDER BY p.number",
+    )
+    .bind(rel_path)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn reads_a_comics_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    zip(
+        &root.join("Some Manga/Some Manga v03.cbz"),
+        &[
+            ("p10.jpg", b"j"),
+            ("p2.jpg", b"j"),
+            ("p1.jpg", b"j"),
+            ("ComicInfo.xml", COMIC_INFO),
+            ("__MACOSX/._p1.jpg", b"j"),
+            ("../escape.jpg", b"j"),
+        ],
+    );
+    // Chapters in folders inside the archive.
+    zip(
+        &root.join("Other/Other v01.cbz"),
+        &[
+            ("Chapter 2/01.png", b"p"),
+            ("Chapter 1/01.png", b"p"),
+            ("Chapter 1/02.png", b"p"),
+        ],
+    );
+    for page in ["01.jpg", "02.jpg"] {
+        let path = root.join("Webtoon/Chapter 012.5").join(page);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"j").unwrap();
+    }
+    // A lone cover beside the volumes isn't a comic.
+    std::fs::write(root.join("Some Manga/cover.jpg"), b"j").unwrap();
+    std::fs::write(root.join("Some Manga/Some Manga v04.cbr"), b"Rar!").unwrap();
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+
+    let report = super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!((report.files, report.unparsed), (4, 1));
+    let rows = editions_of(&pool).await;
+    let formats: Vec<(&str, &str)> = rows.iter().map(|r| (r.0.as_str(), r.1.as_str())).collect();
+    assert_eq!(
+        formats,
+        [
+            ("Other/Other v01.cbz", "cbz"),
+            ("Some Manga/Some Manga v03.cbz", "cbz"),
+            ("Some Manga/Some Manga v04.cbr", "cbr"),
+            ("Webtoon/Chapter 012.5", "images"),
+        ]
+    );
+    assert_eq!(
+        pages_of(&pool, "Some Manga/Some Manga v03.cbz").await,
+        [
+            ("p1.jpg".to_owned(), None, false, None),
+            (
+                "p2.jpg".to_owned(),
+                Some("FrontCover".to_owned()),
+                false,
+                None
+            ),
+            ("p10.jpg".to_owned(), None, true, None),
+        ]
+    );
+    let (direction, age, pages, cover): (Option<String>, Option<i64>, i64, String) =
+        sqlx::query_as(
+            "SELECT reading_direction, age_rating, pages, cover FROM book_editions
+             WHERE rel_path = 'Some Manga/Some Manga v03.cbz'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        (direction.as_deref(), age, pages, cover.as_str()),
+        (Some("rtl"), Some(13), 3, "p2.jpg")
+    );
+    let chapters: Vec<Option<String>> = pages_of(&pool, "Other/Other v01.cbz")
+        .await
+        .into_iter()
+        .map(|p| p.3)
+        .collect();
+    assert_eq!(
+        chapters,
+        [
+            Some("Chapter 1".into()),
+            Some("Chapter 1".into()),
+            Some("Chapter 2".into())
+        ]
+    );
+    let works: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT w.key, w.series_number FROM book_works w ORDER BY w.key")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        works,
+        [
+            ("series:other\u{1f}1".to_owned(), Some("1".to_owned())),
+            ("series:somemanga\u{1f}3".to_owned(), Some("3".to_owned())),
+            ("series:somemanga\u{1f}4".to_owned(), Some("4".to_owned())),
+            (
+                "series:webtoon\u{1f}12.5".to_owned(),
+                Some("12.5".to_owned())
+            ),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn reads_only_what_changed_and_notes_what_went() {
     let dir = tempfile::tempdir().unwrap();
@@ -167,80 +290,6 @@ fn filetime_later(path: &Path) {
     file.set_modified(later).unwrap();
 }
 
-/// Writes `bytes` at `rel` under `root`, making its folders.
-fn put(root: &Path, rel: &str, bytes: &[u8]) {
-    let path = root.join(rel);
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, bytes).unwrap();
-}
-
-/// Each work: key, title, series, number, and editions.
-type WorkRow = (String, String, Option<String>, Option<String>, i64);
-
-async fn works_of(pool: &SqlitePool) -> Vec<WorkRow> {
-    sqlx::query_as(
-        "SELECT w.key, w.title, s.name, w.series_number,
-             (SELECT count(*) FROM book_editions e WHERE e.work_id = w.id)
-         FROM book_works w LEFT JOIN book_series s ON s.id = w.series_id ORDER BY w.key",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap()
-}
-
-// Comics are named from their paths until their archives are read.
-#[tokio::test]
-async fn names_a_comics_library_and_its_folders_of_images() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path();
-    put(
-        root,
-        "Some Manga/Some Manga v03 (2019) (Digital).cbz",
-        b"zip",
-    );
-    put(root, "Some Manga/Some Manga v04.cbr", b"Rar!");
-    // A lone cover beside the volumes isn't a comic; a folder of pages is.
-    put(root, "Some Manga/cover.jpg", b"j");
-    put(root, "Webtoon/Chapter 012.5/01.jpg", b"j");
-    put(root, "Webtoon/Chapter 012.5/02.jpg", b"j");
-    let (pool, library) = library(LibraryKind::Comics, root).await;
-
-    let report = super::super::scan(&pool, &library).await.unwrap();
-    assert_eq!((report.files, report.unparsed), (3, 1));
-    let rows = editions_of(&pool).await;
-    let formats: Vec<(&str, &str)> = rows.iter().map(|r| (r.0.as_str(), r.1.as_str())).collect();
-    assert_eq!(
-        formats,
-        [
-            ("Some Manga/Some Manga v03 (2019) (Digital).cbz", "cbz"),
-            ("Some Manga/Some Manga v04.cbr", "cbr"),
-            ("Webtoon/Chapter 012.5", "images"),
-        ]
-    );
-    let keys: Vec<(String, Option<String>)> = works_of(&pool)
-        .await
-        .into_iter()
-        .map(|w| (w.0, w.3))
-        .collect();
-    assert_eq!(
-        keys,
-        [
-            ("series:somemanga\u{1f}3".to_owned(), Some("3".to_owned())),
-            ("series:somemanga\u{1f}4".to_owned(), Some("4".to_owned())),
-            (
-                "series:webtoon\u{1f}12.5".to_owned(),
-                Some("12.5".to_owned())
-            ),
-        ]
-    );
-    let published: Option<String> =
-        sqlx::query_scalar("SELECT published FROM book_editions WHERE format = 'cbz'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(published.as_deref(), Some("2019"));
-}
-
 #[tokio::test]
 async fn files_read_by_an_older_reader_are_read_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -256,4 +305,49 @@ async fn files_read_by_an_older_reader_are_read_again() {
     let report = super::super::scan(&pool, &library).await.unwrap();
     assert_eq!((report.files, report.added), (1, 0));
     assert_eq!(editions_of(&pool).await[0].2, "One");
+}
+
+#[tokio::test]
+async fn a_hostile_archive_is_noted_not_followed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // A ComicInfo.xml that nests without end, in an otherwise fine archive.
+    let deep = "<a>".repeat(10_000);
+    zip(
+        &root.join("Deep/Deep v01.cbz"),
+        &[("01.jpg", b"j"), ("ComicInfo.xml", deep.as_bytes())],
+    );
+    // A huge ComicInfo.xml, which deflates to almost nothing.
+    let huge = vec![b' '; 8 << 20];
+    zip(
+        &root.join("Huge/Huge v01.cbz"),
+        &[("01.jpg", b"j"), ("ComicInfo.xml", &huge)],
+    );
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+    let report = super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!(report.unparsed, 2);
+    let errors: Vec<String> = editions_of(&pool)
+        .await
+        .into_iter()
+        .filter_map(|r| r.3)
+        .collect();
+    assert!(errors[0].contains("deeper"), "{errors:?}");
+    assert!(errors[1].contains("more than"), "{errors:?}");
+}
+
+#[test]
+fn chapters_come_from_folders_then_names() {
+    let names = |list: &[&str]| -> Vec<String> { list.iter().map(|s| (*s).to_owned()).collect() };
+    assert_eq!(
+        comics::chapters(&names(&[
+            "c012 (v04) - p000.jpg",
+            "c012.5 - p001.jpg",
+            "credits.jpg"
+        ])),
+        [Some("12".into()), Some("12.5".into()), None]
+    );
+    assert_eq!(
+        comics::chapters(&names(&["a/1.jpg", "b/x/1.jpg"])),
+        [Some("a".into()), Some("x".into())]
+    );
 }

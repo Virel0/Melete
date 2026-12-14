@@ -17,7 +17,8 @@
     },
     {"name": "Admin", "description": "Admin users only."},
     {"name": "Music", "description": "Browsing the music library."},
-    {"name": "Aoide", "description": "The aoide-sidecar's contract, for Aoide's apps."}
+    {"name": "Aoide", "description": "The aoide-sidecar's contract, for Aoide's apps."},
+    {"name": "Books", "description": "Books and comics, for the reader apps."}
   ],
   "paths": {
     "/api/v1/health": {
@@ -15319,6 +15320,22 @@
           }
         }
       }
+    },
+    "/api/v1/books/library": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Books and comics to read",
+        "description": "Every readable edition in the books and comics libraries you may see, in the reader apps' library shape: EPUBs from books libraries as `book`, CBZs and folders of images from comics libraries as `manga`, sorted by series (or title), number and title. Copy-protected files, files that couldn't be read, formats not served (MOBI, AZW3, CBR, CB7, and PDF for now) and missing files aren't listed. With a highest age set for you, a comic is listed only when its own file rates it (ComicInfo's AgeRating) no higher, and a book or comic without a rating isn't. Each entry's `path` is relative to the server's address; its manifest and resources are under it. Read from Melete's own database; nothing leaves the server.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookLibraryEntry"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
     }
   },
   "components": {
@@ -25393,6 +25410,62 @@
             "description": "This copy's speed so far, once it has run a second; null before."
           },
           "seconds_left": {"type": ["integer", "null"], "description": "At that speed, rounded up; null without one."}
+        },
+        "additionalProperties": false
+      },
+      "BookLibraryEntry": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "series",
+          "path",
+          "volume",
+          "year",
+          "pages",
+          "prepared",
+          "title",
+          "author",
+          "position",
+          "words",
+          "chapters",
+          "number",
+          "authors",
+          "format",
+          "language",
+          "library_id"
+        ],
+        "properties": {
+          "kind": {"enum": ["book", "manga"], "description": "`book` for an ebook, `manga` for a comic (manga or not)."},
+          "id": {"type": "string", "description": "The edition's id."},
+          "series": {"type": "string", "description": "Its series, or its own title when it has none."},
+          "path": {
+            "type": "string",
+            "description": "Where its manifest and resources are, relative to the server's address, ending in `/`: `api/v1/books/editions/<id>/`."
+          },
+          "volume": {
+            "type": ["integer", "null"],
+            "description": "A comic's number in its series, when that's a whole number; null for books."
+          },
+          "year": {"type": ["integer", "null"], "description": "The year it was published, when its file says."},
+          "pages": {"type": ["integer", "null"], "description": "A comic's pages; null for books."},
+          "prepared": {
+            "type": ["boolean", "null"],
+            "description": "Whether a comic's pages can be fetched; null for books."
+          },
+          "title": {"type": "string"},
+          "author": {"type": ["string", "null"], "description": "Its first author."},
+          "position": {
+            "type": ["integer", "null"],
+            "description": "A book's number in its series, when that's a whole number; null for comics."
+          },
+          "words": {"type": ["integer", "null"], "description": "A book's words, once counted."},
+          "chapters": {"type": ["integer", "null"], "description": "A book's chapters, once read."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written, such as `10.5`."},
+          "authors": {"type": "array", "items": {"type": "string"}, "description": "Every author, in the order its file gives them."},
+          "format": {"enum": ["epub", "cbz", "images"], "description": "`images` is a folder of images."},
+          "language": {"type": ["string", "null"], "description": "Its language as its file gives it (a BCP 47 code)."},
+          "library_id": {"type": "integer"}
         },
         "additionalProperties": false
       }

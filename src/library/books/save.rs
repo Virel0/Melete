@@ -1,10 +1,10 @@
-//! Saving a scan of a books or comics library: editions, works and people, and the editions
-//! gone missing, in one transaction.
+//! Saving a scan of a books or comics library: editions, works, people and pages, and the
+//! editions gone missing, in one transaction.
 
 use super::*;
 
-/// Saves a scan in one transaction: editions read or seen, works, people, and the editions
-/// gone missing.
+/// Saves a scan in one transaction: editions read or seen, works, people, pages, and the
+/// editions gone missing.
 pub(super) async fn store(
     pool: &SqlitePool,
     library: &Library,
@@ -77,7 +77,7 @@ pub(super) async fn store(
     Ok(report)
 }
 
-/// Saves one edition read in this scan with its work and people; returns the
+/// Saves one edition read in this scan with its work, people and pages; returns the
 /// generation it was first seen in.
 async fn save(
     tx: &mut SqliteConnection,
@@ -91,8 +91,8 @@ async fn save(
         "INSERT INTO book_editions (library_id, rel_path, format, size, modified_at,
              first_seen_generation, seen_generation, read_version, read_error, drm, work_id, title,
              language, isbn, publisher, published, description, subjects, reading_direction,
-             cover)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             age_rating, pages, cover)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (library_id, rel_path) DO UPDATE SET
              format = excluded.format, size = excluded.size, modified_at = excluded.modified_at,
              seen_generation = excluded.seen_generation, missing_since = NULL,
@@ -101,7 +101,7 @@ async fn save(
              language = excluded.language, isbn = excluded.isbn, publisher = excluded.publisher,
              published = excluded.published, description = excluded.description,
              subjects = excluded.subjects, reading_direction = excluded.reading_direction,
-             cover = excluded.cover
+             age_rating = excluded.age_rating, pages = excluded.pages, cover = excluded.cover
          RETURNING id, first_seen_generation",
     )
     .bind(library.id)
@@ -123,6 +123,12 @@ async fn save(
     .bind(&read.description)
     .bind(serde_json::to_string(&read.subjects)?)
     .bind(read.direction.map(Direction::as_str))
+    .bind(read.age_rating)
+    .bind(
+        read.pages
+            .as_ref()
+            .map(|p| i64::try_from(p.len()).unwrap_or(i64::MAX)),
+    )
     .bind(&read.cover)
     .fetch_one(&mut *tx)
     .await?;
@@ -156,6 +162,24 @@ async fn save(
         .execute(&mut *tx)
         .await?;
         *position += 1;
+    }
+    sqlx::query("DELETE FROM book_pages WHERE edition_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    for (number, page) in read.pages.iter().flatten().enumerate() {
+        sqlx::query(
+            "INSERT INTO book_pages (edition_id, number, name, kind, double, chapter)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(i64::try_from(number)?)
+        .bind(&page.name)
+        .bind(&page.kind)
+        .bind(page.double)
+        .bind(&page.chapter)
+        .execute(&mut *tx)
+        .await?;
     }
     Ok(first_seen)
 }

@@ -5,7 +5,8 @@
 //! Admins, and users nobody has restricted, see everything. With a highest rating, a movie is
 //! seen only when its rating is known and no higher; an episode goes by its series'; a title
 //! without a TMDB match, or whose ratings Melete can't read, is hidden. Music has no ratings, so
-//! only its libraries count.
+//! only its libraries count. Books and comics go by the age rating their own file gives
+//! (ComicInfo's), hidden without one, as titles are.
 
 use sqlx::SqlitePool;
 
@@ -171,6 +172,19 @@ impl Access {
     /// SQL: whether the track row `track` (an alias of `music_tracks`) may be seen.
     pub fn track_sql(&self, track: &str) -> String {
         self.library_sql(&format!("{track}.library_id"))
+    }
+
+    /// SQL: whether the book or comic row `edition` (an alias of `book_editions`) may be seen:
+    /// its library, and with a highest rating, its own age rating, which must be known and no
+    /// higher (a book whose file gives none is hidden, as an unrated title is).
+    pub fn edition_sql(&self, edition: &str) -> String {
+        let library = self.library_sql(&format!("{edition}.library_id"));
+        match self.max_age {
+            None => library,
+            Some(max) => {
+                format!("({library} AND coalesce({edition}.age_rating, {UNRATED}) <= {max})")
+            }
+        }
     }
 
     /// Whether the user may see every music library, as Aoide's sync and what's shared between

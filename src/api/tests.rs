@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 458);
+        assert_eq!(checked, 459);
     }
 
     /// The response's fields are exactly the schema's.
@@ -665,6 +665,24 @@ mod openapi {
         assert_shape(&spec, "MusicLikes", &likes);
         assert_shape(&spec, "MusicTrack", &likes["tracks"][0]["track"]);
         assert_eq!(likes["tracks"][0]["track"]["liked"], true);
+    }
+
+    #[tokio::test]
+    async fn books_library_entries_carry_exactly_the_documented_fields() {
+        let (pool, app, _artwork) = full_server().await;
+        let get = user_get(&pool, &app).await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'books', 'books', '/b');
+             INSERT INTO book_works (id, key, title) VALUES (1, 'w', 'Dune');
+             INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+                 first_seen_generation, seen_generation, read_version, work_id, title)
+                 VALUES (1, 1, 'dune.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Dune');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let library = get("/api/v1/books/library".into()).await;
+        assert_shape(&spec(), "BookLibraryEntry", &library[0]);
     }
 
     #[tokio::test]

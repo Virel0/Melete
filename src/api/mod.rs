@@ -14,6 +14,7 @@ mod artist_search;
 mod auth;
 mod avatars;
 mod blocklist;
+mod books;
 mod calendar;
 mod certificates;
 mod credits;

@@ -45,6 +45,11 @@ impl Archive {
         Ok(Self { zip, names })
     }
 
+    /// The archive's files whose names are safe, in the archive's order.
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.names.iter().flatten().map(String::as_str)
+    }
+
     /// Whether the archive holds a file of this name.
     pub fn contains(&self, name: &str) -> bool {
         self.index(name).is_some()
@@ -200,6 +205,7 @@ mod tests {
         testing::zip(&path, &[("../evil.jpg", b"x"), ("ok/01.jpg", b"y")]);
         let mut archive = Archive::open(&path).unwrap();
         assert!(!archive.contains("../evil.jpg") && archive.contains("ok/01.jpg"));
+        assert_eq!(archive.names().collect::<Vec<_>>(), ["ok/01.jpg"]);
         assert!(archive.read("../evil.jpg", 10).is_err());
         assert_eq!(archive.read("ok/01.jpg", 10).unwrap(), b"y");
     }
