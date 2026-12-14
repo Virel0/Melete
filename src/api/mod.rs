@@ -255,6 +255,7 @@ pub fn server_with(
         ai_client.clone(),
     ));
     let router = title_routes(router, &pool, artwork_dir, images, artwork, &tmdb, &slskd);
+    let books = books::routes(pool.clone(), data_dir.join("books"), ffmpeg.clone());
     let ai = (ai_client, crate::local_ai::folder(data_dir));
     let router = account_routes(router, &pool, kept, oidc_client, limiter, ai)
         .merge(stems::routes(pool.clone()))
@@ -263,6 +264,7 @@ pub fn server_with(
         .merge(vpn::routes(pool.clone()))
         .merge(certificates::routes(pool.clone()))
         .merge(system)
+        .merge(books)
         .merge(trickplay::routes(
             pool.clone(),
             crate::trickplay::folder(data_dir),

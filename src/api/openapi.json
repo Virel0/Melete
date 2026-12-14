@@ -15336,6 +15336,46 @@
           "401": {"$ref": "#/components/responses/Unauthorized"}
         }
       }
+    },
+    "/api/v1/books/editions/{id}/manifest.json": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A comic's Divina manifest",
+        "description": "The comic's pages in reading order, each with its size in pixels (as its file has it; pages are served smaller, the same shape) and whether it's a spread (ComicInfo says so, or it's wider than tall), the way it reads (its file's direction, else right to left in a manga library, else left to right) and its chapters (the folders its pages are in, or the chapter numbers in their names). Page addresses are relative to the manifest. A 404 for anything you may not see, isn't a comic, or was read before pages had sizes. Read from Melete's own database; nothing leaves the server.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DivinaManifest"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such comic you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A comic's page, or a book's or comic's cover",
+        "description": "`p000.jpg` for a comic's first page (as its manifest lists them), `cover.jpg` (600 pixels wide at most) or `cover-large.jpg` (1,400) for its cover or an EPUB's. A JPEG drawn from the image in the archive or folder by ffmpeg, never larger than the image, its shape kept, and cached, so asking again is quick. Without a size a page is at most 1,800 pixels tall, or for a strip (three times taller than wide or more) 1,200 wide. Images over 100 million pixels or 64 MiB aren't drawn.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`p000.jpg`…, `cover.jpg` or `cover-large.jpg`.", "schema": {"type": "string"}},
+          {"name": "height", "in": "query", "required": false, "description": "At most this tall, rounded up to a multiple of 100 between 200 and 4,000.", "schema": {"type": "integer", "minimum": 1}},
+          {"name": "width", "in": "query", "required": false, "description": "At most this wide, the same way.", "schema": {"type": "integer", "minimum": 1}}
+        ],
+        "responses": {
+          "200": {"description": "The image", "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}},
+          "400": {"description": "A size that isn't a number", "content": {"text/plain": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such page or cover you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
     }
   },
   "components": {
@@ -25451,7 +25491,7 @@
           "pages": {"type": ["integer", "null"], "description": "A comic's pages; null for books."},
           "prepared": {
             "type": ["boolean", "null"],
-            "description": "Whether a comic's pages can be fetched; null for books."
+            "description": "Whether a comic's pages can be fetched (once each page's size is known; a comic read by an older Melete isn't until it's scanned again); null for books."
           },
           "title": {"type": "string"},
           "author": {"type": ["string", "null"], "description": "Its first author."},
@@ -25466,6 +25506,82 @@
           "format": {"enum": ["epub", "cbz", "images"], "description": "`images` is a folder of images."},
           "language": {"type": ["string", "null"], "description": "Its language as its file gives it (a BCP 47 code)."},
           "library_id": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "DivinaManifest": {
+        "type": "object",
+        "description": "A Readium Web Publication Manifest with the Divina profile.",
+        "required": ["@context", "metadata", "links", "readingOrder", "toc"],
+        "properties": {
+          "@context": {"type": "string"},
+          "metadata": {"$ref": "#/components/schemas/DivinaMetadata"},
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["rel", "href", "type"],
+              "properties": {"rel": {"type": "string"}, "href": {"type": "string"}, "type": {"type": "string"}},
+              "additionalProperties": false
+            }
+          },
+          "readingOrder": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/DivinaPage"}
+          },
+          "toc": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/DivinaChapter"}
+          }
+        },
+        "additionalProperties": false
+      },
+      "DivinaMetadata": {
+        "type": "object",
+        "required": ["@type", "conformsTo", "title", "series", "position", "number", "published", "language", "readingProgression", "numberOfPages", "prepared"],
+        "properties": {
+          "@type": {"type": "string"},
+          "conformsTo": {"type": "string"},
+          "title": {"type": "string"},
+          "series": {"type": ["string", "null"]},
+          "position": {"type": ["integer", "null"], "description": "Its number in its series, when whole."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\")."},
+          "published": {"type": ["integer", "null"], "description": "The year."},
+          "language": {"type": ["string", "null"]},
+          "readingProgression": {"enum": ["ltr", "rtl"]},
+          "numberOfPages": {"type": "integer"},
+          "prepared": {"type": "boolean", "description": "Always true: a comic whose pages can't be served has no manifest."}
+        },
+        "additionalProperties": false
+      },
+      "DivinaPage": {
+        "type": "object",
+        "required": ["href", "type", "width", "height", "properties"],
+        "properties": {
+          "href": {"type": "string"},
+          "type": {"type": "string"},
+          "width": {"type": "integer"},
+          "height": {"type": "integer"},
+          "properties": {
+            "type": "object",
+            "required": ["double"],
+            "properties": {
+              "page": {"enum": ["center"], "description": "A spread, shown across the whole screen."},
+              "double": {"type": "boolean"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "DivinaChapter": {
+        "type": "object",
+        "required": ["number", "title", "start", "href"],
+        "properties": {
+          "number": {"type": ["string", "null"]},
+          "title": {"type": "string"},
+          "start": {"type": "integer", "description": "The index of its first page."},
+          "href": {"type": "string"}
         },
         "additionalProperties": false
       }

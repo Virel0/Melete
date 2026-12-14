@@ -86,6 +86,27 @@ impl Archive {
         }
         Ok(out)
     }
+
+    /// The first `most` bytes of the file `name` (all of it when it's shorter), refusing one
+    /// encrypted: enough to read an image's size from its header without unpacking it whole.
+    pub fn read_start(&mut self, name: &str, most: u64) -> anyhow::Result<Vec<u8>> {
+        let index = self
+            .index(name)
+            .with_context(|| format!("the archive has no {name}"))?;
+        let mut file = self
+            .zip
+            .by_index(index)
+            .with_context(|| format!("reading {name}"))?;
+        if file.encrypted() {
+            bail!("{name} is encrypted");
+        }
+        let mut out = Vec::new();
+        (&mut file)
+            .take(most)
+            .read_to_end(&mut out)
+            .with_context(|| format!("reading {name}"))?;
+        Ok(out)
+    }
 }
 
 /// `name` as a path inside the archive, or None when it would leave it or isn't a file: no

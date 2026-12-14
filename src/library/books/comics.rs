@@ -4,23 +4,27 @@
 use super::*;
 
 /// What a comic's ComicInfo says, with its pages in order.
-fn from_comicinfo(info: Option<ComicInfo>, images: Vec<String>) -> Read {
+fn from_comicinfo(info: Option<ComicInfo>, images: Vec<(String, Size)>) -> Read {
     let info = info.unwrap_or_default();
-    let chapters = chapters(&images);
+    let names: Vec<String> = images.iter().map(|(name, _)| name.clone()).collect();
+    let chapters = chapters(&names);
     let mut pages: Vec<Page> = images
         .into_iter()
         .zip(chapters)
-        .map(|(name, chapter)| Page {
-            double: false,
+        .map(|((name, (width, height)), chapter)| Page {
+            // A page wider than it's tall is a spread, whatever ComicInfo says.
+            double: width > height,
             kind: None,
             name,
             chapter,
+            width,
+            height,
         })
         .collect();
     for described in &info.pages {
         if let Some(page) = pages.get_mut(described.image) {
             page.kind.clone_from(&described.kind);
-            page.double = described.double;
+            page.double |= described.double;
         }
     }
     let cover = pages
@@ -84,15 +88,46 @@ fn is_page(name: &str) -> bool {
             .any(|part| part.starts_with('.') || part == "__MACOSX")
 }
 
-/// Reads a CBZ: its images in order and its ComicInfo.xml.
+/// A page's width and height in pixels.
+type Size = (u32, u32);
+
+/// A page's size from the start of its image, when it says and isn't too large to draw.
+fn size_of(name: &str, head: &[u8]) -> anyhow::Result<Option<Size>> {
+    let Ok(size) = imagesize::blob_size(head) else {
+        return Ok(None);
+    };
+    let (width, height) = (u32::try_from(size.width)?, u32::try_from(size.height)?);
+    if width == 0 || height == 0 {
+        anyhow::bail!("page {name} has no pixels");
+    }
+    if u64::from(width) * u64::from(height) > MOST_PIXELS {
+        anyhow::bail!("page {name} is {width}×{height}, more pixels than a page is drawn with");
+    }
+    Ok(Some((width, height)))
+}
+
+/// Reads a CBZ: its images in order with their sizes, and its ComicInfo.xml.
 pub(super) fn comic_archive(path: &Path) -> anyhow::Result<Read> {
     let mut archive = Archive::open(path)?;
-    let mut images: Vec<String> = archive
+    let mut names: Vec<String> = archive
         .names()
         .filter(|n| is_page(n))
         .map(str::to_owned)
         .collect();
-    images.sort_by(|a, b| naming::natural(a, b));
+    names.sort_by(|a, b| naming::natural(a, b));
+    let mut images = Vec::with_capacity(names.len());
+    for name in names {
+        let head = archive.read_start(&name, HEAD_BYTES)?;
+        let size = match size_of(&name, &head)? {
+            Some(size) => Some(size),
+            None if head.len() as u64 == HEAD_BYTES => {
+                size_of(&name, &archive.read(&name, MOST_PAGE_BYTES)?)?
+            }
+            None => None,
+        };
+        let size = size.with_context(|| format!("page {name} isn't an image Melete can read"))?;
+        images.push((name, size));
+    }
     let info_name = archive
         .names()
         .filter(|n| {
@@ -115,7 +150,7 @@ pub(super) fn comic_archive(path: &Path) -> anyhow::Result<Read> {
     Ok(from_comicinfo(info, images))
 }
 
-/// Reads a folder of images: its images in order and its ComicInfo.xml.
+/// Reads a folder of images: its images in order with their sizes, and its ComicInfo.xml.
 pub(super) fn comic_folder(path: &Path) -> anyhow::Result<Read> {
     let mut images = Vec::new();
     let mut info = None;
@@ -141,5 +176,22 @@ pub(super) fn comic_folder(path: &Path) -> anyhow::Result<Read> {
         }
     }
     images.sort_by(|a, b| naming::natural(a, b));
-    Ok(from_comicinfo(info, images))
+    let mut sized = Vec::with_capacity(images.len());
+    for name in images {
+        let file = std::fs::File::open(path.join(&name))?;
+        let len = file.metadata()?.len();
+        if len > MOST_PAGE_BYTES {
+            anyhow::bail!("page {name} is {len} bytes, more than a page is read with");
+        }
+        let mut whole = Vec::new();
+        file.take(HEAD_BYTES).read_to_end(&mut whole)?;
+        let size = match size_of(&name, &whole)? {
+            Some(size) => Some(size),
+            None if len > HEAD_BYTES => size_of(&name, &std::fs::read(path.join(&name))?)?,
+            None => None,
+        };
+        let size = size.with_context(|| format!("page {name} isn't an image Melete can read"))?;
+        sized.push((name, size));
+    }
+    Ok(from_comicinfo(info, sized))
 }
