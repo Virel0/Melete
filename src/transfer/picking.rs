@@ -1,6 +1,8 @@
 //! Which of a download's files are fetched, and where it goes: the plan, by extension, track and
 //! cover; a movie's or season's extras go in its `Extras` folder.
 
+use std::collections::{BTreeMap, HashSet};
+
 use super::*;
 
 /// Works out where a download goes and which of its files are fetched.
@@ -58,7 +60,13 @@ pub(super) async fn plan(
         Err(stop) => return Ok(Err(stop)),
     };
     // A pack taken for its season brings home one copy of each of its episodes.
-    let kept = only.as_ref().map(|only| only.kept(&paths));
+    let (kept, unclear) = match &only {
+        Some(only) => {
+            let (kept, unclear) = only.kept(&paths);
+            (Some(kept), unclear)
+        }
+        None => (None, Vec::new()),
+    };
     let mut planned: Vec<Planned> = Vec::new();
     for (i, (file, parts)) in paths.iter().enumerate() {
         let (folders, name) = parts.split_at(parts.len() - 1);
@@ -91,7 +99,8 @@ pub(super) async fn plan(
             name: name.to_owned(),
         });
     }
-    if let Some(stop) = nothing_to_import(row, &planned, shared.is_some(), only.as_ref()) {
+    if let Some(stop) = nothing_to_import(row, &planned, shared.is_some(), only.as_ref(), &unclear)
+    {
         return Ok(Err(stop));
     }
     Ok(Ok(Plan {
@@ -181,33 +190,109 @@ async fn taken(pool: &SqlitePool, row: &Row) -> anyhow::Result<Result<Option<Tak
     })))
 }
 
+/// How each season's folder in a pack numbers its episodes ([`copies::numbering`]), by the
+/// folders down to the one naming the season.
+type Readings<'a> = BTreeMap<&'a [&'a str], Result<copies::Numbering, copies::Unclear>>;
+
 impl Taken {
-    /// The season and episodes a file is, when it's one of the episodes taken, for certain: its
-    /// own name gives them (or numbers from the first episode that map to them), every one of
-    /// them taken (any, from a pack of several seasons). A season its folders name ("Season 2",
-    /// "Show S02") is the file's: a number in its name is an episode of that season, and a name
-    /// giving another season, or folders giving two, leave it behind. Extras, anything in an
-    /// extras or specials folder whatever its name, films and anything else stay behind (None).
-    /// With it, whether it was read from a number counted from the series' first episode.
-    fn holds(&self, parts: &[&str]) -> Option<(copies::Episode, bool)> {
-        use crate::release::Episodes;
-        let (name, folders) = parts.split_last()?;
-        if is_extra(parts)
+    /// Whether a file is never one of the season's episodes: an extra, anything in an extras or
+    /// specials folder whatever its name, or a film.
+    fn left_out(&self, parts: &[&str]) -> bool {
+        let Some((name, folders)) = parts.split_last() else {
+            return true;
+        };
+        is_extra(parts)
             || in_extras_folder(folders)
             || (self.season > 0 && copies::in_specials_folder(folders))
             || a_film(name, &self.wanted.titles)
-        {
+    }
+
+    /// How each season's folder numbers its episodes, from every number its videos carry; and
+    /// why, for each folder of the season taken whose numbering can't be told.
+    fn readings<'a>(
+        &self,
+        paths: &'a [(&TorrentFile, Vec<&'a str>)],
+    ) -> (Readings<'a>, Vec<String>) {
+        let mut numbers: BTreeMap<&[&str], (i64, Vec<i64>)> = BTreeMap::new();
+        for (file, parts) in paths {
+            let Some((name, folders)) = parts.split_last() else {
+                continue;
+            };
+            if !has_extension(&file.path, VIDEO) || self.left_out(parts) {
+                continue;
+            }
+            if let copies::SeasonFolder::Named { season, depth } = copies::season_folder(folders)
+                && let crate::release::Episodes::Absolute(found) =
+                    crate::release::parse(name).episodes
+            {
+                let (_, all) = numbers
+                    .entry(&folders[..depth])
+                    .or_insert((season, Vec::new()));
+                all.extend(found);
+            }
+        }
+        let mut unclear = Vec::new();
+        let readings = numbers
+            .into_iter()
+            .map(|(folder, (season, all))| {
+                let reading = copies::numbering(&self.order, season, &all);
+                if let Err(why) = reading
+                    && season == self.season
+                {
+                    let folder = folder.join("/");
+                    unclear.push(match why {
+                        copies::Unclear::Both => format!(
+                            "the numbers in its folder {folder} could be season {season}'s own \
+                             or counted from the series' first episode"
+                        ),
+                        copies::Unclear::Neither => format!(
+                            "the numbers in its folder {folder} are neither season {season}'s \
+                             own nor counted from the series' first episode"
+                        ),
+                    });
+                }
+                (folder, reading)
+            })
+            .collect();
+        (readings, unclear)
+    }
+
+    /// The season and episodes a file is, when it's one of the episodes taken, for certain: its
+    /// own name gives them (or numbers from the first episode that map to them), every one of
+    /// them taken (any, from a pack of several seasons). A season its folders name ("Season 2",
+    /// "Show S02") is the file's: a number in its name is read as its folder's numbering is
+    /// ([`Self::readings`]), and a name giving another season, folders giving two, or a folder
+    /// whose numbering can't be told leave it behind, as does anything
+    /// [left out](Self::left_out). With it, whether it was read from a number counted from the
+    /// series' first episode in no season's folder.
+    fn holds(&self, parts: &[&str], readings: &Readings) -> Option<(copies::Episode, bool)> {
+        use crate::release::Episodes;
+        let (name, folders) = parts.split_last()?;
+        if self.left_out(parts) {
             return None;
         }
         let named = crate::release::parse(name).episodes;
-        let from_first = matches!(named, Episodes::Absolute(_));
-        let named = match (copies::folder_seasons(folders).as_slice(), named) {
-            ([], named) => named,
-            (&[season], Episodes::Absolute(episodes)) => Episodes::Standard { season, episodes },
-            (&[season], named @ Episodes::Standard { season: own, .. }) if own == season => named,
+        let (named, from_first) = match (copies::season_folder(folders), named) {
+            (copies::SeasonFolder::Unnamed, named) => {
+                let from_first = matches!(named, Episodes::Absolute(_));
+                (named, from_first)
+            }
+            (copies::SeasonFolder::Named { season, depth }, Episodes::Absolute(numbers)) => {
+                let episodes = match readings.get(&folders[..depth]) {
+                    Some(Ok(copies::Numbering::InSeason)) => numbers,
+                    Some(Ok(copies::Numbering::FromFirst)) => {
+                        copies::from_first(&self.order, season, &numbers)?
+                    }
+                    _ => return None,
+                };
+                (Episodes::Standard { season, episodes }, false)
+            }
+            (
+                copies::SeasonFolder::Named { season, .. },
+                named @ Episodes::Standard { season: own, .. },
+            ) if own == season => (named, false),
             _ => return None,
         };
-        let from_first = from_first && matches!(named, Episodes::Absolute(_));
         match crate::search::in_order(&self.order, &named) {
             Ok(Episodes::Standard { season, episodes })
                 if season == self.season
@@ -227,17 +312,18 @@ impl Taken {
     /// [holds](Self::holds), one copy of each episode ([`copies::one_each`]). In a pack named by
     /// its seasons, two videos numbered from the first episode as the same one, in no season's
     /// folder, may be two seasons' episodes numbered alike rather than two copies: then nothing
-    /// numbered so comes home.
-    fn kept(&self, paths: &[(&TorrentFile, Vec<&str>)]) -> std::collections::HashSet<usize> {
+    /// numbered so comes home. With them, why folders of the season taken stay behind.
+    fn kept(&self, paths: &[(&TorrentFile, Vec<&str>)]) -> (HashSet<usize>, Vec<String>) {
+        let (readings, unclear) = self.readings(paths);
         let held: Vec<(usize, copies::Episode, bool)> = paths
             .iter()
             .enumerate()
             .filter_map(|(i, (_, parts))| {
-                let (episode, from_first) = self.holds(parts)?;
+                let (episode, from_first) = self.holds(parts, &readings)?;
                 Some((i, episode, from_first))
             })
             .collect();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let alike = self.by_seasons
             && held
                 .iter()
@@ -248,7 +334,7 @@ impl Taken {
             .filter(|(_, _, from_first)| !(alike && *from_first))
             .map(|(i, episode, _)| (i, episode))
             .collect();
-        copies::one_each(paths, held)
+        (copies::one_each(paths, held), unclear)
     }
 }
 
@@ -298,11 +384,12 @@ fn nothing_to_import(
     planned: &[Planned],
     album: bool,
     only: Option<&Taken>,
+    unclear: &[String],
 ) -> Option<Stop> {
     if let Some(only) = only
         && !planned.iter().any(|p| has_extension(&p.name, VIDEO))
     {
-        return Some(Stop::Fail(match &only.episodes {
+        let why = match &only.episodes {
             Some(episodes) => format!(
                 "none of its files can be told to be one of the episodes it was taken for ({} of \
                  season {})",
@@ -314,6 +401,10 @@ fn nothing_to_import(
                  season {}, the one it was taken for",
                 only.season
             ),
+        };
+        return Some(Stop::Fail(match unclear {
+            [] => why,
+            unclear => format!("{why}: {}", unclear.join("; ")),
         }));
     }
     let (needed, kind) = if album {
