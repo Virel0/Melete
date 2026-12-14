@@ -4,12 +4,12 @@
 # images' digests can be crossed.
 #
 #   release-notes.sh melete <image> <version> <digest> <owner>   the notes for Melete's image
-#   release-notes.sh stems|trailers <image> <version> <digest>   what each extra image adds
+#   release-notes.sh stems|trailers|ai <image> <version> <digest>   what each extra image adds
 #
 # <image> is the package without a tag (ghcr.io/owner/melete), <digest> sha256:<64 hex>.
 set -euo pipefail
 
-part=${1:?which image: melete, stems or trailers}
+part=${1:?which image: melete, stems, trailers or ai}
 image=${2:?the image, without a tag}
 version=${3:?the version}
 digest=${4:?the digest}
@@ -41,7 +41,7 @@ ${fence}
 an OCI archive (\`docker load\` or \`skopeo\` can read it). The changes are in CHANGELOG.md.
 EOF
     ;;
-stems | trailers)
+stems | trailers | ai)
     case "$part" in
     stems)
         what="The stem separator, for Auto DJ and sing-along (compose.stems.yaml)"
@@ -51,12 +51,16 @@ stems | trailers)
         what="The trailer downloader (compose.trailers.yaml)"
         variable=MELETE_TRAILERS_IMAGE
         ;;
+    ai)
+        what="Melete with the local AI, in place of its own image (compose.ai.yaml)"
+        variable=MELETE_AI_IMAGE
+        ;;
     esac
     printf "\n%s, for \`.env\`:\n\n%ssh\n%s=%s\n%s\n" \
         "$what" "$fence" "$variable" "$image:$version-$part@$digest" "$fence"
     ;;
 *)
-    echo "no such image: $part (melete, stems or trailers)" >&2
+    echo "no such image: $part (melete, stems, trailers or ai)" >&2
     exit 1
     ;;
 esac

@@ -219,6 +219,11 @@ lists for it:
   (docs/REMOTE-ACCESS.md, section 8).
 - `compose.tls-acme.yaml`: the same HTTPS, with the certificate Melete gets and renews from
   Let's Encrypt itself (Outside services, Certificates) instead of a folder of your own.
+- `compose.ai.yaml`: no container of its own, but Melete's image with the local AI (its own
+  models, run on this server's CPU; docs/LOCAL-AI.md) in place of the plain one. The models
+  aren't in the image: their files go in `models/` in the config folder, placed by hand until
+  the project publishes them, and each is checked against its SHA-256 before it's loaded. Not
+  together with `compose.build.yaml`.
 - `compose.stems.yaml`: the stem separator (needs an NVIDIA GPU), for Auto DJ and sing-along.
 - `compose.trailers.yaml`: the trailer downloader, behind `compose.vpn.yaml`'s VPN (it
   shares Gluetun's network and won't start without it), converting on an NVIDIA GPU. With
@@ -236,7 +241,9 @@ The separator and the trailer downloader are published with each release, as
 folders and restarting is all it takes; `MELETE_STEMS_IMAGE` or `MELETE_TRAILERS_IMAGE` in
 `.env` names another, such as one built from `stems/` or `trailers/`. The separator is large
 (PyTorch with CUDA); its models are downloaded from their publishers on first start, never
-shipped.
+shipped. Melete's image with the local AI is published the same way, as `:<version>-ai`;
+`MELETE_AI_IMAGE` names another, such as one built with
+`docker build --build-arg MELETE_FEATURES=local-ai -t melete:ai-dev .`.
 
 `compose.nvidia.yaml` (install step 4) is added the same way: it adds no container, only gives
 Melete the GPU. So is `compose.avatars.yaml`, a gallery of profile pictures (below).
@@ -454,7 +461,7 @@ Melete writes to the libraries only once automation is on, and then only what it
 A release is a container image on GitHub's container registry, built by this repository's CI
 from a `v*` tag, never on a personal machine. Each release page gives every image's full
 digest as a line ready to paste into `.env` (`MELETE_IMAGE=…@sha256:…`, and the same for
-`MELETE_STEMS_IMAGE` and `MELETE_TRAILERS_IMAGE`), and carries Melete's image as an OCI
+`MELETE_STEMS_IMAGE`, `MELETE_TRAILERS_IMAGE` and `MELETE_AI_IMAGE`), and carries Melete's image as an OCI
 archive, with its SHA-256 in `SHA256SUMS`. Each image has a signed build-provenance attestation.
 
 Pull by digest, so the image can't change under you:
