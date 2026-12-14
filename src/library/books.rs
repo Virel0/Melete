@@ -1,11 +1,12 @@
 //! Scanning a books or comics library: each EPUB, PDF or comic archive, and each folder of
-//! images in a comics library, is an edition, named by its path (`Author/Title/`,
-//! `Author/Series/01 Title/`, `Series/Volume 01.cbz`, `Series/Chapter 012/`). Editions are
-//! grouped into works, shared across libraries, so an ebook and its audiobook can be one work.
-//! Files are read again only when new, changed, or read by an older reader. Nothing on disk is
-//! ever written.
+//! images in a comics library, is an edition, with what its own file says about it (EPUBs so
+//! far) or else what its path says. Editions are grouped into works, shared across libraries,
+//! so an ebook and its audiobook can be one work. Files are read again only when new, changed,
+//! or read by an older reader. Nothing on disk is ever written.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 use anyhow::Context;
@@ -14,7 +15,11 @@ use sqlx::{SqliteConnection, SqlitePool};
 use super::scan::{FoundFile, Media, ScanReport, has_extension, unix_seconds};
 use super::{Library, LibraryKind};
 use crate::books::naming::{self, Number};
+use crate::books::{Direction, Role, epub};
 use crate::search_keys::fold;
+
+mod save;
+use save::store;
 
 /// Ebooks a books library adopts.
 pub(crate) const BOOK_EXTENSIONS: &[&str] = &["epub", "pdf", "mobi", "azw3", "azw"];
@@ -24,7 +29,9 @@ pub(crate) const COMIC_EXTENSIONS: &[&str] = &["cbz", "cbr", "cb7", "pdf"];
 pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
-const READ_VERSION: i64 = 1;
+const READ_VERSION: i64 = 2;
+/// Files read at once; the library usually sits on a network share.
+const READERS: usize = 4;
 /// Fewest images that make a folder a comic.
 const FEWEST_PAGES: usize = 2;
 
@@ -90,15 +97,22 @@ impl Format {
     }
 }
 
-/// What one edition says about itself.
+/// What one edition says about itself, from its file or else its path.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Read {
     title: String,
-    authors: Vec<String>,
+    credits: Vec<(Role, String)>,
     series: Option<String>,
     number: Option<Number>,
+    language: Option<String>,
+    isbn: Option<String>,
+    publisher: Option<String>,
     published: Option<String>,
-    /// Why it isn't read.
+    description: Option<String>,
+    subjects: Vec<String>,
+    direction: Option<Direction>,
+    cover: Option<String>,
+    drm: bool,
     error: Option<String>,
 }
 
@@ -149,17 +163,17 @@ async fn scan_noting(
     .into_iter()
     .map(|(path, size, modified)| (path, (size, modified)))
     .collect();
-    let stale: Vec<&Found> = found
+    let stale: Vec<Found> = found
         .iter()
         .filter(|f| known.get(&f.rel_path) != Some(&(f.size, f.modified)))
+        .cloned()
         .collect();
-    let read = stale
-        .into_iter()
-        .map(|found| {
-            let read = read_one(kind, found);
-            (found.rel_path.clone(), read)
-        })
-        .collect();
+    let root = library.path.clone();
+    let read = super::health::unless_down(
+        &library.path,
+        tokio::task::spawn_blocking(move || read_all(&root, kind, stale)),
+    )
+    .await??;
     store(
         pool,
         library,
@@ -210,14 +224,69 @@ fn editions(files: Vec<FoundFile>) -> Vec<Found> {
     found
 }
 
-/// What one edition says: what its path says, and why it isn't read when its format isn't.
-fn read_one(kind: LibraryKind, found: &Found) -> Read {
-    let mut read = Read {
-        error: found.format.not_read().map(str::to_owned),
-        ..Read::default()
+/// Reads each file in `stale`, [`READERS`] at a time.
+fn read_all(root: &Path, kind: LibraryKind, stale: Vec<Found>) -> HashMap<String, Read> {
+    let queue = Mutex::new(stale);
+    let read = Mutex::new(HashMap::new());
+    std::thread::scope(|scope| {
+        for _ in 0..READERS {
+            scope.spawn(|| {
+                loop {
+                    let Some(found) = queue.lock().ok().and_then(|mut q| q.pop()) else {
+                        return;
+                    };
+                    let one = read_one(root, kind, &found);
+                    if let Ok(mut read) = read.lock() {
+                        read.insert(found.rel_path, one);
+                    }
+                }
+            });
+        }
+    });
+    read.into_inner().unwrap_or_default()
+}
+
+/// What one edition says, from its file where it can be read, else from its path.
+fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
+    let path = root.join(&found.rel_path);
+    let mut read = match found.format {
+        Format::Epub => match epub::read(&path) {
+            Ok(epub) => from_epub(epub),
+            Err(err) => failed(&err),
+        },
+        format => Read {
+            error: format.not_read().map(str::to_owned),
+            ..Read::default()
+        },
     };
     named_from_path(&mut read, kind, found);
     read
+}
+
+fn failed(err: &anyhow::Error) -> Read {
+    Read {
+        error: Some(format!("{err:#}")),
+        ..Read::default()
+    }
+}
+
+fn from_epub(epub: epub::Epub) -> Read {
+    Read {
+        title: epub.title.unwrap_or_default(),
+        credits: epub.creators,
+        series: epub.series,
+        number: epub.series_number,
+        language: epub.language,
+        isbn: epub.isbn,
+        publisher: epub.publisher,
+        published: epub.published,
+        description: epub.description,
+        subjects: epub.subjects,
+        direction: epub.direction,
+        cover: epub.cover,
+        drm: epub.drm,
+        ..Read::default()
+    }
 }
 
 /// Fills in what the file didn't say from its path.
@@ -240,210 +309,12 @@ fn named_from_path(read: &mut Read, kind: LibraryKind, found: &Found) {
         if read.title.is_empty() {
             read.title = name.title;
         }
-        if read.authors.is_empty()
+        if !read.credits.iter().any(|(role, _)| *role == Role::Author)
             && let Some(author) = name.author
         {
-            read.authors.push(author);
+            read.credits.insert(0, (Role::Author, author));
         }
     }
-}
-
-/// Saves a scan in one transaction: editions read or seen, works, people, and the editions
-/// gone missing.
-async fn store(
-    pool: &SqlitePool,
-    library: &Library,
-    found: &[Found],
-    mut read: HashMap<String, Read>,
-    (skipped, ignored): (usize, &[String]),
-) -> anyhow::Result<ScanReport> {
-    let now = unix_seconds(Some(SystemTime::now()));
-    let mut tx = crate::db::write(pool).await?;
-    let generation: i64 = sqlx::query_scalar(
-        "UPDATE libraries SET scan_generation = scan_generation + 1, last_scan_at = ?
-         WHERE id = ? RETURNING scan_generation",
-    )
-    .bind(now)
-    .bind(library.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let mut report = ScanReport {
-        skipped,
-        ..ScanReport::default()
-    };
-    for edition in found {
-        report.files += 1;
-        let first_seen = match read.remove(&edition.rel_path) {
-            Some(one) => save(&mut tx, library, edition, &one, generation).await?,
-            None => {
-                sqlx::query(
-                    "UPDATE book_editions SET seen_generation = ?, missing_since = NULL
-                     WHERE library_id = ? AND rel_path = ?",
-                )
-                .bind(generation)
-                .bind(library.id)
-                .bind(&edition.rel_path)
-                .execute(&mut *tx)
-                .await?;
-                continue;
-            }
-        };
-        if first_seen == generation {
-            report.added += 1;
-        }
-    }
-    super::walk::keep_ignored(
-        &mut tx,
-        "book_editions",
-        "rel_path",
-        (library.id, generation),
-        ignored,
-    )
-    .await?;
-    report.newly_missing = sqlx::query(
-        "UPDATE book_editions SET missing_since = ?
-         WHERE library_id = ? AND seen_generation < ? AND missing_since IS NULL",
-    )
-    .bind(now)
-    .bind(library.id)
-    .bind(generation)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
-    let unread: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM book_editions
-         WHERE library_id = ? AND missing_since IS NULL AND read_error IS NOT NULL",
-    )
-    .bind(library.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    report.unparsed = usize::try_from(unread)?;
-    tx.commit().await?;
-    Ok(report)
-}
-
-/// Saves one edition read in this scan with its work and authors; returns the generation it
-/// was first seen in.
-async fn save(
-    tx: &mut SqliteConnection,
-    library: &Library,
-    edition: &Found,
-    read: &Read,
-    generation: i64,
-) -> anyhow::Result<i64> {
-    let work = save_work(tx, library, edition, read).await?;
-    let (id, first_seen): (i64, i64) = sqlx::query_as(
-        "INSERT INTO book_editions (library_id, rel_path, format, size, modified_at,
-             first_seen_generation, seen_generation, read_version, read_error, work_id, title,
-             published)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT (library_id, rel_path) DO UPDATE SET
-             format = excluded.format, size = excluded.size, modified_at = excluded.modified_at,
-             seen_generation = excluded.seen_generation, missing_since = NULL,
-             read_version = excluded.read_version, read_error = excluded.read_error,
-             work_id = excluded.work_id, title = excluded.title, published = excluded.published
-         RETURNING id, first_seen_generation",
-    )
-    .bind(library.id)
-    .bind(&edition.rel_path)
-    .bind(edition.format.as_str())
-    .bind(edition.size)
-    .bind(edition.modified)
-    .bind(generation)
-    .bind(generation)
-    .bind(READ_VERSION)
-    .bind(&read.error)
-    .bind(work)
-    .bind(&read.title)
-    .bind(&read.published)
-    .fetch_one(&mut *tx)
-    .await?;
-    sqlx::query("DELETE FROM book_credits WHERE edition_id = ?")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    for (position, name) in read.authors.iter().enumerate() {
-        let key = fold(name);
-        if key.is_empty() {
-            continue;
-        }
-        let person: i64 = sqlx::query_scalar(
-            "INSERT INTO book_people (key, name) VALUES (?, ?)
-             ON CONFLICT (key) DO UPDATE SET name = book_people.name RETURNING id",
-        )
-        .bind(&key)
-        .bind(name)
-        .fetch_one(&mut *tx)
-        .await?;
-        sqlx::query(
-            "INSERT OR IGNORE INTO book_credits (edition_id, person_id, role, position)
-             VALUES (?, ?, 'author', ?)",
-        )
-        .bind(id)
-        .bind(person)
-        .bind(i64::try_from(position)?)
-        .execute(&mut *tx)
-        .await?;
-    }
-    Ok(first_seen)
-}
-
-/// The work an edition holds, made or found by its key; returns its id. A work keeps the title
-/// it was first given, and the series any of its editions names, as an edition named only by
-/// its path (a PDF) knows less than one with metadata (its EPUB).
-async fn save_work(
-    tx: &mut SqliteConnection,
-    library: &Library,
-    edition: &Found,
-    read: &Read,
-) -> anyhow::Result<i64> {
-    let series = match read.series.as_deref().filter(|s| !fold(s).is_empty()) {
-        Some(name) => Some(
-            sqlx::query_scalar::<_, i64>(
-                "INSERT INTO book_series (key, name) VALUES (?, ?)
-                 ON CONFLICT (key) DO UPDATE SET name = book_series.name RETURNING id",
-            )
-            .bind(fold(name))
-            .bind(name)
-            .fetch_one(&mut *tx)
-            .await?,
-        ),
-        None => None,
-    };
-    let author = read
-        .authors
-        .first()
-        .map(|name| fold(name))
-        .filter(|a| !a.is_empty());
-    let title = fold(&read.title);
-    let key = match (&read.series, &read.number, &author) {
-        (Some(series), Some(number), _) if library.kind == LibraryKind::Comics => {
-            format!("series:{}\u{1f}{}", fold(series), number.text)
-        }
-        (_, _, Some(author)) if library.kind != LibraryKind::Comics && !title.is_empty() => {
-            format!("name:{author}\u{1f}{title}")
-        }
-        _ => format!("file:{}:{}", library.id, edition.rel_path),
-    };
-    let id = sqlx::query_scalar(
-        "INSERT INTO book_works (key, title, series_id, series_number, series_order)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT (key) DO UPDATE SET
-             series_id = coalesce(excluded.series_id, book_works.series_id),
-             series_number = iif(excluded.series_id IS NULL, book_works.series_number,
-                 excluded.series_number),
-             series_order = iif(excluded.series_id IS NULL, book_works.series_order,
-                 excluded.series_order)
-         RETURNING id",
-    )
-    .bind(&key)
-    .bind(&read.title)
-    .bind(series)
-    .bind(series.and(read.number.as_ref()).map(|n| n.text.clone()))
-    .bind(series.and(read.number.as_ref()).map(|n| n.value))
-    .fetch_one(&mut *tx)
-    .await?;
-    Ok(id)
 }
 
 #[cfg(test)]

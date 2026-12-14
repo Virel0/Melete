@@ -1,6 +1,6 @@
 //! What a book's or comic's path says, for when its file says nothing: its series, number,
 //! title and author from how people name folders (`Author/Title/`, `Author/Series/01 Title/`,
-//! `Series/Volume 01.cbz`, `Series/Chapter 012/`).
+//! `Series/Volume 01.cbz`, `Series/Chapter 012/`). Also ISBNs, as ISBN-13.
 
 use std::sync::LazyLock;
 
@@ -159,6 +159,63 @@ pub fn book(rel_path: &str) -> BookName {
     }
 }
 
+/// An identifier read as an ISBN, as ISBN-13: `urn:isbn:978…`, `isbn:…`, with or without
+/// hyphens, ISBN-10 made 13. None when its check digit is wrong or it isn't one.
+pub fn isbn13(identifier: &str) -> Option<String> {
+    let lower = identifier.trim().to_ascii_lowercase();
+    let rest = lower
+        .strip_prefix("urn:isbn:")
+        .or_else(|| lower.strip_prefix("isbn:"))
+        .or_else(|| lower.strip_prefix("isbn"))
+        .unwrap_or(&lower);
+    if rest
+        .chars()
+        .any(|c| !(c.is_ascii_digit() || matches!(c, '-' | ' ' | 'x')))
+    {
+        return None;
+    }
+    let digits: Vec<char> = rest.chars().filter(|c| *c != '-' && *c != ' ').collect();
+    match digits.len() {
+        13 if digits.iter().all(char::is_ascii_digit) => {
+            let d: Vec<u32> = digits.iter().filter_map(|c| c.to_digit(10)).collect();
+            let sum: u32 = d
+                .iter()
+                .enumerate()
+                .map(|(i, v)| if i % 2 == 0 { *v } else { v * 3 })
+                .sum();
+            (sum.is_multiple_of(10) && (rest.starts_with("978") || rest.starts_with("979")))
+                .then(|| digits.iter().collect())
+        }
+        10 if digits[..9].iter().all(char::is_ascii_digit) => {
+            let check = match digits[9] {
+                'x' => 10,
+                c => c.to_digit(10)?,
+            };
+            let d: Vec<u32> = digits[..9].iter().filter_map(|c| c.to_digit(10)).collect();
+            let sum: u32 = d
+                .iter()
+                .enumerate()
+                .map(|(i, v)| v * (10 - i as u32))
+                .sum::<u32>()
+                + check;
+            if !sum.is_multiple_of(11) {
+                return None;
+            }
+            let body: String = std::iter::once("978".to_owned())
+                .chain(d.iter().map(u32::to_string))
+                .collect();
+            let sum: u32 = body
+                .chars()
+                .filter_map(|c| c.to_digit(10))
+                .enumerate()
+                .map(|(i, v)| if i % 2 == 0 { v } else { v * 3 })
+                .sum();
+            Some(format!("{body}{}", (10 - sum % 10) % 10))
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,5 +302,21 @@ mod tests {
         assert_eq!(n("0").unwrap().text, "0");
         assert_eq!(n("x"), None);
         assert_eq!(n("-1"), None);
+    }
+
+    #[test]
+    fn reads_isbns() {
+        assert_eq!(
+            isbn13("urn:isbn:978-0-441-17271-9").as_deref(),
+            Some("9780441172719")
+        );
+        assert_eq!(isbn13("0441172717").as_deref(), Some("9780441172719"));
+        assert_eq!(
+            isbn13("ISBN 0-8044-2957-X").as_deref(),
+            Some("9780804429573")
+        );
+        assert_eq!(isbn13("9780441172718"), None);
+        assert_eq!(isbn13("urn:uuid:1234"), None);
+        assert_eq!(isbn13("1234567890123"), None);
     }
 }

@@ -16541,7 +16541,7 @@
           "missing_files": {"type": "integer"},
           "unparsed_files": {
             "type": "integer",
-            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags; for books and comics, files whose format isn't read (MOBI, AZW3, CBR, CB7)."
+            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags; for books and comics, files that couldn't be read or whose format isn't read (MOBI, AZW3, CBR, CB7)."
           }
         },
         "additionalProperties": false
