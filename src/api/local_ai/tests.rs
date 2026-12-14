@@ -7,6 +7,7 @@ use tower::ServiceExt;
 use super::*;
 use crate::auth::{self, TokenKind};
 use crate::db;
+use crate::local_ai::download;
 
 async fn ask(app: Router, token: &str) -> (StatusCode, Value) {
     let response = app
@@ -112,4 +113,174 @@ async fn each_model_says_how_long_it_took_here() {
     assert_eq!(timings[0]["millis"], 640);
     assert!(timings[0]["measured_at"].as_i64().unwrap() > 0);
     assert!(timings[0].get("model").is_none());
+}
+
+/// A fake release that has no files, logging every path asked for.
+async fn empty_release() -> (String, Arc<std::sync::Mutex<Vec<String>>>) {
+    let log: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+    let seen = log.clone();
+    let router = Router::new().fallback(move |uri: axum::http::Uri| {
+        let seen = seen.clone();
+        async move {
+            seen.lock().unwrap().push(uri.path().to_owned());
+            StatusCode::NOT_FOUND
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/v0.1.0", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    (base, log)
+}
+
+/// The local AI's routes, downloading from a fake release into a fresh data folder.
+async fn downloading(
+    pool: &SqlitePool,
+) -> (
+    Router,
+    Arc<std::sync::Mutex<Vec<String>>>,
+    tempfile::TempDir,
+) {
+    let (base, log) = empty_release().await;
+    let data = tempfile::tempdir().unwrap();
+    let source = crate::local_ai::download::Source::local(base);
+    let downloads = Arc::new(queue::Downloads::with_source(source));
+    let app = routes_with(pool.clone(), data.path().join("models"), downloads);
+    (app, log, data)
+}
+
+async fn post(app: Router, path: &str, token: &str) -> (StatusCode, Value) {
+    let response = app
+        .oneshot(
+            Request::post(path)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn turn_on(pool: &SqlitePool, name: &str) {
+    sqlx::query("INSERT OR REPLACE INTO settings (name, value, updated_at) VALUES (?, 'on', 0)")
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+const ONE: &str = "/api/v1/admin/local-ai/models/text-encoder-1/download";
+const NEEDED: &str = "/api/v1/admin/local-ai/download";
+
+#[tokio::test]
+async fn only_an_admin_may_start_a_download() {
+    let pool = db::open_in_memory().await;
+    turn_on(&pool, download::SETTING).await;
+    turn_on(&pool, "MELETE_LOCAL_AI").await;
+    let (app, log, _data) = downloading(&pool).await;
+    let bob = token(&pool, "bob", false).await;
+    for path in [ONE, NEEDED] {
+        let (status, _) = post(app.clone(), path, &bob).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{path}");
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(log.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn nothing_is_downloaded_while_downloading_is_off() {
+    let pool = db::open_in_memory().await;
+    turn_on(&pool, "MELETE_LOCAL_AI").await;
+    let (app, log, data) = downloading(&pool).await;
+    let alice = token(&pool, "alice", true).await;
+    for path in [ONE, NEEDED] {
+        let (status, body) = post(app.clone(), path, &alice).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}");
+        assert_eq!(body["reason"], "download_off");
+    }
+    let (_, body) = ask(app, &alice).await;
+    assert_eq!(body["download"]["on"], false);
+    assert_eq!(body["download"]["release"], "0.1.0");
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(log.lock().unwrap().is_empty());
+    assert!(!data.path().join("models").exists());
+}
+
+#[tokio::test]
+async fn only_the_catalogues_models_can_be_downloaded() {
+    let pool = db::open_in_memory().await;
+    turn_on(&pool, download::SETTING).await;
+    let (app, log, _data) = downloading(&pool).await;
+    let alice = token(&pool, "alice", true).await;
+    for id in [
+        "nope-1",
+        "..%2F..%2Fetc%2Fpasswd",
+        "text-encoder-1.bpk",
+        "%2E%2E",
+    ] {
+        let path = format!("/api/v1/admin/local-ai/models/{id}/download");
+        let (status, _) = post(app.clone(), &path, &alice).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{id}");
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(log.lock().unwrap().is_empty());
+}
+
+/// Without the local AI in the build, nothing is downloaded, and the answer says why.
+#[cfg(not(feature = "local-ai"))]
+#[tokio::test]
+async fn a_build_without_the_local_ai_downloads_nothing() {
+    let pool = db::open_in_memory().await;
+    turn_on(&pool, download::SETTING).await;
+    turn_on(&pool, "MELETE_LOCAL_AI").await;
+    let (app, log, _data) = downloading(&pool).await;
+    let alice = token(&pool, "alice", true).await;
+    for path in [ONE, NEEDED] {
+        let (status, body) = post(app.clone(), path, &alice).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{path}");
+        assert_eq!(body["reason"], "not_built");
+        assert!(body["error"].as_str().unwrap().contains("-ai"));
+    }
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(log.lock().unwrap().is_empty());
+}
+
+/// An admin's Download asks Helicon's release for each of the model's files, one after
+/// another, by the catalogue's names, and the page says how it went.
+#[cfg(feature = "local-ai")]
+#[tokio::test]
+async fn an_admin_downloads_a_models_files_from_the_release() {
+    let pool = db::open_in_memory().await;
+    turn_on(&pool, download::SETTING).await;
+    let (app, log, _data) = downloading(&pool).await;
+    let alice = token(&pool, "alice", true).await;
+    let (status, body) = post(app.clone(), NEEDED, &alice).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["reason"], "nothing_needed");
+    let (status, body) = post(app.clone(), ONE, &alice).await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    assert_eq!(body["added"], 3);
+    let mut failed = 0;
+    for _ in 0..500 {
+        let (_, body) = ask(app.clone(), &alice).await;
+        failed = body["download"]["failed"].as_array().unwrap().len();
+        if failed == 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(failed, 3, "the fake release has none of them");
+    assert_eq!(
+        *log.lock().unwrap(),
+        [
+            "/v0.1.0/text-encoder-1.bpk",
+            "/v0.1.0/text-encoder-1-tokenizer.json",
+            "/v0.1.0/text-encoder-1-licence.txt",
+        ]
+    );
 }

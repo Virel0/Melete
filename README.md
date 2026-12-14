@@ -415,6 +415,7 @@ with what leaves the server.
 | LRCLIB | Synced lyrics | Each track's title, artist, album and length, once per track |
 | LibreTranslate | Translating lyrics | The lines of each song translated, to the server you set (you can run your own) |
 | OpenSubtitles | Missing subtitles | A video's OpenSubtitles hash (from its size and first and last 64 KB), its TMDB or IMDb id, season and episode, and the language; nothing about who asked |
+| GitHub (Helicon's releases) | The local AI's model files, downloaded when an admin presses Download on the Local AI page | A request for each file's public name in the one Helicon release this version names; GitHub sees the server's address and which files. Off unless `MELETE_LOCAL_AI_DOWNLOAD` is on; can go through the proxy |
 | OpenRouter (AI) | Finding titles by describing them | The words typed for that search, with the request that providers not keep or train on it |
 | OpenID Connect | Signing in through your own identity provider | Melete's client id and secret and the sign-in code; only the `openid` scope is asked for |
 | Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, and periodic RSS requests |

@@ -44,7 +44,9 @@ below only covers what a rule can't.
    image variant (`<version>-ai`, as `-stems` and `-trailers` are today), each with its
    checksum and build provenance. Melete checks each file against the checksum it was released
    with; an admin can also place the files in the models folder by hand, for a server with no
-   internet. Nothing is sent back. The source weights are permissively licensed (rule 5), which
+   internet. Downloading them from Helicon's release (one pinned release per Melete version) is
+   an admin's choice, off by default, and only ever started by an admin on the Local AI page;
+   the request for each file is all that leaves the server. Nothing is sent back. The source weights are permissively licensed (rule 5), which
    allows publishing them again; the licences and attributions ship beside them.
 5. **Permissive weights only.** A model's weights are checked like a dependency: only weights
    under a permissive licence (Apache-2.0, MIT, BSD, CC-BY, CC0) are used, and the same for the
