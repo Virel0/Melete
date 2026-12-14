@@ -310,12 +310,17 @@ async fn library_files(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<(
              (SELECT count(*) FROM media_files f
                  WHERE f.library_id = l.id AND f.missing_since IS NOT NULL)
              + (SELECT count(*) FROM music_tracks t
-                 WHERE t.library_id = l.id AND t.missing_since IS NOT NULL),
+                 WHERE t.library_id = l.id AND t.missing_since IS NOT NULL)
+             + (SELECT count(*) FROM book_editions e
+                 WHERE e.library_id = l.id AND e.missing_since IS NOT NULL),
              (SELECT count(*) FROM media_files f
                  WHERE f.library_id = l.id AND f.missing_since IS NULL
                    AND f.series_id IS NOT NULL AND f.season IS NULL)
              + (SELECT count(*) FROM music_tracks t
                  WHERE t.library_id = l.id AND t.missing_since IS NULL AND t.tagged = 0)
+             + (SELECT count(*) FROM book_editions e
+                 WHERE e.library_id = l.id AND e.missing_since IS NULL
+                   AND e.read_error IS NOT NULL)
          FROM libraries l ORDER BY l.name",
     )
     .fetch_all(pool)
@@ -340,7 +345,7 @@ async fn library_files(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<(
                 Level::Note,
                 "files_unparsed",
                 format!(
-                    "{name}: {} couldn't be read for a season and episode, or tags.",
+                    "{name}: {} couldn't be read for a season and episode, tags, or a book's own details.",
                     plural(unparsed, "file", "files")
                 ),
                 unparsed,

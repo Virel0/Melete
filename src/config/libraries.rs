@@ -37,16 +37,28 @@ pub(super) fn parse_library_vars(
             None => (kind, None),
         };
         let Some(kind) = LibraryKind::parse(kind) else {
-            bail!("{key}: unknown library kind {kind:?}; use movies or shows");
+            bail!(
+                "{key}: unknown library kind {kind:?}; use movies, shows, music, books or comics"
+            );
         };
         let category = match category {
             None => None,
             Some(category) => {
                 let Some(category) = LibraryCategory::parse(category) else {
-                    bail!("{key}: unknown library category {category:?}; use anime or kids");
+                    bail!(
+                        "{key}: unknown library category {category:?}; use anime or kids for movies and shows, manga for comics"
+                    );
                 };
-                if kind == LibraryKind::Music {
-                    bail!("{key}: only movies and shows libraries have a category");
+                if !category.fits(kind) {
+                    match category {
+                        LibraryCategory::Manga => {
+                            bail!("{key}: only comics libraries have the category manga")
+                        }
+                        _ => bail!(
+                            "{key}: only movies and shows libraries have the category {}",
+                            category.as_str()
+                        ),
+                    }
                 }
                 Some(category)
             }

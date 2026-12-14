@@ -87,6 +87,10 @@ async fn start(
             StatusCode::CONFLICT,
             "a music library's albums are searched for under Music, Search all missing",
         )),
+        Err(Refused::Reading) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "books and comics libraries have nothing to search for yet",
+        )),
         Err(Refused::NotResponding(why)) => Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
             format!("{why}; scan and search once it answers"),

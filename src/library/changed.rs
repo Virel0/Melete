@@ -80,7 +80,7 @@ async fn look_at(pool: &SqlitePool, library: &Library) -> Result<Changed, String
         return Ok(Changed::Nothing);
     };
     let known: HashSet<String> = match library.kind {
-        LibraryKind::Music => HashSet::new(),
+        kind if !kind.is_video() => HashSet::new(),
         kind => {
             let table = if kind == LibraryKind::Movies {
                 "movies"
@@ -150,7 +150,7 @@ pub(super) fn changed(
         if name.starts_with('.') {
             continue;
         }
-        let new = kind != LibraryKind::Music && !known.contains(&name);
+        let new = kind.is_video() && !known.contains(&name);
         if new && top_changed {
             // New at the top: perhaps one renamed, which only a whole scan can tell.
             return Ok(Changed::Whole);
@@ -158,8 +158,8 @@ pub(super) fn changed(
         if !title_changed(&entry.path(), since) {
             continue;
         }
-        // Music is scanned whole.
-        if kind == LibraryKind::Music || new {
+        // Music, books and comics are scanned whole.
+        if !kind.is_video() || new {
             return Ok(Changed::Whole);
         }
         folders.push(name);

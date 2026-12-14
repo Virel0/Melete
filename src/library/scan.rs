@@ -36,6 +36,10 @@ pub(super) enum Media {
     /// Video files, with extras (trailers, featurettes) apart and samples left out.
     Video,
     Audio,
+    /// Ebooks: EPUB, PDF, MOBI, AZW3.
+    Books,
+    /// Comic archives and PDFs, and images, which make comics of the folders they're in.
+    Comics,
 }
 
 /// What scanning one library found.
@@ -70,6 +74,9 @@ pub async fn scan(pool: &SqlitePool, library: &Library) -> anyhow::Result<ScanRe
     if library.kind == LibraryKind::Music {
         return super::music::scan(pool, library).await;
     }
+    if library.kind.is_reading() {
+        return super::books::scan(pool, library).await;
+    }
     let progress = Progress::start(pool, library.id, true).await;
     let scanned = scan_video(pool, library, None, &progress).await;
     progress.finish().await;
@@ -77,7 +84,7 @@ pub async fn scan(pool: &SqlitePool, library: &Library) -> anyhow::Result<ScanRe
 }
 
 /// Scans one title folder of a movies or shows library, `folder` (its path in the library),
-/// and records the result: what's under it found or gone, nothing else touched. A music
+/// and records the result: what's under it found or gone, nothing else touched. Any other
 /// library, or a title that is a loose file rather than a folder, is scanned whole.
 pub async fn scan_folder(
     pool: &SqlitePool,
@@ -91,7 +98,7 @@ pub async fn scan_folder(
     })
     .await
     .map_err(|down| anyhow::anyhow!("{}: {}", down.saying(), down.why))?;
-    if library.kind == LibraryKind::Music || loose || !walk::is_title_folder(folder) {
+    if !library.kind.is_video() || loose || !walk::is_title_folder(folder) {
         return scan(pool, library).await;
     }
     let _one_at_a_time = SCANNING.lock().await;
@@ -298,7 +305,7 @@ async fn upsert_file(
             }
             (None, Some(title_id), episode, absolute)
         }
-        LibraryKind::Music => bail!("music libraries are scanned by music.rs"),
+        _ => bail!("only movies and shows libraries are scanned here"),
     };
     let first_seen: i64 = sqlx::query_scalar(concat!(
             "INSERT INTO media_files (library_id, rel_path, size, modified_at, movie_id, series_id,
@@ -361,7 +368,7 @@ async fn mark_missing(
     let titles = match library.kind {
         LibraryKind::Movies => "movies",
         LibraryKind::Shows => "series",
-        LibraryKind::Music => bail!("music libraries are scanned by music.rs"),
+        _ => bail!("only movies and shows libraries are scanned here"),
     };
     let mut newly_missing = 0;
     for table in ["media_files", titles] {
@@ -395,7 +402,7 @@ async fn upsert_title(
         // A loose movie file is named like a release, extension and all.
         LibraryKind::Movies => parse_title(stem(rel_path)),
         LibraryKind::Shows => parse_title(rel_path),
-        LibraryKind::Music => bail!("music libraries are scanned by music.rs"),
+        _ => bail!("only movies and shows libraries are scanned here"),
     };
     let query = match library.kind {
         LibraryKind::Movies => sqlx::query_scalar(
@@ -433,7 +440,7 @@ async fn upsert_title(
         .bind(parsed.tvdb_id)
         .bind(&parsed.imdb_id)
         .bind(generation),
-        LibraryKind::Music => bail!("music libraries are scanned by music.rs"),
+        _ => bail!("only movies and shows libraries are scanned here"),
     };
     Ok(query.fetch_one(conn).await?)
 }
