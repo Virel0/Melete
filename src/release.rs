@@ -924,6 +924,52 @@ mod tests {
     }
 
     #[test]
+    fn seasons_joined_by_a_plus() {
+        let cases = [
+            (
+                "[Anime Time] Dr Stone S01+02 [Dual Audio][BD][1080p][HEVC 10bit x265][AAC][Eng Sub] [Batch]",
+                "Dr Stone",
+                Episodes::Seasons(vec![1, 2]),
+            ),
+            (
+                "Show.S01+S02.1080p.BluRay.x264-GRP",
+                "Show",
+                Episodes::Seasons(vec![1, 2]),
+            ),
+            (
+                "Show S1+S2+S3 1080p WEB-DL",
+                "Show",
+                Episodes::Seasons(vec![1, 2, 3]),
+            ),
+            (
+                "Show Season 1+2 1080p BluRay",
+                "Show",
+                Episodes::Seasons(vec![1, 2]),
+            ),
+            // A plus between episodes, or in a tag, joins no seasons.
+            (
+                "Show.S01E01+E02.1080p.WEB.h264-GRP",
+                "Show",
+                standard(1, &[1, 2]),
+            ),
+            (
+                "Show.S02.2160p.WEB-DL.DD+5.1.HDR10+.H.265-GRP",
+                "Show",
+                Episodes::Seasons(vec![2]),
+            ),
+            (
+                "Movie.2023.2160p.WEB-DL.DD+5.1.HDR10+.H.265-GRP",
+                "Movie",
+                Episodes::None,
+            ),
+        ];
+        for (name, title, episodes) in cases {
+            let r = parse(name);
+            assert_eq!((r.title.as_str(), r.episodes), (title, episodes), "{name}");
+        }
+    }
+
+    #[test]
     fn site_prefixes_and_suffixes() {
         let r = parse("[ www.Torrenting.com ] - Show.S01E01.1080p.WEB.H264-GRP");
         assert_eq!(

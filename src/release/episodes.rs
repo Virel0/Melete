@@ -142,16 +142,18 @@ fn whole_seasons(rest: &str) -> Option<Found> {
             ));
         }
     }
-    if let Some(caps) = SEASON_LIST.captures(rest) {
-        let seasons = caps[1]
-            .split(|c: char| !c.is_ascii_digit())
-            .filter_map(|n| n.parse().ok())
-            .collect();
-        let whole = caps.get(0).expect("a match has group 0");
-        return Some((
-            Episodes::Seasons(seasons),
-            Some((whole.start(), whole.end())),
-        ));
+    for list in [&SEASON_LIST, &SEASON_PLUS] {
+        if let Some(caps) = list.captures(rest) {
+            let seasons = caps[1]
+                .split(|c: char| !c.is_ascii_digit())
+                .filter_map(|n| n.parse().ok())
+                .collect();
+            let whole = caps.get(0).expect("a match has group 0");
+            return Some((
+                Episodes::Seasons(seasons),
+                Some((whole.start(), whole.end())),
+            ));
+        }
     }
     if let Some(caps) = SEASON_ONE.captures(rest) {
         let whole = caps.get(0).expect("a match has group 0");
