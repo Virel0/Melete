@@ -12597,6 +12597,7 @@
                 "title-vectors",
                 "machine-subtitles",
                 "sound-vectors",
+                "machine-translations",
                 "for-you",
                 "rss-sync",
                 "import-lists",
@@ -13594,6 +13595,83 @@
           },
           "502": {
             "description": "OpenSubtitles refused the key or login, or didn't answer",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/subtitles/translate": {
+      "post": {
+        "tags": ["Playback"],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Ask for one of a file's subtitles translated into another language",
+        "description": "With the local AI on and translating subtitles (MELETE_LOCAL_AI, MELETE_LOCAL_AI_TRANSLATION; both off by default), in a build with the local AI: one of the file's text subtitles, from its subtitle list, is translated on this server into `language`, in the background, line by line, and nothing leaves the server. Kept in the data folder, never the library, one per file version and language; once made it's in the file's subtitle list, marked `machine_made`, titled \"Machine-translated\", with the id `track` gives. Only the pairs this version has a model for: French, German, Italian, Japanese and Spanish into English, and English, German, Italian, Japanese and Spanish into French. Asked again, it says where the translation stands: `waiting`, `made`, or `failed` (the last try failed, `error` says why, and this asks for it again). A translation already made or waiting is kept, whichever subtitle it was asked from. Lines lose their styling (italics, colours) and a line's breaks.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "File id from a movie or episode's files, or an extra's id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["track", "language"],
+                "properties": {
+                  "track": {"type": "string", "description": "A text track's id from the file's subtitle list, whose language is known."},
+                  "language": {"type": "string", "description": "The language to translate it into, as a code (en, fra, fr-CA: the region is left out)."}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where the translation stands",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["track", "language", "state", "error"],
+                  "properties": {
+                    "track": {"type": "string", "pattern": "^m[0-9a-f]{8}$", "description": "Its id in the subtitle list, once made."},
+                    "language": {"type": "string", "description": "The language it's in, two letters."},
+                    "state": {"enum": ["waiting", "made", "failed"]},
+                    "error": {"type": ["string", "null"], "description": "Why the last try failed; null unless state is failed."}
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No such file",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "Translating subtitles is off, or this build has no local AI",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {
+            "description": "Not a language code, no such track, a picture track, a track whose language isn't known or is the one asked for, or no model for that pair of languages",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "The subtitle couldn't be read",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "503": {
+            "description": "Subtitle conversions are busy; try again shortly",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -16816,7 +16894,7 @@
       },
       "MachineSubtitleTrack": {
         "type": "object",
-        "description": "A subtitle made on the server by the local AI, from the video's speech: as a SubtitleTrack, with `machine_made`. Its lines can be wrong, so show it as machine-made. Kept in Melete's data folder, never in the library, and served as WebVTT like the others: source external, codec webvtt, title \"Machine-made\", file and encoding null.",
+        "description": "A subtitle made on the server by the local AI, from the video's speech (title \"Machine-made\") or translated from another of its subtitles when someone asked (POST /api/v1/files/{id}/subtitles/translate; title \"Machine-translated\"): as a SubtitleTrack, with `machine_made`. Its lines can be wrong, so show it as machine-made. Kept in Melete's data folder, never in the library, and served as WebVTT like the others: source external, codec webvtt, file and encoding null.",
         "required": [
           "track",
           "source",
@@ -24142,6 +24220,7 @@
               "title-vectors",
               "machine-subtitles",
               "sound-vectors",
+              "machine-translations",
               "for-you",
               "rss-sync",
               "import-lists",

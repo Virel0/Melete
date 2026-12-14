@@ -81,7 +81,7 @@ pub(super) const LOCAL_AI: Service = Service {
     name: "Local AI",
     group: Group::Library,
     purpose: "AI that runs on this server",
-    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\", titles like one and mixes from a mood answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. With a model chosen, it also makes subtitles from the speech of videos that have none, and with search by sound on, it reads each track so music can be found by how it sounds. Needs a build with the local AI. Nothing leaves the server.",
+    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\", titles like one and mixes from a mood answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. With a model chosen, it also makes subtitles from the speech of videos that have none, with search by sound on, it reads each track so music can be found by how it sounds, and with translation on, it translates a subtitle when someone asks. Needs a build with the local AI. Nothing leaves the server.",
     fields: &[
         field(
             "MELETE_LOCAL_AI",
@@ -123,6 +123,12 @@ pub(super) const LOCAL_AI: Service = Service {
             crate::local_ai::sound::SOUND_SETTING,
             "Search music by its sound",
             "Finds songs by how they sound from a description (\"slow, sad piano\"), shown as \"Sounds like\" beside music asked for by description. The sound encoder reads three ten-second stretches of each song once, in the background, one song at a time and never while a video is transcoded, and keeps a vector of 2 KB for each in the database; about a second a song on eight cores of a desktop CPU. A search reads the description with the description encoder, held for ten minutes after the last search. The sound encoder takes about 280 MB of memory while songs are read, and the description encoder about 500 MB while searches come. The models' files go in models/ like the others.",
+            Input::Toggle { on: "on" },
+        ),
+        field(
+            crate::local_ai::translating::TRANSLATION_SETTING,
+            "Translate subtitles when asked",
+            "Lets anyone who may play a video ask for one of its subtitles in another language: French, German, Italian, Japanese or Spanish into English, and English, German, Italian, Japanese or Spanish into French. Translated here, line by line, in the background, one subtitle at a time and never while a video is transcoded; nothing is translated unless someone asks. Kept in the data folder (subtitles/machine/), never in the library, and listed with the video's subtitles as machine-translated. Each pair is a model of about 300 MB in models/, loaded only while a subtitle is waiting for it; a feature-length subtitle takes a few minutes on a desktop CPU. Machine-translated lines can be wrong.",
             Input::Toggle { on: "on" },
         ),
         field(

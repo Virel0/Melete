@@ -5,6 +5,7 @@
 
 mod machine;
 mod originals;
+mod translate;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,14 +13,16 @@ use std::sync::Arc;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router, middleware};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 use super::ApiError;
-use super::auth::{AppState, CurrentUser, require_user};
-use super::playback::{LINKS, STREAM_PREFIX, link_sees, load_file, require_playable, resolve};
+use super::auth::{AppState, CurrentUser, require_playback, require_user};
+use super::playback::{
+    LINKS, LoadedFile, STREAM_PREFIX, link_sees, load_file, require_playable, resolve,
+};
 use crate::auth;
 use crate::db::unix_now;
 use crate::subtitles::{self, Sidecar, Source};
@@ -32,8 +35,8 @@ struct SubtitleState {
     cache: Arc<PathBuf>,
 }
 
-/// A file's subtitle list, for everyone signed in, and text tracks behind the stream link's own
-/// token.
+/// A file's subtitle list, for everyone signed in, asking for one translated, for those who
+/// may play it, and text tracks behind the stream link's own token.
 pub fn routes(pool: SqlitePool, ffprobe: PathBuf, ffmpeg: PathBuf, cache: PathBuf) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -41,7 +44,14 @@ pub fn routes(pool: SqlitePool, ffprobe: PathBuf, ffmpeg: PathBuf, cache: PathBu
     };
     let signed_in = Router::new()
         .route("/api/v1/files/{id}/subtitles", get(list))
-        .route_layer(middleware::from_fn_with_state(auth, require_user));
+        .route_layer(middleware::from_fn_with_state(auth.clone(), require_user));
+    // Part of playing, so playback keys reach it too.
+    let playing = Router::new()
+        .route(
+            "/api/v1/files/{id}/subtitles/translate",
+            post(translate::translate),
+        )
+        .route_layer(middleware::from_fn_with_state(auth, require_playback));
     // The stream link's own token is the credential here.
     let tracks = Router::new()
         .route("/api/v1/stream/{token}/subtitles/{track}", get(track))
@@ -55,6 +65,7 @@ pub fn routes(pool: SqlitePool, ffprobe: PathBuf, ffmpeg: PathBuf, cache: PathBu
             super::party_guests::require_guest,
         ));
     signed_in
+        .merge(playing)
         .merge(tracks)
         .merge(guest)
         .with_state(SubtitleState {
@@ -226,8 +237,18 @@ async fn track(
     let no_track = || ApiError::new(StatusCode::NOT_FOUND, "no such subtitle track");
     let name = track.strip_suffix(".vtt").ok_or_else(no_track)?;
     let file = load_file(&state.pool, &state.ffprobe, file_id).await?;
-    let video = resolve(&file.root, &file.rel_path).await?;
+    let vtt = webvtt_of(&state, &file, name).await?;
+    Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], vtt).into_response())
+}
 
+/// Text track `name` (its id in the subtitle list) of `file`, as WebVTT.
+async fn webvtt_of(
+    state: &SubtitleState,
+    file: &LoadedFile,
+    name: &str,
+) -> Result<Vec<u8>, ApiError> {
+    let no_track = || ApiError::new(StatusCode::NOT_FOUND, "no such subtitle track");
+    let video = resolve(&file.root, &file.rel_path).await?;
     let vtt = if let Some(index) = name.strip_prefix('s').and_then(|i| i.parse::<i64>().ok()) {
         let stream = file
             .media
@@ -265,7 +286,7 @@ async fn track(
         let key = format!("{}-{name}-{}-{}", file.id, file.size, file.modified_at);
         subtitles::webvtt(&state.ffmpeg, &state.cache, &key, Source::Sidecar(&path)).await
     } else if name.starts_with('m') {
-        let vtt = machine::vtt(&state, &file, name)
+        let vtt = machine::vtt(state, file, name)
             .await?
             .ok_or_else(no_track)?;
         anyhow::Ok(vtt)
@@ -283,8 +304,7 @@ async fn track(
     } else {
         return Err(no_track());
     };
-    let vtt = vtt.map_err(|err| conversion_failed(&file.rel_path, err))?;
-    Ok(([(header::CONTENT_TYPE, "text/vtt; charset=utf-8")], vtt).into_response())
+    vtt.map_err(|err| conversion_failed(&file.rel_path, err))
 }
 
 #[cfg(test)]
@@ -609,5 +629,124 @@ mod tests {
 
     fn uri_of(token: &str, track: &str) -> String {
         format!("/api/v1/stream/{token}/subtitles/{track}.vtt")
+    }
+
+    async fn ask(f: &Fixture, body: Value) -> (StatusCode, Value) {
+        let request = Request::post("/api/v1/files/1/subtitles/translate")
+            .header(header::AUTHORIZATION, format!("Bearer {}", f.token))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = f.app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+    }
+
+    #[tokio::test]
+    async fn a_subtitle_is_translated_only_when_asked_and_turned_on() {
+        let f = fixture().await;
+        let english = json!({ "track": "s2", "language": "en" });
+        assert_eq!(
+            ask(&f, english.clone()).await.0,
+            StatusCode::CONFLICT,
+            "off"
+        );
+        sqlx::raw_sql(
+            "INSERT INTO settings (name, value, updated_at) VALUES ('MELETE_LOCAL_AI', 'on', 0),
+                 ('MELETE_LOCAL_AI_TRANSLATION', 'on', 0)",
+        )
+        .execute(&f.pool)
+        .await
+        .unwrap();
+        if !crate::local_ai::BUILT {
+            // Without the local AI nothing could translate it.
+            assert_eq!(ask(&f, english).await.0, StatusCode::CONFLICT);
+            return;
+        }
+        for (body, why) in [
+            (json!({ "track": "s9", "language": "en" }), "no such track"),
+            (
+                json!({ "track": "s2", "language": "fr" }),
+                "in French already",
+            ),
+            (
+                json!({ "track": "s2", "language": "de" }),
+                "no model for it",
+            ),
+            (
+                json!({ "track": "s2", "language": "english" }),
+                "not a code",
+            ),
+        ] {
+            let (status, said) = ask(&f, body).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{why}: {said}");
+        }
+        let (_, said) = ask(&f, json!({ "track": "s2", "language": "de" })).await;
+        assert!(
+            said.to_string().contains("only into en"),
+            "says what it can translate into: {said}"
+        );
+
+        let track = crate::local_ai::subtitles::track_id("translated:en");
+        let (status, said) = ask(&f, english.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{said}");
+        assert_eq!(
+            said,
+            json!({ "track": track, "language": "en", "state": "waiting", "error": null })
+        );
+        let (from, model, state): (String, String, String) = sqlx::query_as(
+            "SELECT source_language, model, state FROM machine_translations
+              WHERE file_id = 1 AND language = 'en'",
+        )
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            (from.as_str(), model.as_str(), state.as_str()),
+            ("fr", "translation-fr-en-1", "waiting")
+        );
+        let (_, _, tracks) = get(&f, "/api/v1/files/1/subtitles", true).await;
+        assert!(
+            serde_json::from_slice::<Vec<Value>>(&tracks).unwrap().len() == 2,
+            "not listed until it's made"
+        );
+
+        // Made, as the background task leaves it: listed and served as machine-made.
+        let (size,): (i64,) = sqlx::query_as("SELECT size FROM media_files WHERE id = 1")
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+        let made = "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nHello\n\n";
+        let kept =
+            crate::local_ai::translating::path(&f._dir.path().join("cache"), (1, size, 1), "en");
+        std::fs::write(&kept, made).unwrap();
+        sqlx::query("UPDATE machine_translations SET state = 'made', cues = 1, made_at = 1")
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        let (_, _, body) = get(&f, "/api/v1/files/1/subtitles", true).await;
+        let tracks: Vec<Value> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            tracks[2],
+            json!({ "track": track, "source": "external", "codec": "webvtt", "language": "en",
+                    "title": "Machine-translated", "default": false, "forced": false,
+                    "hearing_impaired": false, "text": true, "file": null, "encoding": null,
+                    "ass": false, "ass_url": null, "machine_made": true })
+        );
+        let token = stream_token(&f).await;
+        let (status, _, body) = get(&f, &uri_of(&token, &track), false).await;
+        assert_eq!(
+            (status, String::from_utf8(body).unwrap().as_str()),
+            (StatusCode::OK, made)
+        );
+        assert_eq!(ask(&f, english).await.1["state"], "made");
+
+        // A file beside the video, in English, can go into French.
+        let (status, said) = ask(&f, json!({ "track": "xed0587fb", "language": "fra" })).await;
+        assert_eq!(
+            (status, said["language"].as_str()),
+            (StatusCode::OK, Some("fr"))
+        );
     }
 }
