@@ -174,20 +174,12 @@ pub async fn for_series(pool: &SqlitePool, series_id: i64) -> sqlx::Result<Vec<(
 /// Styled subtitles being saved: a folder of their own (`styled/.<n>.part`), fonts written to it
 /// as they arrive, then the script, and only then moved into place, so a reader never sees half
 /// of it. Removed if dropped before [`Saving::finish`].
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "saved by the fetching step, which comes next")
-)]
 pub struct Saving {
     partial: PathBuf,
     fonts: usize,
     done: bool,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "saved by the fetching step, which comes next")
-)]
 impl Saving {
     /// Starts saving in `subtitles`, clearing any save left half done (one fetch runs at a
     /// time, so none is under way).

@@ -1584,8 +1584,8 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Styled subtitles fetched for a series' anime episodes",
-        "description": "For a series' Manage page: the styled (ASS) subtitles fetched for its episodes as they are now (each listed with the file's subtitle tracks as a FetchedStyledSubtitleTrack). `feed` says whether a styled subtitles feed address is set (`MELETE_STYLED_SUBTITLES_FEED`, Settings → Outside services).",
+        "summary": "Styled subtitles fetched for a series' anime episodes, and what came of each ask",
+        "description": "For a series' Manage page: the styled (ASS) subtitles fetched for its episodes as they are now (each listed with the file's subtitle tracks as a FetchedStyledSubtitleTrack), and the last ask for each episode. `feed` says whether a styled subtitles feed address is set (`MELETE_STYLED_SUBTITLES_FEED`, Settings → Outside services); without one nothing can be asked for.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "The library series' id.", "schema": {"type": "integer"}}
         ],
@@ -1597,6 +1597,29 @@
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Find styled subtitles for every episode of a series without them",
+        "description": "Asks for each of the series' anime episodes without styled subtitles (GET /api/v1/series/{id}/unstyled-subtitles), looked for one at a time in the background; their asks show in GET /api/v1/series/{id}/styled-subtitles. Only when an admin asks; nothing runs on a schedule. For each episode the feed is searched for the series' title and the episode's number (nothing else leaves the server), only releases and files named for that episode are looked at, and a subtitle track (in a language people chose for anime, else English) is kept only when it's a real styled ASS script whose timing fits the video: checked against the episode's own plain subtitles, else the speech the local AI hears in it (with the local AI built in and on), moved by one offset or, for a different intro or cut, up to three in turn, and refused unless at least 65% of its dialogue lines (each at a time of its own) line up with the subtitles (80% with speech, clearly better than at any other timing), far more than would by chance, and the lines stay inside the video. Without plain subtitles or speech to check against, nothing is asked and the ask is refused. Kept in Melete's data folder, never in the library, with the fonts the release carries (only real fonts, 40 at most, 64 MB each).",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The library series' id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked: the episodes' files, empty when none lacks styled subtitles",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StyledSubtitlesAsked"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {
+            "description": "No styled subtitles feed address is set",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
@@ -2268,6 +2291,33 @@
       }
     },
     "/api/v1/files/{id}/styled-subtitles": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Find styled subtitles for one anime episode without them",
+        "description": "As POST /api/v1/series/{id}/styled-subtitles, for one episode file.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The episode's file id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StyledSubtitlesAsked"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such file in the library",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "It isn't an anime episode without styled subtitles (remove those fetched before to look again), or no styled subtitles feed address is set",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
       "delete": {
         "tags": ["Admin"],
         "x-melete-access": "admin",
@@ -2284,6 +2334,10 @@
           "403": {"$ref": "#/components/responses/Forbidden"},
           "404": {
             "description": "None were fetched for it",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "Styled subtitles are being fetched for it now; remove them once that's done",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -17064,9 +17118,17 @@
         },
         "additionalProperties": false
       },
+      "StyledSubtitlesAsked": {
+        "type": "object",
+        "required": ["asked"],
+        "properties": {
+          "asked": {"type": "array", "items": {"type": "integer"}, "description": "The episode files asked for."}
+        },
+        "additionalProperties": false
+      },
       "StyledSubtitlesOfSeries": {
         "type": "object",
-        "required": ["feed", "fetched"],
+        "required": ["feed", "fetched", "asks"],
         "properties": {
           "feed": {"type": "boolean", "description": "Whether a styled subtitles feed address is set."},
           "fetched": {
@@ -17098,6 +17160,23 @@
                 "matched": {"type": "integer", "description": "Those that fit the video."},
                 "fonts": {"type": "integer", "description": "Fonts kept with it."},
                 "fetched_at": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "asks": {
+            "type": "array",
+            "description": "The last ask for each episode, by season and episode.",
+            "items": {
+              "type": "object",
+              "required": ["file_id", "season", "episode", "state", "reason", "asked_at"],
+              "properties": {
+                "file_id": {"type": "integer"},
+                "season": {"type": "integer"},
+                "episode": {"type": "integer"},
+                "state": {"enum": ["waiting", "kept", "refused", "failed"], "description": "refused: nothing found fits (or nothing could check it); failed: the feed or a file couldn't be read, or Melete stopped before it was done."},
+                "reason": {"type": ["string", "null"], "description": "Why, for refused and failed."},
+                "asked_at": {"type": "integer"}
               },
               "additionalProperties": false
             }

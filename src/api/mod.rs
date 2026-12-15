@@ -258,7 +258,7 @@ pub fn server_with(
     ));
     let router = title_routes(router, &pool, artwork_dir, images, artwork, &tmdb, &slskd);
     let ai = (ai_client, crate::local_ai::folder(data_dir));
-    let styled = styled_subtitles::routes(pool.clone(), data_dir);
+    let styled = styled_subtitles::routes(pool.clone(), ffmpeg.clone(), data_dir);
     let router = account_routes(router, &pool, kept, oidc_client, limiter, ai)
         .merge(stems::routes(pool.clone()))
         .merge(music_stems::routes(pool.clone(), stems_dir))
