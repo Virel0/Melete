@@ -185,7 +185,6 @@ async fn main() -> anyhow::Result<()> {
     // Before anything reads a secret: the key is loaded, and every stored secret opens with it.
     secrets::install(secrets::startup::prepare(&pool, &data_dir).await?)?;
     let config = settings::load(&pool).await?;
-    // What reads audiobooks' lengths, chapters and tags at scan time.
     library::books::set_ffprobe(config.ffprobe.clone());
     // Artist searches a restart cut off would otherwise show as running for ever. Not for a
     // command run beside the server, whose searches are still running.
