@@ -2873,4 +2873,11 @@ mod tests {
         ));
         assert!(!books.contains("event.target.remove()"));
     }
+
+    #[test]
+    fn the_books_link_asks_only_whether_theres_a_book() {
+        let shell = module("shell.js");
+        assert!(shell.contains(r#"await api("/books/library?limit=1");"#));
+        assert!(!shell.contains(r#"api("/books/library")"#));
+    }
 }

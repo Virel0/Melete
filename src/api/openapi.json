@@ -15328,6 +15328,7 @@
         "x-melete-scope": "read",
         "summary": "Books and comics to read",
         "description": "Every readable edition in the books and comics libraries you may see, in the reader apps' library shape: EPUBs from books libraries as `book`, CBZs and folders of images from comics libraries as `manga`, sorted by series (or title), number and title. Copy-protected files, files that couldn't be read, formats not served (MOBI, AZW3, CBR, CB7, and PDF for now), audiobooks (until the reader apps play them) and missing files aren't listed. With a highest age set for you, a comic is listed only when its own file rates it (ComicInfo's AgeRating) no higher, and a book or comic without a rating isn't. Each entry's `path` is relative to the server's address; its manifest and resources are under it. Read from Melete's own database; nothing leaves the server.",
+        "parameters": [{"name": "limit", "in": "query", "required": false, "description": "At most this many, the first in order; `limit=1` tells cheaply whether there's anything to read. All when left out.", "schema": {"type": "integer", "minimum": 0}}],
         "responses": {
           "200": {
             "description": "OK",

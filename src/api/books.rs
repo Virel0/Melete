@@ -6,10 +6,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::State;
+use axum::extract::{Query, State};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router, middleware};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 
@@ -148,9 +148,17 @@ struct Row {
     chapters: Option<i64>,
 }
 
+/// `GET /api/v1/books/library`'s options.
+#[derive(Deserialize)]
+struct LibraryQuery {
+    /// At most this many, the first in order: `limit=1` tells whether there's anything to read.
+    limit: Option<u32>,
+}
+
 async fn library(
     State(pool): State<SqlitePool>,
     Extension(current): Extension<CurrentUser>,
+    Query(query): Query<LibraryQuery>,
 ) -> Result<Json<Vec<LibraryEntry>>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.id, e.library_id, l.kind AS library_kind, e.format, e.title,
@@ -173,9 +181,11 @@ async fn library(
                 OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
            AND {}
          ORDER BY coalesce(s.name, e.title) COLLATE NOCASE, w.series_order, e.title COLLATE NOCASE,
-             e.id",
+             e.id
+         LIMIT ?",
         current.access.edition_sql("e")
     )))
+    .bind(query.limit.map_or(-1, i64::from))
     .fetch_all(&pool)
     .await?;
     let entries = rows

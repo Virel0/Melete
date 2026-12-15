@@ -113,6 +113,40 @@ async fn lists_readable_editions_in_the_apps_shape() {
     );
 }
 
+/// `limit` keeps the first few, so a page can ask whether there's anything to read cheaply.
+#[tokio::test]
+async fn a_limit_keeps_the_first_editions() {
+    let (_, app, token) = setup().await;
+    let ids = |body: Value| -> Vec<String> {
+        body.as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    for (uri, expected) in [
+        ("/api/v1/books/library?limit=1", vec!["2"]),
+        ("/api/v1/books/library?limit=3", vec!["2", "1", "3"]),
+        ("/api/v1/books/library?limit=0", vec![]),
+        (
+            "/api/v1/books/library?limit=99",
+            vec!["2", "1", "3", "4", "5"],
+        ),
+    ] {
+        let (status, body) = get(&app, &token, uri).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+        assert_eq!(ids(body), expected, "{uri}");
+    }
+    for wrong in ["-1", "x"] {
+        let uri = format!("/api/v1/books/library?limit={wrong}");
+        assert_eq!(
+            get(&app, &token, &uri).await.0,
+            StatusCode::BAD_REQUEST,
+            "{uri}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_restricted_reader_sees_only_their_libraries_and_ratings() {
     let (pool, app, token) = setup().await;

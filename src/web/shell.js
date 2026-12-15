@@ -156,7 +156,8 @@ async function fetchCategories() {
     // Video closed to this way in, or not answering: Watch lists its entries without Anime.
   }
   try {
-    const books = await api("/books/library");
+    // Only whether there's one: the whole library can be thousands.
+    const books = await api("/books/library?limit=1");
     if (asked !== me) return;
     reading = books.length > 0;
     draw();
