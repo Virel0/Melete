@@ -117,3 +117,27 @@ async fn removing_takes_away_the_kept_subtitles_and_their_folder() {
         1
     );
 }
+
+#[tokio::test]
+async fn saving_writes_fonts_as_they_come_and_clears_saves_left_half_done() {
+    let world = world().await;
+    let styled = world.tools.subtitles.join("styled");
+    let left = styled.join(".123.part");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("font0"), b"half").unwrap();
+    let mut saving = Saving::start(&world.tools.subtitles).await.unwrap();
+    assert!(!left.exists());
+    saving.font(b"\x00\x01\x00\x00a font").await.unwrap();
+    let partial: Vec<std::path::PathBuf> = std::fs::read_dir(&styled)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    assert_eq!(partial.len(), 1, "{partial:?}");
+    assert_eq!(
+        std::fs::read(partial[0].join("font0")).unwrap(),
+        b"\x00\x01\x00\x00a font"
+    );
+    // Dropped before it's finished: nothing left behind.
+    drop(saving);
+    assert_eq!(std::fs::read_dir(&styled).unwrap().count(), 0);
+}

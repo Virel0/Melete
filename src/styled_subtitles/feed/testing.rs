@@ -42,9 +42,28 @@ impl Fake {
         format!("{}/json", self.base)
     }
 
-    /// A client for the fake.
+    /// A client for the fake, that looks no name up.
     pub fn feed(&self) -> super::Feed {
-        super::Feed::local(&self.address())
+        self.feed_looking_up(&[])
+    }
+
+    /// A client for the fake that finds `names` at their addresses, and no other name.
+    pub fn feed_looking_up(&self, names: &[(&str, &str)]) -> super::Feed {
+        let names: HashMap<String, std::net::IpAddr> = names
+            .iter()
+            .map(|(name, ip)| ((*name).to_owned(), ip.parse().unwrap()))
+            .collect();
+        super::Feed::local(
+            &self.address(),
+            Arc::new(move |name: String| {
+                let found = names.get(&name).map(|ip| std::net::SocketAddr::new(*ip, 0));
+                Box::pin(async move {
+                    found
+                        .map(|a| vec![a])
+                        .ok_or_else(|| std::io::Error::other(format!("{name} isn't known here")))
+                })
+            }),
+        )
     }
 
     /// What it was asked, from the start.

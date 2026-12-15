@@ -7,11 +7,13 @@
 //! downloaded, xz-packed or as they are. Answers are read leniently and fail closed: a release,
 //! file or attachment with a field missing or of another type is skipped, never guessed at.
 //!
-//! Only https is spoken. Downloads go only to the entered address's host and to hosts that
-//! answer about a release itself names for its attachments (kept for that answer alone); every
-//! redirect is checked against the same list, at most three. Each request has a timeout and
-//! each answer a size cap; the User-Agent is Melete's and nothing else about the household is
-//! sent. The feed goes through the proxy when that's switched on for it.
+//! Only https is spoken. Downloads go only to the entered address and to the places (scheme,
+//! host and port) that answer about a release itself names for its attachments, kept for that
+//! answer alone; every redirect is checked against the same list, at most three. Those other
+//! places must be public: never an address, this machine or a private network, checked again
+//! when each connection is made ([`guard`]). Each request has a timeout and each answer a size
+//! cap, xz unpacking a memory cap too; the User-Agent is Melete's and nothing else about the
+//! household is sent. The feed goes through the proxy when that's switched on for it.
 //!
 //! Written from the feed format's public documentation and other software that reads it; not
 //! yet checked against a live feed.
@@ -33,6 +35,8 @@ const MAX_ANSWER: usize = 4 * 1024 * 1024;
 const REDIRECTS: usize = 3;
 /// xz's first bytes.
 const XZ: &[u8] = b"\xfd7zXZ\x00";
+/// The most memory unpacking xz may take: an attachment asking for more is refused.
+const XZ_MEMORY: u64 = 64 * 1024 * 1024;
 
 /// The setting that holds the feed's address.
 pub const SETTING: &str = "MELETE_STYLED_SUBTITLES_FEED";
@@ -91,11 +95,17 @@ pub struct File {
     pub fonts: Vec<FontFile>,
 }
 
-/// A release's files, and the hosts its attachments may be downloaded from.
+/// A release's files, and where its attachments may be downloaded from.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Files {
     pub files: Vec<File>,
+    /// Origins: scheme, host and port, as [`origin`] writes them.
     pub hosts: HashSet<String>,
+}
+
+/// `url`'s scheme, host and port, as places are compared.
+pub fn origin(url: &Url) -> String {
+    url.origin().ascii_serialization()
 }
 
 /// An answer larger than allowed.
@@ -112,7 +122,10 @@ impl std::error::Error for TooLarge {}
 
 /// A client for the feed at one address.
 pub struct Feed {
+    /// For the entered address alone.
     http: crate::proxy::Http,
+    /// For everywhere else its answers send it: public addresses only.
+    guarded: crate::proxy::Http,
     address: Url,
     /// Tests only: a fake on this machine, over plain http.
     local: bool,
@@ -126,28 +139,43 @@ impl Feed {
     /// When the address isn't https, or the HTTP client can't be made.
     pub fn new(address_set: &str) -> anyhow::Result<Feed> {
         let address = address(address_set).map_err(anyhow::Error::msg)?;
-        Self::at(address, false)
+        Self::at(address, false, guard::PublicOnly::system())
     }
 
-    /// A client for a fake on this machine, over plain http (tests only).
+    /// A client for a fake on this machine, over plain http (tests only), looking names up with
+    /// `lookup`.
     #[cfg(test)]
-    pub fn local(base: &str) -> Feed {
+    pub fn local(base: &str, lookup: guard::Lookup) -> Feed {
         let address = Url::parse(base).unwrap();
         assert_eq!(address.host_str(), Some("127.0.0.1"));
-        Self::at(address, true).unwrap()
+        Self::at(address, true, guard::PublicOnly::with(lookup)).unwrap()
     }
 
-    fn at(address: Url, local: bool) -> anyhow::Result<Feed> {
-        let http = crate::proxy::Http::new(crate::proxy::Service::StyledSubtitles, |b| {
+    fn at(address: Url, local: bool, resolver: guard::PublicOnly) -> anyhow::Result<Feed> {
+        let service = crate::proxy::Service::StyledSubtitles;
+        let user_agent = concat!("Melete/", env!("CARGO_PKG_VERSION"));
+        let http = crate::proxy::Http::new(service, move |b| {
             b.timeout(TIMEOUT)
                 .redirect(reqwest::redirect::Policy::none())
-                .user_agent(concat!("Melete/", env!("CARGO_PKG_VERSION")))
+                .user_agent(user_agent)
+        })?;
+        let guarded = crate::proxy::Http::new(service, move |b| {
+            b.timeout(TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .user_agent(user_agent)
+                .dns_resolver(resolver.clone())
         })?;
         Ok(Feed {
             http,
+            guarded,
             address,
             local,
         })
+    }
+
+    /// Whether `url` is at the entered address's own scheme, host and port.
+    fn own(&self, url: &Url) -> bool {
+        origin(url) == origin(&self.address)
     }
 
     /// The feed's host, as kept with what it gave.
@@ -185,7 +213,7 @@ impl Feed {
             .get("files")
             .and_then(Value::as_array)
             .ok_or_else(|| anyhow::anyhow!("the feed's answer about a release lists no files"))?;
-        let mut hosts = HashSet::from([self.host()]);
+        let mut hosts = HashSet::from([origin(&self.address)]);
         let files = files
             .iter()
             .filter_map(|f| self.file(f, &mut hosts))
@@ -224,7 +252,7 @@ impl Feed {
                     if forced || codec.is_some_and(|c| !crate::subtitles::is_ass(&c)) {
                         continue;
                     }
-                    hosts.insert(url.host_str().unwrap_or_default().to_owned());
+                    hosts.insert(origin(&url));
                     tracks.push(Track {
                         url,
                         language,
@@ -235,7 +263,7 @@ impl Feed {
                     let Some(font) = text("name").filter(|n| is_font_name(n)) else {
                         continue;
                     };
-                    hosts.insert(url.host_str().unwrap_or_default().to_owned());
+                    hosts.insert(origin(&url));
                     fonts.push(FontFile { url, name: font });
                 }
                 None => {}
@@ -249,7 +277,8 @@ impl Feed {
     }
 
     /// An attachment's address as the answer gives it: absolute (https, or the local fake's
-    /// scheme), or a bare name taken from the entered address. None for anything else.
+    /// scheme), or a bare name taken from the entered address. None for anything else, and for
+    /// an address or this machine as its host anywhere but the entered address.
     fn resolve(&self, given: &str) -> Option<Url> {
         let url = if given.contains(':') {
             Url::parse(given).ok()?
@@ -260,7 +289,8 @@ impl Feed {
             let joined = self.address.join(given).ok()?;
             (joined.host_str() == self.address.host_str()).then_some(joined)?
         };
-        self.speaks(&url).then_some(url)
+        let allowed = self.speaks(&url) && (self.own(&url) || !guard::literal_or_local(&url));
+        allowed.then_some(url)
     }
 
     /// Whether `url` is one this client may ask: https with a host and no login, or the local
@@ -300,12 +330,14 @@ impl Feed {
     }
 
     async fn json(&self, url: Url) -> anyhow::Result<Value> {
-        let hosts = HashSet::from([self.host()]);
+        let hosts = HashSet::from([origin(&self.address)]);
         let bytes = self.read(url, &hosts, MAX_ANSWER, TIMEOUT).await?;
         serde_json::from_slice(&bytes).map_err(|_| anyhow::anyhow!("the feed's answer isn't JSON"))
     }
 
-    /// The body at `url`, following redirects only to `hosts`: at most `most` bytes.
+    /// The body at `url`, following redirects only to `hosts` (origins): at most `most` bytes.
+    /// Anywhere but the entered address is asked with the client that connects only to public
+    /// addresses.
     async fn read(
         &self,
         mut url: Url,
@@ -313,15 +345,23 @@ impl Feed {
         most: usize,
         timeout: Duration,
     ) -> anyhow::Result<Vec<u8>> {
-        let allowed = |u: &Url| self.speaks(u) && u.host_str().is_some_and(|h| hosts.contains(h));
+        let allowed = |u: &Url| {
+            self.speaks(u)
+                && hosts.contains(&origin(u))
+                && (self.own(u) || !guard::literal_or_local(u))
+        };
         for _ in 0..=REDIRECTS {
             anyhow::ensure!(
                 allowed(&url),
                 "an address off the feed's own hosts was refused"
             );
             let failed = |err: reqwest::Error| anyhow::anyhow!("the feed: {}", err.without_url());
-            let mut response = self
-                .http
+            let client = if self.own(&url) {
+                &self.http
+            } else {
+                &self.guarded
+            };
+            let mut response = client
                 .get(url.clone())
                 .timeout(timeout)
                 .send()
@@ -381,11 +421,13 @@ fn is_font_name(name: &str) -> bool {
         .any(|e| name.ends_with(e))
 }
 
-/// xz-packed `bytes`, unpacked: at most `most` bytes.
+/// xz-packed `bytes`, unpacked: at most `most` bytes, in at most [`XZ_MEMORY`].
 fn unpack(bytes: &[u8], most: usize) -> anyhow::Result<Vec<u8>> {
     let mut out = Vec::new();
     let limit = u64::try_from(most).unwrap_or(u64::MAX).saturating_add(1);
-    liblzma::read::XzDecoder::new(bytes)
+    let stream = liblzma::stream::Stream::new_stream_decoder(XZ_MEMORY, 0)
+        .map_err(|_| anyhow::anyhow!("an attachment couldn't be unpacked"))?;
+    liblzma::read::XzDecoder::new_stream(bytes, stream)
         .take(limit)
         .read_to_end(&mut out)
         .map_err(|_| anyhow::anyhow!("an attachment couldn't be unpacked"))?;
@@ -395,6 +437,7 @@ fn unpack(bytes: &[u8], most: usize) -> anyhow::Result<Vec<u8>> {
     Ok(out)
 }
 
+pub mod guard;
 #[cfg(test)]
 pub(crate) mod testing;
 #[cfg(test)]
