@@ -3,6 +3,9 @@
 
 use super::*;
 
+mod parts;
+use parts::Parts;
+
 /// A grab an RSS sync made or tried.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grabbed {
@@ -26,6 +29,17 @@ pub(crate) struct Said {
     pub(crate) passed_over: Vec<String>,
     /// What was taken from a season pack taken in part ("took episodes 6, 7 from a pack...").
     pub(crate) took: Option<String>,
+}
+
+impl Said {
+    /// Says what was taken from a pack taken in part, after what was taken from another part of
+    /// the season.
+    fn took(&mut self, part: &packs::Part) {
+        self.took = Some(match self.took.take() {
+            Some(took) => format!("{took}; {}", part.said()),
+            None => part.said(),
+        });
+    }
 }
 
 /// Grabs the best accepted release of any search for `target`, as a sync would (requests do,
@@ -93,9 +107,13 @@ pub(super) async fn grab_best(
     .fetch_all(pool)
     .await?;
     fewer_seasons_first(&mut best);
-    best.truncate(GRAB_TRIES as usize);
     let before = grabbed.len();
-    for (release_id, title, decision) in best {
+    let mut parts = Parts::default();
+    for (n, (release_id, title, decision)) in best.into_iter().enumerate() {
+        let part = Parts::of(target, &title);
+        if !parts.tries(n, part) {
+            continue;
+        }
         // Accepted against a file there means better than it, below the cutoff.
         let decision: serde_json::Value = serde_json::from_str(&decision)?;
         let kind = match grab_kind(pool, target, wanted, &title, &decision).await? {
@@ -123,7 +141,7 @@ pub(super) async fn grab_best(
         let (download_id, refused, try_next) = match outcome {
             Ok(download) => {
                 if let Kind::Part(part) = &kind {
-                    said.took = Some(part.said());
+                    said.took(part);
                 }
                 (Some(download.id), None, false)
             }
@@ -136,6 +154,7 @@ pub(super) async fn grab_best(
             ) => (None, Some(refused.to_string()), true),
             Err(refused) => (None, Some(refused.to_string()), false),
         };
+        let got = download_id.is_some();
         grabbed.push(Grabbed {
             release_id,
             title,
@@ -143,7 +162,7 @@ pub(super) async fn grab_best(
             download_id,
             refused,
         });
-        if !try_next {
+        if !try_next && !parts.done(part, got) {
             break;
         }
     }
@@ -390,7 +409,8 @@ pub(super) enum Kind {
 
 /// How a release may be grabbed: nothing is where it goes, or it's an upgrade of exactly the
 /// files there, with nothing on the way or unsettled, or it's a season pack taken in part
-/// ([`packs`]) when some of its season is there or on its way. One numbered from the first
+/// ([`packs`]) when some of its season is there or on its way. A part of a season ("Season 3
+/// Part 2") goes by [`packs::part_kind`]. One numbered from the first
 /// episode goes where the order the series follows puts it, and isn't grabbed when it can't be
 /// placed. `Err` says why it may not be.
 pub(super) async fn grab_kind(
@@ -404,6 +424,15 @@ pub(super) async fn grab_kind(
         Ok(release) => release,
         Err(why) => return Ok(Err(why)),
     };
+    // A part of the season: it holds some of the season, which part of it its name doesn't say.
+    if let (Target::Series { id, season, .. }, &Episodes::SeasonPart { season: s, part }) =
+        (target, &release.episodes)
+    {
+        if s != season {
+            return Ok(Err(format!("it's of season {s}, not season {season}")));
+        }
+        return packs::part_kind(pool, (id, season, part), wanted, &release, decision).await;
+    }
     let here = occupied(pool, target, wanted, &release).await?;
     let nothing_here = here.files == 0 && here.downloads == 0;
     // A pack of several seasons is taken for every monitored season it adds to, so it's

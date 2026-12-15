@@ -1,6 +1,7 @@
-// Licences: the libraries the web UI serves from src/web/vendor, each with its licence, where it
-// came from and the full text that ships beside it. A test checks this list against the vendored
-// files, so a library added there has to be named here.
+// Licences: the libraries the web UI serves from src/web/vendor, and the font machine-made
+// subtitles are drawn in, each with its licence, where it came from and the full text that
+// ships beside it. A test checks this list against the vendored files, so a library added there
+// has to be named here.
 
 import { group } from "/web/forms.js";
 import { api, h } from "/web/lib.js";
@@ -10,6 +11,7 @@ const TEXTS = {
   hls: { path: "/web/licences/hls.js.txt", name: "hls.js's licence" },
   jassub: { path: "/web/licences/jassub.txt", name: "JASSUB's licences" },
   bricolage: { path: "/web/licences/bricolage-grotesque.txt", name: "Bricolage Grotesque's licence" },
+  sourceSans: { path: "/web/licences/source-sans-3.txt", name: "Source Sans 3's licence (the font of machine-made subtitles)" },
 };
 
 // Each vendored library: name, version, SPDX licence, what it does here, where it came from.
@@ -69,6 +71,14 @@ const LIBRARIES = [
     use: "The typeface of headings and the wordmark: Bricolage Grotesque, its width fixed and cut to Latin letters.",
     source: "Google Fonts repository (ofl/bricolagegrotesque), the variable font, cut with fontTools",
     text: "bricolage",
+  },
+  {
+    name: "Source Sans 3",
+    version: "3.052",
+    licence: "OFL-1.1",
+    use: "The font machine-made subtitles are drawn in when shown styled: Source Sans 3 Semibold, which every player gets with a video's fonts.",
+    source: "source-sans release 3.052R by Adobe (TTF/SourceSans3-Semibold.ttf), unchanged",
+    text: "sourceSans",
   },
 ];
 

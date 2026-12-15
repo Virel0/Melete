@@ -40,6 +40,15 @@ pub enum Episodes {
     },
     /// Whole seasons (a pack).
     Seasons(Vec<i64>),
+    /// One part of a season split in parts ("Season 3 Part 2", "S03 Cour 2"): a pack holding
+    /// some of the season's episodes, never the whole season, and which ones its name doesn't
+    /// say.
+    SeasonPart {
+        /// The season number.
+        season: i64,
+        /// The part's number, from 1.
+        part: i64,
+    },
     /// Every season ("Complete Series").
     CompleteSeries,
     /// Anime absolute numbering: one episode, or a batch.
@@ -332,7 +341,7 @@ fn title_and_year(rest: &str, episode_span: Option<(usize, usize)>) -> (&str, Op
 fn pack_word_in_title(title: &mut String, episodes: &Episodes) {
     let pack = match episodes {
         Episodes::Absolute(numbers) => numbers.len() > 1,
-        Episodes::Seasons(_) | Episodes::CompleteSeries => true,
+        Episodes::Seasons(_) | Episodes::SeasonPart { .. } | Episodes::CompleteSeries => true,
         _ => false,
     };
     if !pack {
@@ -961,6 +970,88 @@ mod tests {
                 "Movie.2023.2160p.WEB-DL.DD+5.1.HDR10+.H.265-GRP",
                 "Movie",
                 Episodes::None,
+            ),
+        ];
+        for (name, title, episodes) in cases {
+            let r = parse(name);
+            assert_eq!((r.title.as_str(), r.episodes), (title, episodes), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_part_of_a_season() {
+        let part = |season, part| Episodes::SeasonPart { season, part };
+        let cases = [
+            (
+                "[Judas] Dr Stone (Season 3 pt2.) [1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs] (Batch)",
+                "Dr Stone",
+                part(3, 2),
+            ),
+            (
+                "[Judas] Dr. Stone (Season 3 Part 1) [1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs] (Batch)",
+                "Dr. Stone",
+                part(3, 1),
+            ),
+            ("Show Season 3 Pt. 2 1080p WEB-DL", "Show", part(3, 2)),
+            ("Show.S03.Part.2.1080p.WEB.h264-GRP", "Show", part(3, 2)),
+            ("Show S3 Pt2 1080p", "Show", part(3, 2)),
+            ("Show Season 3 Cour 2 [1080p]", "Show", part(3, 2)),
+            (
+                "[Group] Show S03 Part 1 (BD 1080p HEVC)",
+                "Show",
+                part(3, 1),
+            ),
+            ("Show S02 Part Two 1080p", "Show", part(2, 2)),
+            ("Show S02 Part II 1080p BluRay", "Show", part(2, 2)),
+            // Parts joined from the first are the whole season.
+            (
+                "Show Season 3 Parts 1-2 1080p",
+                "Show",
+                Episodes::Seasons(vec![3]),
+            ),
+            (
+                "Show S03 Part 1+2 1080p",
+                "Show",
+                Episodes::Seasons(vec![3]),
+            ),
+            (
+                "Show Season 3 Part 1 & 2 [1080p]",
+                "Show",
+                Episodes::Seasons(vec![3]),
+            ),
+            // A part word that can't be read leaves the season unread, never whole.
+            ("Show Season 3 Part Five 1080p", "Show", Episodes::None),
+            ("Show S03 Part 2+3 1080p", "Show", Episodes::None),
+            // "Part" elsewhere, a bare "P2", or "PT" for Portuguese, is no part.
+            (
+                "Mission.Impossible.Dead.Reckoning.Part.One.2023.1080p.WEB-DL",
+                "Mission Impossible Dead Reckoning Part One",
+                Episodes::None,
+            ),
+            (
+                "Show S03 P2 1080p WEB-DL",
+                "Show",
+                Episodes::Seasons(vec![3]),
+            ),
+            (
+                "Show.S02.PT.5.1.1080p.WEB.h264-GRP",
+                "Show",
+                Episodes::Seasons(vec![2]),
+            ),
+            (
+                "Show.S02.PT-BR.1080p.WEB.h264-GRP",
+                "Show",
+                Episodes::Seasons(vec![2]),
+            ),
+            (
+                "Show.S02.Part.1.1080p.WEB.DDP5.1.h264-GRP",
+                "Show",
+                part(2, 1),
+            ),
+            (
+                "Show S03 Part 2 - 05 (1080p)",
+                "Show S03 Part 2",
+                Episodes::Absolute(vec![5]),
             ),
         ];
         for (name, title, episodes) in cases {
