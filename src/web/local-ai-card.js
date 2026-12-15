@@ -115,7 +115,7 @@ function facts(view, download) {
   if (!view.built) {
     return [
       h("p", {}, stateLabel("off", "Not in this build")),
-      h("p", { class: "note" }, "This copy of Melete was built without the local AI, so it can't run models. The files below are still checked. To run them, and to download their files from Helicon's releases, use the image tagged -ai."),
+      h("p", { class: "note" }, "This copy of Melete was built without the local AI, so it can't run models: the release's -ai image has it (add compose.ai.yaml to COMPOSE_FILE in .env), and can also download the models' files from Helicon's releases. The files below are still checked."),
       view.models.map((m) => modelSection(m)),
     ];
   }

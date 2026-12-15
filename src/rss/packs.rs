@@ -9,7 +9,9 @@
 use super::*;
 use crate::upgrades::Replaced;
 
+mod parts;
 mod seasons;
+pub(super) use parts::*;
 pub(crate) use seasons::*;
 
 /// The episodes of a season a pack is taken for.
@@ -38,6 +40,21 @@ pub(crate) enum Taking {
     /// Every episode it holds, each file on disk replaced whatever the profile says: an
     /// admin's choice to replace the whole series with one release.
     Everything,
+    /// Missing episodes only, for a part of a season ("Season 3 Part 2"): which episodes it
+    /// holds its name doesn't say, so it replaces no file. The season's other parts on their
+    /// way don't hold it up.
+    Missing,
+    /// As [`Taking::Better`], for a part of a season brought in before; the season's other
+    /// parts on their way don't hold it up.
+    PartBetter,
+}
+
+impl Taking {
+    /// Whether downloads of the season's parts on their way are set apart: they hold other
+    /// episodes than the part taken, unknown ones, so they're no download of the whole season.
+    fn parts_apart(self) -> bool {
+        matches!(self, Taking::Missing | Taking::PartBetter)
+    }
 }
 
 impl Part {
@@ -166,7 +183,9 @@ async fn part_taking(
              can't be told"
         )));
     }
-    let Some(on_the_way) = on_the_way(pool, wanted_series_id, season, wanted).await? else {
+    let Some(on_the_way) =
+        on_the_way(pool, wanted_series_id, season, wanted, taking.parts_apart()).await?
+    else {
         return Ok(Err(
             "a download for the whole season is on its way or not yet in the library".into(),
         ));
@@ -299,8 +318,10 @@ impl Judged<'_> {
             }
             _ => return Ok(Against::Kept),
         };
-        if self.taking == Taking::Everything {
-            return Ok(Against::Upgrade(only.file.clone()));
+        match self.taking {
+            Taking::Everything => return Ok(Against::Upgrade(only.file.clone())),
+            Taking::Missing => return Ok(Against::Kept),
+            Taking::Better | Taking::PartBetter => {}
         }
         let key = Some((self.season, e, e));
         Ok(
@@ -350,7 +371,7 @@ pub(crate) async fn missing_episodes(
     let Some(wanted) = search::load_wanted(pool, target).await? else {
         return Ok(Vec::new());
     };
-    let Some(on_the_way) = on_the_way(pool, wanted_series_id, season, &wanted).await? else {
+    let Some(on_the_way) = on_the_way(pool, wanted_series_id, season, &wanted, false).await? else {
         return Ok(Vec::new());
     };
     if crate::downloads::set_aside_in(pool, wanted_series_id, season).await? {
@@ -371,11 +392,14 @@ type Coming = (String, Option<i64>, Option<String>);
 /// None when one is for the whole season. A download names the first episode it was searched
 /// for, so its own name says the rest of a multi-episode release. A download counts when it
 /// brings this season home: recorded for it, or a pack of several seasons taken for it too.
+/// With `parts_apart`, one of a part of the season ("Season 3 Part 2") isn't for the whole
+/// season: it's left out, its episodes unknown.
 async fn on_the_way(
     pool: &SqlitePool,
     wanted_series_id: i64,
     season: i64,
     wanted: &Wanted,
+    parts_apart: bool,
 ) -> anyhow::Result<Option<Vec<i64>>> {
     let rows: Vec<Coming> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT title, {}, {} FROM downloads d
@@ -405,6 +429,12 @@ async fn on_the_way(
                     episodes.extend(all);
                 }
             }
+            (None, None)
+                if parts_apart
+                    && matches!(
+                        release::parse(&title).episodes,
+                        Episodes::SeasonPart { season: s, .. } if s == season
+                    ) => {}
             (None, None) => return Ok(None),
         }
     }

@@ -36,18 +36,20 @@ below only covers what a rule can't.
    imports, renames, moves or deletes anything, and never picks which title a download is. In a
    check it can hold something for an admin (fail closed), never wave it through. Where a rule
    and a model both answer, the rule wins.
-4. **Nothing leaves the server, and models come only from Melete.** Every model is published
-   by the project, from the same place as Melete itself, so a server downloads nothing from
-   anyone it doesn't already trust for Melete. The project's models repository, Helicon, holds
-   how each model is made (the source weights' licence and checksum, the conversion and
-   quantisation, the test results) and publishes the files it makes as release assets and as an
-   image variant (`<version>-ai`, as `-stems` and `-trailers` are today), each with its
-   checksum and build provenance. Melete checks each file against the checksum it was released
-   with; an admin can also place the files in the models folder by hand, for a server with no
-   internet. Downloading them from Helicon's release (one pinned release per Melete version) is
-   an admin's choice, off by default, and only ever started by an admin on the Local AI page;
-   the request for each file is all that leaves the server. Nothing is sent back. The source weights are permissively licensed (rule 5), which
-   allows publishing them again; the licences and attributions ship beside them.
+4. **Nothing leaves the server, and models come only from Melete.** Every model is published by
+   the project, from the same place as Melete itself, so a server downloads nothing from anyone
+   it doesn't already trust for Melete. The project's models repository, Helicon, holds how each
+   model is made (the source weights' licence and checksum, the conversion and quantisation, the
+   test results) and publishes the files it makes as release assets, each with its checksum and
+   build provenance. Melete's release adds an image variant (`<version>-ai`, as `-stems` and
+   `-trailers`) with the code that runs them, built with the `local-ai` feature; the files stay
+   out of every image. Melete checks each file against the checksum it was released with; an
+   admin can also place the files in the models folder by hand, for a server with no internet.
+   Downloading them from Helicon's release (one pinned release per Melete version) is an admin's
+   choice, off by default, and only ever started by an admin on the Local AI page; the request
+   for each file is all that leaves the server. Nothing is sent back. The source weights are
+   permissively licensed (rule 5), which allows publishing them again; the licences and
+   attributions ship beside them.
 5. **Permissive weights only.** A model's weights are checked like a dependency: only weights
    under a permissive licence (Apache-2.0, MIT, BSD, CC-BY, CC0) are used, and the same for the
    data a model shipped by the project is trained on. Weights that forbid commercial use or add
@@ -238,8 +240,9 @@ without making anything worse (a credits skip that cuts into a scene is worse th
   ONNX files on CPUs, is the alternative for the smallest models if it proves faster there;
   `candle` runs models on CPUs and NVIDIA or Apple GPUs but has no way to reach integrated
   graphics on a NAS. Step 1 measures Burn's CPU and `wgpu` backends on NAS-class hardware.
-- **Kept apart from Melete's own image**: the models and the code that runs them come in the
-  `-ai` image variant, so Melete's own image stays as it is and runs with tier 0 without them.
+- **Kept apart from Melete's own image**: the code that runs the models comes in the `-ai`
+  image variant (`compose.ai.yaml`), and the models in the models folder, so Melete's own image
+  stays as it is and runs with tier 0 without them.
 - **Tier 1 in Melete itself**, in-process, at low priority.
 - **Tier 2 in a sidecar** beside Melete, as the stem separator is: a container of its own, on the
   GPU, talking through a folder of job files, publishing no port. One sidecar for all Tier 2
@@ -274,14 +277,13 @@ knows exactly which files it runs.
 ### In Melete
 
 - **`src/local_ai/`, the groundwork**: the catalogue of models this version runs (from the
-  pinned manifest); the models folder (`<config>/models`, or the files the `-ai` image already
-  carries), each file checked against its checksum before it's loaded; fetching a model from the
-  project's release when it isn't there, through the proxy like any outside service, the only
-  request this part makes; the backend (`wgpu` when the server has a GPU it can use, else the
-  CPU, with a thread limit); one queue of background work at low priority that waits while a
-  video is transcoded; and measurements per model, for the admin page. A model is loaded when
-  a job or a search needs it and dropped when idle, so a NAS doesn't hold it in memory for
-  nothing.
+  pinned manifest); the models folder (`<config>/models`), each file checked against its
+  checksum before it's loaded; fetching a model from the project's release when it isn't there,
+  through the proxy like any outside service, the only request this part makes; the backend
+  (`wgpu` when the server has a GPU it can use, else the CPU, with a thread limit); one queue of
+  background work at low priority that waits while a video is transcoded; and measurements per
+  model, for the admin page. A model is loaded when a job or a search needs it and dropped when
+  idle, so a NAS doesn't hold it in memory for nothing.
 - **One module per feature, beside the code it serves**: search by description beside
   `src/ai/` (step 1), the credits classifier in `src/segments/`, subtitle sync in
   `src/subtitles/`, language identification beside `src/track_picks.rs`, taste models beside
@@ -307,9 +309,11 @@ knows exactly which files it runs.
 - **Tier 2 work in a second process**: the same `melete` binary started as a worker in a
   container of its own, given the GPU, reading jobs from a folder as the stem separator does
   today, so a GPU driver's crash never takes the server down.
-- **Images**: Melete's own image is unchanged and runs tier 0. `<version>-ai` adds the models and
-  the GPU's user-space drivers (Mesa's Vulkan drivers for Intel and AMD); the compose file passes
-  the GPU device through, as hardware transcoding on Intel and AMD will need too (#580).
+- **Images**: Melete's own image is unchanged and runs tier 0. `<version>-ai` is the same
+  Dockerfile built with the `local-ai` feature, without the models; once models run on a GPU, it
+  adds the GPU's user-space drivers (Mesa's Vulkan drivers for Intel and AMD), and the compose
+  file passes the GPU device through, as hardware transcoding on Intel and AMD will need too
+  (#580).
 
 ### Models: a few shared ones, not one per feature
 
@@ -349,7 +353,7 @@ All of tier 1 together is a few hundred MB on disk; each is loaded only while it
    are; the answer has the shape `/api/v1/ai/search` gives today.
 
 Nothing leaves the server at any point; the only outside request is fetching the model once,
-from the project's own release, and with the `-ai` image not even that.
+from the project's own release, and with the files placed by hand not even that.
 
 ## Steps
 
