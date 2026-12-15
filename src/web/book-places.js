@@ -44,7 +44,8 @@ export function textPlace(manifest, index, progression, text = null) {
     progression: through,
     totalProgression: clamp(total),
     title: toc[index]?.title ?? null,
-    text: text ? text.slice(0, 200) : null,
+    // By characters, not UTF-16 units: half an emoji is a lone surrogate the API refuses.
+    text: text ? Array.from(text).slice(0, 200).join("") : null,
   };
 }
 

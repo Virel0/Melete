@@ -63,6 +63,14 @@ test("a book's place counts the words before it", () => {
   assert.equal(textPlace(book, 0, Number.NaN).progression, 0);
 });
 
+test("a quote is cut by characters, never in half of one", () => {
+  const text = "a" + "😀".repeat(300);
+  const quote = textPlace(book, 0, 0, text).text;
+  assert.equal(quote, "a" + "😀".repeat(199));
+  assert.equal(Array.from(quote).length, 200);
+  assert.doesNotMatch(quote, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+});
+
 test("the arrows follow the page: in a right-to-left comic the left arrow goes on", () => {
   assert.equal(pageKey("ArrowRight", "ltr"), "next");
   assert.equal(pageKey("ArrowLeft", "ltr"), "previous");
