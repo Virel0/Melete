@@ -23,7 +23,7 @@ const MOST_ITEMS: usize = 10_000;
 /// document starts a chapter of its own (under the same title).
 const MOST_CHAPTER_BYTES: usize = 16 << 20;
 /// Longest a chapter's title is kept.
-const LONGEST_TITLE: usize = 120;
+pub(crate) const LONGEST_TITLE: usize = 120;
 /// Images the apps can be served, drawn as JPEG.
 const IMAGE_TYPES: &[&str] = &["image/jpeg", "image/png", "image/gif", "image/webp"];
 

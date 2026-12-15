@@ -225,3 +225,72 @@ async fn scans_audiobooks_and_joins_them_to_their_ebooks() {
     let again = super::super::scan(&pool, &libraries[1]).await.unwrap();
     assert_eq!((again.files, again.added), (3, 0));
 }
+
+#[test]
+fn long_tags_are_cut_to_an_ebooks_limits() {
+    let many = |name: &str, n: usize| -> String {
+        (0..n)
+            .map(|i| format!("{name} {i}"))
+            .collect::<Vec<_>>()
+            .join(";")
+    };
+    let tags: Tags = [
+        ("album", "é".repeat(5_000)),
+        ("artist", many("Author", 1_000)),
+        ("narrator", format!("{};Second", "N".repeat(5_000))),
+        ("genre", many("Genre", 100_000)),
+        ("comment", "𝄞".repeat(5_000_000 / 4)),
+        ("language", "x".repeat(5_000)),
+        ("publisher", "p".repeat(5_000)),
+        ("date", "2006-01-02T00:00:00Z".to_owned()),
+    ]
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect();
+    let read = from_tags(&tags, true);
+    assert_eq!(read.title, "é".repeat(500));
+    let authors = read.credits.iter().filter(|(r, _)| *r == Role::Author);
+    assert_eq!(authors.count(), 50);
+    assert_eq!(read.credits[50], (Role::Narrator, "N".repeat(500)));
+    assert_eq!(read.credits[51], (Role::Narrator, "Second".to_owned()));
+    assert_eq!(read.subjects.len(), 50);
+    assert_eq!(read.subjects[49], "Genre 49");
+    assert_eq!(read.description, Some("𝄞".repeat(10_000)));
+    assert_eq!(read.language, Some("x".repeat(500)));
+    assert_eq!(read.publisher, Some("p".repeat(500)));
+    assert_eq!(read.published.as_deref(), Some("2006-01-02"));
+}
+
+#[tokio::test]
+async fn long_chapter_and_part_titles_are_cut() {
+    let dir = tempfile::tempdir().unwrap();
+    let long = "Chapter ".repeat(100);
+    audio(
+        &dir.path().join("Book.m4b"),
+        2,
+        &format!("album=Book\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=2000\ntitle={long}\n"),
+    );
+    audio(
+        &dir.path().join("Parts/01.flac"),
+        1,
+        &format!("album=Parts\ntitle={long}\n"),
+    );
+    let ffprobe = Path::new("ffprobe");
+    let found = |rel_path: &str, parts: &[&str]| Found {
+        rel_path: rel_path.into(),
+        format: Format::Audio,
+        size: 1,
+        modified: 1,
+        parts: parts.iter().map(|p| ((*p).to_owned(), 1)).collect(),
+    };
+    let cut = long.chars().take(120).collect::<String>().trim().to_owned();
+    for found in [found("Book.m4b", &[]), found("Parts", &["01.flac"])] {
+        let read = read_one(ffprobe, dir.path(), &found)
+            .await
+            .unwrap()
+            .unwrap();
+        let chapters = read.audio.unwrap().chapters;
+        assert_eq!(chapters.len(), 1, "{}", found.rel_path);
+        assert_eq!(chapters[0].title.as_ref(), Some(&cut), "{}", found.rel_path);
+    }
+}
