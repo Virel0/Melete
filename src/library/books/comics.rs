@@ -197,12 +197,34 @@ pub(super) fn comic_folder(path: &Path) -> anyhow::Result<Read> {
 }
 
 /// A PDF's pages, by their place (`0` for the first), with their sizes in points, from the
-/// process that reads PDFs at `renderer`; the first page is its cover.
-pub(super) fn pdf(renderer: &Path, path: &Path) -> Read {
-    let sizes = match crate::books::pdf::sizes(renderer, path) {
-        Ok(sizes) if sizes.is_empty() => return failed(&anyhow::anyhow!("the PDF has no pages")),
+/// process that reads PDFs at `renderer`; the first page is its cover. An encrypted PDF is
+/// noted as copy protected and not read. None when reading it failed this once (its time ran
+/// out, say), so the next scan reads it again rather than noting it can't be read.
+pub(super) fn pdf(renderer: &Path, path: &Path) -> Option<Read> {
+    let bytes = match crate::books::pdf::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) => return Some(failed(&err)),
+    };
+    if crate::books::pdf::encrypted(&bytes) {
+        return Some(Read {
+            drm: true,
+            ..Read::default()
+        });
+    }
+    let sizes = match crate::books::pdf::sizes(renderer, bytes) {
+        Ok(sizes) if sizes.is_empty() => {
+            return Some(failed(&anyhow::anyhow!("the PDF has no pages")));
+        }
         Ok(sizes) => sizes,
-        Err(err) => return failed(&err),
+        Err(err) if crate::books::pdf::unreadable(&err) => return Some(failed(&err)),
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = format!("{err:#}"),
+                "could not read a PDF this time; the next scan tries again"
+            );
+            return None;
+        }
     };
     let side = |n: f32| (n.round() as u32).max(1);
     let pages = sizes
@@ -217,9 +239,9 @@ pub(super) fn pdf(renderer: &Path, path: &Path) -> Read {
             height: side(height),
         })
         .collect();
-    Read {
+    Some(Read {
         pages: Some(pages),
         cover: Some("0".to_owned()),
         ..Read::default()
-    }
+    })
 }

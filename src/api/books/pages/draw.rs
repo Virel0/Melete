@@ -34,11 +34,15 @@ pub(super) async fn drawn(
         }
     };
     let stamped = state.cache.join(edition.id.to_string()).join(&stamp);
-    let cached = stamped
-        .join(format!("{}x{}", side(most_width), side(most_height)))
-        .join(file);
-    // Noted when the image can't be drawn at all, so it isn't read again for every request.
-    let broken = stamped.join(format!("{file}.broken"));
+    let sized = stamped.join(format!("{}x{}", side(most_width), side(most_height)));
+    let cached = sized.join(file);
+    // Noted when the image can't be drawn at all, so it isn't read again for every request; a
+    // PDF's page is drawn to the size asked, so it's noted for that size alone.
+    let broken = if edition.format == "pdf" {
+        sized.join(format!("{file}.broken"))
+    } else {
+        stamped.join(format!("{file}.broken"))
+    };
     let jpeg = match tokio::fs::read(&cached).await {
         Ok(bytes) => bytes,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {

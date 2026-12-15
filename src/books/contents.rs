@@ -5,7 +5,7 @@
 //! table of contents starts one at each document with a heading. Everything is read through
 //! the capped archive and XML readers, and a copy-protected book isn't opened at all.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, bail};
@@ -17,6 +17,8 @@ use super::xml::{self, Item};
 
 /// Most documents a reading order may list.
 const MOST_PARTS: usize = 5_000;
+/// Most items a package's manifest may list: past it, the rest are left out.
+const MOST_ITEMS: usize = 10_000;
 /// Most text a chapter gathers from its documents, in bytes of XHTML: past it, the next
 /// document starts a chapter of its own (under the same title).
 const MOST_CHAPTER_BYTES: usize = 16 << 20;
@@ -32,6 +34,8 @@ pub struct Layout {
     pub spine: Vec<String>,
     /// The images its package lists, in its order: a served image is named by its place here.
     pub images: Vec<String>,
+    /// Each image's place in `images`, by its path.
+    image_places: HashMap<String, usize>,
     nav: Option<String>,
     ncx: Option<String>,
 }
@@ -77,7 +81,7 @@ fn layout(opf: &str, package: &str) -> anyhow::Result<Layout> {
     xml::walk(opf, |item, _| {
         let Item::Open(e) = item else { return };
         match e.name.as_str() {
-            "item" => {
+            "item" if order.len() < MOST_ITEMS => {
                 if let (Some(id), Some(href)) = (e.attribute("id"), e.attribute("href"))
                     && let Some(path) = epub::resolve(package, href)
                     && !items.contains_key(id)
@@ -103,17 +107,21 @@ fn layout(opf: &str, package: &str) -> anyhow::Result<Layout> {
         }
     })?;
     let mut layout = Layout::default();
+    let mut in_spine = HashSet::new();
     for id in &spine {
         if let Some((path, kind, _)) = items.get(id)
             && kind == "application/xhtml+xml"
-            && !layout.spine.contains(path)
+            && in_spine.insert(path.as_str())
         {
             layout.spine.push(path.clone());
         }
     }
     for id in &order {
         let (path, kind, properties) = &items[id];
-        if IMAGE_TYPES.contains(&kind.as_str()) && !layout.images.contains(path) {
+        if IMAGE_TYPES.contains(&kind.as_str()) && !layout.image_places.contains_key(path) {
+            layout
+                .image_places
+                .insert(path.clone(), layout.images.len());
             layout.images.push(path.clone());
         }
         if layout.nav.is_none() && properties.split_whitespace().any(|p| p == "nav") {
@@ -127,6 +135,13 @@ fn layout(opf: &str, package: &str) -> anyhow::Result<Layout> {
         layout.ncx = Some(path.clone());
     }
     Ok(layout)
+}
+
+impl Layout {
+    /// The place in [`Layout::images`] of the image at `path`, when the package lists it.
+    pub fn image(&self, path: &str) -> Option<usize> {
+        self.image_places.get(path).copied()
+    }
 }
 
 /// The table of contents' titles by the document each points to (the first title for each);

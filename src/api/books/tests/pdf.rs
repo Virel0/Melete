@@ -112,3 +112,66 @@ async fn a_page_a_pdf_cant_draw_is_noted_and_not_tried_again() {
     let (status, ..) = fetch(&app, &token, "/api/v1/books/editions/2/p000.jpg").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_page_the_reader_failed_to_draw_this_once_is_not_noted() {
+    let (_, token, pool, _library, cache) = pdfs().await;
+    // A program that isn't a PDF reader fails as one whose time ran out would: not the PDF's
+    // doing, so nothing is noted and the page is drawn when asked again.
+    let failing = super::super::routes_with(
+        pool.clone(),
+        cache.path().into(),
+        "ffmpeg".into(),
+        Some("/bin/sh".into()),
+    );
+    let (status, ..) = fetch(&failing, &token, "/api/v1/books/editions/1/p000.jpg").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(walkdir(cache.path()), 0, "nothing noted");
+    let app =
+        super::super::routes_with(pool, cache.path().into(), "ffmpeg".into(), Some(renderer()));
+    let (status, ..) = fetch(&app, &token, "/api/v1/books/editions/1/p000.jpg").await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_page_that_cant_be_drawn_is_noted_for_the_size_asked_only() {
+    let (app, token, _pool, library, _cache) = pdfs().await;
+    let good = std::fs::read(library.path().join("v01.pdf")).unwrap();
+    std::fs::write(library.path().join("v01.pdf"), b"%PDF-1.7 broken").unwrap();
+    let at = |width: u32| format!("/api/v1/books/editions/1/p000.jpg?width={width}");
+    assert_eq!(fetch(&app, &token, &at(400)).await.0, StatusCode::NOT_FOUND);
+    // The edition's stamp is the scan's, so the PDF read now is the good one again.
+    std::fs::write(library.path().join("v01.pdf"), good).unwrap();
+    assert_eq!(fetch(&app, &token, &at(300)).await.0, StatusCode::OK);
+    assert_eq!(fetch(&app, &token, &at(400)).await.0, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_encrypted_pdf_is_never_drawn() {
+    let (app, token, _pool, library, _cache) = pdfs().await;
+    std::fs::write(
+        library.path().join("v01.pdf"),
+        crate::books::pdf::testing::ENCRYPTED,
+    )
+    .unwrap();
+    let (status, ..) = fetch(&app, &token, "/api/v1/books/editions/1/p000.jpg").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_pdf_in_a_library_not_responding_is_not_read() {
+    let (app, token, pool, library, cache) = pdfs().await;
+    let comics = crate::library::Library {
+        id: 1,
+        name: "comics".into(),
+        kind: crate::library::LibraryKind::Comics,
+        path: library.path().into(),
+    };
+    crate::library::health::load(&pool, &[comics])
+        .await
+        .unwrap();
+    crate::library::health::mark_at(library.path(), "its folder didn't answer").unwrap();
+    let (status, ..) = fetch(&app, &token, "/api/v1/books/editions/1/p000.jpg").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(walkdir(cache.path()), 0, "nothing drawn or noted");
+}

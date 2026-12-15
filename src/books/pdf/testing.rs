@@ -2,14 +2,22 @@
 
 use std::path::PathBuf;
 
+/// A PDF of one page of 600 by 800 points, encrypted (AES-256) with an empty user password, so
+/// any reader opens it without asking for one.
+pub(crate) const ENCRYPTED: &[u8] = include_bytes!("../../../tests/fixtures/pdf/encrypted.pdf");
+
 /// A PDF with one page per `(width, height)` in points, each a black square in its corner.
 pub(crate) fn pdf(pages: &[(u32, u32)]) -> Vec<u8> {
+    pdf_of(pages, "0 0 0 rg 0 0 10 10 re f")
+}
+
+/// A PDF with one page per `(width, height)` in points, each drawn by `content`.
+pub(crate) fn pdf_of(pages: &[(u32, u32)], content: &str) -> Vec<u8> {
     let mut objects: Vec<String> = vec!["<< /Type /Catalog /Pages 2 0 R >>".into(), String::new()];
     let mut kids = Vec::new();
     for (width, height) in pages {
         let page = objects.len() + 1;
         kids.push(format!("{page} 0 R"));
-        let content = "0 0 0 rg 0 0 10 10 re f";
         objects.push(format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Contents {} 0 R >>",
             page + 1

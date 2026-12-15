@@ -152,15 +152,15 @@ use tokio::signal::unix::{SignalKind, signal};
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     jobs::note_start();
-    logging::init();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    cli::pdf_child(&args);
+    logging::init();
     // The usage when that's what's asked for, with nothing opened; then, before anything else,
     // an image put on another service's variable stops here, saying so.
     if cli::help(&args) {
         return Ok(());
     }
-    // The image's healthcheck (asking the running server) and a PDF's page drawn in a process
-    // of its own (`books::pdf`) end here, opening nothing.
+    // The image's healthcheck (asking the running server) ends here, opening nothing.
     cli::quick_commands(&args);
     own_service::check()?;
     if show_seedbox_host_key(&args).await? {

@@ -131,7 +131,8 @@ async fn chapters_are_clean_blocks_and_images_are_drawn_from_the_book() {
                 {"t": "img", "x": null, "src": "images/i000.jpg", "w": 1400, "h": 700},
                 {"t": "break", "x": null, "src": null, "w": null, "h": null},
                 {"t": "p", "x": "Then.", "src": null, "w": null, "h": null}
-            ]
+            ],
+            "cut": false
         })
     );
     let (status, kind, body) =
@@ -215,4 +216,52 @@ async fn a_books_text_is_not_served_to_who_may_not_see_it() {
             "{uri}"
         );
     }
+}
+
+/// The book's files with `name` holding `contents` instead, and without `dropped`.
+fn changed(name: &str, contents: Option<Vec<u8>>, dropped: &str) -> Vec<(&'static str, Vec<u8>)> {
+    files(&[])
+        .into_iter()
+        .filter(|(n, _)| *n != dropped)
+        .map(|(n, b)| match &contents {
+            Some(c) if n == name => (n, c.clone()),
+            _ => (n, b),
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn an_image_missing_from_the_book_is_left_out_of_its_chapter() {
+    let (app, token, _pool, library, _cache) = book().await;
+    write(
+        &library.path().join("Dune.epub"),
+        &changed("", None, "OEBPS/images/map.jpg"),
+    );
+    let (status, chapter) = get(&app, &token, "/api/v1/books/editions/1/chapters/c000.json").await;
+    assert_eq!(status, StatusCode::OK);
+    let kinds: Vec<&str> = chapter["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["t"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["h", "p", "break", "p"]);
+}
+
+#[tokio::test]
+async fn a_chapter_is_cut_at_its_most_blocks() {
+    let (app, token, _pool, library, _cache) = book().await;
+    let breaks = "<hr/>".repeat(25_000);
+    let c2 = format!(
+        r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Fear.</p>{breaks}</body></html>"#
+    );
+    write(
+        &library.path().join("Dune.epub"),
+        &changed("OEBPS/text/c2.xhtml", Some(c2.into_bytes()), ""),
+    );
+    let (status, chapter) = get(&app, &token, "/api/v1/books/editions/1/chapters/c001.json").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(chapter["blocks"].as_array().unwrap().len(), 20_000);
+    assert_eq!(chapter["blocks"][0]["x"], "Fear.");
+    assert_eq!(chapter["cut"], true);
 }
