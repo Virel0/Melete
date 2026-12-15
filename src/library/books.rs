@@ -294,7 +294,8 @@ fn editions(files: Vec<FoundFile>) -> Vec<Found> {
     found
 }
 
-/// Reads each file in `stale`, [`READERS`] at a time.
+/// Reads each file in `stale`, [`READERS`] at a time; one whose reading failed this once is
+/// left out, to be read again at the next scan.
 fn read_all(root: &Path, kind: LibraryKind, stale: Vec<Found>) -> HashMap<String, Read> {
     let queue = Mutex::new(stale);
     let read = Mutex::new(HashMap::new());
@@ -305,7 +306,9 @@ fn read_all(root: &Path, kind: LibraryKind, stale: Vec<Found>) -> HashMap<String
                     let Some(found) = queue.lock().ok().and_then(|mut q| q.pop()) else {
                         return;
                     };
-                    let one = read_one(root, kind, &found);
+                    let Some(one) = read_one(root, kind, &found) else {
+                        continue;
+                    };
                     if let Ok(mut read) = read.lock() {
                         read.insert(found.rel_path, one);
                     }
@@ -316,8 +319,9 @@ fn read_all(root: &Path, kind: LibraryKind, stale: Vec<Found>) -> HashMap<String
     read.into_inner().unwrap_or_default()
 }
 
-/// What one edition says, from its file where it can be read, else from its path.
-fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
+/// What one edition says, from its file where it can be read, else from its path; None when
+/// reading it failed this once (a PDF whose reader ran out of time).
+fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Option<Read> {
     let path = root.join(&found.rel_path);
     let mut read = match found.format {
         Format::Epub => match epub::read(&path) {
@@ -334,7 +338,7 @@ fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
             Err(err) => failed(&err),
         },
         Format::Pdf => match crate::books::pdf::renderer() {
-            Some(renderer) => comics::pdf(renderer, &path),
+            Some(renderer) => comics::pdf(renderer, &path)?,
             // Only where nothing draws PDFs (tests): listed, unread.
             None => Read::default(),
         },
@@ -344,7 +348,7 @@ fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
         },
     };
     named_from_path(&mut read, kind, found);
-    read
+    Some(read)
 }
 
 fn failed(err: &anyhow::Error) -> Read {

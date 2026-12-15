@@ -15361,7 +15361,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A comic's page, or a book's or comic's cover",
-        "description": "`p000.jpg` for a comic's first page, by exactly the name its manifest lists (`p0000.jpg` is a 404), `cover.jpg` (600 pixels wide at most) or `cover-large.jpg` (1,400) for its cover or an EPUB's. A JPEG drawn from the image in the archive or folder by ffmpeg, never larger than the image, its shape kept, and cached, so asking again is quick. A PDF's page is drawn by Melete in a process of its own (hayro, limited to 30 seconds, 4 GiB of memory and 100 million pixels), larger than its size in points when the box asks, then made a JPEG by ffmpeg the same way; a page that can't be drawn is noted as an image is. Without a size a page is at most 1,800 pixels tall, or for a strip (three times taller than wide or more) 1,200 wide. No side is drawn longer than 65,500 pixels, the most a JPEG holds. Images over 100 million pixels or 64 MiB aren't drawn, and an image that can't be drawn is noted so it isn't read again until its file changes.",
+        "description": "`p000.jpg` for a comic's first page, by exactly the name its manifest lists (`p0000.jpg` is a 404), `cover.jpg` (600 pixels wide at most) or `cover-large.jpg` (1,400) for its cover or an EPUB's. A JPEG drawn from the image in the archive or folder by ffmpeg, never larger than the image, its shape kept, and cached, so asking again is quick. A PDF's page is drawn by Melete in a process of its own (hayro, limited to 30 seconds, 4 GiB of memory and 100 million pixels), larger than its size in points when the box asks, then made a JPEG by ffmpeg the same way. The PDF is read by the server first, within the library's time limit (a second more for each MiB), so a slow share doesn't eat the drawing's time. A page that can't be drawn at the size asked is noted for that size; one whose drawing failed this once (its time or memory ran out) is a 503 and is tried again when asked. An encrypted PDF is never drawn. Without a size a page is at most 1,800 pixels tall, or for a strip (three times taller than wide or more) 1,200 wide. No side is drawn longer than 65,500 pixels, the most a JPEG holds. Images over 100 million pixels or 64 MiB aren't drawn, and an image that can't be drawn is noted so it isn't read again until its file changes.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
           {"name": "file", "in": "path", "required": true, "description": "`p000.jpg`…, `cover.jpg` or `cover-large.jpg`.", "schema": {"type": "string"}},
@@ -15373,7 +15373,7 @@
           "400": {"description": "A size that isn't a number", "content": {"text/plain": {"schema": {"type": "string"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "No such page or cover you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "503": {"description": "The library isn't responding, or a PDF's page couldn't be drawn just now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -15383,7 +15383,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A book's chapter, as blocks",
-        "description": "`c000.json` for a book's first chapter, by exactly the name its manifest lists (`c0000.json` is a 404). Read from the EPUB in the library on each request through Melete's capped archive and XML readers, and cleaned by an allowlist: headings, paragraphs (italics marked with U+0001 before and U+0002 after), the book's own images and scene breaks, and nothing else from the markup (no scripts, styles, forms, attributes or links). An image is named by its place in the book's list (`images/i000.jpg`, relative to the manifest) with the size it's served at by default; an image pointing outside the book, or one that can't be drawn, is left out. A copy-protected book is never opened. Nothing leaves the server.",
+        "description": "`c000.json` for a book's first chapter, by exactly the name its manifest lists (`c0000.json` is a 404). Read from the EPUB in the library on each request through Melete's capped archive and XML readers, and cleaned by an allowlist: headings, paragraphs (italics marked with U+0001 before and U+0002 after), the book's own images and scene breaks, and nothing else from the markup (no scripts, styles, forms, attributes or links). An image is named by its place in the book's list (`images/i000.jpg`, relative to the manifest) with the size it's served at by default; an image pointing outside the book, missing from it, or one that can't be drawn, is left out. At most 20,000 blocks or 8 MiB of text are served, with `cut` true when the chapter had more; at most a few chapters are read at once. A copy-protected book is never opened. Nothing leaves the server.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
           {"name": "file", "in": "path", "required": true, "description": "`c000.json`…", "schema": {"type": "string"}}
@@ -15439,7 +15439,7 @@
         "summary": "Keep your place in a book or comic",
         "description": "The newest place wins: one older than the place kept isn't written, and the answer gives the kept one with `saved` false, so the device can move there. `href` must name a chapter of the book (`chapters/c000.json`…), a page of the comic (`p000.jpg`…) or a part of the audiobook (`audio/a000.m4b`…, with `progression` through that part), as its manifest lists them. Without `updated` the place is timed now, and a time more than a minute ahead of the server's clock is taken as now, so a clock set wrong can't keep winning. `title`, `text` and `device` may be null or left out.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocator"}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocatorUpdate"}}}},
         "responses": {
           "200": {"description": "The place kept", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocatorWritten"}}}},
           "400": {"description": "A progression outside 0 to 1, a negative time, text too long, or an `href` the edition doesn't have", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
@@ -25867,10 +25867,11 @@
       },
       "BookChapter": {
         "type": "object",
-        "required": ["title", "blocks"],
+        "required": ["title", "blocks", "cut"],
         "properties": {
           "title": {"type": "string"},
-          "blocks": {"type": "array", "items": {"$ref": "#/components/schemas/BookBlock"}}
+          "blocks": {"type": "array", "items": {"$ref": "#/components/schemas/BookBlock"}},
+          "cut": {"type": "boolean", "description": "True when the chapter was longer than is served (20,000 blocks or 8 MiB of text) and the rest is left out."}
         },
         "additionalProperties": false
       },
@@ -25898,6 +25899,21 @@
           "title": {"type": ["string", "null"], "maxLength": 500, "description": "The chapter's title."},
           "text": {"type": ["string", "null"], "maxLength": 1000, "description": "A few words before the place, for where you left off."},
           "updated": {"type": ["integer", "null"], "description": "When it was read there, in Unix milliseconds; always given in answers."},
+          "device": {"type": ["string", "null"], "maxLength": 100, "description": "The device that read there, as it names itself."}
+        },
+        "additionalProperties": false
+      },
+      "BookLocatorUpdate": {
+        "type": "object",
+        "description": "A place to keep: a BookLocator, of which only `href`, `progression` and `totalProgression` must be given.",
+        "required": ["href", "progression", "totalProgression"],
+        "properties": {
+          "href": {"type": "string", "description": "The chapter (`chapters/c003.json`) or page (`p012.jpg`), as the manifest names it."},
+          "progression": {"type": "number", "minimum": 0, "maximum": 1, "description": "Through the chapter or page."},
+          "totalProgression": {"type": "number", "minimum": 0, "maximum": 1, "description": "Through the whole book or comic."},
+          "title": {"type": ["string", "null"], "maxLength": 500, "description": "The chapter's title."},
+          "text": {"type": ["string", "null"], "maxLength": 1000, "description": "A few words before the place, for where you left off."},
+          "updated": {"type": ["integer", "null"], "description": "When it was read there, in Unix milliseconds, by the device's clock; now when left out."},
           "device": {"type": ["string", "null"], "maxLength": 100, "description": "The device that read there, as it names itself."}
         },
         "additionalProperties": false
