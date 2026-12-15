@@ -356,15 +356,7 @@ pub fn local(url: &reqwest::Url) -> bool {
         .trim_end_matches(']')
         .parse::<IpAddr>()
     {
-        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
-        Ok(IpAddr::V6(ip)) => {
-            ip.is_loopback()
-                || ip.is_unique_local()
-                || ip.is_unicast_link_local()
-                || ip
-                    .to_ipv4_mapped()
-                    .is_some_and(|v4| v4.is_loopback() || v4.is_private())
-        }
+        Ok(ip) => crate::proxy::addresses::local(ip),
         Err(_) => host.eq_ignore_ascii_case("localhost"),
     }
 }

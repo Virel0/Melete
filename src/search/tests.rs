@@ -1481,6 +1481,32 @@ fn packs_across_seasons_are_the_seasons_they_hold_whole() {
 }
 
 #[test]
+fn a_part_of_a_season_is_taken_by_its_seasons_search_only() {
+    let wanted = Wanted {
+        titles: vec!["Dr. Stone".into()],
+        ..Wanted::default()
+    };
+    let release = crate::release::parse(
+        "[Judas] Dr. Stone (Season 3 Part 1) [1080p][HEVC x265 10bit][Dual-Audio][Multi-Subs] (Batch)",
+    );
+    let target = |season, episode| Target::Series {
+        id: 1,
+        season,
+        episode,
+    };
+    assert_eq!(mismatch(&release, &wanted, target(3, None)), None);
+    assert_eq!(
+        mismatch(&release, &wanted, target(2, None)).as_deref(),
+        Some("it doesn't hold season 2")
+    );
+    assert_eq!(
+        mismatch(&release, &wanted, target(3, Some(5))).as_deref(),
+        Some("it's a season pack; this searched for one episode")
+    );
+    assert_eq!(describe_episodes(&release.episodes), "season 3, part 1");
+}
+
+#[test]
 fn a_season_search_also_asks_for_complete_packs_and_anime_batches() {
     let mut wanted = Wanted {
         titles: vec!["Doctor Who (2005)".into()],

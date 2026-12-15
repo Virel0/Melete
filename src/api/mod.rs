@@ -77,6 +77,7 @@ mod services;
 mod songs;
 mod speedtest;
 mod stems;
+mod styled_subtitles;
 mod subtitle_search;
 mod subtitles;
 mod sweeps;
@@ -168,6 +169,8 @@ pub struct Kept {
     /// Search by description and mixes from a mood with the local AI, holding its models
     /// between uses.
     pub local_ai: ai::Local,
+    /// The local AI's model downloads, with the one under way.
+    pub model_downloads: Arc<crate::local_ai::download::queue::Downloads>,
     /// Melete's own WireGuard tunnel, once it's started; empty while it's off.
     pub tunnel: Arc<crate::tunnel::Slot>,
 }
@@ -255,6 +258,7 @@ pub fn server_with(
     ));
     let router = title_routes(router, &pool, artwork_dir, images, artwork, &tmdb, &slskd);
     let ai = (ai_client, crate::local_ai::folder(data_dir));
+    let styled = styled_subtitles::routes(pool.clone(), ffmpeg.clone(), data_dir);
     let router = account_routes(router, &pool, kept, oidc_client, limiter, ai)
         .merge(stems::routes(pool.clone()))
         .merge(music_stems::routes(pool.clone(), stems_dir))
@@ -271,6 +275,7 @@ pub fn server_with(
             ffprobe.clone(),
             data_dir.join("subtitles"),
         ))
+        .merge(styled)
         .merge(offline::routes(
             pool.clone(),
             ffprobe.clone(),

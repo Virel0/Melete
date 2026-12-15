@@ -1,4 +1,4 @@
-use super::testing::ffmpeg_without_gpu;
+use super::testing::{ffmpeg_without_gpu, ffmpeg_without_gpu_at_playing_speed};
 use super::*;
 
 fn on_gpu(clip: &Path) -> Plan {
@@ -36,7 +36,10 @@ fn run_of(t: &Transcoder, session: &[u8]) -> (Hardware, bool) {
 async fn a_run_that_fails_on_the_gpu_plays_on_the_cpu() {
     let dir = tempfile::tempdir().unwrap();
     let clip = crate::probe::testing::make_long_clip(dir.path(), 60);
-    let (_bin, ffmpeg) = ffmpeg_without_gpu();
+    // At playing speed the CPU run is about one segment past the first when segment 9 is
+    // asked for, so 9 is far ahead and must restart it. At full speed it can already be
+    // within WAIT_AHEAD of 9, and then waiting is right and nothing restarts.
+    let (_bin, ffmpeg) = ffmpeg_without_gpu_at_playing_speed();
     let t = Transcoder::new(ffmpeg, Hardware::Nvenc, dir.path().join("t"), 4);
     assert_eq!(t.hardware(), Hardware::Nvenc, "trusted until a check fails");
     let plan = Plan {
