@@ -15,6 +15,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use crate::config::Secret;
 
+pub mod addresses;
 mod check;
 mod http;
 mod setup;

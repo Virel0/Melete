@@ -356,25 +356,8 @@ pub fn local(url: &reqwest::Url) -> bool {
         .trim_end_matches(']')
         .parse::<IpAddr>()
     {
-        Ok(ip) => local_ip(ip),
+        Ok(ip) => crate::proxy::addresses::local(ip),
         Err(_) => host.eq_ignore_ascii_case("localhost"),
-    }
-}
-
-/// Whether an address is this machine's or a private network's: loopback, private, link-local,
-/// unique-local, or one of the first two mapped into IPv6.
-pub fn local_ip(ip: std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
-    match ip {
-        IpAddr::V4(ip) => ip.is_loopback() || ip.is_private() || ip.is_link_local(),
-        IpAddr::V6(ip) => {
-            ip.is_loopback()
-                || ip.is_unique_local()
-                || ip.is_unicast_link_local()
-                || ip
-                    .to_ipv4_mapped()
-                    .is_some_and(|v4| v4.is_loopback() || v4.is_private())
-        }
     }
 }
 
