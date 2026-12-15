@@ -1,10 +1,11 @@
 //! Subtitle tracks for the apps: a file's list of embedded and external tracks, those fetched
-//! for it and those the local AI made for it, and text tracks as WebVTT behind the stream
+//! for it (styled ones an admin asked for included) and those the local AI made for it, and text tracks as WebVTT behind the stream
 //! link's token, so players can load them without headers; ASS/SSA tracks also as they are,
 //! with the fonts the video carries.
 
 mod machine;
 mod originals;
+mod styled;
 mod translate;
 
 use std::path::PathBuf;
@@ -90,7 +91,7 @@ pub(super) async fn sidecars_of(video: PathBuf) -> Result<Vec<Sidecar>, ApiError
 }
 
 /// Every subtitle track of a file: embedded (`s{index}`), files beside it (`x{n}`), fetched
-/// (`o…`) and machine-made (`m…`).
+/// (`o…`), machine-made (`m…`) and styled ones fetched when an admin asked (`f…`).
 async fn list(
     State(state): State<SubtitleState>,
     Extension(current): Extension<CurrentUser>,
@@ -179,6 +180,9 @@ async fn tracks_of(state: &SubtitleState, id: i64) -> Result<Vec<Value>, ApiErro
     }
     for made in machine::made_for(state, &file).await? {
         tracks.push(machine::listed(&made));
+    }
+    if let Some((kept, _)) = styled::kept_for(state, &file).await? {
+        tracks.push(styled::listed(&kept));
     }
     Ok(tracks)
 }
@@ -283,6 +287,13 @@ async fn webvtt_of(
         let version = (file.id, file.size, file.modified_at);
         let path = crate::opensubtitles::fetched_path(&state.cache, version, &fetched.language);
         // Keyed to the video's version, as embedded tracks are.
+        let key = format!("{}-{name}-{}-{}", file.id, file.size, file.modified_at);
+        subtitles::webvtt(&state.ffmpeg, &state.cache, &key, Source::Sidecar(&path)).await
+    } else if name.starts_with('f') {
+        let path = styled::script(state, file, name)
+            .await?
+            .ok_or_else(no_track)?;
+        // Keyed to the video's version, as the script kept for it is.
         let key = format!("{}-{name}-{}-{}", file.id, file.size, file.modified_at);
         subtitles::webvtt(&state.ffmpeg, &state.cache, &key, Source::Sidecar(&path)).await
     } else if name.starts_with('m') {
@@ -625,6 +636,107 @@ mod tests {
             get(&f, &uri_of(&token, &track), false).await.0,
             StatusCode::NOT_FOUND
         );
+    }
+
+    #[tokio::test]
+    async fn lists_and_serves_fetched_styled_subtitles_with_their_fonts() {
+        use crate::styled_subtitles::{Kept, KeptFont};
+        let f = fixture().await;
+        let (size,): (i64,) = sqlx::query_as("SELECT size FROM media_files WHERE id = 1")
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+        let cache = f._dir.path().join("cache");
+        let script = "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\n\
+                      Format: Name, Fontname, Fontsize, Alignment\nStyle: Default,Some Sans,60,2\n\n\
+                      [Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, \
+                      Effect, Text\n\
+                      Dialogue: 0,0:00:01.00,0:00:03.00,Default,,0,0,0,,Line 3, with a comma\n"
+            .to_owned();
+        let font = b"\x00\x01\x00\x00a font".to_vec();
+        let kept = Kept {
+            file_id: 1,
+            size,
+            modified_at: 1,
+            language: "en".into(),
+            source: "feed.example.org".into(),
+            release: "[Group] Clip - 01 (1080p)".into(),
+            fitted_by: "subtitles".into(),
+            pieces: Vec::new(),
+            lines: 300,
+            matched: 290,
+            fonts: vec![KeptFont {
+                file_name: "Some Sans.ttf".into(),
+                mime_type: "font/ttf".into(),
+                size: font.len() as u64,
+            }],
+            fetched_at: 5,
+        };
+        crate::styled_subtitles::keep(&f.pool, &cache, &kept, &script, std::slice::from_ref(&font))
+            .await
+            .unwrap();
+        let track = crate::styled_subtitles::track_id("en");
+        assert!(track.starts_with('f') && track.len() == 9, "{track}");
+
+        let (status, _, body) = get(&f, "/api/v1/files/1/subtitles", true).await;
+        assert_eq!(status, StatusCode::OK);
+        let tracks: Vec<Value> = serde_json::from_slice(&body).unwrap();
+        assert_eq!(tracks.len(), 3, "{tracks:?}");
+        assert_eq!(
+            tracks[2],
+            json!({ "track": track, "source": "external", "codec": "ass", "language": "en",
+                    "title": "Styled, fetched", "default": false, "forced": false,
+                    "hearing_impaired": false, "text": true, "file": null, "encoding": "UTF-8",
+                    "ass": true, "ass_url": format!("subtitles/{track}.ass"),
+                    "fetched": { "from": "feed.example.org",
+                                 "release": "[Group] Clip - 01 (1080p)", "fetched_at": 5 } })
+        );
+
+        let token = stream_token(&f).await;
+        let uri = format!("/api/v1/stream/{token}/subtitles/{track}.ass");
+        let (status, content_type, body) = get(&f, &uri, false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("text/x-ass; charset=UTF-8"));
+        assert_eq!(String::from_utf8(body).unwrap(), script);
+        let uri = format!("/api/v1/stream/{token}/subtitles/{track}.vtt");
+        let (status, _, body) = get(&f, &uri, false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(
+            String::from_utf8(body)
+                .unwrap()
+                .contains("Line 3, with a comma")
+        );
+
+        let (status, _, body) = get(&f, &format!("/api/v1/stream/{token}/fonts"), false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap(),
+            json!([{ "id": 90000, "file_name": "Some Sans.ttf", "mime_type": "font/ttf",
+                     "size": font.len(), "url": format!("/api/v1/stream/{token}/fonts/90000") }])
+        );
+        let (status, content_type, body) =
+            get(&f, &format!("/api/v1/stream/{token}/fonts/90000"), false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(content_type.as_deref(), Some("font/ttf"));
+        assert_eq!(body, font);
+        let uri = format!("/api/v1/stream/{token}/fonts/90001");
+        assert_eq!(get(&f, &uri, false).await.0, StatusCode::NOT_FOUND);
+
+        // Removed: neither listed nor served.
+        assert!(
+            crate::styled_subtitles::remove(&f.pool, &cache, 1)
+                .await
+                .unwrap()
+        );
+        let (_, _, body) = get(&f, "/api/v1/files/1/subtitles", true).await;
+        assert_eq!(
+            serde_json::from_slice::<Vec<Value>>(&body).unwrap().len(),
+            2
+        );
+        let uri = format!("/api/v1/stream/{token}/subtitles/{track}.ass");
+        assert_eq!(get(&f, &uri, false).await.0, StatusCode::NOT_FOUND);
+        let uri = format!("/api/v1/stream/{token}/fonts/90000");
+        assert_eq!(get(&f, &uri, false).await.0, StatusCode::NOT_FOUND);
     }
 
     fn uri_of(token: &str, track: &str) -> String {

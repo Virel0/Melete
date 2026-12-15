@@ -23,6 +23,20 @@ pub(super) fn check_discovery_posters(get: &impl Fn(&str) -> Option<String>) -> 
     Ok(())
 }
 
+/// The styled subtitles feed's address (`MELETE_STYLED_SUBTITLES_FEED`), checked: none when
+/// empty, else an https URL.
+pub(super) fn styled_subtitles_feed(
+    get: &impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<Option<String>> {
+    let setting = crate::styled_subtitles::feed::SETTING;
+    match get(setting).filter(|v| !v.trim().is_empty()) {
+        Some(set) => crate::styled_subtitles::feed::address(&set)
+            .map(|url| Some(url.to_string()))
+            .map_err(anyhow::Error::msg),
+        None => Ok(None),
+    }
+}
+
 /// `MELETE_RATINGS_COUNTRY`, checked: one whose ratings Melete reads. Read where it's used, as
 /// it can change while running.
 pub(super) fn check_ratings_country(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<()> {

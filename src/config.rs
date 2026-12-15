@@ -67,6 +67,10 @@ pub struct Config {
     /// and none from the Cover Art Archive (`MELETE_COVERS_BY_NAME=on`; off by default, since
     /// each album's artist and title leave the server).
     pub covers_by_name: bool,
+    /// The styled subtitles feed's address (`MELETE_STYLED_SUBTITLES_FEED`; https only, none by
+    /// default, so nothing is asked until an admin enters one). Read where it's used, as it can
+    /// change while running; kept here for Settings to say whether it's on.
+    pub styled_subtitles_feed: Option<String>,
     /// Melete's own models, run on the server (`MELETE_LOCAL_AI=on`; off by default, and only
     /// does anything in a build with the `local-ai` feature).
     pub local_ai: bool,
@@ -267,6 +271,7 @@ impl Config {
             musicbrainz,
             listenbrainz,
             covers_by_name: switch(&get, "MELETE_COVERS_BY_NAME")?,
+            styled_subtitles_feed: styled_subtitles_feed(&get)?,
             local_ai: switch(&get, "MELETE_LOCAL_AI")?,
             lyrics,
             song_albums,
