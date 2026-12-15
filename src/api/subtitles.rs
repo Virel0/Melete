@@ -1,7 +1,7 @@
 //! Subtitle tracks for the apps: a file's list of embedded and external tracks, those fetched
 //! for it and those the local AI made for it, and text tracks as WebVTT behind the stream
 //! link's token, so players can load them without headers; ASS/SSA tracks also as they are,
-//! with the fonts the video carries.
+//! with the fonts the video carries, and machine-made ones also styled as ASS.
 
 mod machine;
 mod originals;
@@ -225,13 +225,17 @@ fn conversion_failed(rel_path: &str, err: anyhow::Error) -> ApiError {
     ApiError::new(StatusCode::BAD_GATEWAY, "converting the subtitles failed")
 }
 
-/// One text track as WebVTT, or an ASS/SSA track as it is, for a stream link's file.
+/// One text track as WebVTT, an ASS/SSA track as it is, or a machine-made one styled as ASS,
+/// for a stream link's file.
 async fn track(
     State(state): State<SubtitleState>,
     Path((token, track)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let file_id = linked_file(&state.pool, &token).await?;
     if let Some(name) = track.strip_suffix(".ass") {
+        if name.starts_with('m') {
+            return machine::ass(&state, file_id, name).await;
+        }
         return originals::ass(&state, file_id, name).await;
     }
     let no_track = || ApiError::new(StatusCode::NOT_FOUND, "no such subtitle track");

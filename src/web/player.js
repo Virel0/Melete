@@ -463,11 +463,11 @@ function drawnIn(s) {
 }
 
 // Shows the chosen text track, and none when a picture subtitle is drawn into the video. A
-// styled ASS/SSA track is drawn as it was made, over the video, where the browser can; else, or
-// when that fails, its WebVTT version shows.
+// styled ASS/SSA track is drawn as it was made, and a machine-made one styled, over the video,
+// where the browser can; else, or when that fails, its WebVTT version shows.
 function showTracks(s) {
   const chosen = drawnIn(s) ? null : s.textTracks.find((t) => t.track === s.choice.subtitle);
-  const styled = chosen?.ass && !s.plainOnly.has(chosen.track) && canDrawAss() ? chosen : null;
+  const styled = (chosen?.ass || chosen?.machine_made) && !s.plainOnly.has(chosen.track) && canDrawAss() ? chosen : null;
   drawStyled(s, styled, (track) => {
     s.plainOnly.add(track.track);
     announce("These subtitles can't be drawn with their styles here; showing them plain.");

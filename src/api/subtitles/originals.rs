@@ -98,7 +98,8 @@ async fn beside(
         })
 }
 
-/// The fonts the stream link's file carries, each with where to fetch it.
+/// The fonts the stream link's file carries, and the one its machine-made subtitles are drawn
+/// in when it has any, each with where to fetch it.
 pub(super) async fn fonts(
     State(state): State<SubtitleState>,
     Path(token): Path<String>,
@@ -106,7 +107,7 @@ pub(super) async fn fonts(
     let file_id = linked_file(&state.pool, &token).await?;
     let file = load_file(&state.pool, &state.ffprobe, file_id).await?;
     let fonts = font_list(&state, &file).await?;
-    let listed = fonts
+    let mut listed: Vec<Value> = fonts
         .iter()
         .map(|f| {
             json!({
@@ -118,6 +119,7 @@ pub(super) async fn fonts(
             })
         })
         .collect();
+    listed.extend(super::machine::listed_font(&state, &file, &token).await?);
     Ok(Json(listed))
 }
 
@@ -134,6 +136,9 @@ pub(super) async fn font(
     }
     let index: i64 = font.parse().map_err(|_| no_font())?;
     let file = load_file(&state.pool, &state.ffprobe, file_id).await?;
+    if index == super::machine::FONT_ID {
+        return super::machine::font(&state, &file).await;
+    }
     let font = font_list(&state, &file)
         .await?
         .into_iter()

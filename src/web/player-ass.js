@@ -1,7 +1,8 @@
 // Styled ASS/SSA subtitles drawn as they were made, signs, placement and karaoke included, by
-// JASSUB (libass in WebAssembly, in a worker) on a canvas over the video. Melete serves JASSUB
-// and the track and fonts it reads; it asks nothing of anywhere else. Where it can't start, the
-// track's WebVTT version is shown instead.
+// JASSUB (libass in WebAssembly, in a worker) on a canvas over the video, and machine-made
+// subtitles in the style the server gives them. Melete serves JASSUB and the track and fonts it
+// reads; it asks nothing of anywhere else. Where it can't start, the track's WebVTT version is
+// shown instead.
 
 const JASSUB = "/web/vendor/jassub-2.5.21";
 // A worker that can't load never says so; past this, the WebVTT version is shown instead.
@@ -22,8 +23,9 @@ export function serverDraws(track) {
 }
 
 // Keeps the drawing in step with the chosen track: draws `track` (one the subtitle list marks
-// `ass`) over the player's video, or nothing when it's null. When drawing can't start,
-// `cantDraw(track)` is called so the player shows the WebVTT version instead.
+// `ass`, or a machine-made one) over the player's video, or nothing when it's null. When
+// drawing can't start, `cantDraw(track)` is called so the player shows the WebVTT version
+// instead.
 export function drawStyled(s, track, cantDraw) {
   if ((s.styled?.track ?? null) === track) return;
   s.styled?.stop();
@@ -78,6 +80,16 @@ export function stopStyled(s) {
   s.styled = null;
 }
 
+// Where JASSUB reads `track` from: an ASS/SSA track at its `ass_url`. A machine-made track's
+// styled version is fetched first, as the server has none when its font lacks the text's
+// letters, and JASSUB would draw an error page as subtitles; that refusal shows the WebVTT.
+async function script(streamBase, track) {
+  if (!track.machine_made) return { subUrl: `${streamBase}/${track.ass_url}` };
+  const answer = await fetch(`${streamBase}/subtitles/${track.track}.ass`);
+  if (!answer.ok) throw new Error(`no styled version (${answer.status})`);
+  return { subContent: await answer.text() };
+}
+
 // A JASSUB drawing `track` over `video`, once it's ready, with the fonts the video carries; text
 // in a font neither has falls back to the bundled Liberation Sans.
 async function start(video, streamBase, track) {
@@ -88,7 +100,7 @@ async function start(video, streamBase, track) {
     .catch(() => []);
   const renderer = new Renderer({
     video,
-    subUrl: `${streamBase}/${track.ass_url}`,
+    ...(await script(streamBase, track)),
     workerUrl: `${JASSUB}/jassub-worker.mjs`,
     wasmUrl: `${JASSUB}/jassub-worker.wasm`,
     modernWasmUrl: `${JASSUB}/jassub-worker-modern.wasm`,

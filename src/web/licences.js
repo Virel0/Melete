@@ -10,6 +10,9 @@ const TEXTS = {
   hls: { path: "/web/licences/hls.js.txt", name: "hls.js's licence" },
   jassub: { path: "/web/licences/jassub.txt", name: "JASSUB's licences" },
   bricolage: { path: "/web/licences/bricolage-grotesque.txt", name: "Bricolage Grotesque's licence" },
+  // Not a library of the web UI: the font machine-made subtitles are drawn in, which every
+  // player gets with a video's fonts (Source Sans 3 Semibold 3.052, from Adobe's release).
+  sourceSans: { path: "/web/licences/source-sans-3.txt", name: "Source Sans 3's licence (the font of machine-made subtitles)" },
 };
 
 // Each vendored library: name, version, SPDX licence, what it does here, where it came from.
