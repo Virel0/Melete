@@ -11,7 +11,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::json;
+use tokio::sync::Semaphore;
 
 use super::super::super::ApiError;
 use super::super::super::auth::CurrentUser;
@@ -29,6 +30,12 @@ const IMAGE_WIDTH: u32 = 1400;
 const HEAD_BYTES: u64 = 256 << 10;
 /// A chapter's title when it has none: what comes before the book's first chapter.
 const UNTITLED: &str = "Front matter";
+/// Most blocks a chapter is served with: past it, the rest is cut.
+const MOST_BLOCKS: usize = 20_000;
+/// Most bytes of text a chapter is served with: past it, the rest is cut.
+const MOST_TEXT: usize = 8 << 20;
+/// Chapters read from books at once: more wait their turn.
+static READING: Semaphore = Semaphore::const_new(4);
 
 /// A book's WebPub manifest, in the shape the reader app decodes.
 #[derive(Debug, Serialize)]
@@ -237,52 +244,107 @@ pub(in crate::api::books) async fn chapter(
     .await?;
     let (title, parts) = row.ok_or_else(not_found)?;
     let parts: Vec<String> = serde_json::from_str(&parts)?;
-    let blocks = reading(&edition, move |path| read_chapter(&path, &parts)).await?;
+    let (blocks, cut) = {
+        let _turn = READING
+            .acquire()
+            .await
+            .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "shutting down"))?;
+        reading(&edition, move |path| read_chapter(&path, &parts)).await?
+    };
     Ok((
         [(header::CACHE_CONTROL, "private, max-age=3600")],
         Json(json!({
             "title": title.unwrap_or_else(|| UNTITLED.to_owned()),
             "blocks": blocks,
+            "cut": cut,
         })),
     )
         .into_response())
 }
 
-/// The blocks of the documents `parts` of the book at `path`, in the apps' shape: an image as
-/// the address it's served at with the size it's served at by default, and left out when the
-/// book doesn't list it or it can't be drawn.
-fn read_chapter(path: &Path, parts: &[String]) -> anyhow::Result<Vec<Value>> {
+/// One block of a chapter in the apps' shape: what a block doesn't have is null.
+#[derive(Debug, Serialize)]
+struct Served {
+    t: &'static str,
+    x: Option<String>,
+    src: Option<String>,
+    w: Option<u32>,
+    h: Option<u32>,
+}
+
+impl Served {
+    fn text(t: &'static str, x: Option<String>) -> Self {
+        Self {
+            t,
+            x,
+            src: None,
+            w: None,
+            h: None,
+        }
+    }
+}
+
+/// Whether `err` is the archive giving out, which ends the reading rather than one image.
+fn gave_out(err: &anyhow::Error) -> bool {
+    format!("{err:#}").contains("unpacks to more")
+}
+
+/// The blocks of the documents `parts` of the book at `path`, and whether they were cut at
+/// [`MOST_BLOCKS`] or [`MOST_TEXT`]: an image as the address it's served at with the size it's
+/// served at by default, and left out when the book doesn't list it, doesn't hold it, or it
+/// can't be drawn.
+fn read_chapter(path: &Path, parts: &[String]) -> anyhow::Result<(Vec<Served>, bool)> {
     let (mut archive, layout) = contents::open(path)?;
     let mut out = Vec::new();
+    let mut text = 0usize;
     for part in parts {
         let xhtml = crate::books::xml::text(&archive.read(part, MOST_XML)?);
         for block in blocks::blocks(&xhtml, part)? {
+            if out.len() >= MOST_BLOCKS || text > MOST_TEXT {
+                return Ok((out, true));
+            }
             out.push(match block {
-                Block::Heading(text) => {
-                    json!({"t": "h", "x": text, "src": null, "w": null, "h": null})
+                Block::Heading(x) => {
+                    text += x.len();
+                    Served::text("h", Some(x))
                 }
-                Block::Paragraph(text) => {
-                    json!({"t": "p", "x": text, "src": null, "w": null, "h": null})
+                Block::Paragraph(x) => {
+                    text += x.len();
+                    Served::text("p", Some(x))
                 }
-                Block::Break => json!({"t": "break", "x": null, "src": null, "w": null, "h": null}),
+                Block::Break => Served::text("break", None),
                 Block::Image(name) => {
-                    let Some(index) = layout.images.iter().position(|i| *i == name) else {
+                    let Some(index) = layout.image(&name) else {
                         continue;
                     };
-                    let mut head = archive.read_start(&name, HEAD_BYTES)?;
+                    let mut head = match archive.read_start(&name, HEAD_BYTES) {
+                        Ok(head) => head,
+                        Err(err) if gave_out(&err) => return Err(err),
+                        Err(_) => continue,
+                    };
                     if imagesize::blob_size(&head).is_err() {
-                        head = archive.read(&name, MOST_PAGE_BYTES)?;
+                        head = match archive.read(&name, MOST_PAGE_BYTES) {
+                            Ok(whole) => whole,
+                            Err(err) if gave_out(&err) => return Err(err),
+                            Err(_) => continue,
+                        };
                     }
                     let Some((width, height)) = drawable(&head) else {
                         continue;
                     };
                     let (w, h) = fit(width, height, IMAGE_WIDTH, u32::MAX);
-                    json!({"t": "img", "x": null, "src": image_file(index), "w": w, "h": h})
+                    Served {
+                        t: "img",
+                        x: None,
+                        src: Some(image_file(index)),
+                        w: Some(w),
+                        h: Some(h),
+                    }
                 }
             });
         }
     }
-    Ok(out)
+    Ok((out, false))
 }
 
 /// `GET /api/v1/books/editions/{id}/images/{file}`: one of the book's images (`i000.jpg`…, by
