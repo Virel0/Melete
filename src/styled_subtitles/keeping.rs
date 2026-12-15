@@ -171,13 +171,107 @@ pub async fn for_series(pool: &SqlitePool, series_id: i64) -> sqlx::Result<Vec<(
     Ok(found)
 }
 
-/// Keeps `script` (already fitted) and `fonts` for `kept`'s file version, in place of anything
-/// kept for that file before: written to a folder of its own first, then moved into place, so
-/// a reader never sees half of it.
-///
-/// # Errors
-///
-/// When the folder or the database can't be written.
+/// Styled subtitles being saved: a folder of their own (`styled/.<n>.part`), fonts written to it
+/// as they arrive, then the script, and only then moved into place, so a reader never sees half
+/// of it. Removed if dropped before [`Saving::finish`].
+pub struct Saving {
+    partial: PathBuf,
+    fonts: usize,
+    done: bool,
+}
+
+impl Saving {
+    /// Starts saving in `subtitles`, clearing any save left half done (one fetch runs at a
+    /// time, so none is under way).
+    ///
+    /// # Errors
+    ///
+    /// When the folder can't be written.
+    pub async fn start(subtitles: &Path) -> anyhow::Result<Saving> {
+        let styled = subtitles.join("styled");
+        tokio::fs::create_dir_all(&styled).await?;
+        let mut listing = tokio::fs::read_dir(&styled).await?;
+        while let Some(entry) = listing.next_entry().await? {
+            let name = entry.file_name();
+            if name
+                .to_str()
+                .is_some_and(|n| n.starts_with('.') && n.ends_with(".part"))
+            {
+                tokio::fs::remove_dir_all(entry.path()).await?;
+            }
+        }
+        let mut suffix = [0u8; 8];
+        getrandom::fill(&mut suffix)
+            .map_err(|e| anyhow::anyhow!("no randomness available: {e}"))?;
+        let partial = styled.join(format!(".{}.part", u64::from_le_bytes(suffix)));
+        tokio::fs::create_dir_all(&partial).await?;
+        Ok(Saving {
+            partial,
+            fonts: 0,
+            done: false,
+        })
+    }
+
+    /// Writes the next font, as it arrives.
+    ///
+    /// # Errors
+    ///
+    /// When it can't be written.
+    pub async fn font(&mut self, font: &[u8]) -> anyhow::Result<()> {
+        tokio::fs::write(font_path(&self.partial, self.fonts), font).await?;
+        self.fonts += 1;
+        Ok(())
+    }
+
+    /// Keeps `script` (already fitted) with the fonts written for `kept`'s file version, in
+    /// place of anything kept for that file before.
+    ///
+    /// # Errors
+    ///
+    /// When the folder or the database can't be written.
+    pub async fn finish(
+        mut self,
+        pool: &SqlitePool,
+        subtitles: &Path,
+        kept: &Kept,
+        script: &str,
+    ) -> anyhow::Result<()> {
+        tokio::fs::write(script_path(&self.partial), script).await?;
+        remove_files(subtitles, kept.file_id).await?;
+        let dir = folder(subtitles, kept.file_id, kept.size, kept.modified_at);
+        tokio::fs::rename(&self.partial, &dir).await?;
+        self.done = true;
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "INSERT OR REPLACE INTO styled_subtitles ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        )))
+        .bind(kept.file_id)
+        .bind(kept.size)
+        .bind(kept.modified_at)
+        .bind(&kept.language)
+        .bind(&kept.source)
+        .bind(&kept.release)
+        .bind(&kept.fitted_by)
+        .bind(serde_json::to_string(&kept.pieces)?)
+        .bind(kept.lines)
+        .bind(kept.matched)
+        .bind(serde_json::to_string(&kept.fonts)?)
+        .bind(kept.fetched_at)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+}
+
+impl Drop for Saving {
+    fn drop(&mut self) {
+        if !self.done {
+            let _ = std::fs::remove_dir_all(&self.partial);
+        }
+    }
+}
+
+/// Keeps `script` and `fonts` for `kept`'s file version at once (tests).
+#[cfg(test)]
 pub async fn keep(
     pool: &SqlitePool,
     subtitles: &Path,
@@ -185,48 +279,11 @@ pub async fn keep(
     script: &str,
     fonts: &[Vec<u8>],
 ) -> anyhow::Result<()> {
-    let styled = subtitles.join("styled");
-    tokio::fs::create_dir_all(&styled).await?;
-    let mut suffix = [0u8; 8];
-    getrandom::fill(&mut suffix).map_err(|e| anyhow::anyhow!("no randomness available: {e}"))?;
-    let partial = styled.join(format!(".{}.part", u64::from_le_bytes(suffix)));
-    let written = async {
-        tokio::fs::create_dir_all(&partial).await?;
-        tokio::fs::write(script_path(&partial), script).await?;
-        for (n, font) in fonts.iter().enumerate() {
-            tokio::fs::write(font_path(&partial, n), font).await?;
-        }
-        anyhow::Ok(())
+    let mut saving = Saving::start(subtitles).await?;
+    for font in fonts {
+        saving.font(font).await?;
     }
-    .await;
-    if let Err(err) = written {
-        let _ = tokio::fs::remove_dir_all(&partial).await;
-        return Err(err);
-    }
-    remove_files(subtitles, kept.file_id).await?;
-    let dir = folder(subtitles, kept.file_id, kept.size, kept.modified_at);
-    if let Err(err) = tokio::fs::rename(&partial, &dir).await {
-        let _ = tokio::fs::remove_dir_all(&partial).await;
-        return Err(err.into());
-    }
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT OR REPLACE INTO styled_subtitles ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    )))
-    .bind(kept.file_id)
-    .bind(kept.size)
-    .bind(kept.modified_at)
-    .bind(&kept.language)
-    .bind(&kept.source)
-    .bind(&kept.release)
-    .bind(&kept.fitted_by)
-    .bind(serde_json::to_string(&kept.pieces)?)
-    .bind(kept.lines)
-    .bind(kept.matched)
-    .bind(serde_json::to_string(&kept.fonts)?)
-    .bind(kept.fetched_at)
-    .execute(pool)
-    .await?;
-    Ok(())
+    saving.finish(pool, subtitles, kept, script).await
 }
 
 /// Removes what's kept for file `file_id`, any version: its folders and its row. Whether there

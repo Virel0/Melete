@@ -11,7 +11,7 @@ use reqwest::Url;
 use super::ass;
 use super::feed::{Feed, FontFile, TooLarge};
 use super::fit::{self, Reference};
-use super::keeping::{Kept, KeptFont, keep};
+use super::keeping::{Kept, KeptFont, Saving};
 use super::naming::{names_episode, searches};
 use super::{Episode, Outcome, Tools};
 use crate::languages::Language;
@@ -176,7 +176,16 @@ async fn kept(
     fit: &fit::Fit,
 ) -> Outcome {
     let shifted = script.shifted(|t| fit.offset_at(t));
-    let (fonts, bytes) = fonts(feed, candidate).await;
+    let failed =
+        |err: anyhow::Error| Outcome::Failed(format!("the subtitles couldn't be kept: {err:#}"));
+    let mut saving = match Saving::start(&tools.subtitles).await {
+        Ok(saving) => saving,
+        Err(err) => return failed(err),
+    };
+    let fonts = match fonts(feed, candidate, &mut saving).await {
+        Ok(fonts) => fonts,
+        Err(err) => return failed(err),
+    };
     let kept = Kept {
         file_id: episode.file_id,
         size: episode.size,
@@ -191,18 +200,25 @@ async fn kept(
         fonts,
         fetched_at: crate::db::unix_now(),
     };
-    match keep(&tools.pool, &tools.subtitles, &kept, &shifted, &bytes).await {
+    match saving
+        .finish(&tools.pool, &tools.subtitles, &kept, &shifted)
+        .await
+    {
         Ok(()) => Outcome::Kept,
-        Err(err) => Outcome::Failed(format!("the subtitles couldn't be kept: {err:#}")),
+        Err(err) => failed(err),
     }
 }
 
 /// The fonts `candidate`'s file carries that really are fonts, each at most the size fonts
 /// are offered at, [`MAX_FONTS`] of them and [`MAX_FONTS_TOTAL`] together at most. A font
-/// that can't be fetched or isn't one is left out.
-async fn fonts(feed: &Feed, candidate: &Candidate) -> (Vec<KeptFont>, Vec<Vec<u8>>) {
+/// that can't be fetched or isn't one is left out. Each is written to `saving` as it arrives.
+async fn fonts(
+    feed: &Feed,
+    candidate: &Candidate,
+    saving: &mut Saving,
+) -> anyhow::Result<Vec<KeptFont>> {
     let most = usize::try_from(crate::subtitles::FONT_LIMIT).unwrap_or(usize::MAX);
-    let (mut kept, mut bytes, mut total) = (Vec::new(), Vec::new(), 0_u64);
+    let (mut kept, mut total) = (Vec::new(), 0_u64);
     for font in candidate.fonts.iter().take(MAX_FONTS) {
         let Ok(got) = feed.download(&font.url, &candidate.hosts, most).await else {
             continue;
@@ -215,6 +231,7 @@ async fn fonts(feed: &Feed, candidate: &Candidate) -> (Vec<KeptFont>, Vec<Vec<u8
             break;
         }
         total += size;
+        saving.font(&got).await?;
         kept.push(KeptFont {
             file_name: crate::subtitles::bare_name(
                 &font.name,
@@ -223,7 +240,6 @@ async fn fonts(feed: &Feed, candidate: &Candidate) -> (Vec<KeptFont>, Vec<Vec<u8
             mime_type: kind.to_owned(),
             size,
         });
-        bytes.push(got);
     }
-    (kept, bytes)
+    Ok(kept)
 }

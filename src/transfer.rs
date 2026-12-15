@@ -40,6 +40,7 @@ mod destination;
 mod extras;
 mod identity;
 mod needs;
+mod parts;
 mod picking;
 mod place;
 mod seasons;

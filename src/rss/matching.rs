@@ -39,6 +39,11 @@ pub(super) fn target_for(title: Title, release: &Release) -> Option<Target> {
                 episode: None,
             })
         }
+        (Title::Series(id), Episodes::SeasonPart { season, .. }) => Some(Target::Series {
+            id,
+            season: *season,
+            episode: None,
+        }),
         // Multi-season packs, the complete series and dated numbering are left to searches;
         // absolute numbering is mapped by the caller.
         _ => None,

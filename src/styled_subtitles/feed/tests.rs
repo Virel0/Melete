@@ -74,7 +74,7 @@ async fn an_answer_that_isnt_a_list_fails() {
 #[tokio::test]
 async fn reads_a_releases_tracks_and_fonts_skipping_what_doesnt_read() {
     // Another host the answer names, only read here.
-    let other = "http://localhost:9/elsewhere/sub.xz";
+    let other = "http://cdn.example.org:9/elsewhere/sub.xz";
     let answer = json!({"files": [
         {"filename": "[Group] Frieren - 02 (1080p).mkv", "attachments": [
             {"id": 10, "type": "subtitle", "url": "attach/10.xz", "info": {"lang": "eng", "codec": "ASS", "name": "Full"}},
@@ -87,7 +87,16 @@ async fn reads_a_releases_tracks_and_fonts_skipping_what_doesnt_read() {
             {"id": 17, "type": "subtitle", "url": "//cdn.example.org/17.xz", "info": {"lang": "eng"}},
             {"id": 20, "type": "attachment", "url": "attach/20.xz", "info": {"name": "Some Sans.TTF"}},
             {"id": 21, "type": "attachment", "url": "attach/21.xz", "info": {"name": "cover.jpg"}},
-            {"id": 22, "url": "attach/22.xz", "info": {"name": "nameless type.otf"}}
+            {"id": 22, "url": "attach/22.xz", "info": {"name": "nameless type.otf"}},
+            // Never an address, this machine, or the feed's host on another port.
+            {"id": 30, "type": "subtitle", "url": "http://192.168.1.10/30.xz", "info": {"lang": "eng"}},
+            {"id": 31, "type": "subtitle", "url": "http://localhost/31.xz", "info": {"lang": "eng"}},
+            {"id": 32, "type": "subtitle", "url": "http://subs.localhost./32.xz", "info": {"lang": "eng"}},
+            {"id": 33, "type": "subtitle", "url": "http://[::1]/33.xz", "info": {"lang": "eng"}},
+            {"id": 34, "type": "subtitle", "url": "http://100.64.0.1/34.xz", "info": {"lang": "eng"}},
+            {"id": 35, "type": "subtitle", "url": "http://0x7f.1/35.xz", "info": {"lang": "eng"}},
+            {"id": 36, "type": "subtitle", "url": "http://127.0.0.1:1/36.xz", "info": {"lang": "eng"}},
+            {"id": 37, "type": "attachment", "url": "http://10.0.0.1/37.xz", "info": {"name": "Inner.ttf"}}
         ]},
         {"filename": "[Group] Frieren - 02 (1080p) NCOP.mkv"},
         {"attachments": []}
@@ -125,7 +134,7 @@ async fn reads_a_releases_tracks_and_fonts_skipping_what_doesnt_read() {
     );
     assert_eq!(
         files.hosts,
-        HashSet::from(["127.0.0.1".to_owned(), "localhost".to_owned()])
+        HashSet::from([base.clone(), "http://cdn.example.org:9".to_owned()])
     );
     assert!(files.files[1].tracks.is_empty());
 }
@@ -156,7 +165,7 @@ async fn downloads_only_from_the_answers_hosts_unpacking_xz_within_the_cap() {
     })
     .await;
     let feed = fake.feed();
-    let hosts = HashSet::from(["127.0.0.1".to_owned()]);
+    let hosts = HashSet::from([fake.base.clone()]);
     let at = |path: &str| Url::parse(&format!("{}{path}", fake.base)).unwrap();
     let mb = 1024 * 1024;
     assert_eq!(
@@ -193,4 +202,121 @@ async fn downloads_only_from_the_answers_hosts_unpacking_xz_within_the_cap() {
     let elsewhere = Url::parse("http://localhost:1/attach/plain").unwrap();
     assert!(feed.download(&elsewhere, &hosts, mb).await.is_err());
     assert_eq!(fake.asked().len(), before);
+}
+
+#[test]
+fn private_and_local_addresses_are_off_limits() {
+    for ip in [
+        "127.0.0.1",
+        "10.1.2.3",
+        "172.16.0.1",
+        "192.168.1.10",
+        "169.254.1.1",
+        "100.64.0.1",
+        "100.127.255.255",
+        "0.0.0.0",
+        "::",
+        "::1",
+        "fc00::1",
+        "fe80::1",
+        "::ffff:192.168.1.10",
+        "::ffff:100.64.0.1",
+        "::ffff:0.0.0.0",
+    ] {
+        assert!(guard::off_limits(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in [
+        "100.63.255.255",
+        "100.128.0.1",
+        "203.0.113.5",
+        "8.8.8.8",
+        "2001:db8::1",
+    ] {
+        assert!(!guard::off_limits(ip.parse().unwrap()), "{ip}");
+    }
+}
+
+#[tokio::test]
+async fn a_name_that_leads_to_a_private_address_is_never_connected_to() {
+    let script = b"[Script Info]\n".to_vec();
+    let fake = start(Setup {
+        files: HashMap::from([("/attach/plain".to_owned(), script)]),
+        ..Setup::default()
+    })
+    .await;
+    let port = Url::parse(&fake.base).unwrap().port().unwrap();
+    // The answer names a host that, when looked up, is this machine: where the fake is.
+    let feed = fake.feed_looking_up(&[("cdn.example.org", "127.0.0.1")]);
+    let url = Url::parse(&format!("http://cdn.example.org:{port}/attach/plain")).unwrap();
+    let hosts = HashSet::from([origin(&url)]);
+    let err = feed
+        .download(&url, &hosts, 1024)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(fake.asked().is_empty(), "{:?}", fake.asked());
+    assert!(err.starts_with("the feed:"), "{err}");
+}
+
+#[tokio::test]
+async fn a_redirect_to_the_same_host_on_another_port_is_refused() {
+    let other = start(Setup {
+        files: HashMap::from([("/attach/plain".to_owned(), b"elsewhere".to_vec())]),
+        ..Setup::default()
+    })
+    .await;
+    let fake = start(Setup {
+        files: HashMap::from([(
+            "/moved".to_owned(),
+            format!("redirect:{}/attach/plain", other.base).into_bytes(),
+        )]),
+        ..Setup::default()
+    })
+    .await;
+    let url = Url::parse(&format!("{}/moved", fake.base)).unwrap();
+    let hosts = HashSet::from([fake.base.clone()]);
+    assert!(fake.feed().download(&url, &hosts, 1024).await.is_err());
+    assert_eq!(fake.asked(), ["get /moved"]);
+    assert!(other.asked().is_empty());
+}
+
+/// The CRC-32 xz's headers carry.
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0u32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+#[test]
+fn xz_asking_for_a_huge_dictionary_is_refused() {
+    let mut packed = xz(b"tiny");
+    assert_eq!(unpack(&packed, 1024).unwrap(), b"tiny");
+    // The block header, after the stream's 12 bytes: its size, flags, any sizes, then the LZMA2
+    // filter (0x21) with one byte of properties, the dictionary's size.
+    let start = 12;
+    let size = (usize::from(packed[start]) + 1) * 4;
+    let flags = packed[start + 1];
+    let mut at = start + 2;
+    for present in [0x40, 0x80] {
+        if flags & present != 0 {
+            while packed[at] & 0x80 != 0 {
+                at += 1;
+            }
+            at += 1;
+        }
+    }
+    assert_eq!(packed[at..at + 2], [0x21, 0x01]);
+    packed[at + 2] = 36; // a 1 GiB dictionary, for a file of four bytes
+    let crc = crc32(&packed[start..start + size - 4]);
+    packed[start + size - 4..start + size].copy_from_slice(&crc.to_le_bytes());
+    assert!(unpack(&packed, 1024).is_err());
 }
