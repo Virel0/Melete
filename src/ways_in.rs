@@ -35,7 +35,7 @@ pub enum Part {
     /// every way that opens any of video, music, requests or admin, so not through a way that
     /// opens watch parties alone, where no one signs in.
     Account,
-    /// Movies and series: browsing, playing, streaming.
+    /// Movies and series: browsing, playing, streaming; and books and comics, for now.
     Video,
     /// The music library, and Aoide's sync and the rest.
     Music,
@@ -115,7 +115,7 @@ pub fn part(path: &str) -> Part {
         "files" if api.ends_with("/wrong") || api.ends_with("/styled-subtitles") => Part::Admin,
         "movies" | "series" | "artwork" | "calendar" | "files" | "stream" | "hls" | "browse"
         | "discover" | "items" | "people" | "collections" | "offline" | "home"
-        | "watch-parties" | "parties" => Part::Video,
+        | "watch-parties" | "parties" | "books" => Part::Video,
         "music"
             if api.starts_with("music/profiles")
                 || api.starts_with("music/transitions/summary") =>
@@ -570,7 +570,7 @@ mod tests {
                 let tag = op["tags"][0].as_str().unwrap();
                 let expected = match tag {
                     "System" | "Accounts" => Part::Account,
-                    "Browse" | "Playback" => Part::Video,
+                    "Browse" | "Playback" | "Books" => Part::Video,
                     "Music" | "Aoide" => Part::Music,
                     "Requests" => Part::Requests,
                     "Admin" => Part::Admin,

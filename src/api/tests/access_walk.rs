@@ -70,6 +70,19 @@ INSERT INTO music_pins (user_id, position, kind, item)
 SELECT u.id, a.id > 1, 'album', a.id FROM users u, music_albums a WHERE u.username = 'kid';
 "#;
 
+/// Books: library 7 (not open to the kid) holds an ebook and a comic.
+const BOOKS: &str = r#"
+INSERT INTO libraries (id, name, kind, path) VALUES (7, 'grownbooks', 'books', '/b'),
+    (8, 'growncomics', 'comics', '/c');
+INSERT INTO book_series (id, key, name) VALUES (1, 'zyxveilseries', 'Zyxveil Series');
+INSERT INTO book_works (id, key, title, series_id, series_number, series_order) VALUES
+    (1, 'w1', 'Zyxveil Book', NULL, NULL, NULL), (2, 'w2', 'Zyxveil Comic', 1, '1', 1);
+INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+    first_seen_generation, seen_generation, read_version, work_id, title, age_rating) VALUES
+    (41, 7, 'zyxveil.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Zyxveil Book', 0),
+    (42, 8, 'zyxveil.cbz', 'cbz', 1, 1, 1, 1, 1, 2, 'Zyxveil Comic', 0);
+"#;
+
 /// Libraries: 1 movies and 2 shows (open to the kid), 3 grown-up movies and 4 grown-up shows
 /// (not). Movies: 1 open (rated 7); 11 in the grown-up library (rated 0); 12 rated 17; 13 never
 /// matched; 14 rated with a certification Melete can't read. Series: 2 open (rated 7); 21 in
@@ -159,6 +172,7 @@ async fn world_with((pool, app, dir): (SqlitePool, Router, tempfile::TempDir)) -
     sqlx::raw_sql(WORLD).execute(&pool).await.unwrap();
     let kid = crate::auth::testing::user(&pool, "kid", false).await;
     sqlx::raw_sql(MUSIC).execute(&pool).await.unwrap();
+    sqlx::raw_sql(BOOKS).execute(&pool).await.unwrap();
     sqlx::raw_sql(titles_own::ROWS)
         .execute(&pool)
         .await
@@ -338,6 +352,7 @@ async fn without_the_restriction_the_same_routes_show_them() {
         "/api/v1/music/pins",
         "/api/v1/music/home",
         "/api/v1/home",
+        "/api/v1/books/library",
     ] {
         let (status, body) = ask(&w, "GET", uri).await;
         assert!(

@@ -1,10 +1,11 @@
-//! Books and comics as files: what their paths say about them, and what EPUBs say about
-//! themselves, read safely. Every file here may be hostile (a zip bomb, paths that climb out of
-//! the archive, XML nested without end), so archives are read with caps on their entries and
-//! sizes, never unpacked to disk, and XML with a cap on how deep it nests. Nothing is ever
-//! written to a library.
+//! Books and comics as files: what their paths say about them, and what EPUBs, CBZs and folders
+//! of images say about themselves, read safely. Every file here may be hostile (a zip bomb,
+//! paths that climb out of the archive, XML nested without end), so archives are read with caps
+//! on their entries and sizes, never unpacked to disk, and XML with a cap on how deep it nests.
+//! Nothing is ever written to a library.
 
 pub mod archive;
+pub mod comicinfo;
 pub mod epub;
 pub mod naming;
 pub mod xml;

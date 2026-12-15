@@ -139,9 +139,11 @@ fn visit(
             has_extension(name, AUDIO_EXTENSIONS) || has_extension(name, SPATIAL_EXTENSIONS)
         }
         Media::Books => has_extension(name, super::books::BOOK_EXTENSIONS),
+        // A folder's ComicInfo.xml too: it's part of the folder comic's stamp.
         Media::Comics => {
             has_extension(name, super::books::COMIC_EXTENSIONS)
                 || has_extension(name, super::books::PAGE_EXTENSIONS)
+                || name.eq_ignore_ascii_case("ComicInfo.xml")
         }
     };
     let title_file = media == Media::Video && depth == 1 && title_files::is_title_file(name);

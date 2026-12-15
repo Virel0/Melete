@@ -1,7 +1,9 @@
 //! What a book's or comic's path says, for when its file says nothing: its series, number,
 //! title and author from how people name folders (`Author/Title/`, `Author/Series/01 Title/`,
-//! `Series/Volume 01.cbz`, `Series/Chapter 012/`). Also ISBNs, as ISBN-13.
+//! `Series/Volume 01.cbz`, `Series/Chapter 012/`). Also ISBNs, as ISBN-13, and the order names
+//! sort in.
 
+use std::cmp::Ordering;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -159,6 +161,42 @@ pub fn book(rel_path: &str) -> BookName {
     }
 }
 
+/// Compares names as people count: "2" before "10", case set aside.
+pub fn natural(a: &str, b: &str) -> Ordering {
+    let (mut a, mut b) = (a.chars().peekable(), b.chars().peekable());
+    loop {
+        match (a.peek().copied(), b.peek().copied()) {
+            (None, None) => return Ordering::Equal,
+            (None, Some(_)) => return Ordering::Less,
+            (Some(_), None) => return Ordering::Greater,
+            (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
+                let take = |it: &mut std::iter::Peekable<std::str::Chars>| {
+                    let mut digits = String::new();
+                    while let Some(c) = it.peek().copied().filter(char::is_ascii_digit) {
+                        digits.push(c);
+                        it.next();
+                    }
+                    digits
+                };
+                let (x, y) = (take(&mut a), take(&mut b));
+                let (tx, ty) = (x.trim_start_matches('0'), y.trim_start_matches('0'));
+                let order = tx.len().cmp(&ty.len()).then_with(|| tx.cmp(ty));
+                if order != Ordering::Equal {
+                    return order;
+                }
+            }
+            (Some(x), Some(y)) => {
+                let order = x.to_lowercase().cmp(y.to_lowercase());
+                if order != Ordering::Equal {
+                    return order;
+                }
+                a.next();
+                b.next();
+            }
+        }
+    }
+}
+
 /// An identifier read as an ISBN, as ISBN-13: `urn:isbn:978…`, `isbn:…`, with or without
 /// hyphens, ISBN-10 made 13. None when its check digit is wrong or it isn't one.
 pub fn isbn13(identifier: &str) -> Option<String> {
@@ -302,6 +340,16 @@ mod tests {
         assert_eq!(n("0").unwrap().text, "0");
         assert_eq!(n("x"), None);
         assert_eq!(n("-1"), None);
+    }
+
+    #[test]
+    fn names_sort_as_people_count() {
+        let mut names = vec!["p10.jpg", "p2.jpg", "P1.jpg", "p02a.jpg", "a/p1.jpg"];
+        names.sort_by(|a, b| natural(a, b));
+        assert_eq!(
+            names,
+            ["a/p1.jpg", "P1.jpg", "p2.jpg", "p02a.jpg", "p10.jpg"]
+        );
     }
 
     #[test]

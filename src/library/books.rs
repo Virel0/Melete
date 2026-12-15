@@ -1,6 +1,6 @@
 //! Scanning a books or comics library: each EPUB, PDF or comic archive, and each folder of
-//! images in a comics library, is an edition, with what its own file says about it (EPUBs so
-//! far) or else what its path says. Editions are grouped into works, shared across libraries,
+//! images in a comics library, is an edition, with what its own file says about it (or, when it
+//! says nothing, what its path says). Editions are grouped into works, shared across libraries,
 //! so an ebook and its audiobook can be one work. Files are read again only when new, changed,
 //! or read by an older reader. Nothing on disk is ever written.
 
@@ -14,11 +14,14 @@ use sqlx::{SqliteConnection, SqlitePool};
 
 use super::scan::{FoundFile, Media, ScanReport, has_extension, unix_seconds};
 use super::{Library, LibraryKind};
+use crate::books::comicinfo::{self, ComicInfo};
 use crate::books::naming::{self, Number};
-use crate::books::{Direction, Role, epub};
+use crate::books::{Direction, Role, archive::Archive, epub};
 use crate::search_keys::fold;
 
+mod comics;
 mod save;
+use comics::{comic_archive, comic_folder};
 use save::store;
 
 /// Ebooks a books library adopts.
@@ -29,7 +32,7 @@ pub(crate) const COMIC_EXTENSIONS: &[&str] = &["cbz", "cbr", "cb7", "pdf"];
 pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
-const READ_VERSION: i64 = 2;
+const READ_VERSION: i64 = 3;
 /// Files read at once; the library usually sits on a network share.
 const READERS: usize = 4;
 /// Fewest images that make a folder a comic.
@@ -97,6 +100,15 @@ impl Format {
     }
 }
 
+/// A comic's page as found: its image's name in the archive or folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Page {
+    name: String,
+    kind: Option<String>,
+    double: bool,
+    chapter: Option<String>,
+}
+
 /// What one edition says about itself, from its file or else its path.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Read {
@@ -111,6 +123,8 @@ struct Read {
     description: Option<String>,
     subjects: Vec<String>,
     direction: Option<Direction>,
+    age_rating: Option<i64>,
+    pages: Option<Vec<Page>>,
     cover: Option<String>,
     drm: bool,
     error: Option<String>,
@@ -185,7 +199,8 @@ async fn scan_noting(
 }
 
 /// The editions among the files a walk found: each book or comic file, and each folder holding
-/// at least [`FEWEST_PAGES`] images and no book or comic file of its own.
+/// at least [`FEWEST_PAGES`] images and no book or comic file of its own, stamped with the size
+/// and time of its images and its ComicInfo.xml.
 fn editions(files: Vec<FoundFile>) -> Vec<Found> {
     let mut found = Vec::new();
     let mut folders: BTreeMap<String, (usize, i64, i64)> = BTreeMap::new();
@@ -195,7 +210,14 @@ fn editions(files: Vec<FoundFile>) -> Vec<Found> {
             .rel_path
             .rsplit_once('/')
             .map_or(String::new(), |(f, _)| f.to_owned());
-        if has_extension(&file.rel_path, PAGE_EXTENSIONS) {
+        let name = file.rel_path.rsplit('/').next().unwrap_or_default();
+        if name.eq_ignore_ascii_case("ComicInfo.xml") {
+            // Not a page, but part of its folder's stamp: a changed ComicInfo (a raised age
+            // rating) is read again.
+            let entry = folders.entry(folder).or_default();
+            entry.1 += file.size;
+            entry.2 = entry.2.max(file.modified);
+        } else if has_extension(&file.rel_path, PAGE_EXTENSIONS) {
             let entry = folders.entry(folder).or_default();
             entry.0 += 1;
             entry.1 += file.size;
@@ -252,6 +274,14 @@ fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
     let mut read = match found.format {
         Format::Epub => match epub::read(&path) {
             Ok(epub) => from_epub(epub),
+            Err(err) => failed(&err),
+        },
+        Format::Cbz => match comic_archive(&path) {
+            Ok(read) => read,
+            Err(err) => failed(&err),
+        },
+        Format::Images => match comic_folder(&path) {
+            Ok(read) => read,
             Err(err) => failed(&err),
         },
         format => Read {
