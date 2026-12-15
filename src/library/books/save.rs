@@ -260,7 +260,8 @@ async fn save_listening(
 
 /// The work an edition holds, made or found by its key; returns its id. A work keeps the title
 /// it was first given, and the series any of its editions names, as an edition named only by
-/// its path (a PDF) knows less than one with metadata (its EPUB).
+/// its path (a PDF) knows less than one with metadata (its EPUB). An audiobook names no series
+/// (see `named_from_path`), so never changes a work's.
 async fn save_work(
     tx: &mut SqliteConnection,
     library: &Library,

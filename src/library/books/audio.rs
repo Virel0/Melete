@@ -15,6 +15,8 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use super::*;
+use crate::books::contents::LONGEST_TITLE;
+use crate::books::epub::{LONGEST_DESCRIPTION, MOST_SUBJECTS};
 use crate::probe::{self, ProbeError, Tags};
 
 /// Audio files an audiobooks library adopts.
@@ -22,6 +24,13 @@ pub(crate) const AUDIOBOOK_EXTENSIONS: &[&str] = &["m4b", "m4a", "mp3", "ogg", "
 /// Most parts one audiobook may have, and most chapters.
 const MOST_PARTS: usize = 5_000;
 const MOST_CHAPTERS: usize = 5_000;
+/// Longest a name, title, publisher or language tag is kept, in characters; an ebook's
+/// limits ([`LONGEST_DESCRIPTION`], [`MOST_SUBJECTS`], [`LONGEST_TITLE`]) hold for the rest.
+const LONGEST_NAME: usize = 500;
+/// Most people one tag may credit.
+const MOST_NAMES: usize = 50;
+/// Longest a date tag is kept: `YYYY-MM-DD`.
+const LONGEST_DATE: usize = 10;
 
 /// A folder holding one disc's or part's files.
 static DISC: LazyLock<regex::Regex> = LazyLock::new(|| {
@@ -227,7 +236,7 @@ async fn read_one(ffprobe: &Path, root: &Path, found: &Found) -> anyhow::Result<
             let end = c.end.min(duration);
             if c.start < end {
                 listening.chapters.push(Chapter {
-                    title: c.title,
+                    title: c.title.map(|t| short(&t, LONGEST_TITLE)),
                     part: index,
                     start: c.start,
                     duration: end - c.start,
@@ -242,11 +251,17 @@ async fn read_one(ffprobe: &Path, root: &Path, found: &Found) -> anyhow::Result<
                     .then(|| file.rsplit_once('.').map_or(file, |(s, _)| s).to_owned())
             });
             listening.chapters.push(Chapter {
-                title,
+                title: title.map(|t| short(&t, LONGEST_TITLE)),
                 part: index,
                 start: 0.0,
                 duration,
             });
+        }
+        // Counted as they come, so a book of a million chapters is never held whole.
+        if listening.chapters.len() > MOST_CHAPTERS {
+            return Ok(Some(unread(format!(
+                "it has more than {MOST_CHAPTERS} chapters"
+            ))));
         }
         listening.parts.push(Part {
             name,
@@ -255,11 +270,6 @@ async fn read_one(ffprobe: &Path, root: &Path, found: &Found) -> anyhow::Result<
             codec: Some(audio.codec.clone()).filter(|c| c != "unknown"),
         });
         tags.get_or_insert(own);
-    }
-    if listening.chapters.len() > MOST_CHAPTERS {
-        return Ok(Some(unread(format!(
-            "it has more than {MOST_CHAPTERS} chapters"
-        ))));
     }
     let mut read = from_tags(&tags.unwrap_or_default(), found.parts.is_empty());
     read.audio = Some(listening);
@@ -289,35 +299,51 @@ fn from_tags(tags: &Tags, whole: bool) -> Read {
     } else {
         tag(&["album"])
     };
-    let names = |value: Option<String>| -> Vec<String> {
+    let names = |value: Option<String>, most: usize| -> Vec<String> {
         value
             .iter()
             .flat_map(|v| v.split(';'))
-            .map(|n| n.trim().to_owned())
+            .map(|n| short(n, LONGEST_NAME))
             .filter(|n| !n.is_empty())
+            .take(most)
             .collect()
     };
-    let mut credits: Vec<(Role, String)> = names(tag(&["album_artist", "artist"]))
+    let mut credits: Vec<(Role, String)> = names(tag(&["album_artist", "artist"]), MOST_NAMES)
         .into_iter()
         .map(|n| (Role::Author, n))
         .collect();
     credits.extend(
-        names(tag(&["narrator", "composer"]))
+        names(tag(&["narrator", "composer"]), MOST_NAMES)
             .into_iter()
             .map(|n| (Role::Narrator, n)),
     );
     Read {
         title: title
-            .map(|t| ABRIDGED.replace(&t, "").trim().to_owned())
+            .map(|t| {
+                ABRIDGED
+                    .replace(&short(&t, LONGEST_NAME), "")
+                    .trim()
+                    .to_owned()
+            })
             .unwrap_or_default(),
         credits,
-        language: tag(&["language"]),
+        language: tag(&["language"]).map(|t| short(&t, LONGEST_NAME)),
         isbn: tag(&["isbn"]).as_deref().and_then(naming::isbn13),
-        publisher: tag(&["publisher"]),
-        published: tag(&["date", "year"]),
-        description: tag(&["description", "synopsis", "comment"]),
-        subjects: names(tag(&["genre"])),
+        publisher: tag(&["publisher"]).map(|t| short(&t, LONGEST_NAME)),
+        published: tag(&["date", "year"]).map(|t| short(&t, LONGEST_DATE)),
+        description: tag(&["description", "synopsis", "comment"])
+            .map(|t| short(&t, LONGEST_DESCRIPTION)),
+        subjects: names(tag(&["genre"]), MOST_SUBJECTS),
         ..Read::default()
+    }
+}
+
+/// `text`'s first `most` characters, trimmed.
+fn short(text: &str, most: usize) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(most) {
+        Some((end, _)) => text[..end].trim_end().to_owned(),
+        None => text.to_owned(),
     }
 }
 

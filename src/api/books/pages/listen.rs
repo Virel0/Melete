@@ -24,6 +24,10 @@ use super::{Edition, Link, Pages, SERVED, edition, edition_seen_with, not_found}
 use crate::auth;
 use crate::db::unix_now;
 
+/// Audiobooks a session or key keeps stream links to; asking for a part of another drops the
+/// links to the one it asked about least recently.
+const MOST_STREAMED_BOOKS: i64 = 3;
+
 /// Whether an edition of `format` is an audiobook.
 pub(super) fn is_audio(format: &str) -> bool {
     matches!(
@@ -314,12 +318,20 @@ pub(in crate::api::books) async fn play(
     .bind(expires_at)
     .execute(&state.pool)
     .await?;
-    // A device that asks again and again keeps only its latest links.
+    // A device that asks again and again keeps only its latest links: for each of its latest
+    // few audiobooks, one for every part and music's number besides, so a player can hold a
+    // link to each part of a book of hundreds.
     sqlx::query(
-        "DELETE FROM book_streams WHERE token_id = ?1 AND id NOT IN
-             (SELECT id FROM book_streams WHERE token_id = ?1 ORDER BY id DESC LIMIT ?2)",
+        "DELETE FROM book_streams WHERE token_id = ?1 AND (
+             edition_id NOT IN (SELECT edition_id FROM book_streams WHERE token_id = ?1
+                 GROUP BY edition_id ORDER BY max(id) DESC LIMIT ?2)
+             OR (edition_id = ?3 AND id NOT IN (SELECT id FROM book_streams
+                 WHERE token_id = ?1 AND edition_id = ?3 ORDER BY id DESC
+                 LIMIT ?4 + (SELECT count(*) FROM book_audio_parts WHERE edition_id = ?3))))",
     )
     .bind(current.token_id)
+    .bind(MOST_STREAMED_BOOKS)
+    .bind(id)
     .bind(MAX_STREAMS_PER_TOKEN)
     .execute(&state.pool)
     .await?;

@@ -257,3 +257,79 @@ async fn a_place_in_an_audiobook_is_a_time_in_one_of_its_parts() {
     assert_eq!(places[0]["edition"], "1");
     assert_eq!(places[0]["href"], "audio/a000.m4b");
 }
+
+/// A player may hold a link to every part of a long audiobook, and asking again and again, or
+/// for book after book, still keeps the links a session holds bounded.
+#[tokio::test]
+async fn a_long_audiobook_keeps_a_link_to_every_part() {
+    let (app, token, pool, _library, _cache) = audiobook().await;
+    // Edition 1 in 120 parts, and three more audiobooks of one part each.
+    sqlx::raw_sql(
+        "WITH RECURSIVE n (x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 119)
+         INSERT INTO book_audio_parts (edition_id, number, name, size, duration_seconds)
+             SELECT 1, x, 'p' || x || '.m4b', 1, 1 FROM n;
+         WITH RECURSIVE n (x) AS (SELECT 2 UNION ALL SELECT x + 1 FROM n WHERE x < 4)
+         INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+                 first_seen_generation, seen_generation, read_version, work_id, title,
+                 duration_seconds)
+             SELECT x, library_id, x || rel_path, format, size, modified_at,
+                 first_seen_generation, seen_generation, read_version, work_id, title,
+                 duration_seconds
+             FROM book_editions, n WHERE id = 1;
+         INSERT INTO book_audio_parts (edition_id, number, name, size, duration_seconds)
+             SELECT id, 0, '', 1, 1 FROM book_editions WHERE id BETWEEN 2 AND 4;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let play = |id: i64, number: usize| {
+        let app = app.clone();
+        let token = token.clone();
+        async move {
+            let uri = format!("/api/v1/books/editions/{id}/audio/a{number:03}.m4b/play");
+            let response = fetch(&app, Some(&token), "POST", &uri, None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            json_of(response).await["stream_url"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        }
+    };
+    let links = |id: i64| {
+        let pool = pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM book_streams WHERE edition_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+
+    let first = play(1, 0).await;
+    for number in 1..120 {
+        play(1, number).await;
+    }
+    let response = fetch(&app, None, "GET", &first, Some("bytes=0-3")).await;
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(links(1).await, 120);
+    // Asking again: a link for every part and 50 more, the oldest dropped.
+    for _ in 0..100 {
+        play(1, 7).await;
+    }
+    assert_eq!(links(1).await, 170);
+    let response = fetch(&app, None, "GET", &first, None).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    // The latest three audiobooks keep theirs; the fourth's go.
+    for id in 2..5 {
+        play(id, 0).await;
+    }
+    let kept: Vec<i64> = [
+        links(1).await,
+        links(2).await,
+        links(3).await,
+        links(4).await,
+    ]
+    .into();
+    assert_eq!(kept, [0, 1, 1, 1]);
+}

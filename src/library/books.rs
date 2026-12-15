@@ -411,7 +411,9 @@ fn named_from_path(read: &mut Read, kind: LibraryKind, found: &Found) {
         } else {
             naming::book(&found.rel_path)
         };
-        if read.series.is_none() {
+        // An audiobook's folders don't name its series: its work may be an ebook's in a
+        // library some can't see, whose folder names mustn't reach the book they can.
+        if read.series.is_none() && kind != LibraryKind::Audiobooks {
             (read.series, read.number) = (name.series, name.number);
         }
         if read.title.is_empty() {
