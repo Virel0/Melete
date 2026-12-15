@@ -192,3 +192,62 @@ fn speech_everywhere_says_nothing() {
     let why = fit(&lines, &Reference::Speech(speech), LENGTH).unwrap_err();
     assert!(why.contains("almost any timing"), "{why}");
 }
+
+/// `n` cues at random times over 24 minutes: a dense track, none of them this script's.
+fn scattered(n: usize, seed: u64) -> Vec<(f64, f64)> {
+    let mut dice = Dice(seed);
+    let mut cues: Vec<(f64, f64)> = (0..n)
+        .map(|_| {
+            let start = dice.between(0.0, 24.0 * 60.0);
+            (start, start + 1.5)
+        })
+        .collect();
+    cues.sort_by(|a, b| a.0.total_cmp(&b.0));
+    cues
+}
+
+#[test]
+fn a_line_repeated_counts_once() {
+    // 15 timings that do fit, each twice, and 10 each three times: too few to tell.
+    for (distinct, times) in [(15, 2), (10, 3)] {
+        let all = dialogue(111);
+        let base: Vec<(f64, f64)> = all
+            .iter()
+            .step_by(all.len() / distinct)
+            .take(distinct)
+            .copied()
+            .collect();
+        let cues = subtitles_of(&base, |_| 0.0, 112);
+        let lines: Vec<(f64, f64)> = (0..times).flat_map(|_| base.iter().copied()).collect();
+        let why = fit(&lines, &Reference::Subtitles(cues), LENGTH).unwrap_err();
+        assert!(
+            why.contains("at times of their own"),
+            "{distinct} x {times}: {why}"
+        );
+    }
+}
+
+#[test]
+fn a_dense_track_doesnt_fit_another_episodes_short_script_by_chance() {
+    // 30 lines of another episode against 900 cues: at some timing many line up by chance.
+    for seed in 0..20 {
+        let all = dialogue(200 + seed);
+        let lines: Vec<(f64, f64)> = all.iter().step_by(all.len() / 30).copied().collect();
+        let fitted = fit(
+            &lines,
+            &Reference::Subtitles(scattered(900, 300 + seed)),
+            LENGTH,
+        );
+        assert!(fitted.is_err(), "{seed}: {fitted:?}");
+    }
+}
+
+#[test]
+fn the_episodes_own_lines_still_fit_a_dense_track() {
+    let lines = dialogue(401);
+    let mut cues = subtitles_of(&lines, |_| 3.0, 402);
+    cues.extend(scattered(600, 403));
+    cues.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let fitted = super::fit(&lines, &Reference::Subtitles(cues), LENGTH).unwrap();
+    assert!((fitted.offset_at(100.0) - 3.0).abs() < 0.1, "{fitted:?}");
+}

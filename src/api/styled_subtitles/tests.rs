@@ -34,11 +34,7 @@ async fn token(pool: &SqlitePool, name: &str, admin: bool) -> String {
 }
 
 fn app(world: &World) -> Router {
-    routes(
-        world.pool.clone(),
-        world.tools.ffmpeg.clone(),
-        world.tools.subtitles.parent().unwrap(),
-    )
+    with_tools(world.tools.clone())
 }
 
 /// Keeps styled subtitles for file 2 as a fetch keeps them.
@@ -215,4 +211,25 @@ async fn fetched_subtitles_are_listed_and_removed_by_admins_only() {
     );
     let (_, body) = call(&app, &admin, "GET", "/api/v1/series/1/styled-subtitles").await;
     assert_eq!(body["fetched"], json!([]));
+}
+
+#[tokio::test]
+async fn removing_waits_for_a_fetch_for_the_same_file() {
+    let world = world().await;
+    let admin = token(&world.pool, "admin", true).await;
+    let app = app(&world);
+    kept(&world).await;
+    // A fetch for file 2 under way.
+    let fetching = world.tools.claims.try_take(2).unwrap();
+    let (status, body) = call(&app, &admin, "DELETE", "/api/v1/files/2/styled-subtitles").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let (_, body) = call(&app, &admin, "GET", "/api/v1/series/1/styled-subtitles").await;
+    assert_eq!(body["fetched"].as_array().unwrap().len(), 1);
+    drop(fetching);
+    assert_eq!(
+        call(&app, &admin, "DELETE", "/api/v1/files/2/styled-subtitles")
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
 }

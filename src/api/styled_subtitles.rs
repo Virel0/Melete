@@ -21,12 +21,19 @@ use crate::styled_subtitles::{self as styled, Tools};
 /// The routes, for admins only. Fetched subtitles are kept in the data folder's subtitles
 /// folder; speech is heard with the local AI's models there.
 pub fn routes(pool: SqlitePool, ffmpeg: PathBuf, data_dir: &std::path::Path) -> Router {
-    let (subtitles, models) = (
-        data_dir.join("subtitles"),
-        crate::local_ai::folder(data_dir),
-    );
+    with_tools(Tools {
+        pool,
+        ffmpeg,
+        subtitles: data_dir.join("subtitles"),
+        models: crate::local_ai::folder(data_dir),
+        claims: styled::Claims::default(),
+    })
+}
+
+/// The routes, working with `tools`.
+fn with_tools(tools: Tools) -> Router {
     let auth = AppState {
-        pool: pool.clone(),
+        pool: tools.pool.clone(),
         limiter: Arc::default(),
     };
     Router::new()
@@ -39,12 +46,7 @@ pub fn routes(pool: SqlitePool, ffmpeg: PathBuf, data_dir: &std::path::Path) -> 
             post(find_for_file).delete(remove),
         )
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
-        .with_state(Tools {
-            pool,
-            ffmpeg,
-            subtitles,
-            models,
-        })
+        .with_state(tools)
 }
 
 /// What's been fetched for the series' episodes as they are now, and what came of the last ask
@@ -154,8 +156,14 @@ async fn find_for_file(
     asked(tools, &[id]).await
 }
 
-/// Removes the styled subtitles fetched for a file.
+/// Removes the styled subtitles fetched for a file, unless they're being fetched for it now.
 async fn remove(State(tools): State<Tools>, Path(id): Path<i64>) -> Result<StatusCode, ApiError> {
+    let Some(_claim) = tools.claims.try_take(id) else {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "styled subtitles are being fetched for this file; remove them once that's done",
+        ));
+    };
     if styled::remove(&tools.pool, &tools.subtitles, id).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {

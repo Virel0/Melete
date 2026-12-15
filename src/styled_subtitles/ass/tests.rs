@@ -146,3 +146,50 @@ fn tells_fonts_by_their_first_bytes() {
     assert_eq!(font_type(b"MZ\x90\x00"), None);
     assert_eq!(font_type(b"OT"), None);
 }
+
+#[test]
+fn fonts_and_pictures_packed_into_the_script_are_left_out() {
+    let lines = every_four(10.0, 25);
+    let packed = script(&lines).replace(
+        "[Events]",
+        "[Fonts]\nfontname: Inner_0.ttf\n!!!!(-:8OP0``\n[[[[!!!!\n\n\
+         [Graphics]\nfilename: logo.png\n(-:8OP0``!!!!\n\n[Events]",
+    );
+    let read = read(packed.as_bytes()).unwrap();
+    let moved = read.shifted(|_| 1.0);
+    for gone in [
+        "[Fonts]",
+        "Inner_0.ttf",
+        "!!!!(-:8OP0``",
+        "[[[[",
+        "[Graphics]",
+        "logo.png",
+    ] {
+        assert!(!moved.contains(gone), "{gone}: {moved}");
+    }
+    assert!(moved.contains("[V4+ Styles]") && moved.contains("[Events]"));
+    assert_eq!(super::read(moved.as_bytes()).unwrap().spoken().len(), 25);
+}
+
+#[test]
+fn drawings_too_large_to_show_are_refused() {
+    let lines = every_four(10.0, 25);
+    let good = script(&lines);
+    let small = good.replace("}A sign", "\\p1}m 0 0 l 100 0 100 100 0 100{\\p0}A sign");
+    assert!(read_ok(small.as_bytes()));
+    // One shape of more than 64 KB.
+    let shape = "l 10 10 ".repeat(9000);
+    let huge = good.replace("}A sign", &format!("\\p1}}m 0 0 {shape}"));
+    assert!(read(huge.as_bytes()).unwrap_err().contains("drawings"));
+    // Shapes under the limit each, but most of the script.
+    let shape = "l 10 10 ".repeat(5000);
+    let many: String = (0..30)
+        .map(|i| {
+            format!(
+                "Dialogue: 0,0:01:{i:02}.00,0:01:{i:02}.50,Sign,,0,0,0,,{{\\p1}}m 0 0 {shape}\n"
+            )
+        })
+        .collect();
+    let most = format!("{good}{many}");
+    assert!(read(most.as_bytes()).unwrap_err().contains("drawings"));
+}

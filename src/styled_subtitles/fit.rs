@@ -32,8 +32,12 @@ pub const SPEECH_FIT: f64 = 0.8;
 /// …and by how much more than at the typical offset, since speech fills much of an episode.
 pub const SPEECH_CONTRAST: f64 = 0.25;
 
-/// The fewest lines that must fit.
+/// The fewest lines that must fit, each at a time of its own.
 pub const MIN_MATCHED: usize = 20;
+
+/// How far above chance a fit must be, in standard deviations: what would line up at a random
+/// timing, from how much of the video the reference covers, is never enough.
+pub const CHANCE_MARGIN: f64 = 5.0;
 
 /// The share of lines that may fall outside the video once moved.
 const OUTSIDE: f64 = 0.02;
@@ -98,12 +102,11 @@ pub fn fit(
     reference: &Reference,
     duration: Option<f64>,
 ) -> Result<Fit, String> {
-    let mut lines = lines.to_vec();
-    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let lines = distinct(lines);
     let n = lines.len();
     if n < MIN_MATCHED {
         return Err(format!(
-            "the subtitles have only {n} lines of dialogue to fit"
+            "the subtitles have only {n} lines of dialogue at times of their own to fit"
         ));
     }
     check_length(&lines, duration)?;
@@ -125,9 +128,69 @@ pub fn fit(
         matched,
         lines: n,
     };
-    judge(&fit, reference, &hits, &cuts, &chosen, typical)?;
+    let chance = Chance {
+        typical,
+        covered: covered(reference, duration),
+    };
+    judge(&fit, reference, &hits, &cuts, &chosen, chance)?;
     check_inside(&lines, &fit, duration)?;
     Ok(fit)
+}
+
+/// `lines` in order of their starts, each starting more than [`TOLERANCE`] after the one before:
+/// a line repeated (or two at once) counts once, so repeats can't make up a fit.
+fn distinct(lines: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let mut sorted = lines.to_vec();
+    sorted.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut kept: Vec<(f64, f64)> = Vec::with_capacity(sorted.len());
+    for line in sorted {
+        if kept.last().is_none_or(|last| line.0 - last.0 > TOLERANCE) {
+            kept.push(line);
+        }
+    }
+    kept
+}
+
+/// The share of the video where a line would count as fitting `reference` at a random timing:
+/// within [`TOLERANCE`] of a subtitle's start, or inside speech.
+fn covered(reference: &Reference, duration: Option<f64>) -> f64 {
+    let mut spans: Vec<(f64, f64)> = match reference {
+        Reference::Subtitles(cues) => cues
+            .iter()
+            .map(|c| (c.0 - TOLERANCE, c.0 + TOLERANCE))
+            .collect(),
+        Reference::Speech(spans) => spans.clone(),
+    };
+    spans.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (Some(first), Some(last)) = (
+        spans.first().map(|s| s.0),
+        spans.iter().map(|s| s.1).reduce(f64::max),
+    ) else {
+        return 0.0;
+    };
+    let mut total = 0.0;
+    let mut reach = f64::NEG_INFINITY;
+    for (start, end) in spans {
+        let from = start.max(reach);
+        if end > from {
+            total += end - from;
+        }
+        reach = reach.max(end);
+    }
+    let length = (last - first).max(duration.unwrap_or(0.0));
+    if length > 0.0 {
+        (total / length).clamp(0.0, 1.0)
+    } else {
+        1.0
+    }
+}
+
+/// What a fit has to beat: the share of lines in speech at the typical offset (speech only), and
+/// the share of the video where a line fits by chance.
+#[derive(Debug, Clone, Copy)]
+struct Chance {
+    typical: f64,
+    covered: f64,
 }
 
 /// The starts of `spans`, in order.
@@ -410,7 +473,7 @@ fn judge(
     hits: &[Vec<bool>],
     cuts: &[usize],
     chosen: &[usize],
-    typical: f64,
+    chance: Chance,
 ) -> Result<(), String> {
     let need = match reference {
         Reference::Subtitles(_) => SUBTITLES_FIT,
@@ -433,6 +496,28 @@ fn judge(
             percent(need)
         ));
     }
+    let by_chance = |of: usize| {
+        #[allow(clippy::cast_precision_loss, reason = "line counts")]
+        let expected = of as f64 * chance.covered;
+        (
+            expected,
+            expected + CHANCE_MARGIN * (expected * (1.0 - chance.covered)).sqrt(),
+        )
+    };
+    let beats_chance = |hit: usize, of: usize| {
+        #[allow(clippy::cast_precision_loss, reason = "line counts")]
+        let hit = hit as f64;
+        hit >= by_chance(of).1
+    };
+    if !beats_chance(fit.matched, fit.lines) {
+        return Err(format!(
+            "the closest fit lines up {} of {} lines with {against}, but about {:.0} would at \
+             any timing, so it can't tell whether they belong to this episode",
+            fit.matched,
+            fit.lines,
+            by_chance(fit.lines).0
+        ));
+    }
     let mut bounds = vec![0];
     bounds.extend_from_slice(cuts);
     bounds.push(fit.lines);
@@ -446,6 +531,14 @@ fn judge(
                 percent(share(fits, to - from))
             ));
         }
+        if !beats_chance(fits, to - from) {
+            return Err(format!(
+                "part of the subtitles ({} lines) fits {against} {}, about as well as it would \
+                 at any timing",
+                to - from,
+                percent(share(fits, to - from))
+            ));
+        }
     }
     if matches!(reference, Reference::Speech(_)) {
         let single = hits
@@ -453,12 +546,12 @@ fn judge(
             .map(|row| row.iter().filter(|h| **h).count())
             .max()
             .unwrap_or(0);
-        if share(single, fit.lines) - typical < SPEECH_CONTRAST {
+        if share(single, fit.lines) - chance.typical < SPEECH_CONTRAST {
             return Err(format!(
                 "the speech fits the subtitles at almost any timing ({} at the best, {} \
                  typically), so it can't tell whether they belong to this episode",
                 percent(share(single, fit.lines)),
-                percent(typical)
+                percent(chance.typical)
             ));
         }
     }

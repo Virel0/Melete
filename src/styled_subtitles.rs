@@ -41,6 +41,8 @@ pub struct Tools {
         )
     )]
     pub models: PathBuf,
+    /// The files being fetched or removed now.
+    pub claims: Claims,
 }
 
 /// An episode in the library, as fetching for it needs it.
@@ -74,6 +76,53 @@ pub static STARTED: LazyLock<i64> = LazyLock::new(crate::db::unix_now);
 /// One fetch at a time: each reads a video and asks the feed in turn.
 static ONE_AT_A_TIME: LazyLock<tokio::sync::Mutex<()>> = LazyLock::new(Default::default);
 
+/// The files a fetch or a removal is working on now: one set for the server, shared by the
+/// fetches it starts and the removals it's asked for.
+#[derive(Clone, Default)]
+pub struct Claims(std::sync::Arc<std::sync::Mutex<std::collections::HashSet<i64>>>);
+
+impl Claims {
+    /// Claims `file_id` when nothing else has it.
+    pub fn try_take(&self, file_id: i64) -> Option<Claim> {
+        let taken = self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(file_id);
+        // Made only once it's ours: dropping one lets go of the file.
+        taken.then(|| Claim {
+            claims: self.clone(),
+            file_id,
+        })
+    }
+
+    /// Claims `file_id`, waiting for whatever has it.
+    pub async fn take(&self, file_id: i64) -> Claim {
+        loop {
+            if let Some(claim) = self.try_take(file_id) {
+                return claim;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+}
+
+/// A file claimed by a fetch or a removal, so the other waits: let go when dropped.
+pub struct Claim {
+    claims: Claims,
+    file_id: i64,
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.claims
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.file_id);
+    }
+}
+
 /// The feed's address, when one is set.
 ///
 /// # Errors
@@ -91,6 +140,7 @@ pub async fn address(pool: &SqlitePool) -> sqlx::Result<Option<String>> {
 pub async fn run(tools: Tools, files: Vec<i64>) {
     let _turn = ONE_AT_A_TIME.lock().await;
     for file_id in files {
+        let _claim = tools.claims.take(file_id).await;
         let outcome = match address(&tools.pool).await {
             Ok(Some(set)) => match feed::Feed::new(&set) {
                 Ok(feed) => find(&tools, &feed, file_id).await,

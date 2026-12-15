@@ -1,7 +1,9 @@
 //! A fetched ASS/SSA script, read as untrusted: UTF-8 text of a bounded size that really is a
 //! script (its sections, its styles, every event line with times that read), styled rather than
-//! plain, with enough dialogue to fit its timing by. And the same script moved in time, every
-//! other byte kept as it was.
+//! plain, with enough dialogue to fit its timing by, and drawings small enough to show. And the
+//! same script moved in time, every other byte kept as it was, except fonts and pictures packed
+//! into the script itself (`[Fonts]`, `[Graphics]`): those are dropped, since only fonts checked
+//! as fonts are kept.
 
 /// The largest script kept, once unpacked.
 pub const MAX_SCRIPT: usize = 4 * 1024 * 1024;
@@ -15,6 +17,9 @@ pub const MIN_DIALOGUE: usize = 20;
 /// The latest time an event may have: no episode runs ten hours.
 const LATEST: f64 = 10.0 * 3600.0;
 
+/// The most drawing commands (`{\p1}…`) one event may carry, in bytes: more stalls a player.
+const MAX_DRAWING: usize = 64 * 1024;
+
 /// One event (a Dialogue or Comment line) of a script.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Event {
@@ -26,6 +31,8 @@ pub struct Event {
     /// Spoken words shown plainly: a Dialogue line with text that isn't placed, moved, drawn or
     /// timed as karaoke. What's fitted against the video's speech or plain subtitles.
     pub spoken: bool,
+    /// Bytes of drawing commands in it.
+    drawing: usize,
 }
 
 /// A script that passed the checks.
@@ -36,6 +43,8 @@ pub struct Script {
     pub events: Vec<Event>,
     /// The event Format line's columns: where Start, End and Text are, and how many there are.
     columns: Columns,
+    /// The lines of sections packed with fonts or pictures, left out when it's written.
+    embedded: Vec<std::ops::Range<usize>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -66,6 +75,9 @@ impl Script {
         let mut events = self.events.iter().peekable();
         let mut out = String::with_capacity(self.text.len());
         for (n, line) in self.text.lines().enumerate() {
+            if self.embedded.iter().any(|r| r.contains(&n)) {
+                continue;
+            }
             let event = events.next_if(|e| e.line == n);
             let line = match event {
                 Some(event) => {
@@ -160,6 +172,10 @@ pub fn read(bytes: &[u8]) -> Result<Script, String> {
     if !crate::subtitles::styled_ass(text) {
         return Err("the subtitles aren't styled".to_owned());
     }
+    let drawn: usize = script.events.iter().map(|e| e.drawing).sum();
+    if drawn > text.len() / 2 || script.events.iter().any(|e| e.drawing > MAX_DRAWING) {
+        return Err("the subtitles' drawings are too large to show".to_owned());
+    }
     Ok(script)
 }
 
@@ -170,6 +186,8 @@ enum Section {
     Info,
     Styles,
     Events,
+    /// Fonts or pictures packed into the script.
+    Embedded,
     Other,
 }
 
@@ -179,6 +197,7 @@ fn parse(text: &str) -> Result<Script, String> {
     let mut section = Section::None;
     let (mut info, mut styles, mut columns) = (false, 0, None::<(Columns, Option<usize>)>);
     let mut events = Vec::new();
+    let mut embedded: Vec<std::ops::Range<usize>> = Vec::new();
     for (n, line) in text.lines().enumerate() {
         if n >= MAX_LINES {
             return Err("the subtitles have too many lines".to_owned());
@@ -188,14 +207,29 @@ fn parse(text: &str) -> Result<Script, String> {
             continue;
         }
         if line.starts_with('[') {
-            section = match line.to_ascii_lowercase().as_str() {
+            let next = match line.to_ascii_lowercase().as_str() {
                 "[script info]" => Section::Info,
                 "[v4+ styles]" | "[v4 styles]" | "[v4 styles+]" => Section::Styles,
                 "[events]" => Section::Events,
+                "[fonts]" | "[graphics]" => Section::Embedded,
+                // Packed data can start with a bracket too.
+                _ if section == Section::Embedded => continue,
                 _ if line.ends_with(']') => Section::Other,
                 _ => return wrong(n, "a section name that doesn't close"),
             };
+            if section == Section::Embedded
+                && let Some(last) = embedded.last_mut()
+            {
+                last.end = n;
+            }
+            if next == Section::Embedded {
+                embedded.push(n..usize::MAX);
+            }
+            section = next;
             info |= section == Section::Info;
+            continue;
+        }
+        if section == Section::Embedded {
             continue;
         }
         let Some((key, rest)) = line.split_once(':') else {
@@ -234,6 +268,7 @@ fn parse(text: &str) -> Result<Script, String> {
         text: text.to_owned(),
         events,
         columns,
+        embedded,
     })
 }
 
@@ -286,7 +321,31 @@ fn event(
         start,
         end,
         spoken: dialogue && spoken(style, text),
+        drawing: drawing(text),
     })
+}
+
+/// How many bytes of `text` (an event's) are drawing commands: what follows a `\p` with a scale
+/// above 0, outside override blocks, until a `\p0`.
+fn drawing(text: &str) -> usize {
+    let bytes = text.as_bytes();
+    let (mut inside, mut drawing, mut count) = (false, false, 0);
+    for (i, &b) in bytes.iter().enumerate() {
+        match b {
+            b'{' => inside = true,
+            b'}' => inside = false,
+            b'\\' if inside && bytes.get(i + 1) == Some(&b'p') => {
+                let scale = bytes.get(i + 2..).unwrap_or_default();
+                let digits = scale.iter().take_while(|d| d.is_ascii_digit()).count();
+                if digits > 0 {
+                    drawing = scale[..digits].iter().any(|d| *d != b'0');
+                }
+            }
+            _ if !inside && drawing => count += 1,
+            _ => {}
+        }
+    }
+    count
 }
 
 /// Whether a dialogue line's text is words shown plainly: some text outside its override

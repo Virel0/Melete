@@ -37,7 +37,8 @@ pub fn names_episode(name: &str, episode: &Episode) -> bool {
             *season == episode.season && episodes.as_slice() == [episode.episode]
         }
         Episodes::Absolute(numbers) => match numbers.as_slice() {
-            [n] if Some(*n) == episode.absolute => true,
+            // Counted from the first: only without a season named, which counts in that season.
+            [n] if Some(*n) == episode.absolute && titled == Titled::Plain => true,
             // Counted in its season: only the first, or one the name says the season of.
             [n] => *n == episode.episode && (episode.season == 1 || titled == Titled::Season),
             _ => false,
@@ -165,6 +166,25 @@ mod tests {
         assert!(!names_episode(
             "[Group] Frieren S3 - 03 (1080p).mkv",
             &second
+        ));
+        // With its season named, a number is counted in that season: S2 - 13 is the season's
+        // thirteenth, never the first of the second season counted from the first.
+        let opening = episode(&["Frieren"], 2, 1, Some(13));
+        assert!(!names_episode(
+            "[Group] Frieren S2 - 13 (1080p).mkv",
+            &opening
+        ));
+        for name in [
+            "[Group] Frieren Season 2 - 13 (1080p).mkv",
+            "[Group] Frieren 2nd Season - 13 (1080p).mkv",
+            "[Group] Frieren 2 - 13 (1080p).mkv",
+        ] {
+            assert!(!names_episode(name, &opening), "{name}");
+        }
+        assert!(names_episode("[Group] Frieren - 13 (1080p).mkv", &opening));
+        assert!(names_episode(
+            "[Group] Frieren S2 - 01 (1080p).mkv",
+            &opening
         ));
     }
 

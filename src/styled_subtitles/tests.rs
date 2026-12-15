@@ -53,6 +53,7 @@ pub(crate) async fn world() -> World {
         ffmpeg: "ffmpeg".into(),
         subtitles: dir.path().join("subtitles"),
         models: dir.path().join("models"),
+        claims: Claims::default(),
     };
     World {
         pool,
