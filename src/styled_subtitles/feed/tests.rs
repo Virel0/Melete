@@ -259,6 +259,46 @@ async fn a_name_that_leads_to_a_private_address_is_never_connected_to() {
 }
 
 #[tokio::test]
+async fn through_the_proxy_a_name_that_leads_to_a_private_address_is_never_asked_for() {
+    use crate::proxy::{Kind, Service, testing};
+    let fake = start(Setup::default()).await;
+    let (at, seen) = testing::http_proxy("[Script Info]").await;
+    let setup = crate::proxy::Setup {
+        at: Some(testing::proxy(Kind::Http, at)),
+        through: vec![Service::StyledSubtitles],
+    };
+    let feed = fake.feed_looking_up(&[
+        ("cdn.example.org", "10.0.0.5"),
+        ("files.example.org", "203.0.113.7"),
+    ]);
+    let get = |host: &str| Url::parse(&format!("http://{host}/attach/plain")).unwrap();
+    let hosts: HashSet<String> = ["cdn.example.org", "files.example.org", "gone.example.org"]
+        .iter()
+        .map(|h| origin(&get(h)))
+        .collect();
+    let (results, _) = testing::with(setup, async {
+        let mut results = Vec::new();
+        for host in ["cdn.example.org", "gone.example.org", "files.example.org"] {
+            results.push(feed.download(&get(host), &hosts, 1024).await);
+        }
+        results
+    })
+    .await;
+    let private = results[0].as_ref().unwrap_err().to_string();
+    assert!(private.contains("private network"), "{private}");
+    assert!(
+        results[1].is_err(),
+        "a name that can't be looked up is refused"
+    );
+    // A public name goes through the proxy, which is what makes the two refusals mean anything.
+    assert_eq!(results[2].as_ref().unwrap(), b"[Script Info]");
+    let requests = seen.lock().unwrap().requests.clone();
+    assert_eq!(requests.len(), 1, "{requests:?}");
+    assert!(requests[0].contains("files.example.org"), "{requests:?}");
+    assert!(fake.asked().is_empty());
+}
+
+#[tokio::test]
 async fn a_redirect_to_the_same_host_on_another_port_is_refused() {
     let other = start(Setup {
         files: HashMap::from([("/attach/plain".to_owned(), b"elsewhere".to_vec())]),
