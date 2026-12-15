@@ -153,12 +153,7 @@ use tokio::signal::unix::{SignalKind, signal};
 async fn main() -> anyhow::Result<()> {
     jobs::note_start();
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // A PDF read or drawn in a process of its own (`books::pdf`) ends here, before the log
-    // starts: that process's standard output is its answer, and nothing else may be written
-    // there (a library's warning, carried into the log, would be).
-    if let Some(code) = books::pdf::child(&args) {
-        std::process::exit(code);
-    }
+    cli::pdf_child(&args);
     logging::init();
     // The usage when that's what's asked for, with nothing opened; then, before anything else,
     // an image put on another service's variable stops here, saying so.
