@@ -131,7 +131,7 @@ pub enum Service {
 
 impl Service {
     /// Every service, in the order the settings show them.
-    pub const ALL: [Service; 19] = [
+    pub const ALL: [Service; 20] = [
         Service::Tmdb,
         Service::MusicBrainz,
         Service::CoverArt,
