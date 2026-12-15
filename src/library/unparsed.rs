@@ -1,6 +1,7 @@
 //! Naming the files a scan couldn't make sense of: episode files whose name gives no season
-//! and episode, and music files with no tags to read. `scan finished` only counts them; these
-//! lines say which they are, so they can be renamed or tagged, or the naming reported.
+//! and episode, music files with no tags to read, and books and comics that couldn't be read.
+//! `scan finished` only counts them; these lines say which they are, so they can be renamed or
+//! tagged, or the naming reported.
 //!
 //! Each is named once per run of Melete, by the first scan that finds it after Melete starts,
 //! not by every scan. At most [`AT_MOST`] are named a scan; the rest are counted, and named by
@@ -47,6 +48,9 @@ async fn unparsed(pool: &SqlitePool, library_id: i64) -> sqlx::Result<Vec<String
          UNION ALL
          SELECT rel_path FROM music_tracks
          WHERE library_id = ?1 AND missing_since IS NULL AND tagged = 0
+         UNION ALL
+         SELECT rel_path FROM book_editions
+         WHERE library_id = ?1 AND missing_since IS NULL AND read_error IS NOT NULL
          ORDER BY rel_path",
     )
     .bind(library_id)
@@ -70,6 +74,9 @@ fn pick(named: &mut Named, library_id: i64, paths: Vec<String>) -> (Vec<String>,
 fn log(library: &Library, (paths, more): (Vec<String>, usize)) {
     let why = match library.kind {
         LibraryKind::Music => "no tags to read in this file; it's named from its folders",
+        LibraryKind::Books | LibraryKind::Comics => {
+            "this file couldn't be read, or its format isn't read; it's named from its folders"
+        }
         _ => "no season and episode in this file's name",
     };
     for path in &paths {

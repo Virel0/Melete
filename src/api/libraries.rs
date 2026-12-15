@@ -7,15 +7,16 @@ pub(super) struct LibrarySummary {
     pub(super) id: i64,
     pub(super) name: String,
     pub(super) kind: String,
-    /// `anime`, `kids` or none.
+    /// `anime`, `kids`, `manga` or none.
     pub(super) category: Option<String>,
     pub(super) path: String,
     pub(super) last_scan_at: Option<i64>,
-    /// Movies, series or albums currently present.
+    /// Movies, series, albums, or works of books and comics, currently present.
     pub(super) titles: i64,
     pub(super) files: i64,
     pub(super) missing_files: i64,
-    /// Episode files whose name gave no season and episode; music tracks without readable tags.
+    /// Episode files whose name gave no season and episode; music tracks without readable tags;
+    /// books and comics that couldn't be read or aren't in a format that's read.
     pub(super) unparsed_files: i64,
 }
 
@@ -27,21 +28,29 @@ pub(super) async fn list_libraries(
              (SELECT count(*) FROM movies m WHERE m.library_id = l.id AND m.missing_since IS NULL)
              + (SELECT count(*) FROM series s WHERE s.library_id = l.id AND s.missing_since IS NULL)
              + (SELECT count(*) FROM music_albums a
-                 WHERE a.library_id = l.id AND a.missing_since IS NULL) AS titles,
+                 WHERE a.library_id = l.id AND a.missing_since IS NULL)
+             + (SELECT count(DISTINCT e.work_id) FROM book_editions e
+                 WHERE e.library_id = l.id AND e.missing_since IS NULL) AS titles,
              (SELECT count(*) FROM media_files f
                  WHERE f.library_id = l.id AND f.missing_since IS NULL)
              + (SELECT count(*) FROM music_tracks t
-                 WHERE t.library_id = l.id AND t.missing_since IS NULL) AS files,
+                 WHERE t.library_id = l.id AND t.missing_since IS NULL)
+             + (SELECT count(*) FROM book_editions e
+                 WHERE e.library_id = l.id AND e.missing_since IS NULL) AS files,
              (SELECT count(*) FROM media_files f
                  WHERE f.library_id = l.id AND f.missing_since IS NOT NULL)
              + (SELECT count(*) FROM music_tracks t
-                 WHERE t.library_id = l.id AND t.missing_since IS NOT NULL) AS missing_files,
+                 WHERE t.library_id = l.id AND t.missing_since IS NOT NULL)
+             + (SELECT count(*) FROM book_editions e
+                 WHERE e.library_id = l.id AND e.missing_since IS NOT NULL) AS missing_files,
              (SELECT count(*) FROM media_files f
                  WHERE f.library_id = l.id AND f.missing_since IS NULL
                    AND f.series_id IS NOT NULL AND f.season IS NULL)
              + (SELECT count(*) FROM music_tracks t
                  WHERE t.library_id = l.id AND t.missing_since IS NULL AND t.tagged = 0)
-                 AS unparsed_files
+             + (SELECT count(*) FROM book_editions e
+                 WHERE e.library_id = l.id AND e.missing_since IS NULL
+                   AND e.read_error IS NOT NULL) AS unparsed_files
          FROM libraries l ORDER BY l.name",
     )
     .fetch_all(&pool)

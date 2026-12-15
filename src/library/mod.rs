@@ -1,4 +1,6 @@
 pub mod absolute;
+mod books;
+
 pub mod changed;
 pub mod extras;
 pub mod gapless;
@@ -29,7 +31,7 @@ pub use scan::{ScanReport, scan, scan_folder};
 pub use successors::carry_progress;
 
 /// Asks for the folder something was just put in to be scanned at once: its title folder in a
-/// movies or shows library, or its whole music library; every library when it's in none.
+/// movies or shows library, or the whole of any other; every library when it's in none.
 pub async fn ask_scan_of(pool: &SqlitePool, dir: &std::path::Path) -> sqlx::Result<()> {
     match locate(pool, dir).await? {
         Some((id, folder)) => {
@@ -40,8 +42,8 @@ pub async fn ask_scan_of(pool: &SqlitePool, dir: &std::path::Path) -> sqlx::Resu
     Ok(())
 }
 
-/// The library `dir` is in, by id, and its title folder there (none for a music library, which
-/// is scanned whole); `None` when it's in no library.
+/// The library `dir` is in, by id, and its title folder there (none for a music, books or comics
+/// library, which is scanned whole); `None` when it's in no library.
 async fn locate(
     pool: &SqlitePool,
     dir: &std::path::Path,
@@ -56,7 +58,7 @@ async fn locate(
             .components()
             .next()
             .and_then(|c| c.as_os_str().to_str())
-            .filter(|_| kind != "music")
+            .filter(|_| LibraryKind::parse(&kind).is_some_and(LibraryKind::is_video))
             .map(str::to_owned);
         Some((id, folder))
     }))
@@ -68,52 +70,85 @@ pub enum LibraryKind {
     Movies,
     Shows,
     Music,
+    /// Ebooks: EPUB, PDF; MOBI and AZW3 listed.
+    Books,
+    /// Manga and comics: CBZ, folders of images, PDF; CBR and CB7 listed.
+    Comics,
 }
 
 impl LibraryKind {
-    /// The kind as configured and stored: "movies", "shows" or "music".
+    /// The kind as configured and stored: "movies", "shows", "music", "books" or "comics".
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Movies => "movies",
             Self::Shows => "shows",
             Self::Music => "music",
+            Self::Books => "books",
+            Self::Comics => "comics",
         }
     }
 
-    /// The kind named by "movies", "shows" or "music"; None for anything else.
+    /// The kind named by "movies", "shows", "music", "books" or "comics"; None for anything
+    /// else.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "movies" => Some(Self::Movies),
             "shows" => Some(Self::Shows),
             "music" => Some(Self::Music),
+            "books" => Some(Self::Books),
+            "comics" => Some(Self::Comics),
             _ => None,
         }
     }
+
+    /// Whether it holds movies or series, scanned a title folder at a time; the others are
+    /// scanned whole.
+    pub fn is_video(self) -> bool {
+        matches!(self, Self::Movies | Self::Shows)
+    }
+
+    /// Whether it holds books or comics.
+    pub fn is_reading(self) -> bool {
+        matches!(self, Self::Books | Self::Comics)
+    }
 }
 
-/// What a movies or shows library holds beyond its kind, so apps needn't guess from its
-/// name: `MELETE_LIBRARY_<NAME>=<kind>,<category>:<path>`.
+/// What a library holds beyond its kind, so apps needn't guess from its name:
+/// `MELETE_LIBRARY_<NAME>=<kind>,<category>:<path>`. Anime and kids are for movies and shows
+/// libraries; manga is for comics libraries, whose comics then read right to left unless their
+/// own file says otherwise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LibraryCategory {
     Anime,
     Kids,
+    Manga,
 }
 
 impl LibraryCategory {
-    /// The category as configured and stored: "anime" or "kids".
+    /// The category as configured and stored: "anime", "kids" or "manga".
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Anime => "anime",
             Self::Kids => "kids",
+            Self::Manga => "manga",
         }
     }
 
-    /// The category named by "anime" or "kids"; None for anything else.
+    /// The category named by "anime", "kids" or "manga"; None for anything else.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "anime" => Some(Self::Anime),
             "kids" => Some(Self::Kids),
+            "manga" => Some(Self::Manga),
             _ => None,
+        }
+    }
+
+    /// Whether a library of `kind` may have this category.
+    pub fn fits(self, kind: LibraryKind) -> bool {
+        match self {
+            Self::Anime | Self::Kids => kind.is_video(),
+            Self::Manga => kind == LibraryKind::Comics,
         }
     }
 }

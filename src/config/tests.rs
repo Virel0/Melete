@@ -101,6 +101,28 @@ fn rejects_bad_library_definitions() {
 }
 
 #[test]
+fn reads_books_and_comics_libraries() {
+    let libraries = parse_library_vars(vars(&[
+        ("MELETE_LIBRARY_BOOKS", "books:/media/books"),
+        ("MELETE_LIBRARY_MANGA", "comics,manga:/media/manga"),
+        ("MELETE_LIBRARY_COMICS", "comics:/media/comics"),
+    ]))
+    .unwrap();
+    let summary: Vec<_> = libraries
+        .iter()
+        .map(|(l, category)| (l.name.as_str(), l.kind, *category))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("books", LibraryKind::Books, None),
+            ("comics", LibraryKind::Comics, None),
+            ("manga", LibraryKind::Comics, Some(LibraryCategory::Manga)),
+        ]
+    );
+}
+
+#[test]
 fn reads_library_categories() {
     let libraries = parse_library_vars(vars(&[
         ("MELETE_LIBRARY_SHOWS", "shows:/media/shows"),
@@ -134,6 +156,9 @@ fn reads_library_categories() {
         ("shows,cartoons:/media/x", "unknown library category"),
         ("shows,:/media/x", "unknown library category"),
         ("music,kids:/media/x", "only movies and shows"),
+        ("comics,anime:/media/x", "only movies and shows"),
+        ("shows,manga:/media/x", "only comics libraries"),
+        ("audiobooks:/media/x", "unknown library kind"),
         ("films,anime:/media/x", "unknown library kind"),
     ] {
         let err = parse_library_vars(vars(&[("MELETE_LIBRARY_X", value)])).unwrap_err();

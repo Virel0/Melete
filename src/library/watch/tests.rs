@@ -1,3 +1,4 @@
+use crate::library::LibraryKind;
 use std::time::Duration;
 
 use super::*;

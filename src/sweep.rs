@@ -72,6 +72,8 @@ pub enum Refused {
     NoSuchLibrary,
     /// A music library: albums are searched for under Music.
     Music,
+    /// A books or comics library: there's nothing to search for there yet.
+    Reading,
     /// Its library isn't responding, as said.
     NotResponding(String),
     /// One is under way for the library already.
@@ -139,6 +141,9 @@ pub async fn start(
     };
     if library.kind == LibraryKind::Music {
         return Ok(Err(Refused::Music));
+    }
+    if library.kind.is_reading() {
+        return Ok(Err(Refused::Reading));
     }
     if let Some(down) = crate::library::health::down_at(&library.path) {
         return Ok(Err(Refused::NotResponding(down.saying())));

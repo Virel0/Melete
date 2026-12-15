@@ -16665,19 +16665,25 @@
         "properties": {
           "id": {"type": "integer"},
           "name": {"type": "string"},
-          "kind": {"enum": ["movies", "shows", "music"]},
+          "kind": {"enum": ["movies", "shows", "music", "books", "comics"]},
           "category": {
-            "enum": ["anime", "kids", null],
-            "description": "What a movies or shows library holds beyond its kind; null for none."
+            "enum": ["anime", "kids", "manga", null],
+            "description": "What a library holds beyond its kind: anime or kids for movies and shows, manga for comics; null for none."
           },
           "path": {"type": "string"},
           "last_scan_at": {"type": ["integer", "null"]},
-          "titles": {"type": "integer", "description": "Movies, series or albums currently present."},
-          "files": {"type": "integer", "description": "Video files, or music tracks, currently present."},
+          "titles": {
+            "type": "integer",
+            "description": "Movies, series, albums, or works of books and comics, currently present."
+          },
+          "files": {
+            "type": "integer",
+            "description": "Video files, music tracks, or books and comics, currently present."
+          },
           "missing_files": {"type": "integer"},
           "unparsed_files": {
             "type": "integer",
-            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags."
+            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags; for books and comics, files whose format isn't read (MOBI, AZW3, CBR, CB7)."
           }
         },
         "additionalProperties": false

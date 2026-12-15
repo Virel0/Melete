@@ -6,7 +6,7 @@
 //! A change only asks for a scan of what it touched, once the folder has been quiet for
 //! [`QUIET`]: the title folder it's in, or the library whole when a title folder was renamed
 //! or moved at the top (so a whole scan can tell the renamed folder is the same title) and for
-//! music (whose scans are whole). A finished write, a file edited in place (written to, or its
+//! music, books and comics (whose scans are whole). A finished write, a file edited in place (written to, or its
 //! times changed, as tag editors do), a file or folder moved in or out, and a file deleted
 //! count; hidden names (Melete's own unfinished copies among them) don't. Nothing on disk is
 //! written.
@@ -21,7 +21,7 @@ use std::time::Duration;
 use sqlx::SqlitePool;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
-use super::{Library, LibraryKind};
+use super::Library;
 
 mod inotify;
 
@@ -119,6 +119,7 @@ impl Drop for Watcher {
 /// What one library's watch knows.
 struct Watched {
     library_id: i64,
+    /// Whether it's scanned whole: music, books and comics.
     music: bool,
     root: PathBuf,
 }
@@ -132,7 +133,7 @@ impl Watcher {
             .iter()
             .map(|l| Watched {
                 library_id: l.id,
-                music: l.kind == LibraryKind::Music,
+                music: !l.kind.is_video(),
                 root: l.path.clone(),
             })
             .collect();

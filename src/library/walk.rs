@@ -138,6 +138,11 @@ fn visit(
         Media::Audio => {
             has_extension(name, AUDIO_EXTENSIONS) || has_extension(name, SPATIAL_EXTENSIONS)
         }
+        Media::Books => has_extension(name, super::books::BOOK_EXTENSIONS),
+        Media::Comics => {
+            has_extension(name, super::books::COMIC_EXTENSIONS)
+                || has_extension(name, super::books::PAGE_EXTENSIONS)
+        }
     };
     let title_file = media == Media::Video && depth == 1 && title_files::is_title_file(name);
     let extra = media == Media::Video && depth > 0 && is_video(name) && !wanted;
