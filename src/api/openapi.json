@@ -17142,6 +17142,24 @@
           },
           {
             "type": "object",
+            "required": ["kind", "value"],
+            "properties": {
+              "kind": {"const": "season_part"},
+              "value": {
+                "type": "object",
+                "required": ["season", "part"],
+                "properties": {
+                  "season": {"type": "integer"},
+                  "part": {"type": "integer", "minimum": 1}
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "description": "One part of a season split in parts (\"Season 3 Part 2\"): a pack holding some of the season's episodes, never the whole season."
+          },
+          {
+            "type": "object",
             "required": ["kind"],
             "properties": {"kind": {"const": "complete_series"}},
             "additionalProperties": false,
