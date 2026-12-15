@@ -27,6 +27,7 @@ pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
         cache,
         ffmpeg,
         drawing: Arc::new(Semaphore::new(pages::DRAWING)),
+        tally: Arc::default(),
     };
     let editions = Router::new()
         .route(

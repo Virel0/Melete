@@ -304,6 +304,10 @@ async fn pages_and_covers_are_drawn_to_the_size_asked_and_cached() {
     for uri in [
         "/api/v1/books/editions/1/p002.jpg",
         "/api/v1/books/editions/1/p0.jpg",
+        // Page 1 under another name: each page is cached under one name only.
+        "/api/v1/books/editions/1/p0001.jpg",
+        "/api/v1/books/editions/1/p00001.jpg",
+        "/api/v1/books/editions/1/p+01.jpg",
         "/api/v1/books/editions/1/../../v01.cbz",
         "/api/v1/books/editions/1/a%2F1.jpg",
         "/api/v1/books/editions/9/p000.jpg",
@@ -315,6 +319,21 @@ async fn pages_and_covers_are_drawn_to_the_size_asked_and_cached() {
             "{uri}: {status}"
         );
     }
+    assert_eq!(walkdir(cache.path()), drawn, "nothing more is drawn");
+}
+
+#[tokio::test]
+async fn a_page_that_cant_be_drawn_is_noted_and_not_read_again() {
+    let (app, token, _, library, cache) = comics().await;
+    let page = library.path().join("c01/1.jpg");
+    let good = std::fs::read(&page).unwrap();
+    std::fs::write(&page, b"not an image").unwrap();
+    let uri = "/api/v1/books/editions/2/p000.jpg";
+    assert_eq!(fetch(&app, &token, uri).await.0, StatusCode::NOT_FOUND);
+    assert!(cache.path().join("2/1-1/p000.jpg.broken").exists());
+    // Noted for this copy of the file: not read again while it's the same.
+    std::fs::write(&page, good).unwrap();
+    assert_eq!(fetch(&app, &token, uri).await.0, StatusCode::NOT_FOUND);
 }
 
 /// How many files are under `dir`.

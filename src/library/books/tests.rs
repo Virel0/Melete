@@ -309,8 +309,8 @@ async fn a_rating_raised_in_a_folders_comicinfo_hides_it_after_a_rescan() {
     let root = dir.path();
     let folder = root.join("Kids/Vol 1");
     std::fs::create_dir_all(&folder).unwrap();
-    for page in ["01.jpg", "02.jpg"] {
-        std::fs::write(folder.join(page), b"j").unwrap();
+    for name in ["01.jpg", "02.jpg"] {
+        std::fs::write(folder.join(name), page(10, 15)).unwrap();
     }
     let info = |rating: &str| format!("<ComicInfo><AgeRating>{rating}</AgeRating></ComicInfo>");
     std::fs::write(folder.join("ComicInfo.xml"), info("Everyone")).unwrap();
@@ -380,6 +380,31 @@ async fn a_hostile_archive_is_noted_not_followed() {
         .collect();
     assert!(errors[0].contains("deeper"), "{errors:?}");
     assert!(errors[1].contains("more than"), "{errors:?}");
+}
+
+#[tokio::test]
+async fn an_archive_whose_pages_overlap_is_noted_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("Overlap/Overlap v01.cbz");
+    zip(
+        &path,
+        &[("01.jpg", &page(10, 15)), ("02.jpg", &page(10, 15))],
+    );
+    // Point the second page's entry at the first page's data.
+    let mut bytes = std::fs::read(&path).unwrap();
+    let second = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[second + 42..second + 46].copy_from_slice(&0u32.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+    let report = super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!(report.unparsed, 1);
+    let errors: Vec<String> = editions_of(&pool)
+        .await
+        .into_iter()
+        .filter_map(|r| r.3)
+        .collect();
+    assert!(errors[0].contains("overlap"), "{errors:?}");
 }
 
 #[test]

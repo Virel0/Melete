@@ -15361,7 +15361,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A comic's page, or a book's or comic's cover",
-        "description": "`p000.jpg` for a comic's first page (as its manifest lists them), `cover.jpg` (600 pixels wide at most) or `cover-large.jpg` (1,400) for its cover or an EPUB's. A JPEG drawn from the image in the archive or folder by ffmpeg, never larger than the image, its shape kept, and cached, so asking again is quick. Without a size a page is at most 1,800 pixels tall, or for a strip (three times taller than wide or more) 1,200 wide. Images over 100 million pixels or 64 MiB aren't drawn.",
+        "description": "`p000.jpg` for a comic's first page, by exactly the name its manifest lists (`p0000.jpg` is a 404), `cover.jpg` (600 pixels wide at most) or `cover-large.jpg` (1,400) for its cover or an EPUB's. A JPEG drawn from the image in the archive or folder by ffmpeg, never larger than the image, its shape kept, and cached, so asking again is quick. Without a size a page is at most 1,800 pixels tall, or for a strip (three times taller than wide or more) 1,200 wide. No side is drawn longer than 65,500 pixels, the most a JPEG holds. Images over 100 million pixels or 64 MiB aren't drawn, and an image that can't be drawn is noted so it isn't read again until its file changes.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
           {"name": "file", "in": "path", "required": true, "description": "`p000.jpg`…, `cover.jpg` or `cover-large.jpg`.", "schema": {"type": "string"}},
