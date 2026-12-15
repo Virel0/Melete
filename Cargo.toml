@@ -70,6 +70,11 @@ rustls-platform-verifier = "=0.7.1"
 scraper = { version = "=0.29.0", default-features = false }
 # Reads music tags and audio properties in-process (ID3, Vorbis comments, MP4 atoms, APE).
 lofty = "=0.25.5"
+# Reading EPUBs and CBZs (ZIP archives), deflated or stored only, behind Melete's own caps on
+# entries and sizes (src/books/archive.rs). In the build already as a build dependency of
+# lindera; flate2 is the deflate it reads with, in the build already through lofty.
+zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
+flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
 # Reading Japanese lyrics (kanji in context) for their pronunciation, with the IPADIC
 # dictionary built in; its build fetches the dictionary once and checks its MD5.
 lindera = { version = "=7.3.0", default-features = false, features = ["embed-ipadic"] }

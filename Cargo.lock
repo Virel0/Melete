@@ -5420,6 +5420,7 @@ dependencies = [
  "chardetng",
  "encoding_rs",
  "fancy-regex 0.21.0",
+ "flate2",
  "futures-util",
  "getrandom 0.4.3",
  "gotatun",
@@ -5464,6 +5465,7 @@ dependencies = [
  "tracing-subscriber",
  "unicode-normalization",
  "x509-parser",
+ "zip 9.9.0",
 ]
 
 [[package]]
