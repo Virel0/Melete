@@ -178,7 +178,7 @@ async fn tracks_of(state: &SubtitleState, id: i64) -> Result<Vec<Value>, ApiErro
         tracks.push(super::subtitle_search::fetched_track(f, encoding));
     }
     for made in machine::made_for(state, &file).await? {
-        tracks.push(machine::listed(&made));
+        tracks.push(machine::listed(&made).await?);
     }
     Ok(tracks)
 }
@@ -577,7 +577,7 @@ mod tests {
             json!({ "track": track, "source": "external", "codec": "webvtt", "language": "en",
                     "title": "Machine-made", "default": false, "forced": false,
                     "hearing_impaired": false, "text": true, "file": null, "encoding": null,
-                    "ass": false, "ass_url": null, "machine_made": true })
+                    "ass": true, "ass_url": format!("subtitles/{track}.ass"), "machine_made": true })
         );
         assert!(
             tracks[..2].iter().all(|t| t.get("machine_made").is_none()),
@@ -736,7 +736,7 @@ mod tests {
             json!({ "track": track, "source": "external", "codec": "webvtt", "language": "en",
                     "title": "Machine-translated", "default": false, "forced": false,
                     "hearing_impaired": false, "text": true, "file": null, "encoding": null,
-                    "ass": false, "ass_url": null, "machine_made": true })
+                    "ass": true, "ass_url": format!("subtitles/{track}.ass"), "machine_made": true })
         );
         let token = stream_token(&f).await;
         let (status, _, body) = get(&f, &uri_of(&token, &track), false).await;

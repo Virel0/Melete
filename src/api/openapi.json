@@ -16894,7 +16894,7 @@
       },
       "MachineSubtitleTrack": {
         "type": "object",
-        "description": "A subtitle made on the server by the local AI, from the video's speech (title \"Machine-made\") or translated from another of its subtitles when someone asked (POST /api/v1/files/{id}/subtitles/translate; title \"Machine-translated\"): as a SubtitleTrack, with `machine_made`. Its lines can be wrong, so show it as machine-made. Kept in Melete's data folder, never in the library, and served as WebVTT like the others: source external, codec webvtt, file and encoding null. Players that draw ASS can also have it styled, at `subtitles/{track}.ass` under the stream URL, made from its lines when asked (see GET /api/v1/stream/{token}/subtitles/{track}); `ass` stays false and `ass_url` null, as it was made as plain lines. Draw it with the stream URL's fonts, which then list the font it's styled in. That answers 404 when its text has letters the font hasn't (Japanese, Chinese, Korean and other scripts): show the WebVTT then.",
+        "description": "A subtitle made on the server by the local AI, from the video's speech (title \"Machine-made\") or translated from another of its subtitles when someone asked (POST /api/v1/files/{id}/subtitles/translate; title \"Machine-translated\"): as a SubtitleTrack, with `machine_made`. Its lines can be wrong, so show it as machine-made. Kept in Melete's data folder, never in the library, and served as WebVTT like the others: source external, codec webvtt, file and encoding null. Players that draw ASS can also have it styled: when the font it's styled in has letters for all its text, `ass` is true and `ass_url` is its styled version (`subtitles/{track}.ass`), made from its lines when asked (see GET /api/v1/stream/{token}/subtitles/{track}); draw it with the stream URL's fonts, which then list that font. Text with letters the font hasn't (Japanese, Chinese, Korean and other scripts) has no styled version: `ass` false, `ass_url` null, and only the WebVTT. Its styled version is never burned in when transcoding.",
         "required": [
           "track",
           "source",
@@ -16923,8 +16923,11 @@
           "text": {"type": "boolean"},
           "file": {"type": "null"},
           "encoding": {"type": "null"},
-          "ass": {"type": "boolean"},
-          "ass_url": {"type": "null"},
+          "ass": {"type": "boolean", "description": "Whether it has a styled version, as ASS."},
+          "ass_url": {
+            "type": ["string", "null"],
+            "description": "Its styled version (`subtitles/{track}.ass`), relative to the stream URL as the WebVTT one is; null when it has none."
+          },
           "machine_made": {"enum": [true], "description": "Always true: what tells it from a SubtitleTrack, which never has this field."}
         },
         "additionalProperties": false

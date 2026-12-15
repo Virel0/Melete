@@ -123,7 +123,7 @@ fn every_licence_on_the_page_comes_from_a_vendored_file() {
         .skip(1)
         .map(|rest| rest.split('"').next().unwrap())
         .collect();
-    assert_eq!(given.len(), 7);
+    assert_eq!(given.len(), 8);
     for licence in given {
         assert!(known.iter().any(|k| k == licence), "{licence}");
     }
@@ -168,4 +168,9 @@ async fn the_machine_subtitle_fonts_licence_is_served_and_offered() {
     let served = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(served, SOURCE_SANS.as_bytes());
     assert!(page().contains("path: \"/web/licences/source-sans-3.txt\""));
+    assert!(
+        page().contains(
+            "name: \"Source Sans 3\",\n    version: \"3.052\",\n    licence: \"OFL-1.1\","
+        )
+    );
 }

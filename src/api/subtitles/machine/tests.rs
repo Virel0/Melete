@@ -20,6 +20,7 @@ struct Fixture {
     pool: SqlitePool,
     app: Router,
     user_id: i64,
+    token: String,
     token_id: i64,
     size: i64,
     dir: tempfile::TempDir,
@@ -56,7 +57,7 @@ async fn fixture() -> Fixture {
     .await
     .unwrap();
     let user = crate::auth::testing::user(&pool, "u", false).await;
-    let (token_id, _) = auth::issue_token(&pool, user.id, TokenKind::Session, "t")
+    let (token_id, token) = auth::issue_token(&pool, user.id, TokenKind::Session, "t")
         .await
         .unwrap();
     let app = super::super::routes(
@@ -69,6 +70,7 @@ async fn fixture() -> Fixture {
         pool,
         app,
         user_id: user.id,
+        token,
         token_id,
         size,
         dir,
@@ -134,14 +136,36 @@ async fn get(f: &Fixture, uri: &str) -> (StatusCode, Option<String>, Vec<u8>) {
     (status, content_type, body.to_vec())
 }
 
+/// The machine-made track `track` as the file's subtitle list gives it.
+async fn listed(f: &Fixture, track: &str) -> Value {
+    let request = Request::get("/api/v1/files/1/subtitles")
+        .header(header::AUTHORIZATION, format!("Bearer {}", f.token))
+        .body(Body::empty())
+        .unwrap();
+    let response = f.app.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let tracks: Vec<Value> = serde_json::from_slice(&body).unwrap();
+    tracks
+        .into_iter()
+        .find(|t| t["track"] == track)
+        .unwrap_or_else(|| panic!("{track} isn't listed"))
+}
+
 #[tokio::test]
 async fn machine_made_subtitles_are_also_served_styled_as_ass_for_the_videos_size() {
     let f = fixture().await;
     let track = made_from_speech(&f, "en", SPOKEN).await;
     let token = stream_token(&f).await;
+    let entry = listed(&f, &track).await;
+    assert_eq!(
+        (&entry["ass"], &entry["machine_made"]),
+        (&json!(true), &json!(true))
+    );
+    let ass_url = entry["ass_url"].as_str().unwrap();
+    assert_eq!(ass_url, format!("subtitles/{track}.ass"));
 
-    let (status, content_type, body) =
-        get(&f, &format!("/api/v1/stream/{token}/subtitles/{track}.ass")).await;
+    let (status, content_type, body) = get(&f, &format!("/api/v1/stream/{token}/{ass_url}")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(content_type.as_deref(), Some("text/x-ass; charset=UTF-8"));
     let script = String::from_utf8(body).unwrap();
@@ -203,6 +227,12 @@ async fn text_the_font_lacks_letters_for_stays_webvtt_only() {
     let vtt = "WEBVTT\n\n00:00:00.500 --> 00:00:01.500\nこんにちは\n\n";
     let track = made_from_speech(&f, "ja", vtt).await;
     let token = stream_token(&f).await;
+    // Listed without a styled version, so no app is given a URL that fails.
+    let entry = listed(&f, &track).await;
+    assert_eq!(
+        (&entry["ass"], &entry["ass_url"], &entry["machine_made"]),
+        (&json!(false), &Value::Null, &json!(true))
+    );
     let (status, _, body) = get(&f, &format!("/api/v1/stream/{token}/subtitles/{track}.ass")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(

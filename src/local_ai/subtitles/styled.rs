@@ -66,17 +66,12 @@ impl Look {
 /// WebVTT is shown instead with the player's own fonts.
 #[must_use]
 pub fn styled(vtt: &str, title: &str, video: Option<(i64, i64)>) -> Option<String> {
+    if !drawable(vtt) {
+        return None;
+    }
     let look = Look::for_video(video);
     let mut script = header(title, &look);
     for cue in cues(vtt) {
-        if !cue
-            .lines
-            .iter()
-            .flatten()
-            .all(|l| l.c == ' ' || font::has(l.c))
-        {
-            return None;
-        }
         let Some((lines, scale)) = laid_out(cue.lines, &look) else {
             continue;
         };
@@ -89,6 +84,16 @@ pub fn styled(vtt: &str, title: &str, video: Option<(i64, i64)>) -> Option<Strin
         );
     }
     Some(script)
+}
+
+/// Whether the font has a letter for everything the WebVTT `vtt` says, so [`styled`] makes a
+/// script of it.
+#[must_use]
+pub fn drawable(vtt: &str) -> bool {
+    cues(vtt)
+        .iter()
+        .flat_map(|cue| cue.lines.iter().flatten())
+        .all(|l| l.c == ' ' || font::has(l.c))
 }
 
 /// The script's information and its one style.

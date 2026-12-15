@@ -71,9 +71,14 @@ pub(super) async fn made_for(
 }
 
 /// A machine-made subtitle as the subtitle list shows it. Not inside the video, so its source
-/// is `external`; `machine_made` tells it from a file beside the video.
-pub(super) fn listed(machine: &Machine) -> Value {
-    json!({
+/// is `external`; `machine_made` tells it from a file beside the video. It's `ass`, with its
+/// styled version's URL, when the font has letters for all its text.
+pub(super) async fn listed(machine: &Machine) -> Result<Value, ApiError> {
+    let drawable = kept(machine)
+        .await?
+        .is_some_and(|vtt| styled::drawable(&String::from_utf8_lossy(&vtt)));
+    let ass_url = drawable.then(|| format!("subtitles/{}.ass", machine.track));
+    Ok(json!({
         "track": machine.track,
         "source": "external",
         "codec": "webvtt",
@@ -85,10 +90,10 @@ pub(super) fn listed(machine: &Machine) -> Value {
         "text": true,
         "file": null,
         "encoding": null,
-        "ass": false,
-        "ass_url": null,
+        "ass": drawable,
+        "ass_url": ass_url,
         "machine_made": true,
-    })
+    }))
 }
 
 /// The WebVTT of `file`'s machine-made subtitle `name`, as kept; None when it has no such one.
