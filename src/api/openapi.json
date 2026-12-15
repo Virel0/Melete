@@ -15439,7 +15439,7 @@
         "summary": "Keep your place in a book or comic",
         "description": "The newest place wins: one older than the place kept isn't written, and the answer gives the kept one with `saved` false, so the device can move there. `href` must name a chapter of the book (`chapters/c000.json`…) or a page of the comic (`p000.jpg`…), as its manifest lists them. Without `updated` the place is timed now, and a time more than a minute ahead of the server's clock is taken as now, so a clock set wrong can't keep winning. `title`, `text` and `device` may be null or left out.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocator"}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocatorUpdate"}}}},
         "responses": {
           "200": {"description": "The place kept", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocatorWritten"}}}},
           "400": {"description": "A progression outside 0 to 1, a negative time, text too long, or an `href` the edition doesn't have", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
@@ -25767,6 +25767,21 @@
           "title": {"type": ["string", "null"], "maxLength": 500, "description": "The chapter's title."},
           "text": {"type": ["string", "null"], "maxLength": 1000, "description": "A few words before the place, for where you left off."},
           "updated": {"type": ["integer", "null"], "description": "When it was read there, in Unix milliseconds; always given in answers."},
+          "device": {"type": ["string", "null"], "maxLength": 100, "description": "The device that read there, as it names itself."}
+        },
+        "additionalProperties": false
+      },
+      "BookLocatorUpdate": {
+        "type": "object",
+        "description": "A place to keep: a BookLocator, of which only `href`, `progression` and `totalProgression` must be given.",
+        "required": ["href", "progression", "totalProgression"],
+        "properties": {
+          "href": {"type": "string", "description": "The chapter (`chapters/c003.json`) or page (`p012.jpg`), as the manifest names it."},
+          "progression": {"type": "number", "minimum": 0, "maximum": 1, "description": "Through the chapter or page."},
+          "totalProgression": {"type": "number", "minimum": 0, "maximum": 1, "description": "Through the whole book or comic."},
+          "title": {"type": ["string", "null"], "maxLength": 500, "description": "The chapter's title."},
+          "text": {"type": ["string", "null"], "maxLength": 1000, "description": "A few words before the place, for where you left off."},
+          "updated": {"type": ["integer", "null"], "description": "When it was read there, in Unix milliseconds, by the device's clock; now when left out."},
           "device": {"type": ["string", "null"], "maxLength": 100, "description": "The device that read there, as it names itself."}
         },
         "additionalProperties": false

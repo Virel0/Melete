@@ -212,3 +212,26 @@ async fn places_are_each_persons_and_only_in_what_they_may_see() {
         json!([])
     );
 }
+
+#[tokio::test]
+async fn a_place_needs_only_what_its_documented_body_requires() {
+    let (app, token, ..) = book().await;
+    let least = json!({"href": "chapters/c000.json", "progression": 0.1, "totalProgression": 0.05});
+    let (status, written) = send(&app, &token, "PUT", BOOK, least.clone()).await;
+    assert_eq!((status, &written["saved"]), (StatusCode::OK, &json!(true)));
+    // The body the contract gives for writing a place requires no more than that.
+    let spec: Value = serde_json::from_str(crate::api::OPENAPI).unwrap();
+    let body = &spec["paths"]["/api/v1/books/editions/{id}/progress"]["put"]["requestBody"]["content"]
+        ["application/json"]["schema"]["$ref"];
+    let name = body.as_str().unwrap().rsplit('/').next().unwrap();
+    let required = spec["components"]["schemas"][name]["required"]
+        .as_array()
+        .unwrap()
+        .clone();
+    for field in &required {
+        assert!(
+            least.get(field.as_str().unwrap()).is_some(),
+            "{name} requires {field}"
+        );
+    }
+}
