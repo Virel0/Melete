@@ -169,6 +169,8 @@ pub struct Kept {
     /// Search by description and mixes from a mood with the local AI, holding its models
     /// between uses.
     pub local_ai: ai::Local,
+    /// The local AI's model downloads, with the one under way.
+    pub model_downloads: Arc<crate::local_ai::download::queue::Downloads>,
     /// Melete's own WireGuard tunnel, once it's started; empty while it's off.
     pub tunnel: Arc<crate::tunnel::Slot>,
 }

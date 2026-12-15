@@ -131,7 +131,11 @@ pub(super) fn account_routes(
         .merge(tunnel_devices::routes(pool.clone(), kept.tunnel.clone()))
         .merge(tunnel_peers::routes(pool.clone(), kept.tunnel.clone()))
         .merge(oidc::routes(pool.clone(), oidc_client, limiter))
-        .merge(local_ai::routes(pool.clone(), models.clone()))
+        .merge(local_ai::routes_with(
+            pool.clone(),
+            models.clone(),
+            kept.model_downloads.clone(),
+        ))
         .merge(ai::routes_with(
             pool.clone(),
             ai_client,

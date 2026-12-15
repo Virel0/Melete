@@ -125,6 +125,8 @@ pub enum Service {
     Slskd,
     /// Melete's requests to FlareSolverr itself (the pages it fetches are its own).
     FlareSolverr,
+    /// GitHub, for the local AI's models from Helicon's releases.
+    Models,
 }
 
 impl Service {
@@ -149,6 +151,7 @@ impl Service {
         Service::Arr,
         Service::Slskd,
         Service::FlareSolverr,
+        Service::Models,
     ];
 
     /// The setting that sends it through the proxy, on or off.
@@ -173,6 +176,7 @@ impl Service {
             Service::Arr => "MELETE_PROXY_ARR",
             Service::Slskd => "MELETE_PROXY_SLSKD",
             Service::FlareSolverr => "MELETE_PROXY_FLARESOLVERR",
+            Service::Models => "MELETE_PROXY_MODELS",
         }
     }
 }
