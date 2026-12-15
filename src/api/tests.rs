@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 461);
+        assert_eq!(checked, 463);
     }
 
     /// The response's fields are exactly the schema's.
@@ -707,6 +707,30 @@ mod openapi {
         assert_shape(&spec, "DivinaMetadata", &manifest["metadata"]);
         assert_shape(&spec, "DivinaPage", &manifest["readingOrder"][1]);
         assert_shape(&spec, "DivinaChapter", &manifest["toc"][0]);
+    }
+
+    #[tokio::test]
+    async fn book_manifests_carry_exactly_the_documented_fields() {
+        let (pool, app, _artwork) = full_server().await;
+        let get = user_get(&pool, &app).await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'books', 'books', '/b');
+             INSERT INTO book_works (id, key, title) VALUES (1, 'w', 'Some Book');
+             INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+                 first_seen_generation, seen_generation, read_version, work_id, title, cover)
+                 VALUES (1, 1, 'b.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Some Book', 'c.jpg');
+             INSERT INTO book_chapters (edition_id, number, title, parts, words, images)
+                 VALUES (1, 0, NULL, '[\"a.xhtml\"]', 3, 1), (1, 1, 'One', '[\"b.xhtml\"]', 9, 0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let manifest = get("/api/v1/books/editions/1/manifest.json".into()).await;
+        let spec = spec();
+        assert_shape(&spec, "BookManifest", &manifest);
+        assert_shape(&spec, "BookMetadata", &manifest["metadata"]);
+        assert_shape(&spec, "BookTocEntry", &manifest["toc"][0]);
+        assert_eq!(manifest["toc"][0]["title"], "Front matter");
     }
 
     #[tokio::test]

@@ -1,0 +1,330 @@
+//! A book's text for the reader apps: its manifest in the Readium WebPub shape (the EPUB
+//! profile), each chapter as blocks (headings, paragraphs, images and breaks, nothing else from
+//! the markup), and the book's own images drawn as JPEGs. Chapters and images are read from the
+//! EPUB in the library on each request through the capped archive and XML readers; a
+//! copy-protected book is never opened, whatever the scan found.
+
+use std::path::{Path, PathBuf};
+
+use axum::extract::{Path as UrlPath, Query, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::super::super::ApiError;
+use super::super::super::auth::CurrentUser;
+use super::draw::{drawn, fit};
+use super::source::drawable;
+use super::{Asked, Edition, Link, Pages, bounds, edition, not_found};
+use crate::books::blocks::{self, Block};
+use crate::books::contents;
+use crate::books::epub::MOST_XML;
+use crate::library::books::MOST_PAGE_BYTES;
+
+/// The widest a book's image is served by default.
+const IMAGE_WIDTH: u32 = 1400;
+/// Bytes of an image read for its size, before reading it whole.
+const HEAD_BYTES: u64 = 256 << 10;
+/// A chapter's title when it has none: what comes before the book's first chapter.
+const UNTITLED: &str = "Front matter";
+
+/// A book's WebPub manifest, in the shape the reader app decodes.
+#[derive(Debug, Serialize)]
+pub(super) struct BookManifest {
+    #[serde(rename = "@context")]
+    context: &'static str,
+    metadata: BookMetadata,
+    links: Vec<Link>,
+    #[serde(rename = "readingOrder")]
+    reading_order: Vec<Resource>,
+    toc: Vec<TocEntry>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BookMetadata {
+    #[serde(rename = "@type")]
+    kind: &'static str,
+    conforms_to: &'static str,
+    title: String,
+    /// Its first author.
+    author: Option<String>,
+    authors: Vec<String>,
+    series: Option<String>,
+    position: Option<i64>,
+    number: Option<String>,
+    published: Option<i64>,
+    language: Option<String>,
+    reading_progression: &'static str,
+    /// Its words, all chapters together.
+    words: i64,
+    number_of_chapters: usize,
+}
+
+#[derive(Debug, Serialize)]
+struct Resource {
+    href: String,
+    #[serde(rename = "type")]
+    media_type: &'static str,
+    title: String,
+}
+
+#[derive(Debug, Serialize)]
+struct TocEntry {
+    href: String,
+    title: String,
+    words: i64,
+    images: i64,
+}
+
+/// A chapter's file name: `chapters/c000.json` for the first.
+fn chapter_file(number: usize) -> String {
+    format!("chapters/c{number:03}.json")
+}
+
+/// An image's file name: `images/i000.jpg` for the first the book lists.
+fn image_file(number: usize) -> String {
+    format!("images/i{number:03}.jpg")
+}
+
+/// The number in `file` when it's exactly `prefix`, three or more digits and `suffix`, as
+/// [`chapter_file`] and [`image_file`] write it (so each is cached under one name).
+fn numbered(file: &str, prefix: &str, suffix: &str, write: fn(usize) -> String) -> Option<usize> {
+    let digits = file.strip_prefix(prefix)?.strip_suffix(suffix)?;
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let number = digits.parse().ok()?;
+    let written = write(number);
+    (written.split_once('/')?.1 == file).then_some(number)
+}
+
+/// The manifest of `edition`, a book: its chapters as the scan found them. A 404 for a book
+/// read before chapters were.
+pub(super) async fn manifest(state: &Pages, edition: Edition) -> Result<Response, ApiError> {
+    let chapters: Vec<(Option<String>, i64, i64)> = sqlx::query_as(
+        "SELECT title, words, images FROM book_chapters WHERE edition_id = ? ORDER BY number",
+    )
+    .bind(edition.id)
+    .fetch_all(&state.pool)
+    .await?;
+    if chapters.is_empty() {
+        return Err(not_found());
+    }
+    let authors: Vec<String> = sqlx::query_scalar(
+        "SELECT p.name FROM book_credits c JOIN book_people p ON p.id = c.person_id
+         WHERE c.edition_id = ? AND c.role = 'author' ORDER BY c.position",
+    )
+    .bind(edition.id)
+    .fetch_all(&state.pool)
+    .await?;
+    let mut toc = Vec::with_capacity(chapters.len());
+    let mut reading_order = Vec::with_capacity(chapters.len());
+    for (number, (title, words, images)) in chapters.into_iter().enumerate() {
+        let title = title.unwrap_or_else(|| UNTITLED.to_owned());
+        reading_order.push(Resource {
+            href: chapter_file(number),
+            media_type: "application/json",
+            title: title.clone(),
+        });
+        toc.push(TocEntry {
+            href: chapter_file(number),
+            title,
+            words,
+            images,
+        });
+    }
+    let mut links = vec![Link {
+        rel: "self",
+        href: "manifest.json",
+        media_type: "application/webpub+json",
+    }];
+    if edition.cover.is_some() {
+        links.push(Link {
+            rel: "cover",
+            href: "cover.jpg",
+            media_type: "image/jpeg",
+        });
+    }
+    Ok(Json(BookManifest {
+        context: "https://readium.org/webpub-manifest/context.jsonld",
+        metadata: BookMetadata {
+            kind: "http://schema.org/Book",
+            conforms_to: "https://readium.org/webpub-manifest/profiles/epub",
+            title: edition.title,
+            author: authors.first().cloned(),
+            authors,
+            series: edition.series,
+            position: edition
+                .series_order
+                .filter(|n| n.fract() == 0.0 && n.abs() < 1e12)
+                .map(|n| n as i64),
+            number: edition.series_number,
+            published: edition
+                .published
+                .as_deref()
+                .and_then(|p| p.get(..4))
+                .and_then(|y| y.parse().ok()),
+            language: edition.language,
+            reading_progression: match edition.reading_direction.as_deref() {
+                Some("rtl") => "rtl",
+                _ => "ltr",
+            },
+            words: toc.iter().map(|c| c.words).sum(),
+            number_of_chapters: toc.len(),
+        },
+        links,
+        reading_order,
+        toc,
+    })
+    .into_response())
+}
+
+/// The book `id` the person may read, or a 404.
+async fn book(state: &Pages, current: &CurrentUser, id: i64) -> Result<Edition, ApiError> {
+    match edition(&state.pool, current, id).await? {
+        Some(edition) if edition.format == "epub" => Ok(edition),
+        _ => Err(not_found()),
+    }
+}
+
+/// Runs `read` on the book's file on a thread of its own, within the library's time limit: a
+/// 503 while the library isn't responding, a 404 when the book can't be read.
+async fn reading<T: Send + 'static>(
+    edition: &Edition,
+    read: impl FnOnce(PathBuf) -> anyhow::Result<T> + Send + 'static,
+) -> Result<T, ApiError> {
+    let root = PathBuf::from(&edition.root);
+    let path = root.join(&edition.rel_path);
+    match crate::library::health::within(&root, crate::library::health::LIMIT, move || read(path))
+        .await
+    {
+        Ok(Ok(done)) => Ok(done),
+        Ok(Err(err)) => {
+            tracing::warn!(error = format!("{err:#}"), "could not read a book");
+            Err(not_found())
+        }
+        Err(_) => Err(ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the library isn't responding",
+        )),
+    }
+}
+
+/// `GET /api/v1/books/editions/{id}/chapters/{file}`: a chapter (`c000.json`…) as blocks.
+pub(in crate::api::books) async fn chapter(
+    State(state): State<Pages>,
+    Extension(current): Extension<CurrentUser>,
+    UrlPath((id, file)): UrlPath<(i64, String)>,
+) -> Result<Response, ApiError> {
+    let edition = book(&state, &current, id).await?;
+    let number = numbered(&file, "c", ".json", chapter_file)
+        .and_then(|n| i64::try_from(n).ok())
+        .ok_or_else(not_found)?;
+    let row: Option<(Option<String>, String)> = sqlx::query_as(
+        "SELECT title, parts FROM book_chapters WHERE edition_id = ? AND number = ?",
+    )
+    .bind(id)
+    .bind(number)
+    .fetch_optional(&state.pool)
+    .await?;
+    let (title, parts) = row.ok_or_else(not_found)?;
+    let parts: Vec<String> = serde_json::from_str(&parts)?;
+    let blocks = reading(&edition, move |path| read_chapter(&path, &parts)).await?;
+    Ok((
+        [(header::CACHE_CONTROL, "private, max-age=3600")],
+        Json(json!({
+            "title": title.unwrap_or_else(|| UNTITLED.to_owned()),
+            "blocks": blocks,
+        })),
+    )
+        .into_response())
+}
+
+/// The blocks of the documents `parts` of the book at `path`, in the apps' shape: an image as
+/// the address it's served at with the size it's served at by default, and left out when the
+/// book doesn't list it or it can't be drawn.
+fn read_chapter(path: &Path, parts: &[String]) -> anyhow::Result<Vec<Value>> {
+    let (mut archive, layout) = contents::open(path)?;
+    let mut out = Vec::new();
+    for part in parts {
+        let xhtml = crate::books::xml::text(&archive.read(part, MOST_XML)?);
+        for block in blocks::blocks(&xhtml, part)? {
+            out.push(match block {
+                Block::Heading(text) => {
+                    json!({"t": "h", "x": text, "src": null, "w": null, "h": null})
+                }
+                Block::Paragraph(text) => {
+                    json!({"t": "p", "x": text, "src": null, "w": null, "h": null})
+                }
+                Block::Break => json!({"t": "break", "x": null, "src": null, "w": null, "h": null}),
+                Block::Image(name) => {
+                    let Some(index) = layout.images.iter().position(|i| *i == name) else {
+                        continue;
+                    };
+                    let mut head = archive.read_start(&name, HEAD_BYTES)?;
+                    if imagesize::blob_size(&head).is_err() {
+                        head = archive.read(&name, MOST_PAGE_BYTES)?;
+                    }
+                    let Some((width, height)) = drawable(&head) else {
+                        continue;
+                    };
+                    let (w, h) = fit(width, height, IMAGE_WIDTH, u32::MAX);
+                    json!({"t": "img", "x": null, "src": image_file(index), "w": w, "h": h})
+                }
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// `GET /api/v1/books/editions/{id}/images/{file}`: one of the book's images (`i000.jpg`…, by
+/// its place in the book's list) as a JPEG, by default at most [`IMAGE_WIDTH`] wide.
+pub(in crate::api::books) async fn image(
+    State(state): State<Pages>,
+    Extension(current): Extension<CurrentUser>,
+    UrlPath((id, file)): UrlPath<(i64, String)>,
+    Query(asked): Query<Asked>,
+) -> Result<Response, ApiError> {
+    let edition = book(&state, &current, id).await?;
+    let number = numbered(&file, "i", ".jpg", image_file).ok_or_else(not_found)?;
+    let most = match (asked.width, asked.height) {
+        (None, None) => (IMAGE_WIDTH, u32::MAX),
+        _ => bounds(&asked, 1, 1),
+    };
+    let name = async {
+        reading(&edition, move |path| {
+            Ok(contents::open(&path)?.1.images.get(number).cloned())
+        })
+        .await
+    };
+    drawn(&state, &edition, &file, most, name).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn files_have_one_name_each() {
+        assert_eq!(numbered("c000.json", "c", ".json", chapter_file), Some(0));
+        assert_eq!(numbered("c012.json", "c", ".json", chapter_file), Some(12));
+        assert_eq!(
+            numbered("c1234.json", "c", ".json", chapter_file),
+            Some(1234)
+        );
+        assert_eq!(numbered("i007.jpg", "i", ".jpg", image_file), Some(7));
+        for bad in [
+            "c0.json",
+            "c0001.json",
+            "c+01.json",
+            "c.json",
+            "c001.jpg",
+            "x001.json",
+        ] {
+            assert_eq!(numbered(bad, "c", ".json", chapter_file), None, "{bad}");
+        }
+    }
+}

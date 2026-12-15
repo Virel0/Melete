@@ -35,6 +35,14 @@ pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
             get(pages::manifest),
         )
         .route("/api/v1/books/editions/{id}/{file}", get(pages::file))
+        .route(
+            "/api/v1/books/editions/{id}/chapters/{file}",
+            get(pages::chapter),
+        )
+        .route(
+            "/api/v1/books/editions/{id}/images/{file}",
+            get(pages::image),
+        )
         .with_state(pages);
     Router::new()
         .route("/api/v1/books/library", get(library))
@@ -94,6 +102,9 @@ struct Row {
     authors: String,
     /// Whether every page has its size.
     sized: bool,
+    /// A book's words and chapters, once read.
+    words: Option<i64>,
+    chapters: Option<i64>,
 }
 
 async fn library(
@@ -108,7 +119,10 @@ async fn library(
                   WHERE c.edition_id = e.id AND c.role = 'author' ORDER BY c.position))
                  AS authors,
              NOT EXISTS (SELECT 1 FROM book_pages g WHERE g.edition_id = e.id AND g.width IS NULL)
-                 AS sized
+                 AS sized,
+             (SELECT sum(words) FROM book_chapters h WHERE h.edition_id = e.id) AS words,
+             (SELECT nullif(count(*), 0) FROM book_chapters h WHERE h.edition_id = e.id)
+                 AS chapters
          FROM book_editions e
          JOIN libraries l ON l.id = e.library_id
          JOIN book_works w ON w.id = e.work_id
@@ -154,8 +168,8 @@ fn entry(row: Row) -> Result<LibraryEntry, ApiError> {
         title: row.title,
         author: authors.first().cloned(),
         position: whole.filter(|_| !comic),
-        words: None,
-        chapters: None,
+        words: row.words.filter(|_| !comic),
+        chapters: row.chapters.filter(|_| !comic),
         number: row.series_number,
         authors,
         format: row.format,

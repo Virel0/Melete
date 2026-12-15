@@ -93,7 +93,7 @@ pub fn read(path: &Path) -> anyhow::Result<Epub> {
 }
 
 /// The package document's path, from `META-INF/container.xml`.
-fn package_path(container: &str) -> anyhow::Result<String> {
+pub(crate) fn package_path(container: &str) -> anyhow::Result<String> {
     let mut found = None;
     xml::walk(container, |item, _| {
         if let Item::Open(e) = item
@@ -161,7 +161,7 @@ fn percent_decode(text: &str) -> String {
 
 /// Whether the EPUB is copy protected: it carries a DRM scheme's own file, or its
 /// `encryption.xml` encrypts something by more than font obfuscation.
-fn protected(archive: &mut Archive) -> anyhow::Result<bool> {
+pub(crate) fn protected(archive: &mut Archive) -> anyhow::Result<bool> {
     if PROTECTION_FILES.iter().any(|f| archive.contains(f)) {
         return Ok(true);
     }

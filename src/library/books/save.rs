@@ -77,7 +77,7 @@ pub(super) async fn store(
     Ok(report)
 }
 
-/// Saves one edition read in this scan with its work, people and pages; returns the
+/// Saves one edition read in this scan with its work, people, pages and chapters; returns the
 /// generation it was first seen in.
 async fn save(
     tx: &mut SqliteConnection,
@@ -163,6 +163,12 @@ async fn save(
         .await?;
         *position += 1;
     }
+    save_parts(tx, id, read).await?;
+    Ok(first_seen)
+}
+
+/// Saves an edition's comic pages and book chapters in place of those it had.
+async fn save_parts(tx: &mut SqliteConnection, id: i64, read: &Read) -> anyhow::Result<()> {
     sqlx::query("DELETE FROM book_pages WHERE edition_id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -183,7 +189,25 @@ async fn save(
         .execute(&mut *tx)
         .await?;
     }
-    Ok(first_seen)
+    sqlx::query("DELETE FROM book_chapters WHERE edition_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    for (number, chapter) in read.chapters.iter().flatten().enumerate() {
+        sqlx::query(
+            "INSERT INTO book_chapters (edition_id, number, title, parts, words, images)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(i64::try_from(number)?)
+        .bind(&chapter.title)
+        .bind(serde_json::to_string(&chapter.parts)?)
+        .bind(i64::try_from(chapter.words)?)
+        .bind(i64::try_from(chapter.images)?)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
 }
 
 /// The work an edition holds, made or found by its key; returns its id. A work keeps the title

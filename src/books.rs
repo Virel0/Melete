@@ -5,7 +5,9 @@
 //! Nothing is ever written to a library.
 
 pub mod archive;
+pub mod blocks;
 pub mod comicinfo;
+pub mod contents;
 pub mod epub;
 pub mod naming;
 pub mod xml;
