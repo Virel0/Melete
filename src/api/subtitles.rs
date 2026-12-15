@@ -1,7 +1,7 @@
 //! Subtitle tracks for the apps: a file's list of embedded and external tracks, those fetched
 //! for it (styled ones an admin asked for included) and those the local AI made for it, and text tracks as WebVTT behind the stream
 //! link's token, so players can load them without headers; ASS/SSA tracks also as they are,
-//! with the fonts the video carries.
+//! with the fonts the video carries, and machine-made ones also styled as ASS.
 
 mod machine;
 mod originals;
@@ -179,7 +179,7 @@ async fn tracks_of(state: &SubtitleState, id: i64) -> Result<Vec<Value>, ApiErro
         tracks.push(super::subtitle_search::fetched_track(f, encoding));
     }
     for made in machine::made_for(state, &file).await? {
-        tracks.push(machine::listed(&made));
+        tracks.push(machine::listed(&made).await?);
     }
     if let Some((kept, _)) = styled::kept_for(state, &file).await? {
         tracks.push(styled::listed(&kept));
@@ -229,13 +229,17 @@ fn conversion_failed(rel_path: &str, err: anyhow::Error) -> ApiError {
     ApiError::new(StatusCode::BAD_GATEWAY, "converting the subtitles failed")
 }
 
-/// One text track as WebVTT, or an ASS/SSA track as it is, for a stream link's file.
+/// One text track as WebVTT, an ASS/SSA track as it is, or a machine-made one styled as ASS,
+/// for a stream link's file.
 async fn track(
     State(state): State<SubtitleState>,
     Path((token, track)): Path<(String, String)>,
 ) -> Result<Response, ApiError> {
     let file_id = linked_file(&state.pool, &token).await?;
     if let Some(name) = track.strip_suffix(".ass") {
+        if name.starts_with('m') {
+            return machine::ass(&state, file_id, name).await;
+        }
         return originals::ass(&state, file_id, name).await;
     }
     let no_track = || ApiError::new(StatusCode::NOT_FOUND, "no such subtitle track");
@@ -584,7 +588,7 @@ mod tests {
             json!({ "track": track, "source": "external", "codec": "webvtt", "language": "en",
                     "title": "Machine-made", "default": false, "forced": false,
                     "hearing_impaired": false, "text": true, "file": null, "encoding": null,
-                    "ass": false, "ass_url": null, "machine_made": true })
+                    "ass": true, "ass_url": format!("subtitles/{track}.ass"), "machine_made": true })
         );
         assert!(
             tracks[..2].iter().all(|t| t.get("machine_made").is_none()),
@@ -844,7 +848,7 @@ mod tests {
             json!({ "track": track, "source": "external", "codec": "webvtt", "language": "en",
                     "title": "Machine-translated", "default": false, "forced": false,
                     "hearing_impaired": false, "text": true, "file": null, "encoding": null,
-                    "ass": false, "ass_url": null, "machine_made": true })
+                    "ass": true, "ass_url": format!("subtitles/{track}.ass"), "machine_made": true })
         );
         let token = stream_token(&f).await;
         let (status, _, body) = get(&f, &uri_of(&token, &track), false).await;

@@ -1,7 +1,7 @@
 // Styled ASS/SSA subtitles drawn as they were made, signs, placement and karaoke included, by
-// JASSUB (libass in WebAssembly, in a worker) on a canvas over the video. Melete serves JASSUB
-// and the track and fonts it reads; it asks nothing of anywhere else. Where it can't start, the
-// track's WebVTT version is shown instead.
+// JASSUB (libass in WebAssembly, in a worker) on a canvas over the video, machine-made subtitles'
+// styled version among them. Melete serves JASSUB and the track and fonts it reads; it asks
+// nothing of anywhere else. Where it can't start, the track's WebVTT version is shown instead.
 
 const JASSUB = "/web/vendor/jassub-2.5.21";
 // A worker that can't load never says so; past this, the WebVTT version is shown instead.
@@ -18,6 +18,8 @@ export function canDrawAss() {
 // The track the server should draw into the picture when it's styled, for a browser that can't
 // draw ASS/SSA itself: `track`'s id when it's an ASS/SSA track and this browser can't, else null.
 export function serverDraws(track) {
+  // A machine-made track's styled version is never drawn in: its WebVTT shows instead.
+  if (track?.machine_made) return null;
   return track?.ass && !canDrawAss() ? track.track : null;
 }
 

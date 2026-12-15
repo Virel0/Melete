@@ -2692,8 +2692,8 @@
       "get": {
         "tags": ["Playback"],
         "x-melete-access": "public",
-        "summary": "A text subtitle track as WebVTT, or an ASS/SSA track as it is",
-        "description": "For the stream link's file (from play or transcode), so a player can load it without headers. `.vtt`: any text track, converted once, then cached, or a machine-made one as it's kept; a file beside the video that isn't UTF-8 is read in the encoding the subtitle list gives as its `encoding`. `.ass`: a track the subtitle list marks `ass`, with its styling, positions, fonts and karaoke, for players that draw ASS themselves (the URL is its `ass_url`): an embedded one copied out of the video unchanged once, then cached, in UTF-8; a file beside the video as written, in UTF-8: one in another encoding (the list's `encoding`) converted once, then cached, with nothing but the encoding changed, and a byte-order mark dropped. One whose encoding can't be told for sure is sent byte for byte, in the encoding the Content-Type's charset names. Draw it with the fonts from GET /api/v1/stream/{token}/fonts. 20 MB at most.",
+        "summary": "A text subtitle track as WebVTT, an ASS/SSA track as it is, or a machine-made one styled",
+        "description": "For the stream link's file (from play or transcode), so a player can load it without headers. `.vtt`: any text track, converted once, then cached, or a machine-made one as it's kept; a file beside the video that isn't UTF-8 is read in the encoding the subtitle list gives as its `encoding`. `.ass`: a track the subtitle list marks `ass`, with its styling, positions, fonts and karaoke, for players that draw ASS themselves (the URL is its `ass_url`): an embedded one copied out of the video unchanged once, then cached, in UTF-8; a file beside the video as written, in UTF-8: one in another encoding (the list's `encoding`) converted once, then cached, with nothing but the encoding changed, and a byte-order mark dropped. One whose encoding can't be told for sure is sent byte for byte, in the encoding the Content-Type's charset names. Draw it with the fonts from GET /api/v1/stream/{token}/fonts. 20 MB at most. `.ass` for a machine-made track (MachineSubtitleTrack): its lines styled, made from them on each request and never stored: white Source Sans 3 Semibold with a dark outline and a soft shadow, sized to the video (PlayResX and PlayResY are its width and height; 1920×1080 when unknown), bottom centre inside safe margins, two lines at most (a line over 42 letters or wider than the picture is split into two of even width, and one still too wide drawn smaller), italics and bold kept, `{`, `}` and `\\` shown as written, and its timing to the hundredth of a second ASS holds (rounded to the nearest). 404 when its text has letters the font hasn't; its WebVTT is served either way.",
         "security": [],
         "parameters": [
           {
@@ -2707,7 +2707,7 @@
             "name": "track",
             "in": "path",
             "required": true,
-            "description": "A track id from the subtitle list, plus .vtt, or plus .ass for an ASS/SSA track.",
+            "description": "A track id from the subtitle list, plus .vtt, or plus .ass for an ASS/SSA track or a machine-made one (m…).",
             "schema": {"type": "string", "pattern": "^(s[0-9]{1,5}|x[0-9a-f]{8}|o[0-9a-f]{8}|m[0-9a-f]{8})\\.(vtt|ass)$"}
           }
         ],
@@ -2724,7 +2724,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "404": {
-            "description": "Unknown or expired link, or no such track; .ass for a track that isn't ASS/SSA",
+            "description": "Unknown or expired link, or no such track; .ass for a track that isn't ASS/SSA, or for a machine-made one whose text has letters the subtitle font hasn't",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "422": {
@@ -2747,7 +2747,7 @@
         "tags": ["Playback"],
         "x-melete-access": "public",
         "summary": "The fonts the stream link's file carries",
-        "description": "For players that draw ASS/SSA tracks themselves: the fonts attached to the video (Matroska attachments, as anime releases carry for their styled subtitles), so a track looks as made. Only attachments that are fonts, by their stored type or name, 200 at most, each 64 MB at most; nothing else in the file. Their names and types are the server's reading of what's stored: names without folders, types from a fixed set. Listed once per version of the file, then cached. Then the fonts kept with styled subtitles an admin had fetched for the file (FetchedStyledSubtitleTrack), with ids from 90000, each checked to be a font by its first bytes. Behind the stream link's token, so a player can load them without headers. An empty list for a file without fonts.",
+        "description": "For players that draw ASS/SSA tracks themselves: the fonts attached to the video (Matroska attachments, as anime releases carry for their styled subtitles), so a track looks as made. Only attachments that are fonts, by their stored type or name, 200 at most, each 64 MB at most; nothing else in the file. Their names and types are the server's reading of what's stored: names without folders, types from a fixed set. Listed once per version of the file, then cached. Then the fonts kept with styled subtitles an admin had fetched for the file (FetchedStyledSubtitleTrack), with ids from 90000, each checked to be a font by its first bytes. A file with machine-made subtitles (MachineSubtitleTrack) also lists the font their styled version is drawn in: id 80000, SourceSans3-Semibold.ttf, font/ttf (Source Sans 3 Semibold 3.052, SIL Open Font License 1.1; its licence at /web/licences/source-sans-3.txt). Behind the stream link's token, so a player can load them without headers. An empty list for a file without fonts, fetched styled subtitles or machine-made subtitles.",
         "security": [],
         "parameters": [
           {
@@ -2791,7 +2791,7 @@
         "tags": ["Playback"],
         "x-melete-access": "public",
         "summary": "One font the stream link's file carries",
-        "description": "The font's bytes as the video carries them, pulled out of the video once, then cached; with byte ranges. Its Content-Type is the list's `mime_type`. Behind the stream link's token, so a player can load it without headers.",
+        "description": "The font's bytes as the video carries them, pulled out of the video once, then cached; with byte ranges. Its Content-Type is the list's `mime_type`. Behind the stream link's token, so a player can load it without headers. Id 80000, the font machine-made subtitles are drawn in, is sent whole, and only for a file the list gives it for.",
         "security": [],
         "parameters": [
           {
@@ -17036,7 +17036,7 @@
       },
       "MachineSubtitleTrack": {
         "type": "object",
-        "description": "A subtitle made on the server by the local AI, from the video's speech (title \"Machine-made\") or translated from another of its subtitles when someone asked (POST /api/v1/files/{id}/subtitles/translate; title \"Machine-translated\"): as a SubtitleTrack, with `machine_made`. Its lines can be wrong, so show it as machine-made. Kept in Melete's data folder, never in the library, and served as WebVTT like the others: source external, codec webvtt, file and encoding null.",
+        "description": "A subtitle made on the server by the local AI, from the video's speech (title \"Machine-made\") or translated from another of its subtitles when someone asked (POST /api/v1/files/{id}/subtitles/translate; title \"Machine-translated\"): as a SubtitleTrack, with `machine_made`. Its lines can be wrong, so show it as machine-made. Kept in Melete's data folder, never in the library, and served as WebVTT like the others: source external, codec webvtt, file and encoding null. Players that draw ASS can also have it styled: when the font it's styled in has letters for all its text, `ass` is true and `ass_url` is its styled version (`subtitles/{track}.ass`), made from its lines when asked (see GET /api/v1/stream/{token}/subtitles/{track}); draw it with the stream URL's fonts, which then list that font. Text with letters the font hasn't (Japanese, Chinese, Korean and other scripts) has no styled version: `ass` false, `ass_url` null, and only the WebVTT. Its styled version is never burned in when transcoding.",
         "required": [
           "track",
           "source",
@@ -17065,8 +17065,11 @@
           "text": {"type": "boolean"},
           "file": {"type": "null"},
           "encoding": {"type": "null"},
-          "ass": {"type": "boolean"},
-          "ass_url": {"type": "null"},
+          "ass": {"type": "boolean", "description": "Whether it has a styled version, as ASS."},
+          "ass_url": {
+            "type": ["string", "null"],
+            "description": "Its styled version (`subtitles/{track}.ass`), relative to the stream URL as the WebVTT one is; null when it has none."
+          },
           "machine_made": {"enum": [true], "description": "Always true: what tells it from a SubtitleTrack, which never has this field."}
         },
         "additionalProperties": false
@@ -17188,7 +17191,7 @@
         "type": "object",
         "required": ["id", "file_name", "mime_type", "size", "url"],
         "properties": {
-          "id": {"type": "integer", "description": "Its stream index in the file; from 90000, its place among the fonts kept with fetched styled subtitles."},
+          "id": {"type": "integer", "description": "Its stream index in the file; 80000 for the font machine-made subtitles are drawn in; from 90000, its place among the fonts kept with fetched styled subtitles."},
           "file_name": {
             "type": "string",
             "description": "The name stored with it, without folders or control characters; font{id} when it has none. For a renderer's font name lookups and for showing; never a path."

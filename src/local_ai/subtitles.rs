@@ -2,7 +2,8 @@
 //! activity finds where people speak, and only that speech, joined end to end with a moment of
 //! quiet between, is read by the speech-to-text model, whose timed lines are placed back where
 //! they were said. Kept as
-//! WebVTT in the data folder (`subtitles/machine/`), never in the library.
+//! WebVTT in the data folder (`subtitles/machine/`), never in the library, and styled as ASS
+//! when a player asks ([`styled`]).
 //!
 //! Off by default (`MELETE_LOCAL_AI_SUBTITLES`): an admin picks the small model or the large
 //! one. A video is read in the background ([`making`]), one at a time, a few minutes of its
@@ -16,6 +17,7 @@ use crate::probe::AudioStream;
 pub mod making;
 #[cfg(feature = "local-ai")]
 pub mod model;
+pub mod styled;
 #[cfg(feature = "local-ai")]
 pub mod voice;
 
