@@ -1,0 +1,83 @@
+// The books shelf (#/books): what the books and comics libraries hold that you may read, in the
+// shape the reader apps get (GET /books/library), with your place in each (GET /books/progress).
+// Books you've started come first; then books, then comics and manga, each as poster tiles with
+// their covers and your progress drawn on them. Each opens the web reader (book-reader.js).
+
+import { api, h, show } from "/web/lib.js";
+import { art } from "/web/cards.js";
+import { emptyState, failed, placeholders, unlessEmpty } from "/web/page-parts.js";
+
+// A tile: the cover (drawn from the title when there's none), the place reached as a bar on it,
+// and one line under it with the title and its number or author.
+function tile(entry, place) {
+  const done = place ? Math.round(place.totalProgression * 100) : null;
+  const detail = entry.kind === "manga" ? (entry.number ? `#${entry.number}` : null) : entry.author;
+  const cover = art(`/${entry.path}cover.jpg`, entry.title);
+  cover.querySelector("img")?.addEventListener("error", (event) => event.target.remove(), { once: true });
+  if (done !== null) {
+    cover.classList.add("with-progress");
+    const bar = h("span", { class: "tile-progress", "aria-hidden": "true" }, h("span", {}));
+    // Through the style object: the page's policy refuses style attributes.
+    bar.firstChild.style.setProperty("width", `${done}%`);
+    cover.append(bar);
+  }
+  return h(
+    "li",
+    {},
+    h(
+      "a",
+      { class: "card", href: `#/books/${entry.id}` },
+      cover,
+      h(
+        "span",
+        { class: "card-line" },
+        h("span", { class: "title clip", title: entry.title }, entry.title),
+        detail ? h("span", { class: "meta clip" }, h("span", { class: "visually-hidden" }, ", "), detail) : null,
+        done !== null ? h("span", { class: "visually-hidden" }, `, ${done}% read`) : null,
+      ),
+    ),
+  );
+}
+
+function shelf(title, entries, places) {
+  return h(
+    "section",
+    { class: "book-shelf", "aria-label": title },
+    h("h2", {}, title),
+    h("ul", { class: "grid" }, entries.map((e) => tile(e, places.get(e.id)))),
+  );
+}
+
+export async function booksPage({ current }) {
+  show("Books", h("h1", {}, "Books"), placeholders("books", { kind: "cards" }));
+  let library, progress;
+  try {
+    [library, progress] = await Promise.all([api("/books/library"), api("/books/progress")]);
+  } catch (err) {
+    if (!current()) return;
+    if (err.status) return show("Books", h("h1", {}, "Books"), failed("the books", err, () => booksPage({ current })));
+    throw err;
+  }
+  if (!current()) return;
+  if (!library.length) {
+    return show("Books", h("h1", {}, "Books"), emptyState("No books or comics you may read are in a library yet."));
+  }
+  const places = new Map(progress.map((p) => [p.edition, p]));
+  const started = progress
+    .filter((p) => p.totalProgression < 1)
+    .map((p) => library.find((e) => e.id === p.edition))
+    .filter(Boolean);
+  show(
+    "Books",
+    h("h1", {}, "Books"),
+    unlessEmpty(started, (list) => shelf("Continue reading", list, places)),
+    unlessEmpty(
+      library.filter((e) => e.kind === "book"),
+      (list) => shelf("Books", list, places),
+    ),
+    unlessEmpty(
+      library.filter((e) => e.kind === "manga"),
+      (list) => shelf("Comics and manga", list, places),
+    ),
+  );
+}
