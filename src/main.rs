@@ -146,7 +146,7 @@ mod wikimedia;
 
 use std::sync::Arc;
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -165,7 +165,7 @@ async fn main() -> anyhow::Result<()> {
         std::process::exit(healthcheck::command());
     }
     own_service::check()?;
-    if show_seedbox_host_key(&args).await? {
+    if cli::show_seedbox_host_key(&args).await? {
         return Ok(());
     }
 
@@ -288,33 +288,6 @@ async fn start_tunnel(
 }
 
 /// Runs `melete seedbox host-key <host> [port]` when that's the command, saying whether it was.
-async fn show_seedbox_host_key(args: &[String]) -> anyhow::Result<bool> {
-    // Needs no configuration but the proxy's: it's how the seedbox's key is found before it's
-    // pinned.
-    if let ["seedbox", "host-key", host, rest @ ..] = args
-        .iter()
-        .map(String::as_str)
-        .collect::<Vec<_>>()
-        .as_slice()
-    {
-        let port = match rest {
-            [] => 22,
-            [port] => port
-                .parse()
-                .with_context(|| format!("{port:?} isn't a port"))?,
-            _ => bail!("{}", cli::USAGE),
-        };
-        proxy::apply(cli::proxy_setup().await?);
-        let key = seedbox::host_key(host, port).await?;
-        println!("{host}:{port} presents the host key {key}");
-        println!(
-            "Check it with your download server's provider, then set MELETE_SEEDBOX_HOST_KEY={key}"
-        );
-        return Ok(true);
-    }
-    Ok(false)
-}
-
 /// Warns when there's no user yet, saying how to create the first one.
 async fn warn_without_users(pool: &sqlx::SqlitePool) -> anyhow::Result<()> {
     let users: i64 = sqlx::query_scalar("SELECT count(*) FROM users")
