@@ -422,6 +422,7 @@ with what leaves the server.
 | LRCLIB | Synced lyrics | Each track's title, artist, album and length, once per track |
 | LibreTranslate | Translating lyrics | The lines of each song translated, to the server you set (you can run your own) |
 | OpenSubtitles | Missing subtitles | A video's OpenSubtitles hash (from its size and first and last 64 KB), its TMDB or IMDb id, season and episode, and the language; nothing about who asked |
+| A styled subtitles feed you choose (AnimeTosho-style JSON; none built in) | Styled (ASS) subtitles and their fonts for anime episodes that have none, only when an admin asks | The series' title and the episode's number, the ids of the releases found, and the attachments downloaded, to the address you enter and the hosts its answers name for attachments; that address's operator sees them and the server's address. Off while `MELETE_STYLED_SUBTITLES_FEED` is empty; nothing runs on a schedule, and subtitles already fetched stay until removed |
 | OpenRouter (AI) | Finding titles by describing them | The words typed for that search, with the request that providers not keep or train on it |
 | OpenID Connect | Signing in through your own identity provider | Melete's client id and secret and the sign-in code; only the `openid` scope is asked for |
 | Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, and periodic RSS requests |

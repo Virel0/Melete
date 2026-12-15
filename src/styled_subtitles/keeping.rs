@@ -178,10 +178,6 @@ pub async fn for_series(pool: &SqlitePool, series_id: i64) -> sqlx::Result<Vec<(
 /// # Errors
 ///
 /// When the folder or the database can't be written.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "kept by the fetching step, which comes next")
-)]
 pub async fn keep(
     pool: &SqlitePool,
     subtitles: &Path,

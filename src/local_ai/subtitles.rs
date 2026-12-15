@@ -16,6 +16,8 @@ use crate::probe::AudioStream;
 pub mod making;
 #[cfg(feature = "local-ai")]
 pub mod model;
+#[cfg(feature = "local-ai")]
+pub mod voice;
 
 #[cfg(test)]
 mod tests;
