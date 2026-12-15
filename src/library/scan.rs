@@ -40,6 +40,8 @@ pub(super) enum Media {
     Books,
     /// Comic archives and PDFs, and images, which make comics of the folders they're in.
     Comics,
+    /// Audiobooks' audio files.
+    Audiobooks,
 }
 
 /// What scanning one library found.

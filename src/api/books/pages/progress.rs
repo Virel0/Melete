@@ -14,7 +14,7 @@ use sqlx::SqlitePool;
 use super::super::super::ApiError;
 use super::super::super::auth::CurrentUser;
 use super::text::chapter_number;
-use super::{Edition, Pages, edition, not_found, page};
+use super::{Edition, Pages, SERVED, edition, listen, not_found, page};
 
 /// Longest a chapter's title may be, a locator's text, and a device's name, in characters.
 const LONGEST_TITLE: usize = 500;
@@ -97,12 +97,16 @@ pub(in crate::api::books) async fn one(
         .ok_or_else(not_found)
 }
 
-/// Whether `href` names a resource of `edition`: a chapter of a book, a page of a comic.
+/// Whether `href` names a resource of `edition`: a chapter of a book, a page of a comic, a
+/// part of an audiobook.
 async fn names_a_resource(
     pool: &SqlitePool,
     edition: &Edition,
     href: &str,
 ) -> Result<bool, ApiError> {
+    if listen::is_audio(&edition.format) {
+        return Ok(listen::part(pool, edition, href).await?.is_some());
+    }
     if edition.format != "epub" {
         return Ok(page(pool, edition, href).await?.is_some());
     }
@@ -197,9 +201,7 @@ pub(in crate::api::books) async fn list(
          JOIN book_editions e ON e.id = p.edition_id
          JOIN libraries l ON l.id = e.library_id
          WHERE p.user_id = ? AND e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
-           AND ((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
-                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
-           AND {}
+           AND {SERVED} AND {}
          ORDER BY p.updated_at DESC, p.edition_id",
         current.access.edition_sql("e")
     )))

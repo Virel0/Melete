@@ -15327,7 +15327,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Books and comics to read",
-        "description": "Every readable edition in the books and comics libraries you may see, in the reader apps' library shape: EPUBs from books libraries as `book`, CBZs and folders of images from comics libraries as `manga`, sorted by series (or title), number and title. Copy-protected files, files that couldn't be read, formats not served (MOBI, AZW3, CBR, CB7, and PDF for now) and missing files aren't listed. With a highest age set for you, a comic is listed only when its own file rates it (ComicInfo's AgeRating) no higher, and a book or comic without a rating isn't. Each entry's `path` is relative to the server's address; its manifest and resources are under it. Read from Melete's own database; nothing leaves the server.",
+        "description": "Every readable edition in the books and comics libraries you may see, in the reader apps' library shape: EPUBs from books libraries as `book`, CBZs and folders of images from comics libraries as `manga`, sorted by series (or title), number and title. Copy-protected files, files that couldn't be read, formats not served (MOBI, AZW3, CBR, CB7, and PDF for now), audiobooks (until the reader apps play them) and missing files aren't listed. With a highest age set for you, a comic is listed only when its own file rates it (ComicInfo's AgeRating) no higher, and a book or comic without a rating isn't. Each entry's `path` is relative to the server's address; its manifest and resources are under it. Read from Melete's own database; nothing leaves the server.",
         "responses": {
           "200": {
             "description": "OK",
@@ -15342,13 +15342,13 @@
         "tags": ["Books"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
-        "summary": "A comic's Divina manifest, or a book's WebPub manifest",
-        "description": "For a book (an EPUB): its title, authors, series and language, and its chapters with their words and images, as the scan read them (a 404 for a book read before chapters were); see BookManifest. For a comic: the comic's pages in reading order, each with its size in pixels (as its file has it; pages are served smaller, the same shape) and whether it's a spread (ComicInfo says so, or it's wider than tall), the way it reads (its file's direction, else right to left in a manga library, else left to right) and its chapters (the folders its pages are in, or the chapter numbers in their names). Page addresses are relative to the manifest. A PDF's manifest is a comic's, its pages sized in points; a PDF in a books library has one too, though the library doesn't list it yet. A 404 for anything you may not see, isn't a comic or a book, or was read before pages had sizes. Read from Melete's own database; nothing leaves the server.",
+        "summary": "A comic's Divina manifest, a book's WebPub manifest, or an audiobook's",
+        "description": "For a book (an EPUB): its title, authors, series and language, and its chapters with their words and images, as the scan read them (a 404 for a book read before chapters were); see BookManifest. For a comic: the comic's pages in reading order, each with its size in pixels (as its file has it; pages are served smaller, the same shape) and whether it's a spread (ComicInfo says so, or it's wider than tall), the way it reads (its file's direction, else right to left in a manga library, else left to right) and its chapters (the folders its pages are in, or the chapter numbers in their names). Page addresses are relative to the manifest. A PDF's manifest is a comic's, its pages sized in points; a PDF in a books library has one too, though the library doesn't list it yet. For an audiobook: its parts in order with their lengths and its chapters as places in them (see AudiobookManifest); audiobooks aren't listed in the library yet. Every manifest's `links` also has an `alternate` for each edition of the same work in a library of another kind that you may see (an audiobook's EPUB, an EPUB's audiobook), relative to the manifest. A 404 for anything you may not see, isn't a comic or a book, or was read before pages had sizes. Read from Melete's own database; nothing leaves the server.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
         "responses": {
           "200": {
             "description": "OK",
-            "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/DivinaManifest"}, {"$ref": "#/components/schemas/BookManifest"}]}}}
+            "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/DivinaManifest"}, {"$ref": "#/components/schemas/BookManifest"}, {"$ref": "#/components/schemas/AudiobookManifest"}]}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "No such comic or book you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
@@ -15437,7 +15437,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Keep your place in a book or comic",
-        "description": "The newest place wins: one older than the place kept isn't written, and the answer gives the kept one with `saved` false, so the device can move there. `href` must name a chapter of the book (`chapters/c000.json`…) or a page of the comic (`p000.jpg`…), as its manifest lists them. Without `updated` the place is timed now, and a time more than a minute ahead of the server's clock is taken as now, so a clock set wrong can't keep winning. `title`, `text` and `device` may be null or left out.",
+        "description": "The newest place wins: one older than the place kept isn't written, and the answer gives the kept one with `saved` false, so the device can move there. `href` must name a chapter of the book (`chapters/c000.json`…), a page of the comic (`p000.jpg`…) or a part of the audiobook (`audio/a000.m4b`…, with `progression` through that part), as its manifest lists them. Without `updated` the place is timed now, and a time more than a minute ahead of the server's clock is taken as now, so a clock set wrong can't keep winning. `title`, `text` and `device` may be null or left out.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocator"}}}},
         "responses": {
@@ -15460,6 +15460,64 @@
         "responses": {
           "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookPlace"}}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/audio/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "One part of an audiobook",
+        "description": "`a000.m4b` for an audiobook's first part, by exactly the name its manifest lists (with the part's own extension): the file as it is in the library, with byte ranges, never converted. For players that can't send a header, ask for a stream link instead.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The audiobook edition's id.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`a000.m4b`…", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "The audio", "content": {"audio/*": {"schema": {"type": "string", "format": "binary"}}}},
+          "206": {"description": "Part of it, for a Range request"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such part of an audiobook you may see, or it isn't on disk", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/audio/{file}/play": {
+      "post": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Get a stream link for one part of an audiobook",
+        "description": "A link that carries its own token, as music's do, for players that can't send a header: it lasts a day, ends when the session or key that asked signs out or is removed, and is refused once you may no longer see the audiobook. A session or key keeps its 50 newest links. The part is served as it is.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The audiobook edition's id.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`a000.m4b`…, as the manifest names the part.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookStreamLink"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"description": "A key without playback", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "No such part of an audiobook you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/stream/{token}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "public",
+        "summary": "Stream one part of an audiobook",
+        "description": "With byte ranges. The link is the credential.",
+        "security": [],
+        "parameters": [
+          {"name": "token", "in": "path", "required": true, "description": "From the stream URL.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "The audio", "content": {"audio/*": {"schema": {"type": "string", "format": "binary"}}}},
+          "206": {"description": "Part of it, for a Range request"},
+          "400": {"description": "Not a stream link", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Unknown or expired link, an audiobook its holder may no longer see, or the file isn't on disk", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     }
@@ -16666,7 +16724,7 @@
         "properties": {
           "id": {"type": "integer"},
           "name": {"type": "string"},
-          "kind": {"enum": ["movies", "shows", "music", "books", "comics"]},
+          "kind": {"enum": ["movies", "shows", "music", "books", "comics", "audiobooks"]},
           "category": {
             "enum": ["anime", "kids", "manga", null],
             "description": "What a library holds beyond its kind: anime or kids for movies and shows, manga for comics; null for none."
@@ -16675,16 +16733,16 @@
           "last_scan_at": {"type": ["integer", "null"]},
           "titles": {
             "type": "integer",
-            "description": "Movies, series, albums, or works of books and comics, currently present."
+            "description": "Movies, series, albums, or works of books, comics and audiobooks, currently present."
           },
           "files": {
             "type": "integer",
-            "description": "Video files, music tracks, or books and comics, currently present."
+            "description": "Video files, music tracks, or books, comics and audiobooks, currently present."
           },
           "missing_files": {"type": "integer"},
           "unparsed_files": {
             "type": "integer",
-            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags; for books and comics, files that couldn't be read or whose format isn't read (MOBI, AZW3, CBR, CB7)."
+            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags; for books, comics and audiobooks, files that couldn't be read or whose format isn't read (MOBI, AZW3, CBR, CB7)."
           }
         },
         "additionalProperties": false
@@ -25671,6 +25729,80 @@
         },
         "additionalProperties": false
       },
+      "AudiobookManifest": {
+        "type": "object",
+        "description": "A Readium Web Publication Manifest with the Audiobook profile: the parts in order (`audio/a000.m4b`…, relative to the manifest) and the chapters as places in them (`audio/a000.m4b#t=754.2`).",
+        "required": ["@context", "metadata", "links", "readingOrder", "toc"],
+        "properties": {
+          "@context": {"type": "string"},
+          "metadata": {"$ref": "#/components/schemas/AudiobookMetadata"},
+          "links": {
+            "type": "array",
+            "description": "`self`, and `alternate` for the same work's ebooks you may see.",
+            "items": {
+              "type": "object",
+              "required": ["rel", "href", "type"],
+              "properties": {"rel": {"type": "string"}, "href": {"type": "string"}, "type": {"type": "string"}},
+              "additionalProperties": false
+            }
+          },
+          "readingOrder": {"type": "array", "items": {"$ref": "#/components/schemas/AudiobookPart"}},
+          "toc": {"type": "array", "items": {"$ref": "#/components/schemas/AudiobookChapter"}}
+        },
+        "additionalProperties": false
+      },
+      "AudiobookMetadata": {
+        "type": "object",
+        "required": ["@type", "conformsTo", "title", "author", "authors", "narrators", "series", "position", "number", "published", "language", "duration", "numberOfParts"],
+        "properties": {
+          "@type": {"type": "string"},
+          "conformsTo": {"type": "string"},
+          "title": {"type": "string"},
+          "author": {"type": ["string", "null"], "description": "Its first author."},
+          "authors": {"type": "array", "items": {"type": "string"}},
+          "narrators": {"type": "array", "items": {"type": "string"}},
+          "series": {"type": ["string", "null"]},
+          "position": {"type": ["integer", "null"], "description": "Its number in its series, when whole."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written."},
+          "published": {"type": ["integer", "null"], "description": "The year."},
+          "language": {"type": ["string", "null"]},
+          "duration": {"type": "number", "description": "Seconds, all parts together."},
+          "numberOfParts": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "AudiobookPart": {
+        "type": "object",
+        "required": ["href", "type", "duration"],
+        "properties": {
+          "href": {"type": "string"},
+          "type": {"type": "string", "description": "`audio/mp4`, `audio/mpeg`, `audio/ogg` or `audio/flac`."},
+          "duration": {"type": "number", "description": "Seconds."}
+        },
+        "additionalProperties": false
+      },
+      "AudiobookChapter": {
+        "type": "object",
+        "description": "A chapter as the file marks it (M4B chapters, ID3 chapter frames), or a whole part when the files have none, titled by the part's own title or file name.",
+        "required": ["href", "title", "duration"],
+        "properties": {
+          "href": {"type": "string", "description": "The part and where in it the chapter starts, in seconds."},
+          "title": {"type": "string"},
+          "duration": {"type": "number", "description": "Seconds."}
+        },
+        "additionalProperties": false
+      },
+      "BookStreamLink": {
+        "type": "object",
+        "required": ["stream_url", "expires_at", "content_type", "duration_seconds"],
+        "properties": {
+          "stream_url": {"type": "string", "description": "Relative to the server's address."},
+          "expires_at": {"type": "integer", "description": "Unix seconds."},
+          "content_type": {"type": "string"},
+          "duration_seconds": {"type": "number"}
+        },
+        "additionalProperties": false
+      },
       "BookManifest": {
         "type": "object",
         "description": "A Readium Web Publication Manifest with the EPUB profile. Its reading order and table of contents name the book's chapters as blocks (`chapters/c000.json`…, relative to the manifest), not the EPUB's own documents.",
@@ -25680,7 +25812,7 @@
           "metadata": {"$ref": "#/components/schemas/BookMetadata"},
           "links": {
             "type": "array",
-            "description": "`self`, and `cover` when the book has one.",
+            "description": "`self`, `cover` when the book has one, and `alternate` for the same work's audiobooks you may see.",
             "items": {
               "type": "object",
               "required": ["rel", "href", "type"],

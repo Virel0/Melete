@@ -84,6 +84,46 @@ pub async fn probe_with_chapters(ffprobe: &Path, file: &Path) -> Result<Probed, 
     })
 }
 
+/// A file's own tags (ffprobe's `format.tags`), by name in lower case.
+pub type Tags = HashMap<String, String>;
+
+#[derive(Deserialize)]
+struct RawTagged {
+    format: Option<RawTags>,
+}
+
+#[derive(Deserialize)]
+struct RawTags {
+    #[serde(default)]
+    tags: HashMap<String, String>,
+}
+
+/// Runs ffprobe on one file and reads its streams, chapters and the container's tags (an
+/// audiobook's title, author and narrator), within a minute.
+///
+/// # Errors
+///
+/// As [`probe`].
+pub async fn probe_tagged(ffprobe: &Path, file: &Path) -> Result<(Probed, Tags), ProbeError> {
+    let output = run_ffprobe(ffprobe, file).await?;
+    let failed = |err: anyhow::Error| ProbeError::Failed(format!("{err:#}"));
+    let info = parse(&output).map_err(failed)?;
+    let chapters = parse_chapters(&output).map_err(failed)?;
+    let raw: RawTagged = serde_json::from_slice(&output)
+        .context("reading ffprobe's tags")
+        .map_err(failed)?;
+    let tags = raw
+        .format
+        .map(|f| f.tags)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, value)| (name.to_lowercase(), value.trim().to_owned()))
+        .filter(|(_, value)| !value.is_empty())
+        .collect();
+    let chapters = Some(chapters);
+    Ok((Probed { info, chapters }, tags))
+}
+
 /// The chapters of a file as it is now; none when it has none, or hasn't been read for them.
 pub async fn chapters_of(pool: &SqlitePool, file_id: i64) -> anyhow::Result<Vec<Chapter>> {
     let stored: Option<String> = sqlx::query_scalar(

@@ -89,7 +89,7 @@ async fn start(
         )),
         Err(Refused::Reading) => Err(ApiError::new(
             StatusCode::CONFLICT,
-            "books and comics libraries have nothing to search for yet",
+            "books, comics and audiobooks libraries have nothing to search for yet",
         )),
         Err(Refused::NotResponding(why)) => Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,

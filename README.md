@@ -149,8 +149,8 @@ capabilities.
 5. The libraries are movies, shows, anime (shows in the anime category) and music, from the
    folders in step 2. `compose.yaml` sets each as
    `MELETE_LIBRARY_<NAME>=<kind>[,<category>]:<path>`, where the kind is `movies`, `shows`,
-   `music`, `books` or `comics` and the category `anime` or `kids` (for movies and shows) or
-   `manga` (for comics). To add or drop one, see
+   `music`, `books`, `comics` or `audiobooks` and the category `anime` or `kids` (for movies
+   and shows) or `manga` (for comics). To add or drop one, see
    [Other library folders](#other-library-folders); `compose.yaml` needn't change.
 6. Start it:
 

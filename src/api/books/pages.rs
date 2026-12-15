@@ -20,12 +20,21 @@ use super::super::auth::CurrentUser;
 
 mod cache;
 mod draw;
+mod listen;
 mod progress;
 mod source;
 mod text;
 use cache::Tally;
+pub(super) use listen::{audio, play, stream};
 pub(super) use progress::{list as progress_list, one as progress, put as put_progress};
 pub(super) use text::{chapter, image};
+
+/// SQL: whether the edition `e`, in the library `l`, is of a kind the apps are served: a
+/// book's EPUB or PDF, a comic's archive, folder or PDF, an audiobook.
+pub(super) const SERVED: &str = "((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
+    OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf'))
+    OR (l.kind = 'audiobooks'
+        AND e.format IN ('m4b', 'm4a', 'mp3', 'ogg', 'opus', 'flac', 'audio')))";
 
 /// The tallest a page is served by default: a large phone's or a tablet's screen.
 const PAGE_HEIGHT: u32 = 1800;
@@ -82,6 +91,15 @@ async fn edition(
     current: &CurrentUser,
     id: i64,
 ) -> Result<Option<Edition>, ApiError> {
+    edition_seen_with(pool, &current.access, id).await
+}
+
+/// The edition `id` when it's a readable comic, book or audiobook someone with `access` may see.
+async fn edition_seen_with(
+    pool: &SqlitePool,
+    access: &crate::access::Access,
+    id: i64,
+) -> Result<Option<Edition>, ApiError> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.id, l.path AS root, e.rel_path, e.format, e.size, e.modified_at, e.title,
              s.name AS series, w.series_number, w.series_order, e.published, e.language,
@@ -91,10 +109,8 @@ async fn edition(
          JOIN book_works w ON w.id = e.work_id
          LEFT JOIN book_series s ON s.id = w.series_id
          WHERE e.id = ? AND e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
-           AND ((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
-                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
-           AND {}",
-        current.access.edition_sql("e")
+           AND {SERVED} AND {}",
+        access.edition_sql("e")
     )))
     .bind(id)
     .fetch_optional(pool)
@@ -141,7 +157,7 @@ struct Metadata {
 #[derive(Debug, Serialize)]
 struct Link {
     rel: &'static str,
-    href: &'static str,
+    href: std::borrow::Cow<'static, str>,
     #[serde(rename = "type")]
     media_type: &'static str,
 }
@@ -211,8 +227,12 @@ pub(super) async fn manifest(
     let Some(edition) = edition(&state.pool, &current, id).await? else {
         return Err(not_found());
     };
+    let alternates = listen::alternates(&state.pool, &current, id).await?;
     if edition.format == "epub" {
-        return text::manifest(&state, edition).await;
+        return text::manifest(&state, edition, alternates).await;
+    }
+    if listen::is_audio(&edition.format) {
+        return listen::manifest(&state, edition, alternates).await;
     }
     let pages: Vec<PageRow> = sqlx::query_as(
         "SELECT width, height, double, chapter FROM book_pages WHERE edition_id = ?
@@ -282,18 +302,21 @@ pub(super) async fn manifest(
             number_of_pages: reading_order.len(),
             prepared: true,
         },
-        links: vec![
+        links: [
             Link {
                 rel: "self",
-                href: "manifest.json",
+                href: "manifest.json".into(),
                 media_type: "application/divina+json",
             },
             Link {
                 rel: "cover",
-                href: "cover.jpg",
+                href: "cover.jpg".into(),
                 media_type: "image/jpeg",
             },
-        ],
+        ]
+        .into_iter()
+        .chain(alternates)
+        .collect(),
         reading_order,
         toc,
     })

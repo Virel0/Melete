@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router, middleware};
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -56,14 +56,23 @@ pub(super) fn routes_with(
             "/api/v1/books/editions/{id}/images/{file}",
             get(pages::image),
         )
+        .route(
+            "/api/v1/books/editions/{id}/audio/{file}",
+            get(pages::audio),
+        )
         .with_state(pages.clone());
-    // Keeping a place is playback, as a film's is; reading it needs only read.
+    // Keeping a place, and asking for a stream link, are playback, as for films and music;
+    // reading a place needs only read.
     let progress = Router::new()
         .route(
             "/api/v1/books/editions/{id}/progress",
             get(pages::progress).put(pages::put_progress),
         )
         .route("/api/v1/books/progress", get(pages::progress_list))
+        .route(
+            "/api/v1/books/editions/{id}/audio/{file}/play",
+            post(pages::play),
+        )
         .with_state(pages.clone())
         .route_layer(middleware::from_fn_with_state(
             auth.clone(),
@@ -75,6 +84,12 @@ pub(super) fn routes_with(
         .merge(editions)
         .route_layer(middleware::from_fn_with_state(auth, require_user))
         .merge(progress)
+        // The link is the credential: players that can't send headers use it as it is.
+        .merge(
+            Router::new()
+                .route("/api/v1/books/stream/{token}", get(pages::stream))
+                .with_state(pages),
+        )
 }
 
 /// One readable edition, as the reader apps list it.
