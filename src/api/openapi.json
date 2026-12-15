@@ -12513,7 +12513,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Melete's own models and their files",
-        "description": "Whether this build runs Melete's own models (built: a build with the local AI; without it nothing runs and the files are only checked), whether an admin turned the local AI on (MELETE_LOCAL_AI) and how many cores it may use (MELETE_LOCAL_AI_THREADS, by default half the server's), each model this version runs with the state of each of its files in the data folder's models/ folder, and how many of the library's titles matched on TMDB have a vector from the current text encoder. A file is ready only with exactly the size and SHA-256 listed; one not checked since it changed is read whole, which takes a moment for a large one. Nothing outside the server is contacted.",
+        "description": "Whether this build runs Melete's own models (built: a build with the local AI; without it nothing runs and the files are only checked), whether an admin turned the local AI on (MELETE_LOCAL_AI) and how many cores it may use (MELETE_LOCAL_AI_THREADS, by default half the server's), each model this version runs with the state of each of its files in the data folder's models/ folder, and how many of the library's titles matched on TMDB have a vector from the current text encoder, and how downloads of the models' files from Helicon's release stand (`download`). A file is ready only with exactly the size and SHA-256 listed; one not checked since it changed is read whole, which takes a moment for a large one. Nothing outside the server is contacted.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12521,6 +12521,50 @@
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/local-ai/models/{id}/download": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Download a model's files from Helicon's release",
+        "description": "With downloading turned on (MELETE_LOCAL_AI_DOWNLOAD, off by default) in a build with the local AI, queues the model's files for download from Helicon's release for this version of Melete (`https://github.com/Virel0/Helicon/releases/download/v<release>/<file name>`, `release` in GET /api/v1/admin/local-ai), by the names the catalogue lists: `id` picks a model, never a file or an address. Files are downloaded in the background, one at a time, in the order asked; one already in the models folder with the listed size and SHA-256 isn't asked for. Each is written to a hidden part file in the data folder's models/ folder (made when it's missing), resumed with an HTTP range after an interruption, tried up to four times, and moved into place only once its size and SHA-256 are the listed ones; one that isn't is deleted and reported in `failed`. Nothing starts without room for it. What leaves the server: an https request for each file's name, with Melete's name and version as User-Agent and no cookies, tokens or anything about the household; GitHub sees the server's address (or the proxy's, with MELETE_PROXY_MODELS) and which files it asks for. Redirects are followed only to github.com, objects.githubusercontent.com and release-assets.githubusercontent.com, over https.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "A model's id from GET /api/v1/admin/local-ai, e.g. text-encoder-1."}],
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadStarted"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No model with that id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {
+            "description": "Downloading models is off (`download_off`: MELETE_LOCAL_AI_DOWNLOAD), this build has no local AI (`not_built`: the image tagged -ai has it)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadRefused"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/admin/local-ai/download": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Download the models the features turned on need",
+        "description": "As POST /api/v1/admin/local-ai/models/{id}/download, for every model in `download.needed` of GET /api/v1/admin/local-ai: with the local AI on, the text encoder; the mix-rules model unless mixes go to OpenRouter (MELETE_AI_MIX_BY); the chosen speech-to-text model and voice activity with subtitles on (MELETE_LOCAL_AI_SUBTITLES); the sound and description encoders with search by sound on (MELETE_LOCAL_AI_SOUND_SEARCH); every translation pair with translation on (MELETE_LOCAL_AI_TRANSLATION). A file two models share is asked for once.",
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadStarted"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {
+            "description": "Downloading models is off (`download_off`: MELETE_LOCAL_AI_DOWNLOAD), this build has no local AI (`not_built`: the image tagged -ai has it), or the local AI is off, so nothing needs a model (`nothing_needed`)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadRefused"}}}
+          }
         }
       }
     },
@@ -24009,7 +24053,7 @@
       },
       "LocalAi": {
         "type": "object",
-        "required": ["built", "on", "threads", "models", "titles"],
+        "required": ["built", "on", "threads", "models", "titles", "download"],
         "properties": {
           "built": {"type": "boolean", "description": "Whether this build can run models (built with the local AI)."},
           "on": {"type": "boolean", "description": "Whether an admin turned the local AI on (MELETE_LOCAL_AI)."},
@@ -24022,8 +24066,63 @@
               "titles": {"type": "integer", "description": "Movies and series matched on TMDB, each TMDB entry once."},
               "embedded": {"type": "integer", "description": "Those with a vector from the current text encoder."}
             }
+          },
+          "download": {
+            "allOf": [{"$ref": "#/components/schemas/LocalAiDownloads"}],
+            "type": "object",
+            "required": ["on", "release", "needed"],
+            "properties": {
+              "on": {"type": "boolean", "description": "Whether an admin turned downloading the models' files on (MELETE_LOCAL_AI_DOWNLOAD, off by default)."},
+              "release": {"type": "string", "description": "The Helicon release the files come from, e.g. 0.1.0."},
+              "needed": {"type": "array", "items": {"type": "string"}, "description": "The ids of the models the features turned on need; empty while the local AI is off."}
+            }
           }
         }
+      },
+      "LocalAiDownloads": {
+        "type": "object",
+        "required": ["current", "waiting", "done", "failed"],
+        "description": "How downloads of the models' files stand since the server started; kept in memory only.",
+        "properties": {
+          "current": {
+            "type": ["object", "null"],
+            "description": "The file being downloaded; null when none is.",
+            "required": ["name", "bytes", "of"],
+            "properties": {
+              "name": {"type": "string"},
+              "bytes": {"type": "integer", "description": "How many of its bytes are here."},
+              "of": {"type": "integer", "description": "Its listed size."}
+            }
+          },
+          "waiting": {"type": "array", "items": {"type": "string"}, "description": "Files waiting, in the order they'll be downloaded."},
+          "done": {"type": "array", "items": {"type": "string"}, "description": "Files downloaded and checked, or found already in place."},
+          "failed": {
+            "type": "array",
+            "description": "Files that failed, and why; asking for one again tries again.",
+            "items": {
+              "type": "object",
+              "required": ["name", "error"],
+              "properties": {"name": {"type": "string"}, "error": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "LocalAiDownloadStarted": {
+        "type": "object",
+        "required": ["added", "download"],
+        "properties": {
+          "added": {"type": "integer", "description": "How many files were added to the queue; those already in it aren't added again."},
+          "download": {"$ref": "#/components/schemas/LocalAiDownloads"}
+        }
+      },
+      "LocalAiDownloadRefused": {
+        "type": "object",
+        "required": ["error", "reason"],
+        "properties": {
+          "error": {"type": "string"},
+          "reason": {"enum": ["download_off", "not_built", "nothing_needed"], "description": "Why nothing was downloaded."}
+        },
+        "additionalProperties": false
       },
       "LocalAiModel": {
         "type": "object",
