@@ -2,13 +2,10 @@
 //! size, which way it reads, its chapters) and its pages and cover as JPEGs sized for the
 //! device, made once by ffmpeg and cached in Melete's own data. Pages are read from the archive
 //! or folder in the library, never unpacked to disk there, and only for editions the person may
-//! see. The cache is kept to [`MOST_CACHED`] bytes, oldest pages first, and an edition's pages
-//! go with it.
+//! see. The cache is kept small (see [`cache`]).
 
-use std::collections::HashSet;
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant, SystemTime};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{StatusCode, header};
@@ -20,8 +17,11 @@ use tokio::sync::Semaphore;
 
 use super::super::ApiError;
 use super::super::auth::CurrentUser;
-use crate::books::archive::Archive;
-use crate::library::books::{MOST_PAGE_BYTES, MOST_PIXELS};
+
+mod cache;
+mod source;
+use cache::{Tally, forget_older, note_cached};
+use source::{drawable, read_source};
 
 /// The tallest a page is served by default: a large phone's or a tablet's screen.
 const PAGE_HEIGHT: u32 = 1800;
@@ -40,12 +40,6 @@ const STEP: u32 = 100;
 pub(super) const DRAWING: usize = 2;
 /// The longest side a JPEG can have (65,535, less a margin ffmpeg's encoder wants).
 const JPEG_MOST_SIDE: u32 = 65_500;
-/// Most the pages cache holds, in bytes: past it, the oldest pages are removed until it holds
-/// [`CACHE_KEPT`] of this.
-const MOST_CACHED: u64 = 2 << 30;
-const CACHE_KEPT: (u64, u64) = (9, 10);
-/// How often the cache is tidied even when it isn't full, so pages of editions gone go too.
-const TIDY_EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// What serving pages needs: the database, where pages are cached, ffmpeg, and a limit on how
 /// many are drawn at once.
@@ -56,17 +50,6 @@ pub struct Pages {
     pub ffmpeg: PathBuf,
     pub drawing: Arc<Semaphore>,
     pub tally: Arc<Mutex<Tally>>,
-}
-
-/// What the pages cache holds, as far as Melete knows.
-#[derive(Debug, Default)]
-pub struct Tally {
-    /// Its size in bytes, once counted since Melete started.
-    bytes: Option<u64>,
-    /// When it was last tidied.
-    tidied: Option<Instant>,
-    /// Whether it's being tidied now.
-    tidying: bool,
 }
 
 /// An edition the person may read, with what serving it needs.
@@ -437,65 +420,6 @@ async fn page(
     }))
 }
 
-/// An image's size, when its header gives one and it isn't too large to draw.
-fn drawable(image: &[u8]) -> Option<(u32, u32)> {
-    let size = imagesize::blob_size(image).ok()?;
-    let (width, height) = (
-        u32::try_from(size.width).ok()?,
-        u32::try_from(size.height).ok()?,
-    );
-    (width > 0 && height > 0 && u64::from(width) * u64::from(height) <= MOST_PIXELS)
-        .then_some((width, height))
-}
-
-/// The image `name` from the edition's archive or folder, read with the caps a scan reads with;
-/// a 503 while the library isn't responding, a 404 when it's gone or can't be read.
-async fn read_source(edition: &Edition, name: String) -> Result<Vec<u8>, ApiError> {
-    let root = PathBuf::from(&edition.root);
-    let (at, rel_path, folder) = (
-        root.clone(),
-        edition.rel_path.clone(),
-        edition.format == "images",
-    );
-    let read = crate::library::health::within(&root, crate::library::health::LIMIT, move || {
-        if folder {
-            read_from_folder(&at, &rel_path, &name)
-        } else {
-            Archive::open(&at.join(&rel_path)).and_then(|mut a| a.read(&name, MOST_PAGE_BYTES))
-        }
-    })
-    .await;
-    match read {
-        Ok(Ok(bytes)) => Ok(bytes),
-        Ok(Err(err)) => {
-            tracing::warn!(error = format!("{err:#}"), "could not read a comic page");
-            Err(not_found())
-        }
-        Err(_) => Err(ApiError::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "the library isn't responding",
-        )),
-    }
-}
-
-/// A page from a folder of images: a file in the folder itself (a link out of the library isn't
-/// followed), no larger than a page is read with.
-fn read_from_folder(root: &Path, rel_path: &str, name: &str) -> anyhow::Result<Vec<u8>> {
-    let root = std::fs::canonicalize(root)?;
-    let folder = std::fs::canonicalize(root.join(rel_path))?;
-    let path = std::fs::canonicalize(folder.join(name))?;
-    anyhow::ensure!(
-        path.starts_with(&root) && path.parent() == Some(folder.as_path()),
-        "the page isn't in its folder"
-    );
-    let metadata = std::fs::metadata(&path)?;
-    anyhow::ensure!(
-        metadata.is_file() && metadata.len() <= MOST_PAGE_BYTES,
-        "the page isn't a file small enough to read"
-    );
-    Ok(std::fs::read(&path)?)
-}
-
 /// The box a page is drawn into: what was asked, rounded up to a step and kept within bounds,
 /// else the default (a screen's height, or for a strip a screen's width).
 fn bounds(asked: &Asked, width: u32, height: u32) -> (u32, u32) {
@@ -521,108 +445,6 @@ fn fit(width: u32, height: u32, most_width: u32, most_height: u32) -> (u32, u32)
     )
 }
 
-/// Removes the edition's cached pages made from an older copy of its file.
-async fn forget_older(edition_cache: &Path, stamp: &str) {
-    let Ok(mut entries) = tokio::fs::read_dir(edition_cache).await else {
-        return;
-    };
-    while let Ok(Some(entry)) = entries.next_entry().await {
-        if entry.file_name() != stamp {
-            let _ = tokio::fs::remove_dir_all(entry.path()).await;
-        }
-    }
-}
-
-/// Counts `bytes` just cached, and tidies the cache in the background when it's past
-/// [`MOST_CACHED`], hasn't been counted since Melete started, or wasn't tidied in the last
-/// [`TIDY_EVERY`].
-fn note_cached(state: &Pages, bytes: u64) {
-    {
-        let mut tally = state.tally.lock().unwrap_or_else(PoisonError::into_inner);
-        tally.bytes = tally.bytes.map(|b| b.saturating_add(bytes));
-        let due = tally.bytes.is_none_or(|b| b > MOST_CACHED)
-            || tally.tidied.is_none_or(|t| t.elapsed() > TIDY_EVERY);
-        if !due || tally.tidying {
-            return;
-        }
-        tally.tidying = true;
-    }
-    // A task of its own, so a request that's dropped can't leave it half done.
-    let state = state.clone();
-    tokio::spawn(async move {
-        // Pages of editions no longer there go; when the list can't be read, none do.
-        let live: Option<HashSet<i64>> =
-            sqlx::query_scalar("SELECT id FROM book_editions WHERE missing_since IS NULL")
-                .fetch_all(&state.pool)
-                .await
-                .ok()
-                .map(|ids| ids.into_iter().collect());
-        let cache = state.cache.clone();
-        let left = tokio::task::spawn_blocking(move || tidy(&cache, live.as_ref(), MOST_CACHED))
-            .await
-            .ok();
-        let mut tally = state.tally.lock().unwrap_or_else(PoisonError::into_inner);
-        tally.bytes = left;
-        tally.tidied = Some(Instant::now());
-        tally.tidying = false;
-    });
-}
-
-/// Tidies the pages cache at `cache`: removes the folders of editions not in `live`, then, when
-/// it holds more than `most` bytes, its oldest files until it holds [`CACHE_KEPT`] of that.
-/// Returns how many bytes it holds.
-fn tidy(cache: &Path, live: Option<&HashSet<i64>>, most: u64) -> u64 {
-    let Ok(entries) = std::fs::read_dir(cache) else {
-        return 0;
-    };
-    let mut files = Vec::new();
-    for entry in entries.flatten() {
-        let gone = match (live, entry.file_name().to_str().map(str::parse::<i64>)) {
-            (Some(live), Some(Ok(id))) => !live.contains(&id),
-            _ => false,
-        };
-        if gone {
-            let _ = std::fs::remove_dir_all(entry.path());
-        } else {
-            files_in(&entry.path(), &mut files);
-        }
-    }
-    let mut total: u64 = files.iter().map(|(_, _, len)| len).sum();
-    if total > most {
-        let keep = most / CACHE_KEPT.1 * CACHE_KEPT.0;
-        files.sort_by_key(|(modified, _, _)| *modified);
-        for (_, path, len) in files {
-            if total <= keep {
-                break;
-            }
-            if std::fs::remove_file(&path).is_ok() {
-                total -= len;
-                // Its folder goes once it's empty.
-                if let Some(parent) = path.parent() {
-                    let _ = std::fs::remove_dir(parent);
-                }
-            }
-        }
-    }
-    total
-}
-
-/// Every file under `path` (or `path` itself, when it's a file): when it was written, where it
-/// is, its size.
-fn files_in(path: &Path, files: &mut Vec<(SystemTime, PathBuf, u64)>) {
-    let Ok(metadata) = std::fs::symlink_metadata(path) else {
-        return;
-    };
-    if metadata.is_dir() {
-        for entry in std::fs::read_dir(path).into_iter().flatten().flatten() {
-            files_in(&entry.path(), files);
-        }
-    } else if metadata.is_file() {
-        let modified = metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        files.push((modified, path.to_path_buf(), metadata.len()));
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -638,39 +460,6 @@ mod tests {
         assert_eq!(fit(1000, 80_000, 1200, u32::MAX), (818, 65_500));
         assert_eq!(fit(80_000, 1000, u32::MAX, 1800), (65_500, 818));
         assert_eq!(fit(100, 1_000_000, u32::MAX, u32::MAX), (6, 65_500));
-    }
-
-    #[test]
-    fn the_cache_drops_gone_editions_then_its_oldest_pages() {
-        let dir = tempfile::tempdir().unwrap();
-        let cache = dir.path();
-        let write = |path: &str, len: usize, age: u64| {
-            let path = cache.join(path);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(&path, vec![0; len]).unwrap();
-            let file = std::fs::File::options().write(true).open(&path).unwrap();
-            file.set_modified(SystemTime::now() - Duration::from_secs(age))
-                .unwrap();
-        };
-        write("1/10-1/anyx1800/p000.jpg", 400, 50);
-        write("1/10-1/anyx1800/p001.jpg", 400, 40);
-        write("1/10-1/anyx1800/p002.jpg", 400, 10);
-        write("1/10-1/p003.jpg.broken", 0, 60);
-        write("2/10-1/anyx1800/p000.jpg", 400, 5);
-        write("3/10-1/anyx1800/p000.jpg", 400, 1);
-        let live: HashSet<i64> = [1, 3].into();
-        // Edition 2 is gone; under the cap, nothing else goes.
-        assert_eq!(tidy(cache, Some(&live), 10_000), 1600);
-        assert!(!cache.join("2").exists());
-        // Past the cap, the oldest go until it holds nine tenths of it.
-        assert_eq!(tidy(cache, Some(&live), 1000), 800);
-        assert!(!cache.join("1/10-1/anyx1800/p000.jpg").exists());
-        assert!(!cache.join("1/10-1/anyx1800/p001.jpg").exists());
-        assert!(cache.join("1/10-1/anyx1800/p002.jpg").exists());
-        assert!(cache.join("3/10-1/anyx1800/p000.jpg").exists());
-        // When which editions are there isn't known, none of their folders go.
-        assert_eq!(tidy(cache, None, 10_000), 800);
-        assert!(cache.join("1").exists() && cache.join("3").exists());
     }
 
     #[test]
