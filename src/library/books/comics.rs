@@ -195,3 +195,31 @@ pub(super) fn comic_folder(path: &Path) -> anyhow::Result<Read> {
     }
     Ok(from_comicinfo(info, sized))
 }
+
+/// A PDF's pages, by their place (`0` for the first), with their sizes in points, from the
+/// process that reads PDFs at `renderer`; the first page is its cover.
+pub(super) fn pdf(renderer: &Path, path: &Path) -> Read {
+    let sizes = match crate::books::pdf::sizes(renderer, path) {
+        Ok(sizes) if sizes.is_empty() => return failed(&anyhow::anyhow!("the PDF has no pages")),
+        Ok(sizes) => sizes,
+        Err(err) => return failed(&err),
+    };
+    let side = |n: f32| (n.round() as u32).max(1);
+    let pages = sizes
+        .into_iter()
+        .enumerate()
+        .map(|(index, (width, height))| Page {
+            name: index.to_string(),
+            kind: None,
+            double: width > height,
+            chapter: None,
+            width: side(width),
+            height: side(height),
+        })
+        .collect();
+    Read {
+        pages: Some(pages),
+        cover: Some("0".to_owned()),
+        ..Read::default()
+    }
+}

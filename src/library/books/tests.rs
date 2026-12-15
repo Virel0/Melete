@@ -463,3 +463,26 @@ async fn pages_have_their_sizes_and_a_page_that_cant_be_drawn_is_noted() {
     assert!(errors[0].1.contains("isn't an image"), "{errors:?}");
     assert!(errors[1].1.contains("more pixels"), "{errors:?}");
 }
+
+#[test]
+fn a_pdfs_pages_are_measured_by_the_pdf_reader() {
+    use crate::books::pdf::testing::{pdf, renderer};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.pdf");
+    std::fs::write(&path, pdf(&[(600, 800), (1200, 800)])).unwrap();
+    let read = comics::pdf(&renderer(), &path);
+    assert_eq!(read.error, None);
+    assert_eq!(read.cover.as_deref(), Some("0"));
+    let pages: Vec<_> = read
+        .pages
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.name, p.width, p.height, p.double))
+        .collect();
+    assert_eq!(
+        pages,
+        [("0".into(), 600, 800, false), ("1".into(), 1200, 800, true)]
+    );
+    std::fs::write(&path, b"not a pdf").unwrap();
+    assert!(comics::pdf(&renderer(), &path).error.is_some());
+}

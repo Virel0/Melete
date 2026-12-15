@@ -33,7 +33,7 @@ pub(crate) const COMIC_EXTENSIONS: &[&str] = &["cbz", "cbr", "cb7", "pdf"];
 pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
-const READ_VERSION: i64 = 5;
+const READ_VERSION: i64 = 6;
 /// Files read at once; the library usually sits on a network share.
 const READERS: usize = 4;
 /// Bytes of a page read for its size: its header, in every format but a JPEG with a large
@@ -300,6 +300,11 @@ fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
         Format::Images => match comic_folder(&path) {
             Ok(read) => read,
             Err(err) => failed(&err),
+        },
+        Format::Pdf => match crate::books::pdf::renderer() {
+            Some(renderer) => comics::pdf(renderer, &path),
+            // Only where nothing draws PDFs (tests): listed, unread.
+            None => Read::default(),
         },
         format => Read {
             error: format.not_read().map(str::to_owned),

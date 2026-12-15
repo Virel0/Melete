@@ -9,7 +9,7 @@ use axum::response::{IntoResponse, Response};
 
 use super::super::super::ApiError;
 use super::cache::{forget_older, note_cached};
-use super::source::{drawable, read_source};
+use super::source::{drawable, read_pdf_page, read_source};
 use super::{Edition, Pages, not_found};
 
 /// The longest side a JPEG can have (65,535, less a margin ffmpeg's encoder wants).
@@ -50,8 +50,13 @@ pub(super) async fn drawn(
             let Some(name) = name.await? else {
                 return Err(not_found());
             };
-            let source = read_source(edition, name).await?;
-            let Some((width, height)) = drawable(&source) else {
+            let drawn = if edition.format == "pdf" {
+                read_pdf_page(state, edition, &name, (most_width, most_height)).await?
+            } else {
+                let source = read_source(edition, name).await?;
+                drawable(&source).map(|size| (source, size))
+            };
+            let Some((source, (width, height))) = drawn else {
                 forget_older(&state.cache.join(edition.id.to_string()), &stamp).await;
                 if let Err(err) = super::super::super::media::save_atomically(&broken, b"").await {
                     tracing::warn!(error = format!("{err:#}"), "could not note a broken image");

@@ -16,8 +16,20 @@ use tokio::sync::Semaphore;
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_playback, require_user};
 
-/// The routes, for signed-in users: pages are cached under `cache` and drawn by `ffmpeg`.
+/// The routes, for signed-in users: pages are cached under `cache` and drawn by `ffmpeg`, a
+/// PDF's by Melete itself in a process of its own.
 pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
+    let renderer = crate::books::pdf::renderer().cloned();
+    routes_with(pool, cache, ffmpeg, renderer)
+}
+
+/// [`routes`], with PDFs drawn by `renderer` (none draws no PDF page).
+pub(super) fn routes_with(
+    pool: SqlitePool,
+    cache: PathBuf,
+    ffmpeg: PathBuf,
+    renderer: Option<PathBuf>,
+) -> Router {
     let auth = AppState {
         pool: pool.clone(),
         limiter: Arc::default(),
@@ -26,6 +38,7 @@ pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
         pool: pool.clone(),
         cache,
         ffmpeg,
+        renderer,
         drawing: Arc::new(Semaphore::new(pages::DRAWING)),
         tally: Arc::default(),
     };
@@ -142,7 +155,7 @@ async fn library(
          LEFT JOIN book_series s ON s.id = w.series_id
          WHERE e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
            AND ((l.kind = 'books' AND e.format = 'epub')
-                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images')))
+                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
            AND {}
          ORDER BY coalesce(s.name, e.title) COLLATE NOCASE, w.series_order, e.title COLLATE NOCASE,
              e.id",

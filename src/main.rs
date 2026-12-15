@@ -159,10 +159,9 @@ async fn main() -> anyhow::Result<()> {
     if cli::help(&args) {
         return Ok(());
     }
-    // The image's healthcheck: asks the running server, opening nothing.
-    if matches!(args.as_slice(), [only] if only == "healthcheck") {
-        std::process::exit(healthcheck::command());
-    }
+    // The image's healthcheck (asking the running server) and a PDF's page drawn in a process
+    // of its own (`books::pdf`) end here, opening nothing.
+    cli::quick_commands(&args);
     own_service::check()?;
     if show_seedbox_host_key(&args).await? {
         return Ok(());
