@@ -15383,7 +15383,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A book's chapter, as blocks",
-        "description": "`c000.json` for a book's first chapter, by exactly the name its manifest lists (`c0000.json` is a 404). Read from the EPUB in the library on each request through Melete's capped archive and XML readers, and cleaned by an allowlist: headings, paragraphs (italics marked with U+0001 before and U+0002 after), the book's own images and scene breaks, and nothing else from the markup (no scripts, styles, forms, attributes or links). An image is named by its place in the book's list (`images/i000.jpg`, relative to the manifest) with the size it's served at by default; an image pointing outside the book, or one that can't be drawn, is left out. A copy-protected book is never opened. Nothing leaves the server.",
+        "description": "`c000.json` for a book's first chapter, by exactly the name its manifest lists (`c0000.json` is a 404). Read from the EPUB in the library on each request through Melete's capped archive and XML readers, and cleaned by an allowlist: headings, paragraphs (italics marked with U+0001 before and U+0002 after), the book's own images and scene breaks, and nothing else from the markup (no scripts, styles, forms, attributes or links). An image is named by its place in the book's list (`images/i000.jpg`, relative to the manifest) with the size it's served at by default; an image pointing outside the book, missing from it, or one that can't be drawn, is left out. At most 20,000 blocks or 8 MiB of text are served, with `cut` true when the chapter had more; at most a few chapters are read at once. A copy-protected book is never opened. Nothing leaves the server.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
           {"name": "file", "in": "path", "required": true, "description": "`c000.json`…", "schema": {"type": "string"}}
@@ -25690,10 +25690,11 @@
       },
       "BookChapter": {
         "type": "object",
-        "required": ["title", "blocks"],
+        "required": ["title", "blocks", "cut"],
         "properties": {
           "title": {"type": "string"},
-          "blocks": {"type": "array", "items": {"$ref": "#/components/schemas/BookBlock"}}
+          "blocks": {"type": "array", "items": {"$ref": "#/components/schemas/BookBlock"}},
+          "cut": {"type": "boolean", "description": "True when the chapter was longer than is served (20,000 blocks or 8 MiB of text) and the rest is left out."}
         },
         "additionalProperties": false
       },

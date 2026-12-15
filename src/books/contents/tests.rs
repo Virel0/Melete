@@ -197,3 +197,22 @@ fn a_copy_protected_book_is_never_opened() {
     let err = open(&path).err().unwrap();
     assert!(format!("{err:#}").contains("copy protected"), "{err:#}");
 }
+
+#[test]
+fn a_huge_manifest_is_read_only_up_to_its_cap_and_images_are_found_by_path() {
+    // Each image listed twice, and more items than are read: reading stops at the cap, and an
+    // image's place is found by its path.
+    let items: Vec<(String, String)> = (0..MOST_ITEMS + 500)
+        .map(|n| (format!("i{n}"), format!("images/{}.jpg", n / 2)))
+        .collect();
+    let items: Vec<(&str, &str, &str, &str)> = items
+        .iter()
+        .map(|(id, href)| (id.as_str(), href.as_str(), "image/jpeg", ""))
+        .collect();
+    let package = opf(&items, &[], None);
+    let layout = layout(&package, "OEBPS/content.opf").unwrap();
+    assert_eq!(layout.images.len(), MOST_ITEMS / 2);
+    assert_eq!(layout.image("OEBPS/images/7.jpg"), Some(7));
+    assert_eq!(layout.image("OEBPS/images/4000.jpg"), Some(4_000));
+    assert_eq!(layout.image("OEBPS/images/missing.jpg"), None);
+}
