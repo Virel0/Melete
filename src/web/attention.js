@@ -29,7 +29,7 @@ const PER_TITLE = {
   anime_unstyled_subtitles: {
     said: (n) => [
       `${plural(n, "anime series has", "anime series have")} episodes without styled subtitles.`,
-      "Their subtitles show as plain words or not at all. Search for a release that has them.",
+      "Their subtitles show as plain words or not at all. Search for a release that has them, or find styled subtitles alone on the series' page.",
     ],
     name: (id) => api(`/series/${id}`).then((s) => s.title),
   },
