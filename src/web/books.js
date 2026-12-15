@@ -5,6 +5,7 @@
 
 import { api, h, show } from "/web/lib.js";
 import { art } from "/web/cards.js";
+import { drawnArt } from "/web/drawn-art.js";
 import { emptyState, failed, placeholders, unlessEmpty } from "/web/page-parts.js";
 
 // A tile: the cover (drawn from the title when there's none), the place reached as a bar on it,
@@ -13,7 +14,9 @@ function tile(entry, place) {
   const done = place ? Math.round(place.totalProgression * 100) : null;
   const detail = entry.kind === "manga" ? (entry.number ? `#${entry.number}` : null) : entry.author;
   const cover = art(`/${entry.path}cover.jpg`, entry.title);
-  cover.querySelector("img")?.addEventListener("error", (event) => event.target.remove(), { once: true });
+  // The library doesn't say which editions have a cover: one that won't load is the title drawn.
+  const img = cover.querySelector("img");
+  img?.addEventListener("error", () => img.replaceWith(drawnArt(entry.title, { named: true })), { once: true });
   if (done !== null) {
     cover.classList.add("with-progress");
     const bar = h("span", { class: "tile-progress", "aria-hidden": "true" }, h("span", {}));

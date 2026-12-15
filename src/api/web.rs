@@ -2863,4 +2863,14 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn a_book_without_a_cover_shows_its_title() {
+        let books = module("books.js");
+        assert!(books.contains(r#"import { drawnArt } from "/web/drawn-art.js";"#));
+        assert!(books.contains(
+            r#"img?.addEventListener("error", () => img.replaceWith(drawnArt(entry.title, { named: true })), { once: true });"#
+        ));
+        assert!(!books.contains("event.target.remove()"));
+    }
 }
