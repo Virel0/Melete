@@ -23,7 +23,7 @@ pub enum Activity {
     Browsing,
     /// A video stream or a transcode's playlist and segments.
     Watching,
-    /// A track's stream.
+    /// A track's stream, or an audiobook's part.
     Listening,
     /// A watch party guest's routes and stream links.
     InParty,
@@ -41,7 +41,7 @@ impl Activity {
         let under = |prefix: &str| api.starts_with(prefix);
         if under("offline/download/") {
             Activity::Downloading
-        } else if under("music/stream/") {
+        } else if under("music/stream/") || under("books/stream/") || audiobook_part(api) {
             Activity::Listening
         } else if under("stream/") || under("hls/") {
             Activity::Watching
@@ -60,6 +60,16 @@ impl Activity {
             Activity::Downloading => "downloading",
         }
     }
+}
+
+/// Whether `api` (a path under `/api/v1/`) is an audiobook's part, served to a signed-in
+/// request: `books/editions/{id}/audio/{file}`.
+fn audiobook_part(api: &str) -> bool {
+    api.strip_prefix("books/editions/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(id, rest)| {
+            id.bytes().all(|b| b.is_ascii_digit()) && rest.starts_with("audio/")
+        })
 }
 
 /// A peer's requests, as the gate notes them: when the last came, and the last that wasn't
@@ -262,6 +272,24 @@ mod tests {
             ("/api/v1/offline", Activity::Browsing),
             ("/api/v1/movies", Activity::Browsing),
             ("/web/app.js", Activity::Browsing),
+        ] {
+            assert_eq!(Activity::of(path), activity, "{path}");
+        }
+    }
+
+    #[test]
+    fn an_audiobooks_parts_are_listened_to() {
+        for (path, activity) in [
+            ("/api/v1/books/stream/mls_abc", Activity::Listening),
+            (
+                "/api/v1/books/editions/3/audio/a000.m4b",
+                Activity::Listening,
+            ),
+            ("/api/v1/books/editions/3/manifest.json", Activity::Browsing),
+            (
+                "/api/v1/books/editions/x/audio/a000.m4b",
+                Activity::Browsing,
+            ),
         ] {
             assert_eq!(Activity::of(path), activity, "{path}");
         }
