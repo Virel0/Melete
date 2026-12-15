@@ -1,6 +1,7 @@
 //! Reading a page's image from its edition's archive or folder, and whether it can be drawn.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use axum::http::StatusCode;
 
@@ -68,8 +69,20 @@ fn read_from_folder(root: &Path, rel_path: &str, name: &str) -> anyhow::Result<V
     Ok(std::fs::read(&path)?)
 }
 
+/// How long reading a PDF of `size` bytes from its library may take: the library's usual
+/// limit and a second more for each MiB, as a network share can be slow.
+fn pdf_reading_limit(size: i64) -> Duration {
+    let size = u64::try_from(size)
+        .unwrap_or(0)
+        .min(crate::books::pdf::MOST_BYTES);
+    crate::library::health::LIMIT + Duration::from_secs(size >> 20)
+}
+
 /// Page `name` (its place, `0` for the first) of a PDF drawn to fit `most`, as a PPM image
-/// with its size; None when it can't be drawn (in time, within the memory allowed, at all).
+/// with its size; None when the PDF, or the page at this size, can't be read or drawn (the
+/// same each time: an encrypted PDF among them). The PDF is read here, through the library's
+/// time limit, so drawing's own clock counts only the drawing; a 503 while the library isn't
+/// responding, or when drawing failed this once (its time or memory ran out).
 pub(super) async fn read_pdf_page(
     state: &Pages,
     edition: &Edition,
@@ -79,15 +92,51 @@ pub(super) async fn read_pdf_page(
     let (Some(renderer), Ok(index)) = (state.renderer.clone(), name.parse::<usize>()) else {
         return Err(not_found());
     };
-    let path = PathBuf::from(&edition.root).join(&edition.rel_path);
+    let root = PathBuf::from(&edition.root);
+    let path = root.join(&edition.rel_path);
+    let read = crate::library::health::within(&root, pdf_reading_limit(edition.size), move || {
+        crate::books::pdf::read(&path)
+    })
+    .await;
+    let pdf = match read {
+        Ok(Ok(pdf)) if crate::books::pdf::encrypted(&pdf) => return Ok(None),
+        Ok(Ok(pdf)) => pdf,
+        Ok(Err(err)) if crate::books::pdf::unreadable(&err) => return Ok(None),
+        Ok(Err(err)) => {
+            tracing::warn!(error = format!("{err:#}"), "could not read a PDF");
+            return Err(not_found());
+        }
+        Err(_) => {
+            return Err(ApiError::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "the library isn't responding",
+            ));
+        }
+    };
     let drawn =
-        tokio::task::spawn_blocking(move || crate::books::pdf::page(&renderer, &path, index, most))
+        tokio::task::spawn_blocking(move || crate::books::pdf::page(&renderer, pdf, index, most))
             .await?;
+    let again = || {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the page couldn't be drawn just now",
+        )
+    };
     match drawn {
-        Ok(ppm) => Ok(ppm_size(&ppm).map(|size| (ppm, size))),
+        Ok(ppm) => match ppm_size(&ppm) {
+            Some(size) => Ok(Some((ppm, size))),
+            None => {
+                tracing::warn!("the PDF reader's page isn't a PPM image");
+                Err(again())
+            }
+        },
+        Err(err) if crate::books::pdf::unreadable(&err) => {
+            tracing::warn!(error = format!("{err:#}"), "a PDF's page can't be drawn");
+            Ok(None)
+        }
         Err(err) => {
             tracing::warn!(error = format!("{err:#}"), "could not draw a PDF's page");
-            Ok(None)
+            Err(again())
         }
     }
 }

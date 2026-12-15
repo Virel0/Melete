@@ -32,15 +32,12 @@ pub(crate) const USAGE: &str = "usage:
                                           favourites from the Jellyfin server at <address> (a dry run without
                                           --apply), its API key read from the file or MELETE_IMPORT_JELLYFIN_KEY";
 
-/// Runs the commands that open nothing and exit: the image's healthcheck, and reading or
-/// drawing a PDF (see [`crate::books::pdf`]). For anything else, notes this program as what
-/// draws PDFs and returns.
+/// Runs the commands that open nothing and exit: the image's healthcheck (reading or drawing a
+/// PDF ends earlier, before the log starts; see [`crate::books::pdf::child`]). For anything
+/// else, notes this program as what draws PDFs and returns.
 pub(crate) fn quick_commands(args: &[String]) {
     if matches!(args, [only] if only == "healthcheck") {
         std::process::exit(crate::healthcheck::command());
-    }
-    if let Some(code) = crate::books::pdf::child(args) {
-        std::process::exit(code);
     }
     if let Ok(exe) = std::env::current_exe() {
         crate::books::pdf::set_renderer(exe);

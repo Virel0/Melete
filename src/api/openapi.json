@@ -15361,7 +15361,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A comic's page, or a book's or comic's cover",
-        "description": "`p000.jpg` for a comic's first page, by exactly the name its manifest lists (`p0000.jpg` is a 404), `cover.jpg` (600 pixels wide at most) or `cover-large.jpg` (1,400) for its cover or an EPUB's. A JPEG drawn from the image in the archive or folder by ffmpeg, never larger than the image, its shape kept, and cached, so asking again is quick. A PDF's page is drawn by Melete in a process of its own (hayro, limited to 30 seconds, 4 GiB of memory and 100 million pixels), larger than its size in points when the box asks, then made a JPEG by ffmpeg the same way; a page that can't be drawn is noted as an image is. Without a size a page is at most 1,800 pixels tall, or for a strip (three times taller than wide or more) 1,200 wide. No side is drawn longer than 65,500 pixels, the most a JPEG holds. Images over 100 million pixels or 64 MiB aren't drawn, and an image that can't be drawn is noted so it isn't read again until its file changes.",
+        "description": "`p000.jpg` for a comic's first page, by exactly the name its manifest lists (`p0000.jpg` is a 404), `cover.jpg` (600 pixels wide at most) or `cover-large.jpg` (1,400) for its cover or an EPUB's. A JPEG drawn from the image in the archive or folder by ffmpeg, never larger than the image, its shape kept, and cached, so asking again is quick. A PDF's page is drawn by Melete in a process of its own (hayro, limited to 30 seconds, 4 GiB of memory and 100 million pixels), larger than its size in points when the box asks, then made a JPEG by ffmpeg the same way. The PDF is read by the server first, within the library's time limit (a second more for each MiB), so a slow share doesn't eat the drawing's time. A page that can't be drawn at the size asked is noted for that size; one whose drawing failed this once (its time or memory ran out) is a 503 and is tried again when asked. An encrypted PDF is never drawn. Without a size a page is at most 1,800 pixels tall, or for a strip (three times taller than wide or more) 1,200 wide. No side is drawn longer than 65,500 pixels, the most a JPEG holds. Images over 100 million pixels or 64 MiB aren't drawn, and an image that can't be drawn is noted so it isn't read again until its file changes.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
           {"name": "file", "in": "path", "required": true, "description": "`p000.jpg`…, `cover.jpg` or `cover-large.jpg`.", "schema": {"type": "string"}},
@@ -15373,7 +15373,7 @@
           "400": {"description": "A size that isn't a number", "content": {"text/plain": {"schema": {"type": "string"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "No such page or cover you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
-          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "503": {"description": "The library isn't responding, or a PDF's page couldn't be drawn just now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
