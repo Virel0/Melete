@@ -126,6 +126,8 @@ pub struct Feed {
     http: crate::proxy::Http,
     /// For everywhere else its answers send it: public addresses only.
     guarded: crate::proxy::Http,
+    /// Looks attachment hosts up before the proxy is asked for them.
+    resolver: guard::PublicOnly,
     address: Url,
     /// Tests only: a fake on this machine, over plain http.
     local: bool,
@@ -159,15 +161,17 @@ impl Feed {
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(user_agent)
         })?;
+        let resolving = resolver.clone();
         let guarded = crate::proxy::Http::new(service, move |b| {
             b.timeout(TIMEOUT)
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(user_agent)
-                .dns_resolver(resolver.clone())
+                .dns_resolver(resolving.clone())
         })?;
         Ok(Feed {
             http,
             guarded,
+            resolver,
             address,
             local,
         })
@@ -176,6 +180,17 @@ impl Feed {
     /// Whether `url` is at the entered address's own scheme, host and port.
     fn own(&self, url: &Url) -> bool {
         origin(url) == origin(&self.address)
+    }
+
+    /// When attachments go through the proxy, which looks names up itself, `url`'s host looked
+    /// up first: refused when any of its addresses is off limits. A name that changes what it
+    /// points to between this and the proxy's own lookup can still get through.
+    async fn vet_for_proxy(&self, url: &Url) -> anyhow::Result<()> {
+        let applied = crate::proxy::current();
+        if !applied.setup.uses(crate::proxy::Service::StyledSubtitles) {
+            return Ok(());
+        }
+        self.resolver.vet(url.host_str().unwrap_or_default()).await
     }
 
     /// The feed's host, as kept with what it gave.
@@ -359,6 +374,7 @@ impl Feed {
             let client = if self.own(&url) {
                 &self.http
             } else {
+                self.vet_for_proxy(&url).await?;
                 &self.guarded
             };
             let mut response = client

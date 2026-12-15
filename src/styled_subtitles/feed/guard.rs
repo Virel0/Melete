@@ -2,8 +2,10 @@
 //! attachment host named as an address (`https://192.168.1.10/…`) or as this machine
 //! (`localhost`) is refused outright, and a name is looked up when the connection is made, with
 //! every address on this machine or a private network dropped then ([`PublicOnly`]), so a name
-//! that changes what it points to between a check and the connection can't get round it. The
-//! address the admin entered is exempt: it's spoken to with a client of its own.
+//! that changes what it points to between a check and the connection can't get round it. Through
+//! the proxy, which looks names up itself, each name is looked up first and refused when any of
+//! its addresses is off limits ([`PublicOnly::vet`]). The address the admin entered is exempt:
+//! it's spoken to with a client of its own.
 
 use std::future::Future;
 use std::net::{IpAddr, SocketAddr};
@@ -65,6 +67,24 @@ impl PublicOnly {
     /// With `lookup` in place of the system's resolver.
     pub fn with(lookup: Lookup) -> PublicOnly {
         PublicOnly { lookup }
+    }
+
+    /// Looks `name` up as a check before the proxy is asked for it (the proxy looks it up
+    /// itself, so [`Resolve`] never sees it): fails when it can't be found or when any of its
+    /// addresses is off limits.
+    ///
+    /// # Errors
+    ///
+    /// When the lookup fails or finds an off-limits address.
+    pub async fn vet(&self, name: &str) -> anyhow::Result<()> {
+        let found = (self.lookup)(name.to_owned())
+            .await
+            .map_err(|_| anyhow::anyhow!("{name} couldn't be looked up"))?;
+        anyhow::ensure!(
+            !found.is_empty() && !found.iter().any(|a| off_limits(a.ip())),
+            "{name} leads to an address on a private network"
+        );
+        Ok(())
     }
 }
 
