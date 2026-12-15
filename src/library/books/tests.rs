@@ -499,5 +499,5 @@ fn an_encrypted_pdf_is_copy_protected_and_one_not_read_in_time_is_read_again() {
     // A reader that fails this once (here, a program that isn't one) leaves the PDF for the
     // next scan, rather than noting it can't be read.
     std::fs::write(&path, pdf(&[(600, 800)])).unwrap();
-    assert_eq!(comics::pdf(Path::new("/bin/sh"), &path), None);
+    assert_eq!(comics::pdf(Path::new("/bin/false"), &path), None);
 }

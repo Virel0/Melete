@@ -122,7 +122,7 @@ async fn a_page_the_reader_failed_to_draw_this_once_is_not_noted() {
         pool.clone(),
         cache.path().into(),
         "ffmpeg".into(),
-        Some("/bin/sh".into()),
+        Some("/bin/false".into()),
     );
     let (status, ..) = fetch(&failing, &token, "/api/v1/books/editions/1/p000.jpg").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
