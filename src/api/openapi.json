@@ -15489,7 +15489,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Get a stream link for one part of an audiobook",
-        "description": "A link that carries its own token, as music's do, for players that can't send a header: it lasts a day, ends when the session or key that asked signs out or is removed, and is refused once you may no longer see the audiobook. A session or key keeps its 50 newest links. The part is served as it is.",
+        "description": "A link that carries its own token, as music's do, for players that can't send a header: it lasts a day, ends when the session or key that asked signs out or is removed, and is refused once you may no longer see the audiobook. A session or key keeps links to its three latest audiobooks, for each of them the newest as many as it has parts and 50 more, so a player can hold one to every part of a long book. The part is served as it is.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "The audiobook edition's id.", "schema": {"type": "integer"}},
           {"name": "file", "in": "path", "required": true, "description": "`a000.m4b`…, as the manifest names the part.", "schema": {"type": "string"}}
