@@ -108,11 +108,11 @@ pub fn part(path: &str) -> Part {
                 || api.ends_with("/order")
                 || api.ends_with("/orders")
                 || api.ends_with("/rescan")
-                || api.ends_with("/unstyled-subtitles") =>
+                || api.ends_with("styled-subtitles") =>
         {
             Part::Admin
         }
-        "files" if api.ends_with("/wrong") => Part::Admin,
+        "files" if api.ends_with("/wrong") || api.ends_with("/styled-subtitles") => Part::Admin,
         "movies" | "series" | "artwork" | "calendar" | "files" | "stream" | "hls" | "browse"
         | "discover" | "items" | "people" | "collections" | "offline" | "home"
         | "watch-parties" | "parties" | "books" => Part::Video,

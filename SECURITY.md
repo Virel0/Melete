@@ -40,9 +40,10 @@ up:
 - It listens on port 8100 for the web UI and the API. What each network may reach can be
   limited by address (`MELETE_WAYS_IN`; see `docs/REMOTE-ACCESS.md`).
 - It contacts outside services only once each is set up, and each is off by default: TMDB,
-  MusicBrainz and the Cover Art Archive, LRCLIB, LibreTranslate, OpenSubtitles, OpenRouter, an
-  OpenID Connect provider, indexers (Prowlarr feeds, Torznab and built-in public-tracker
-  presets), FlareSolverr, import lists (TMDB, IMDb, Rotten Tomatoes), Deluge, the download server over
+  MusicBrainz and the Cover Art Archive, LRCLIB, LibreTranslate, OpenSubtitles, a styled
+  subtitles feed at an address an admin enters, OpenRouter, an OpenID Connect provider,
+  indexers (Prowlarr feeds, Torznab and built-in public-tracker presets), FlareSolverr, import
+  lists (TMDB, IMDb, Rotten Tomatoes), Deluge, the download server over
   SFTP, slskd, Radarr, Sonarr, Lidarr and Prowlarr when an admin imports from them, and the old
   Jellyfin server when an admin fetches playlists' artwork from it while importing Aoide's
   data. The README's privacy section says what each one is sent.

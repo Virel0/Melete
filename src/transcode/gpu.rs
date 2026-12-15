@@ -208,11 +208,21 @@ pub mod testing {
     /// kept under `target/`, as the system's temporary folder may not allow running programs;
     /// the folder goes when the returned guard does.
     pub fn ffmpeg_without_gpu() -> (tempfile::TempDir, PathBuf) {
-        let target = concat!(env!("CARGO_MANIFEST_DIR"), "/target");
-        std::fs::create_dir_all(target).unwrap();
-        let dir = tempfile::tempdir_in(target).unwrap();
-        let path = dir.path().join("ffmpeg-without-gpu");
-        let script = r#"#!/bin/sh
+        without_gpu("ffmpeg-without-gpu", "exec ffmpeg \"$@\"")
+    }
+
+    /// [`ffmpeg_without_gpu`], whose CPU runs read their input at playing speed like
+    /// [`ffmpeg_at_playing_speed`].
+    pub fn ffmpeg_without_gpu_at_playing_speed() -> (tempfile::TempDir, PathBuf) {
+        without_gpu(
+            "ffmpeg-without-gpu-at-playing-speed",
+            "exec ffmpeg -re \"$@\"",
+        )
+    }
+
+    fn without_gpu(name: &str, run: &str) -> (tempfile::TempDir, PathBuf) {
+        let script = format!(
+            r#"#!/bin/sh
 for a in "$@"; do
   case "$a" in *nvenc*|*cuda*)
     [ -e "$0.ok" ] && exit 0
@@ -220,22 +230,28 @@ for a in "$@"; do
     exit 1;;
   esac
 done
-exec ffmpeg "$@"
-"#;
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        (dir, path)
+{run}
+"#
+        );
+        stand_in(name, &script)
     }
 
     /// Writes an ffmpeg that reads its input at playing speed (`-re`), as a viewer's stream
     /// goes, so a test knows how far it can have got: a fast machine otherwise encodes a short
     /// clip in a moment. Kept under `target/` like [`ffmpeg_without_gpu`].
     pub fn ffmpeg_at_playing_speed() -> (tempfile::TempDir, PathBuf) {
+        stand_in(
+            "ffmpeg-at-playing-speed",
+            "#!/bin/sh\nexec ffmpeg -re \"$@\"\n",
+        )
+    }
+
+    fn stand_in(name: &str, script: &str) -> (tempfile::TempDir, PathBuf) {
         let target = concat!(env!("CARGO_MANIFEST_DIR"), "/target");
         std::fs::create_dir_all(target).unwrap();
         let dir = tempfile::tempdir_in(target).unwrap();
-        let path = dir.path().join("ffmpeg-at-playing-speed");
-        std::fs::write(&path, "#!/bin/sh\nexec ffmpeg -re \"$@\"\n").unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, script).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
         (dir, path)
     }
