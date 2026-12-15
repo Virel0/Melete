@@ -261,6 +261,7 @@ pub fn server_with(
     let books = books::routes(pool.clone(), data_dir.join("books"), ffmpeg.clone());
     let ai = (ai_client, crate::local_ai::folder(data_dir));
     let styled = styled_subtitles::routes(pool.clone(), ffmpeg.clone(), data_dir);
+    let trickplay_dir = crate::trickplay::folder(data_dir);
     let router = account_routes(router, &pool, kept, oidc_client, limiter, ai)
         .merge(stems::routes(pool.clone()))
         .merge(music_stems::routes(pool.clone(), stems_dir))
@@ -269,10 +270,7 @@ pub fn server_with(
         .merge(certificates::routes(pool.clone()))
         .merge(system)
         .merge(books)
-        .merge(trickplay::routes(
-            pool.clone(),
-            crate::trickplay::folder(data_dir),
-        ))
+        .merge(trickplay::routes(pool.clone(), trickplay_dir.clone()))
         .merge(subtitle_search::routes(
             pool.clone(),
             ffprobe.clone(),
@@ -283,7 +281,7 @@ pub fn server_with(
             pool.clone(),
             ffprobe.clone(),
             crate::offline::folder(transcoder.root()),
-            crate::trickplay::folder(data_dir),
+            trickplay_dir,
         ));
     let search = crate::search_missing::Sources {
         tmdb: tmdb.clone(),
