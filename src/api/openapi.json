@@ -15417,6 +15417,51 @@
           "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
+    },
+    "/api/v1/books/editions/{id}/progress": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your place in a book or comic",
+        "description": "Where you are, as the last device to read it kept it: compare `updated` and `device` with the device's own place to offer to jump to where another device got to. Read from Melete's own database; nothing leaves the server.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocator"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No place kept yet, or no such edition you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "put": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Keep your place in a book or comic",
+        "description": "The newest place wins: one older than the place kept isn't written, and the answer gives the kept one with `saved` false, so the device can move there. `href` must name a chapter of the book (`chapters/c000.json`…) or a page of the comic (`p000.jpg`…), as its manifest lists them. Without `updated` the place is timed now, and a time more than a minute ahead of the server's clock is taken as now, so a clock set wrong can't keep winning. `title`, `text` and `device` may be null or left out.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocator"}}}},
+        "responses": {
+          "200": {"description": "The place kept", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookLocatorWritten"}}}},
+          "400": {"description": "A progression outside 0 to 1, a negative time, text too long, or an `href` the edition doesn't have", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such edition you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
+    "/api/v1/books/progress": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your places in every book and comic",
+        "description": "Your place in each edition you may still see, newest first, for a device to catch up with the others when it starts. Read from Melete's own database; nothing leaves the server.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookPlace"}}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
     }
   },
   "components": {
@@ -25707,6 +25752,46 @@
           "src": {"type": ["string", "null"]},
           "w": {"type": ["integer", "null"]},
           "h": {"type": ["integer", "null"]}
+        },
+        "additionalProperties": false
+      },
+      "BookLocator": {
+        "type": "object",
+        "description": "A place in a book or comic: a Readium Locator in the flat shape the reader app keeps.",
+        "required": ["href", "progression", "totalProgression", "title", "text", "updated", "device"],
+        "properties": {
+          "href": {"type": "string", "description": "The chapter (`chapters/c003.json`) or page (`p012.jpg`), as the manifest names it."},
+          "progression": {"type": "number", "minimum": 0, "maximum": 1, "description": "Through the chapter or page."},
+          "totalProgression": {"type": "number", "minimum": 0, "maximum": 1, "description": "Through the whole book or comic."},
+          "title": {"type": ["string", "null"], "maxLength": 500, "description": "The chapter's title."},
+          "text": {"type": ["string", "null"], "maxLength": 1000, "description": "A few words before the place, for where you left off."},
+          "updated": {"type": ["integer", "null"], "description": "When it was read there, in Unix milliseconds; always given in answers."},
+          "device": {"type": ["string", "null"], "maxLength": 100, "description": "The device that read there, as it names itself."}
+        },
+        "additionalProperties": false
+      },
+      "BookLocatorWritten": {
+        "type": "object",
+        "required": ["locator", "saved"],
+        "properties": {
+          "locator": {"$ref": "#/components/schemas/BookLocator"},
+          "saved": {"type": "boolean", "description": "Whether the place sent is the one kept; false when a newer one was kept already."}
+        },
+        "additionalProperties": false
+      },
+      "BookPlace": {
+        "type": "object",
+        "description": "A BookLocator with the edition it's in.",
+        "required": ["edition", "href", "progression", "totalProgression", "title", "text", "updated", "device"],
+        "properties": {
+          "edition": {"type": "string", "description": "The edition's id, as the library lists it."},
+          "href": {"type": "string"},
+          "progression": {"type": "number"},
+          "totalProgression": {"type": "number"},
+          "title": {"type": ["string", "null"]},
+          "text": {"type": ["string", "null"]},
+          "updated": {"type": "integer"},
+          "device": {"type": ["string", "null"]}
         },
         "additionalProperties": false
       }

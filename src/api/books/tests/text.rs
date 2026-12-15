@@ -49,7 +49,7 @@ fn write(path: &std::path::Path, files: &[(&str, Vec<u8>)]) {
 }
 
 /// A books library holding Dune, scanned; the routes, a token, the pool and the folders.
-async fn book() -> (
+pub(super) async fn book() -> (
     axum::Router,
     String,
     sqlx::SqlitePool,

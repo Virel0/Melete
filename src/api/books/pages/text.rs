@@ -101,6 +101,11 @@ fn numbered(file: &str, prefix: &str, suffix: &str, write: fn(usize) -> String) 
     (written.split_once('/')?.1 == file).then_some(number)
 }
 
+/// The chapter number `href` (`chapters/c000.json`, as the manifest names it) gives.
+pub(super) fn chapter_number(href: &str) -> Option<usize> {
+    numbered(href.strip_prefix("chapters/")?, "c", ".json", chapter_file)
+}
+
 /// The manifest of `edition`, a book: its chapters as the scan found them. A 404 for a book
 /// read before chapters were.
 pub(super) async fn manifest(state: &Pages, edition: Edition) -> Result<Response, ApiError> {

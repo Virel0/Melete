@@ -14,7 +14,7 @@ use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 
 use super::ApiError;
-use super::auth::{AppState, CurrentUser, require_user};
+use super::auth::{AppState, CurrentUser, require_playback, require_user};
 
 /// The routes, for signed-in users: pages are cached under `cache` and drawn by `ffmpeg`.
 pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
@@ -43,12 +43,25 @@ pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
             "/api/v1/books/editions/{id}/images/{file}",
             get(pages::image),
         )
-        .with_state(pages);
+        .with_state(pages.clone());
+    // Keeping a place is playback, as a film's is; reading it needs only read.
+    let progress = Router::new()
+        .route(
+            "/api/v1/books/editions/{id}/progress",
+            get(pages::progress).put(pages::put_progress),
+        )
+        .route("/api/v1/books/progress", get(pages::progress_list))
+        .with_state(pages.clone())
+        .route_layer(middleware::from_fn_with_state(
+            auth.clone(),
+            require_playback,
+        ));
     Router::new()
         .route("/api/v1/books/library", get(library))
         .with_state(pool)
         .merge(editions)
         .route_layer(middleware::from_fn_with_state(auth, require_user))
+        .merge(progress)
 }
 
 /// One readable edition, as the reader apps list it.
