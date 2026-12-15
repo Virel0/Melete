@@ -213,7 +213,8 @@ async fn scan_noting(
 }
 
 /// The editions among the files a walk found: each book or comic file, and each folder holding
-/// at least [`FEWEST_PAGES`] images and no book or comic file of its own.
+/// at least [`FEWEST_PAGES`] images and no book or comic file of its own, stamped with the size
+/// and time of its images and its ComicInfo.xml.
 fn editions(files: Vec<FoundFile>) -> Vec<Found> {
     let mut found = Vec::new();
     let mut folders: BTreeMap<String, (usize, i64, i64)> = BTreeMap::new();
@@ -223,7 +224,14 @@ fn editions(files: Vec<FoundFile>) -> Vec<Found> {
             .rel_path
             .rsplit_once('/')
             .map_or(String::new(), |(f, _)| f.to_owned());
-        if has_extension(&file.rel_path, PAGE_EXTENSIONS) {
+        let name = file.rel_path.rsplit('/').next().unwrap_or_default();
+        if name.eq_ignore_ascii_case("ComicInfo.xml") {
+            // Not a page, but part of its folder's stamp: a changed ComicInfo (a raised age
+            // rating) is read again.
+            let entry = folders.entry(folder).or_default();
+            entry.1 += file.size;
+            entry.2 = entry.2.max(file.modified);
+        } else if has_extension(&file.rel_path, PAGE_EXTENSIONS) {
             let entry = folders.entry(folder).or_default();
             entry.0 += 1;
             entry.1 += file.size;

@@ -130,11 +130,16 @@ pub fn safe_name(name: &str) -> Option<String> {
 }
 
 /// Reads the archive's end record (and ZIP64's, when there is one) and refuses an archive
-/// whose directory lists too many entries or is too large to read.
+/// whose directory lists too many entries or is too large to read. The record checked must be
+/// the one the ZIP reader then uses: the last in the file, whole and consistent (its comment
+/// ends the file, its directory ends where it starts and begins with an entry, one disk). The
+/// reader skips a record that fails its own checks and looks further back, so a small fake
+/// record after a real directory of millions of entries is refused here, not trusted.
 fn size_up(file: &mut File) -> anyhow::Result<()> {
     let len = file.metadata()?.len();
     let tail_len = len.min(MOST_TAIL);
-    file.seek(SeekFrom::Start(len - tail_len))?;
+    let tail_start = len - tail_len;
+    file.seek(SeekFrom::Start(tail_start))?;
     let mut tail = vec![0; usize::try_from(tail_len)?];
     file.read_exact(&mut tail)?;
     let Some(end) = (0..tail.len().saturating_sub(21))
@@ -143,6 +148,7 @@ fn size_up(file: &mut File) -> anyhow::Result<()> {
     else {
         bail!("not a ZIP archive");
     };
+    let damaged = "the archive's end record is damaged";
     let u16_at = |at: usize| u64::from(u16::from_le_bytes([tail[at], tail[at + 1]]));
     let u32_at = |at: usize| {
         u64::from(u32::from_le_bytes([
@@ -152,28 +158,65 @@ fn size_up(file: &mut File) -> anyhow::Result<()> {
             tail[at + 3],
         ]))
     };
-    let (mut entries, mut directory) = (u16_at(end + 10), u32_at(end + 12));
-    if (entries == 0xFFFF || directory == 0xFFFF_FFFF)
-        && end >= 20
-        && tail[end - 20..].starts_with(b"PK\x06\x07")
-    {
-        let at = end - 20 + 8;
-        let offset = u64::from_le_bytes(tail[at..at + 8].try_into()?);
-        let mut record = [0; 56];
-        file.seek(SeekFrom::Start(offset))?;
-        file.read_exact(&mut record)
-            .context("the archive's ZIP64 record can't be read")?;
-        if !record.starts_with(b"PK\x06\x06") {
-            bail!("the archive's ZIP64 record is damaged");
-        }
-        entries = u64::from_le_bytes(record[32..40].try_into()?);
-        directory = u64::from_le_bytes(record[40..48].try_into()?);
+    if end as u64 + 22 + u16_at(end + 20) != tail_len {
+        bail!(damaged);
     }
+    let (on_disk, total) = (u16_at(end + 8), u16_at(end + 10));
+    let (size, offset) = (u32_at(end + 12), u32_at(end + 16));
+    let (entries, directory, directory_at, directory_end) =
+        if total == 0xFFFF || size == 0xFFFF_FFFF || offset == 0xFFFF_FFFF {
+            // ZIP64: its locator just before, pointing at its record just before that.
+            if end < 20 || !tail[end - 20..].starts_with(b"PK\x06\x07") {
+                bail!(damaged);
+            }
+            let locator = end - 20;
+            let record_at = u64::from_le_bytes(tail[locator + 8..locator + 16].try_into()?);
+            if u32_at(locator + 4) != 0
+                || u32_at(locator + 16) > 1
+                || record_at.checked_add(56) != Some(tail_start + locator as u64)
+            {
+                bail!(damaged);
+            }
+            let mut record = [0; 56];
+            file.seek(SeekFrom::Start(record_at))?;
+            file.read_exact(&mut record)
+                .context("the archive's ZIP64 record can't be read")?;
+            let u64_at = |at: usize| {
+                let mut bytes = [0; 8];
+                bytes.copy_from_slice(&record[at..at + 8]);
+                u64::from_le_bytes(bytes)
+            };
+            if !record.starts_with(b"PK\x06\x06")
+                || u64_at(4) != 44
+                || record[16..24] != [0; 8]
+                || u64_at(24) != u64_at(32)
+            {
+                bail!("the archive's ZIP64 record is damaged");
+            }
+            (u64_at(32), u64_at(40), u64_at(48), record_at)
+        } else {
+            if u32_at(end + 4) != 0 || on_disk != total {
+                bail!(damaged);
+            }
+            (total, size, offset, tail_start + end as u64)
+        };
     if entries > MOST_ENTRIES {
         bail!("the archive lists {entries} files, more than {MOST_ENTRIES}");
     }
     if directory > MOST_DIRECTORY {
         bail!("the archive's list of files is too large to read");
+    }
+    // Each entry in the directory takes at least 46 bytes.
+    if directory_at.checked_add(directory) != Some(directory_end) || directory < entries * 46 {
+        bail!(damaged);
+    }
+    if entries > 0 {
+        let mut first = [0; 4];
+        file.seek(SeekFrom::Start(directory_at))?;
+        file.read_exact(&mut first)?;
+        if &first != b"PK\x01\x02" {
+            bail!(damaged);
+        }
     }
     file.seek(SeekFrom::Start(0))?;
     Ok(())
@@ -274,5 +317,61 @@ mod tests {
         assert!(err.to_string().contains("more than"), "{err}");
         std::fs::write(&path, b"not a zip at all").unwrap();
         assert!(Archive::open(&path).is_err());
+    }
+
+    #[test]
+    fn a_fake_end_record_after_a_real_directory_is_refused_before_it_is_read() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cloaked.cbz");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let stored = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for i in 0..=MOST_ENTRIES {
+            zip.start_file(i.to_string(), stored).unwrap();
+        }
+        zip.finish().unwrap();
+        // A one-entry end record on a second disk: the ZIP reader skips it and reads the real
+        // directory before it, of more entries than allowed.
+        let mut fake = b"PK\x05\x06".to_vec();
+        fake.extend_from_slice(&1u16.to_le_bytes());
+        fake.extend_from_slice(&0u16.to_le_bytes());
+        fake.extend_from_slice(&1u16.to_le_bytes());
+        fake.extend_from_slice(&1u16.to_le_bytes());
+        fake.extend_from_slice(&46u32.to_le_bytes());
+        fake.extend_from_slice(&0u32.to_le_bytes());
+        fake.extend_from_slice(&0u16.to_le_bytes());
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .unwrap()
+            .write_all(&fake)
+            .unwrap();
+        let read = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        assert_eq!(
+            read.len() as u64,
+            MOST_ENTRIES + 1,
+            "the reader skips the fake"
+        );
+        let err = size_up(&mut std::fs::File::open(&path).unwrap()).unwrap_err();
+        assert!(err.to_string().contains("damaged"), "{err}");
+        assert!(Archive::open(&path).is_err());
+    }
+
+    #[test]
+    fn an_archive_with_a_comment_or_no_files_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("commented.cbz");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        zip.set_comment("PK\x05\x06 in a comment").unwrap();
+        zip.start_file("01.jpg", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.finish().unwrap();
+        assert!(Archive::open(&path).unwrap().contains("01.jpg"));
+        let empty = dir.path().join("empty.cbz");
+        zip::ZipWriter::new(std::fs::File::create(&empty).unwrap())
+            .finish()
+            .unwrap();
+        assert!(Archive::open(&empty).is_ok());
     }
 }
