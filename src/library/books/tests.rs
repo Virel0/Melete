@@ -283,6 +283,41 @@ async fn reads_only_what_changed_and_notes_what_went() {
     assert_eq!(titles, ["One again", "Two"]);
 }
 
+/// How many present editions `access` may see.
+async fn seen_by(pool: &SqlitePool, access: &crate::access::Access) -> i64 {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT count(*) FROM book_editions e WHERE e.missing_since IS NULL AND {}",
+        access.edition_sql("e")
+    )))
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_rating_raised_in_a_folders_comicinfo_hides_it_after_a_rescan() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let folder = root.join("Kids/Vol 1");
+    std::fs::create_dir_all(&folder).unwrap();
+    for page in ["01.jpg", "02.jpg"] {
+        std::fs::write(folder.join(page), b"j").unwrap();
+    }
+    let info = |rating: &str| format!("<ComicInfo><AgeRating>{rating}</AgeRating></ComicInfo>");
+    std::fs::write(folder.join("ComicInfo.xml"), info("Everyone")).unwrap();
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+    super::super::scan(&pool, &library).await.unwrap();
+    let child = crate::access::Access::limited(None, Some(13));
+    assert_eq!(seen_by(&pool, &child).await, 1);
+
+    // Only its ComicInfo.xml changes; the pages are as they were.
+    std::fs::write(folder.join("ComicInfo.xml"), info("Adults Only 18+")).unwrap();
+    filetime_later(&folder.join("ComicInfo.xml"));
+    super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!(seen_by(&pool, &child).await, 0);
+    assert_eq!(editions_of(&pool).await.len(), 1);
+}
+
 /// Moves a file's time a minute on, so a scan sees it changed whatever its size.
 fn filetime_later(path: &Path) {
     let file = std::fs::File::options().write(true).open(path).unwrap();
