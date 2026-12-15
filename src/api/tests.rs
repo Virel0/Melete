@@ -3748,6 +3748,7 @@ mod openapi {
                 "PartyOpenInput",
                 "CollectionTitleInput",
                 "WatchPartyInviteInput",
+                "BookLocatorUpdate",
             ];
             if optional_fields.contains(&name.as_str()) {
                 continue; // Inputs with optional fields.
