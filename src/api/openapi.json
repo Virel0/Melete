@@ -1549,7 +1549,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "A series' anime episodes without styled subtitles",
-        "description": "Episodes whose file has no ASS/SSA track and no ASS/SSA file beside it, by season and episode, for an anime series (in a library with the anime category, or wanted as anime). Their subtitles show as plain words or not at all; a series search with avoid_group set to an episode's group looks for another release. Specials, files not read as an episode and files not probed yet are left out. Empty for a series that isn't anime or isn't in the library. Health notes each such series in Anime (anime_unstyled_subtitles).",
+        "description": "Episodes whose file has no ASS/SSA track, no ASS/SSA file beside it and no styled subtitles fetched for it as it is now (GET /api/v1/series/{id}/styled-subtitles), by season and episode, for an anime series (in a library with the anime category, or wanted as anime). Their subtitles show as plain words or not at all; a series search with avoid_group set to an episode's group looks for another release. Specials, files not read as an episode and files not probed yet are left out. Empty for a series that isn't anime or isn't in the library. Health notes each such series in Anime (anime_unstyled_subtitles).",
         "parameters": [
           {
             "name": "id",
@@ -1576,6 +1576,50 @@
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/series/{id}/styled-subtitles": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Styled subtitles fetched for a series' anime episodes, and what came of each ask",
+        "description": "For a series' Manage page: the styled (ASS) subtitles fetched for its episodes as they are now (each listed with the file's subtitle tracks as a FetchedStyledSubtitleTrack), and the last ask for each episode. `feed` says whether a styled subtitles feed address is set (`MELETE_STYLED_SUBTITLES_FEED`, Settings → Outside services); without one nothing can be asked for.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The library series' id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StyledSubtitlesOfSeries"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Find styled subtitles for every episode of a series without them",
+        "description": "Asks for each of the series' anime episodes without styled subtitles (GET /api/v1/series/{id}/unstyled-subtitles), looked for one at a time in the background; their asks show in GET /api/v1/series/{id}/styled-subtitles. Only when an admin asks; nothing runs on a schedule. For each episode the feed is searched for the series' title and the episode's number (nothing else leaves the server), only releases and files named for that episode are looked at, and a subtitle track (in a language people chose for anime, else English) is kept only when it's a real styled ASS script whose timing fits the video: checked against the episode's own plain subtitles, else the speech the local AI hears in it (with the local AI built in and on), moved by one offset or, for a different intro or cut, up to three in turn, and refused unless at least 65% of its dialogue lines (each at a time of its own) line up with the subtitles (80% with speech, clearly better than at any other timing), far more than would by chance, and the lines stay inside the video. Without plain subtitles or speech to check against, nothing is asked and the ask is refused. Kept in Melete's data folder, never in the library, with the fonts the release carries (only real fonts, 40 at most, 64 MB each).",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The library series' id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked: the episodes' files, empty when none lacks styled subtitles",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StyledSubtitlesAsked"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {
+            "description": "No styled subtitles feed address is set",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
@@ -2246,6 +2290,59 @@
         }
       }
     },
+    "/api/v1/files/{id}/styled-subtitles": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Find styled subtitles for one anime episode without them",
+        "description": "As POST /api/v1/series/{id}/styled-subtitles, for one episode file.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The episode's file id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StyledSubtitlesAsked"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such file in the library",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "It isn't an anime episode without styled subtitles (remove those fetched before to look again), or no styled subtitles feed address is set",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Remove the styled subtitles fetched for a file",
+        "description": "Deletes them and their fonts from Melete's data folder; the episode is without styled subtitles again. The library is never touched.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The episode's file id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "Removed"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "None were fetched for it",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "Styled subtitles are being fetched for it now; remove them once that's done",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/files/{id}/wrong": {
       "post": {
         "tags": ["Admin"],
@@ -2482,7 +2579,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "A file's subtitle tracks",
-        "description": "Embedded tracks, subtitle files beside the video (Movie.srt, Movie.en.srt, Movie.fr.forced.ass…), those fetched for it, and those the local AI made for it as it is now (MachineSubtitleTrack, marked `machine_made`).",
+        "description": "Embedded tracks, subtitle files beside the video (Movie.srt, Movie.en.srt, Movie.fr.forced.ass…), those fetched for it, those the local AI made for it as it is now (MachineSubtitleTrack, marked `machine_made`), and styled subtitles an admin had fetched for it as it is now (FetchedStyledSubtitleTrack, marked `fetched`).",
         "parameters": [
           {
             "name": "id",
@@ -2499,7 +2596,7 @@
               "application/json": {
                 "schema": {
                   "type": "array",
-                  "items": {"oneOf": [{"$ref": "#/components/schemas/SubtitleTrack"}, {"$ref": "#/components/schemas/MachineSubtitleTrack"}]}
+                  "items": {"oneOf": [{"$ref": "#/components/schemas/SubtitleTrack"}, {"$ref": "#/components/schemas/MachineSubtitleTrack"}, {"$ref": "#/components/schemas/FetchedStyledSubtitleTrack"}]}
                 }
               }
             }
@@ -2650,7 +2747,7 @@
         "tags": ["Playback"],
         "x-melete-access": "public",
         "summary": "The fonts the stream link's file carries",
-        "description": "For players that draw ASS/SSA tracks themselves: the fonts attached to the video (Matroska attachments, as anime releases carry for their styled subtitles), so a track looks as made. Only attachments that are fonts, by their stored type or name, 200 at most, each 64 MB at most; nothing else in the file. Their names and types are the server's reading of what's stored: names without folders, types from a fixed set. Listed once per version of the file, then cached. Behind the stream link's token, so a player can load them without headers. A file with machine-made subtitles (MachineSubtitleTrack) also lists the font their styled version is drawn in: id 80000, SourceSans3-Semibold.ttf, font/ttf (Source Sans 3 Semibold 3.052, SIL Open Font License 1.1; its licence at /web/licences/source-sans-3.txt). An empty list for a file without fonts or machine-made subtitles.",
+        "description": "For players that draw ASS/SSA tracks themselves: the fonts attached to the video (Matroska attachments, as anime releases carry for their styled subtitles), so a track looks as made. Only attachments that are fonts, by their stored type or name, 200 at most, each 64 MB at most; nothing else in the file. Their names and types are the server's reading of what's stored: names without folders, types from a fixed set. Listed once per version of the file, then cached. Then the fonts kept with styled subtitles an admin had fetched for the file (FetchedStyledSubtitleTrack), with ids from 90000, each checked to be a font by its first bytes. A file with machine-made subtitles (MachineSubtitleTrack) also lists the font their styled version is drawn in: id 80000, SourceSans3-Semibold.ttf, font/ttf (Source Sans 3 Semibold 3.052, SIL Open Font License 1.1; its licence at /web/licences/source-sans-3.txt). Behind the stream link's token, so a player can load them without headers. An empty list for a file without fonts, fetched styled subtitles or machine-made subtitles.",
         "security": [],
         "parameters": [
           {
@@ -9462,7 +9559,8 @@
                   "items": {
                     "oneOf": [
                       {"$ref": "#/components/schemas/SubtitleTrack"},
-                      {"$ref": "#/components/schemas/MachineSubtitleTrack"}
+                      {"$ref": "#/components/schemas/MachineSubtitleTrack"},
+                      {"$ref": "#/components/schemas/FetchedStyledSubtitleTrack"}
                     ]
                   }
                 }
@@ -12513,7 +12611,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Melete's own models and their files",
-        "description": "Whether this build runs Melete's own models (built: a build with the local AI; without it nothing runs and the files are only checked), whether an admin turned the local AI on (MELETE_LOCAL_AI) and how many cores it may use (MELETE_LOCAL_AI_THREADS, by default half the server's), each model this version runs with the state of each of its files in the data folder's models/ folder, and how many of the library's titles matched on TMDB have a vector from the current text encoder. A file is ready only with exactly the size and SHA-256 listed; one not checked since it changed is read whole, which takes a moment for a large one. Nothing outside the server is contacted.",
+        "description": "Whether this build runs Melete's own models (built: a build with the local AI; without it nothing runs and the files are only checked), whether an admin turned the local AI on (MELETE_LOCAL_AI) and how many cores it may use (MELETE_LOCAL_AI_THREADS, by default half the server's), each model this version runs with the state of each of its files in the data folder's models/ folder, and how many of the library's titles matched on TMDB have a vector from the current text encoder, and how downloads of the models' files from Helicon's release stand (`download`). A file is ready only with exactly the size and SHA-256 listed; one not checked since it changed is read whole, which takes a moment for a large one. Nothing outside the server is contacted.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12521,6 +12619,50 @@
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/local-ai/models/{id}/download": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Download a model's files from Helicon's release",
+        "description": "With downloading turned on (MELETE_LOCAL_AI_DOWNLOAD, off by default) in a build with the local AI, queues the model's files for download from Helicon's release for this version of Melete (`https://github.com/Virel0/Helicon/releases/download/v<release>/<file name>`, `release` in GET /api/v1/admin/local-ai), by the names the catalogue lists: `id` picks a model, never a file or an address. Files are downloaded in the background, one at a time, in the order asked; one already in the models folder with the listed size and SHA-256 isn't asked for. Each is written to a hidden part file in the data folder's models/ folder (made when it's missing), resumed with an HTTP range after an interruption, tried up to four times, and moved into place only once its size and SHA-256 are the listed ones; one that isn't is deleted and reported in `failed`. Nothing starts without room for it. What leaves the server: an https request for each file's name, with Melete's name and version as User-Agent and no cookies, tokens or anything about the household; GitHub sees the server's address (or the proxy's, with MELETE_PROXY_MODELS) and which files it asks for. Redirects are followed only to github.com, objects.githubusercontent.com and release-assets.githubusercontent.com, over https.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "description": "A model's id from GET /api/v1/admin/local-ai, e.g. text-encoder-1."}],
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadStarted"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No model with that id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {
+            "description": "Downloading models is off (`download_off`: MELETE_LOCAL_AI_DOWNLOAD), this build has no local AI (`not_built`: the image tagged -ai has it)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadRefused"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/admin/local-ai/download": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Download the models the features turned on need",
+        "description": "As POST /api/v1/admin/local-ai/models/{id}/download, for every model in `download.needed` of GET /api/v1/admin/local-ai: with the local AI on, the text encoder; the mix-rules model unless mixes go to OpenRouter (MELETE_AI_MIX_BY); the chosen speech-to-text model and voice activity with subtitles on (MELETE_LOCAL_AI_SUBTITLES); the sound and description encoders with search by sound on (MELETE_LOCAL_AI_SOUND_SEARCH); every translation pair with translation on (MELETE_LOCAL_AI_TRANSLATION). A file two models share is asked for once.",
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadStarted"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {
+            "description": "Downloading models is off (`download_off`: MELETE_LOCAL_AI_DOWNLOAD), this build has no local AI (`not_built`: the image tagged -ai has it), or the local AI is off, so nothing needs a model (`nothing_needed`)",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LocalAiDownloadRefused"}}}
+          }
         }
       }
     },
@@ -16860,7 +17002,7 @@
           "track": {
             "type": "string",
             "pattern": "^(s[0-9]{1,5}|x[0-9a-f]{8}|o[0-9a-f]{8})$",
-            "description": "s{index} for an embedded stream; x and 8 hex digits for a file beside the video, derived from its name so it stays put when other files come and go; o and 8 hex digits for one fetched from OpenSubtitles, from its language (a machine-made one, a MachineSubtitleTrack, has m and 8 hex digits). Use it in the subtitle URL and a transcode's subtitle, and an s or x one in burn_subtitle."
+            "description": "s{index} for an embedded stream; x and 8 hex digits for a file beside the video, derived from its name so it stays put when other files come and go; o and 8 hex digits for one fetched from OpenSubtitles, from its language (a machine-made one, a MachineSubtitleTrack, has m and 8 hex digits; fetched styled subtitles, a FetchedStyledSubtitleTrack, f and 8 hex digits). Use it in the subtitle URL and a transcode's subtitle, and an s or x one in burn_subtitle."
           },
           "source": {
             "enum": ["embedded", "external", "opensubtitles"],
@@ -16932,11 +17074,124 @@
         },
         "additionalProperties": false
       },
+      "FetchedStyledSubtitleTrack": {
+        "type": "object",
+        "description": "Styled (ASS) subtitles an admin had fetched for an anime episode that had none (POST /api/v1/files/{id}/styled-subtitles), from the styled subtitles feed, fitted to this file's timing and kept in Melete's data folder, never in the library: as a SubtitleTrack, with `fetched`. Served as ASS at `ass_url` (draw it with the fonts at the stream URL's `fonts`, those kept with it included) and as WebVTT like the others; title \"Styled, fetched\".",
+        "required": [
+          "track",
+          "source",
+          "codec",
+          "language",
+          "title",
+          "default",
+          "forced",
+          "hearing_impaired",
+          "text",
+          "file",
+          "encoding",
+          "ass",
+          "ass_url",
+          "fetched"
+        ],
+        "properties": {
+          "track": {"type": "string", "pattern": "^f[0-9a-f]{8}$", "description": "f and 8 hex digits, from its language."},
+          "source": {"enum": ["external"], "description": "Not inside the video."},
+          "codec": {"enum": ["ass"]},
+          "language": {"type": "string"},
+          "title": {"type": "string"},
+          "default": {"type": "boolean"},
+          "forced": {"type": "boolean"},
+          "hearing_impaired": {"type": "boolean"},
+          "text": {"type": "boolean"},
+          "file": {"type": "null"},
+          "encoding": {"enum": ["UTF-8"]},
+          "ass": {"enum": [true]},
+          "ass_url": {"type": "string", "description": "`subtitles/{track}.ass`, relative to the stream URL."},
+          "fetched": {
+            "type": "object",
+            "required": ["from", "release", "fetched_at"],
+            "description": "What tells it from a SubtitleTrack, which never has this field: where it came from.",
+            "properties": {
+              "from": {"type": "string", "description": "The feed's host."},
+              "release": {"type": "string", "description": "The release it was taken from, as the feed names it."},
+              "fetched_at": {"type": "integer"}
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "StyledSubtitlesAsked": {
+        "type": "object",
+        "required": ["asked"],
+        "properties": {
+          "asked": {"type": "array", "items": {"type": "integer"}, "description": "The episode files asked for."}
+        },
+        "additionalProperties": false
+      },
+      "StyledSubtitlesOfSeries": {
+        "type": "object",
+        "required": ["feed", "fetched", "asks"],
+        "properties": {
+          "feed": {"type": "boolean", "description": "Whether a styled subtitles feed address is set."},
+          "fetched": {
+            "type": "array",
+            "description": "By season and episode.",
+            "items": {
+              "type": "object",
+              "required": ["file_id", "season", "episode", "track", "language", "from", "release", "fitted_by", "shifts", "lines", "matched", "fonts", "fetched_at"],
+              "properties": {
+                "file_id": {"type": "integer"},
+                "season": {"type": "integer"},
+                "episode": {"type": "integer"},
+                "track": {"type": "string", "description": "Its id in the file's subtitle list."},
+                "language": {"type": "string"},
+                "from": {"type": "string", "description": "The feed's host."},
+                "release": {"type": "string"},
+                "fitted_by": {"enum": ["subtitles", "speech"], "description": "What its timing was checked against: the episode's own plain subtitles, or the speech the local AI heard."},
+                "shifts": {
+                  "type": "array",
+                  "description": "How it was moved: from `from` seconds (in the fetched script's own time) on, by `seconds`. One for a plain offset; more where the video's intro or a cut differs.",
+                  "items": {
+                    "type": "object",
+                    "required": ["from", "seconds"],
+                    "properties": {"from": {"type": "number"}, "seconds": {"type": "number"}},
+                    "additionalProperties": false
+                  }
+                },
+                "lines": {"type": "integer", "description": "Its dialogue lines."},
+                "matched": {"type": "integer", "description": "Those that fit the video."},
+                "fonts": {"type": "integer", "description": "Fonts kept with it."},
+                "fetched_at": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "asks": {
+            "type": "array",
+            "description": "The last ask for each episode, by season and episode.",
+            "items": {
+              "type": "object",
+              "required": ["file_id", "season", "episode", "state", "reason", "asked_at"],
+              "properties": {
+                "file_id": {"type": "integer"},
+                "season": {"type": "integer"},
+                "episode": {"type": "integer"},
+                "state": {"enum": ["waiting", "kept", "refused", "failed"], "description": "refused: nothing found fits (or nothing could check it); failed: the feed or a file couldn't be read, or Melete stopped before it was done."},
+                "reason": {"type": ["string", "null"], "description": "Why, for refused and failed."},
+                "asked_at": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "AttachedFont": {
         "type": "object",
         "required": ["id", "file_name", "mime_type", "size", "url"],
         "properties": {
-          "id": {"type": "integer", "description": "Its stream index in the file; 80000 for the font machine-made subtitles are drawn in."},
+          "id": {"type": "integer", "description": "Its stream index in the file; 80000 for the font machine-made subtitles are drawn in; from 90000, its place among the fonts kept with fetched styled subtitles."},
           "file_name": {
             "type": "string",
             "description": "The name stored with it, without folders or control characters; font{id} when it has none. For a renderer's font name lookups and for showing; never a path."
@@ -17142,6 +17397,24 @@
               "value": {"type": "array", "items": {"type": "integer"}, "description": "Whole seasons: a pack."}
             },
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": ["kind", "value"],
+            "properties": {
+              "kind": {"const": "season_part"},
+              "value": {
+                "type": "object",
+                "required": ["season", "part"],
+                "properties": {
+                  "season": {"type": "integer"},
+                  "part": {"type": "integer", "minimum": 1}
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false,
+            "description": "One part of a season split in parts (\"Season 3 Part 2\"): a pack holding some of the season's episodes, never the whole season."
           },
           {
             "type": "object",
@@ -23505,6 +23778,7 @@
               "certificates",
               "openrouter",
               "opensubtitles",
+              "styled_subtitles",
               "scans",
               "proxy",
               "vpn",
@@ -23994,7 +24268,7 @@
       },
       "LocalAi": {
         "type": "object",
-        "required": ["built", "on", "threads", "models", "titles"],
+        "required": ["built", "on", "threads", "models", "titles", "download"],
         "properties": {
           "built": {"type": "boolean", "description": "Whether this build can run models (built with the local AI)."},
           "on": {"type": "boolean", "description": "Whether an admin turned the local AI on (MELETE_LOCAL_AI)."},
@@ -24007,8 +24281,63 @@
               "titles": {"type": "integer", "description": "Movies and series matched on TMDB, each TMDB entry once."},
               "embedded": {"type": "integer", "description": "Those with a vector from the current text encoder."}
             }
+          },
+          "download": {
+            "allOf": [{"$ref": "#/components/schemas/LocalAiDownloads"}],
+            "type": "object",
+            "required": ["on", "release", "needed"],
+            "properties": {
+              "on": {"type": "boolean", "description": "Whether an admin turned downloading the models' files on (MELETE_LOCAL_AI_DOWNLOAD, off by default)."},
+              "release": {"type": "string", "description": "The Helicon release the files come from, e.g. 0.1.0."},
+              "needed": {"type": "array", "items": {"type": "string"}, "description": "The ids of the models the features turned on need; empty while the local AI is off."}
+            }
           }
         }
+      },
+      "LocalAiDownloads": {
+        "type": "object",
+        "required": ["current", "waiting", "done", "failed"],
+        "description": "How downloads of the models' files stand since the server started; kept in memory only.",
+        "properties": {
+          "current": {
+            "type": ["object", "null"],
+            "description": "The file being downloaded; null when none is.",
+            "required": ["name", "bytes", "of"],
+            "properties": {
+              "name": {"type": "string"},
+              "bytes": {"type": "integer", "description": "How many of its bytes are here."},
+              "of": {"type": "integer", "description": "Its listed size."}
+            }
+          },
+          "waiting": {"type": "array", "items": {"type": "string"}, "description": "Files waiting, in the order they'll be downloaded."},
+          "done": {"type": "array", "items": {"type": "string"}, "description": "Files downloaded and checked, or found already in place."},
+          "failed": {
+            "type": "array",
+            "description": "Files that failed, and why; asking for one again tries again.",
+            "items": {
+              "type": "object",
+              "required": ["name", "error"],
+              "properties": {"name": {"type": "string"}, "error": {"type": "string"}}
+            }
+          }
+        }
+      },
+      "LocalAiDownloadStarted": {
+        "type": "object",
+        "required": ["added", "download"],
+        "properties": {
+          "added": {"type": "integer", "description": "How many files were added to the queue; those already in it aren't added again."},
+          "download": {"$ref": "#/components/schemas/LocalAiDownloads"}
+        }
+      },
+      "LocalAiDownloadRefused": {
+        "type": "object",
+        "required": ["error", "reason"],
+        "properties": {
+          "error": {"type": "string"},
+          "reason": {"enum": ["download_off", "not_built", "nothing_needed"], "description": "Why nothing was downloaded."}
+        },
+        "additionalProperties": false
       },
       "LocalAiModel": {
         "type": "object",

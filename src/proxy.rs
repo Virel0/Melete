@@ -15,6 +15,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 
 use crate::config::Secret;
 
+pub mod addresses;
 mod check;
 mod http;
 mod setup;
@@ -106,6 +107,8 @@ pub enum Service {
     /// LRCLIB, for lyrics.
     Lyrics,
     OpenSubtitles,
+    /// The styled subtitles feed at the address an admin entered.
+    StyledSubtitles,
     /// OpenRouter, for AI features.
     OpenRouter,
     /// IMDb's and Rotten Tomatoes' charts, for import lists.
@@ -123,11 +126,13 @@ pub enum Service {
     Slskd,
     /// Melete's requests to FlareSolverr itself (the pages it fetches are its own).
     FlareSolverr,
+    /// GitHub, for the local AI's models from Helicon's releases.
+    Models,
 }
 
 impl Service {
     /// Every service, in the order the settings show them.
-    pub const ALL: [Service; 18] = [
+    pub const ALL: [Service; 20] = [
         Service::Tmdb,
         Service::MusicBrainz,
         Service::CoverArt,
@@ -137,6 +142,7 @@ impl Service {
         Service::ListenBrainz,
         Service::Lyrics,
         Service::OpenSubtitles,
+        Service::StyledSubtitles,
         Service::OpenRouter,
         Service::Lists,
         Service::Translation,
@@ -146,6 +152,7 @@ impl Service {
         Service::Arr,
         Service::Slskd,
         Service::FlareSolverr,
+        Service::Models,
     ];
 
     /// The setting that sends it through the proxy, on or off.
@@ -160,6 +167,7 @@ impl Service {
             Service::ListenBrainz => "MELETE_PROXY_LISTENBRAINZ",
             Service::Lyrics => "MELETE_PROXY_LYRICS",
             Service::OpenSubtitles => "MELETE_PROXY_OPENSUBTITLES",
+            Service::StyledSubtitles => "MELETE_PROXY_STYLED_SUBTITLES",
             Service::OpenRouter => "MELETE_PROXY_OPENROUTER",
             Service::Lists => "MELETE_PROXY_LISTS",
             Service::Translation => "MELETE_PROXY_TRANSLATION",
@@ -169,6 +177,7 @@ impl Service {
             Service::Arr => "MELETE_PROXY_ARR",
             Service::Slskd => "MELETE_PROXY_SLSKD",
             Service::FlareSolverr => "MELETE_PROXY_FLARESOLVERR",
+            Service::Models => "MELETE_PROXY_MODELS",
         }
     }
 }

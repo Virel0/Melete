@@ -155,11 +155,18 @@ fn whole_seasons(rest: &str) -> Option<Found> {
             ));
         }
     }
+    if let Some(found) = season_part(rest) {
+        return Some(found);
+    }
     if let Some(caps) = SEASON_ONE.captures(rest) {
         let whole = caps.get(0).expect("a match has group 0");
         // "Open.Season.2.2008" is a movie: a year right after the number.
         let after = rest[whole.end()..].trim_start_matches(is_separator);
         let year_follows = years(after).first().is_some_and(|(at, _)| *at == 0);
+        // A part of the season not read above ("Season 3 Part X") is no whole season.
+        if PART_WORD.is_match(after) {
+            return Some((Episodes::None, Some((whole.start(), whole.end()))));
+        }
         if !year_follows {
             let season = caps[1].parse().unwrap_or_default();
             return Some((
@@ -169,6 +176,38 @@ fn whole_seasons(rest: &str) -> Option<Found> {
         }
     }
     None
+}
+
+/// A part of one season ("Season 3 Part 2", "S03 Cour 2"); parts joined in a row from the
+/// first to the last named ("Parts 1-2", "Part 1 & 2") are the whole season, and parts joined
+/// any other way are read as nothing.
+fn season_part(rest: &str) -> Option<Found> {
+    let caps = SEASON_PART.captures(rest)?;
+    let number = caps.get(2).expect("the part group is not optional");
+    if CHANNELS_AFTER.is_match(&rest[number.end()..]) {
+        return None;
+    }
+    let whole = caps.get(0).expect("a match has group 0");
+    let span = Some((whole.start(), whole.end()));
+    let season: i64 = caps[1].parse().ok()?;
+    let part = part_number(&caps[2]);
+    let episodes = match (part, caps.name("last").map(|m| part_number(m.as_str()))) {
+        (Some(1), Some(Some(last))) if last > 1 => Episodes::Seasons(vec![season]),
+        (Some(part), None) if part > 0 => Episodes::SeasonPart { season, part },
+        _ => Episodes::None,
+    };
+    Some((episodes, span))
+}
+
+/// A part's number: digits, a word ("Two") or a Roman numeral ("II"), up to four.
+fn part_number(word: &str) -> Option<i64> {
+    match word.to_ascii_lowercase().as_str() {
+        "one" | "i" => Some(1),
+        "two" | "ii" => Some(2),
+        "three" | "iii" => Some(3),
+        "four" | "iv" => Some(4),
+        digits => digits.parse().ok(),
+    }
 }
 
 /// More episodes after the first: "E02", "-E03", "-03", "+E02", repeated. A bare number needs a

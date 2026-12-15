@@ -2,7 +2,8 @@
 //!
 //! The models are the project's, from Helicon, and are only ever loaded from the models folder
 //! (`<data>/models`): each file must be the one [`catalogue`] names, by size and SHA-256, or it
-//! isn't loaded. Until Helicon releases them, an admin places the files there by hand. The code
+//! isn't loaded. An admin places the files there by hand, or, with downloading turned on, has
+//! Melete fetch them from Helicon's releases ([`download`]), only when they ask. The code
 //! that runs the models is built only with the `local-ai` feature; without it, the files are
 //! still checked and listed, and nothing runs.
 //!
@@ -20,6 +21,7 @@ use std::path::{Path, PathBuf};
 use sqlx::SqlitePool;
 
 pub mod catalogue;
+pub mod download;
 pub mod files;
 #[cfg_attr(
     not(feature = "local-ai"),

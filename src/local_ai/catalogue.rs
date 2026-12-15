@@ -6,6 +6,10 @@
 
 use serde::Serialize;
 
+/// The Helicon release this version of Melete downloads its models' files from, when an admin
+/// asks ([`super::download`]): one release per version of Melete, never one an admin names.
+pub const HELICON_VERSION: &str = "0.1.0";
+
 /// One file of a model: its weights, its tokenizer or the text of its licence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct File {

@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 458);
+        assert_eq!(checked, 464);
     }
 
     /// The response's fields are exactly the schema's.
@@ -3389,6 +3389,49 @@ mod openapi {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
         assert_shape(&spec(), "ParsedRelease", &body);
+    }
+
+    #[tokio::test]
+    async fn a_parsed_part_of_a_season_carries_the_documented_fields() {
+        let (pool, app, _artwork) = full_server().await;
+        let admin = crate::auth::testing::user(&pool, "admin", true).await;
+        let (_, token) =
+            crate::auth::issue_token(&pool, admin.id, crate::auth::TokenKind::Session, "t")
+                .await
+                .unwrap();
+        let request = Request::get("/api/v1/releases/parse?name=Show.S03.Part.2.1080p.WEB-DL-GRP")
+            .header("authorization", format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = app.oneshot(request).await.unwrap();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_shape(&spec(), "ParsedRelease", &body);
+        assert_eq!(
+            body["episodes"],
+            serde_json::json!({"kind": "season_part", "value": {"season": 3, "part": 2}})
+        );
+        // The contract documents the variant and its fields.
+        let spec = spec();
+        let variant = spec["components"]["schemas"]["ParsedEpisodes"]["oneOf"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["properties"]["kind"]["const"] == "season_part")
+            .expect("season_part documented");
+        let documented: BTreeSet<&str> = variant["properties"]["value"]["properties"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let actual: BTreeSet<&str> = body["episodes"]["value"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(actual, documented);
     }
 
     #[tokio::test]

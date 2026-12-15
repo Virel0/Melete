@@ -7,6 +7,306 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-15
+
+### Added
+
+- Melete's image with the local AI: each release also publishes `<version>-ai`, the same
+  program built with the local AI, so Features → Local AI can run its models. Add
+  `compose.ai.yaml` to `COMPOSE_FILE` in `.env` to run it in place of the plain image
+  (`MELETE_AI_IMAGE` names another, and the release notes give its digest). The models aren't
+  in the image: their files go in `models/` in the config folder, placed by hand or
+  downloaded from Helicon's releases (below). The plain image is unchanged.
+- Album covers by name (Settings → Outside services, off by default): albums with no cover of
+  their own and none from the Cover Art Archive, such as mixtapes, get one from Deezer, or from
+  Apple's iTunes when Deezer has none. Only the album's artist and title are sent, a cover is
+  used only when both match the album's exactly, and albums are looked up in the background,
+  20 an hour, each once (again after 90 days when neither had one). Deezer and iTunes can each
+  be sent through the proxy.
+- Every torrent Melete adds to Deluge gets the label "melete": Melete turns Deluge's Label
+  plugin on and makes the label, and torrents it added before get the label too. Torrents that
+  were in Deluge before Melete grabbed them never do. With Melete's folder set
+  (`MELETE_DELUGE_FOLDER`, with Deluge's settings), new torrents download into it and the label
+  moves finished ones there; the folder must be inside the one the download server's SFTP
+  copies from.
+- Melete looks each minute for torrents left in Deluge: ones carrying its label that it no
+  longer follows (added over an hour ago), and others in error that it doesn't follow. Admin
+  health lists how many under System (`download_server_leftovers`, waiting for an admin).
+  Melete never removes them; an admin decides in Deluge.
+- A setting with Deluge's, off by default: "Let low room cut seeding short"
+  (`MELETE_DELUGE_ROOM_CUTS_SEEDING`). On, when the download server is under the room to keep
+  free and Melete's torrents done seeding don't free enough, it also removes its own imported
+  torrents still short of the seeding their indexer or the general wait asks, with their data,
+  those closest to their goal first.
+- A setting with Deluge's: "Trackers not set as public or private"
+  (`MELETE_DELUGE_UNKNOWN_TRACKERS`), for torrents from an indexer not set as a public or
+  private tracker and from no indexer. "Follow the general seeding settings", the default, is
+  what Melete did before: such a torrent waits only for the general ratio or hours, so with
+  neither set it can be removed right after import, or to make room. "Wait as for a private
+  tracker" keeps it until a share ratio of 1 or two weeks seeding, or the general wait where
+  that asks more, both after import and when room is low. Pick it if any of your indexers
+  might be a private tracker.
+- Melete watches the room on the download server once a level is set
+  (`MELETE_DELUGE_MIN_FREE_GB`, with Deluge's settings): Deluge's free space on the disk
+  Melete downloads to, checked each minute. Below the level, admins are alerted once (and
+  again when there's room), admin health shows `download_server_low` under System, new
+  torrent grabs wait (`409`), and Melete removes its own torrents already in the library from
+  Deluge, with their data, oldest first, until enough is freed. A torrent short of the share
+  ratio or time set for seeding stays.
+- With Melete's folder on the download server set and SFTP set up, Melete looks through the
+  folder each hour for files and folders no torrent in Deluge holds (any torrent, Melete's or
+  not) and no download of Melete's may still read (one kept on the download server after its
+  torrent was removed, say). Admin health lists them under System (`download_server_files`), the first few by name
+  with the day each goes, and each is removed over SFTP once nothing in it has changed for 7
+  days and it has been listed for a day. Links are removed as themselves, never followed;
+  nothing outside the folder is touched, and without a folder of Melete's own nothing is.
+- The image has a healthcheck (`melete healthcheck`), so a Melete that stops answering shows as
+  unhealthy, and the server has a watchdog: when it hasn't answered its own health check for two
+  minutes, it ends, and the container's restart policy starts it again.
+- Seeding per indexer, under Manage → Indexers: a public tracker's torrents are removed from
+  Deluge as soon as everything they brought is in the library, and a private tracker's once
+  they've seeded to its share ratio or hours, whichever comes first. An indexer not set follows
+  the general setting for imported torrents, as every one did before, and that setting still
+  says whether a torrent's files go too. `GET /api/v1/indexers/seeding` lists each indexer's
+  and `PUT /api/v1/indexers/{id}/seeding` sets one; Prowlarr imports keep it. Each torrent
+  grabbed now records its indexer; ones grabbed before count as from the one indexer whose
+  results had their title, when only one did. Making room on the download server keeps to
+  the same seeding.
+- `melete import jellyfin <address>`: brings over each person's watched marks, where they
+  stopped, and favourite movies and series from a Jellyfin server, a dry run unless `--apply`
+  is given. Jellyfin users are mapped to Melete users by hand (`--user`, `--skip-user`), titles
+  are found by TMDB id and episodes by their series' TMDB id with season and episode, never by
+  name, and what isn't found is listed. Progress Melete already has is never taken back, so it
+  can run twice. The API key comes from `--key-file` or `MELETE_IMPORT_JELLYFIN_KEY` and is
+  kept nowhere. The README has a "Coming from Jellyfin" section.
+- Mixes from a mood from the local AI: with it on and the mix-rules model's files in the models
+  folder, Helicon's mix-rules model reads which of the library's genres fit a description, and
+  any song length or part of the listening history it asks for (favourites, rarely played, not
+  heard lately, never played); years, and a song length said in so many words, come from the
+  words ("80s", "since 2010", "nothing over 5 minutes"). The answer is the same smart-playlist
+  rules OpenRouter's mix gives, with no names, and nothing is sent anywhere; when nothing could
+  be read as a rule, there are no rules and the answer says why. The model misreads some
+  descriptions, so an admin can hand mixes back to OpenRouter (Local AI, Mixes from a mood).
+  The apps need no change.
+- Settings → Features → Local AI shows how it stands: whether this build can run models,
+  whether it's on and how many cores it may use, each model's files with what's wrong with any
+  that isn't ready (missing, unreadable, the wrong size or checksum) and the size and SHA-256 it
+  must have, and how many of the library's titles have their vectors.
+- Local search by description keeps to what the description asks besides its subject: years
+  ("90s comedies", "after 2010", "in 1999"), a film's running time ("under two hours"), genres
+  as the library names them, and people credited in the library ("with Bill Murray"), in
+  English and French. What fits is ranked by the description as before; when nothing fits,
+  nothing is found.
+- "Featured for you" and titles like one from the local AI: with it on, each person's picks are
+  worked out on the server from the titles they finished or put in their favourites, set against
+  how crowded the library is around each title, with a reason naming the title it lies nearest.
+  Titles like one are those whose vectors lie nearest its own. Nothing is sent anywhere, and
+  nothing is trained or kept for anyone. An admin can hand both back to OpenRouter (Local AI,
+  Featured for you and titles like one). The apps need no change.
+- Search by description on the server: with the local AI on, `/api/v1/ai/search` turns the
+  description into a vector and answers with the 20 movies or series the person may see whose
+  vectors lie nearest, with nothing sent anywhere and no hourly limit. Search memory works as
+  before. An admin can hand search back to OpenRouter (Local AI, Search by description). The
+  apps need no change: `/api/v1/ai` says AI is on, and the answer has the same shape.
+- Search music by its sound, on the server: with the local AI and search by sound on,
+  `POST /api/v1/ai/music/sound-search` turns a description ("slow, sad piano") into a vector
+  with the text half of LAION CLAP and answers with the 20 songs the person may see whose sound
+  lies nearest, from the vectors the sound encoder keeps for each song. The web app's Ask by
+  description shows them as "Sounds like", beside the usual results. `GET /api/v1/ai` says
+  whether it answers (`sound_search`). Nothing leaves the server, and it isn't counted against
+  the hourly limit.
+- Songs read by how they sound, on the server (Features → Local AI, "Search music by its
+  sound", off by default): with the local AI and the setting on, the sound encoder (the audio
+  half of LAION CLAP) reads three ten-second stretches of each song once, in the background,
+  one song at a time and never while a video is transcoded, and keeps a vector for it. It's
+  read again when its file changes. Nothing leaves the server. Searching by these vectors comes
+  next.
+- Subtitles where there are none, made on the server (Features → Local AI, off by default):
+  with the local AI on and a model chosen, videos with an audio track and no subtitles inside
+  them, beside them or fetched get subtitles in the language spoken, from their speech. Voice
+  activity finds where people speak and only that is read by speech to text, the small model
+  (quick, good in English only) or the large one (slow on a CPU, good in many languages), one
+  video at a time in the background, never while a video is transcoded. They're kept as WebVTT
+  in the data folder (`subtitles/machine/`), never in the library, made again when a file
+  changes, and removed when it goes. Nothing leaves the server.
+- Settings → Features → Local AI shows how fast each model is on this server: how long reading
+  a title took, per title, the last time titles were read, and how long a search's
+  description took (`timings` on each model in `GET /api/v1/admin/local-ai`).
+- The groundwork for Melete's own AI, run on the server (`docs/LOCAL-AI.md`, step 1): a build
+  with the `local-ai` feature runs the project's text encoder from Helicon, reading its files
+  only from the data folder's `models/` folder and only when each has exactly the size and
+  SHA-256 Melete lists. With Local AI turned on (Settings, Features; off by default), every
+  movie and series matched on TMDB gets a vector from its name, genres, keywords and premise,
+  in the background, on half the server's cores by default and never while a video is
+  transcoded; a changed premise or a new model makes it again. `GET /api/v1/admin/local-ai`
+  shows each model's files and how many titles have a vector. Search, titles like one and
+  picks use them next. Nothing leaves the server.
+- Subtitles the local AI made from a video's speech are listed with the video's other
+  subtitles (`GET /api/v1/files/{id}/subtitles` and a watch party guest's list), titled
+  "Machine-made" and marked `machine_made: true`, and served as WebVTT under the stream link
+  like the others, so players, the web player among them, can offer them and show they're
+  machine-made. Only those made for the file as it is now are listed.
+- Make room's automatic mode, off by default: when a library's disk has less free than the
+  level set in Settings → Make room, it acts on that disk's suggestions by itself until what
+  it expects to free covers the shortfall, compressing or swapping a title before moving one
+  to the trash, at most a few titles a day. It never deletes anything: files wait 30 days in
+  the trash, which counts as space on its way back. Each time it acts, an admin alert lists
+  what it did, and the Make room page lists it with an Undo for each.
+- The Local AI page downloads the models' files: with "Download models from Helicon's
+  releases" on, each model that isn't ready has a Download button, and one button downloads
+  what the features turned on need, with how many files and how much that is. The page shows
+  the file under way with its progress, what waits, and why any failed. A build without the
+  local AI says to use the image tagged -ai.
+- Download the local AI's models from Helicon's releases (Settings → Features → Local AI, off
+  by default): with it on, an admin can download one model's files, or those the features
+  turned on need (`POST /api/v1/admin/local-ai/models/{id}/download`,
+  `POST /api/v1/admin/local-ai/download`), and `GET /api/v1/admin/local-ai` shows how the
+  downloads stand. Files come from the one Helicon release this version names, one at a time,
+  resumed after an interruption, and are used only once their size and SHA-256 are the listed
+  ones; one that isn't is deleted. Nothing downloads until an admin asks. GitHub sees the
+  server's address and which files it asks for; it can go through the proxy. Files placed by
+  hand still work, on or off.
+- Search memory (Settings → AI features, on by default): after a search by description, what
+  each person opens and watches moves up a few places the next time they search the same
+  words, and a title they gave up on within three minutes moves down. It's each person's own,
+  kept on the server for a year (a search nothing was opened from, for a day) and never sent
+  anywhere; anyone can clear theirs on their Account page, and turning it off forgets it all.
+  Searches by description return a `search` id, and apps say which result was opened with
+  `POST /api/v1/ai/search/{id}/opened`; plays are read from the progress apps already report.
+- Admin health warns under System when the download server's SSH server agreed on a key exchange that
+  isn't post-quantum (`seedbox_not_post_quantum`), as an OpenSSH older than 9.9 does: downloads
+  keep working, but copies recorded on the way could be decrypted later by a quantum computer.
+  The warning and the log name the key exchange only, never the download server.
+- Styled subtitles for anime episodes that have none (Settings → Outside services, "Styled
+  subtitles feed", off until an admin enters an address): on a series' Manage page, "Find styled
+  subtitles" per episode or for the whole series fetches only the styled (ASS) subtitles and
+  their fonts from an AnimeTosho-style feed, never the video. Nothing runs on a schedule. A track
+  is kept only when its release and file are named for the episode and its timing fits the
+  video: checked against the episode's own plain subtitles, else the speech the local AI hears,
+  moved to fit (up to three pieces for a different intro or cut) and refused when it doesn't fit
+  clearly, or no better than chance would. Kept in Melete's data folder, never in the library, listed with the file's subtitles
+  as fetched (where from, which release) with its fonts, and removable. Only the series' title
+  and the episode's number are searched for. Not yet checked against a live feed.
+- Subtitles translated on the server when someone asks (Features → Local AI, off by
+  default): anyone who may play a video can ask for one of its text subtitles in another
+  language (`POST /api/v1/files/{id}/subtitles/translate`), French, German, Italian, Japanese
+  or Spanish into English, and English, German, Italian, Japanese or Spanish into French. It's
+  translated line by line in the background with Helicon's OPUS-MT models, one subtitle at a
+  time and never while a video is transcoded, kept in the data folder (`subtitles/machine/`),
+  never in the library, and listed with the video's subtitles as machine-made, titled
+  "Machine-translated". Nothing is translated unless someone asks, and nothing leaves the
+  server.
+- Each outside service and feature that runs in a container beside Melete (Soulseek, the VPN,
+  FlareSolverr, LibreTranslate, trailers, Auto DJ's stem separator, Let's Encrypt certificates)
+  says on its settings page how to start it: what to set in `.env`, which compose files to add
+  to `COMPOSE_FILE`, and the command to run. The services API gives the same as `turn_on`.
+
+### Changed
+
+- Crates brought up to date: anyhow 1.0.105, bytes 1.12.2, hyper 1.13.0, russh 0.65.4,
+  sha2 0.11.3, qrcode 0.15.0 and rqrr 0.11.0 (tests only).
+- Torrents in Deluge carrying Melete's label that it no longer follows (a download taken off the
+  list but left in Deluge, say) are now removed with their data once seeded: as their indexer
+  asks when Melete knows which it came from and its seeding is set, as chosen for trackers of
+  unknown type when it knows the indexer but not whether it is public or private, otherwise to
+  a share ratio of 1 or two weeks seeding, or the general wait where that asks more. Never one without the
+  label, and never within an hour of Deluge adding it or Melete finding it. Torrents in error
+  that Melete didn't add are still only listed.
+- The seedbox is called the download server wherever it's read: the web UI, settings, messages,
+  the API's descriptions and the docs. Setting names (`MELETE_SEEDBOX_*`), the
+  `melete seedbox host-key` command, and every API path, field and code (`/api/v1/seedbox/test`,
+  `seedbox_not_post_quantum`) stay as they were, so existing setups and apps keep working.
+- The last messages that still said "seedbox" say "download server": the service check for SFTP
+  (not set up, and a failed test), trying again a download whose files are gone, and the title
+  history line for a torrent removed from Deluge with its data kept. History lines and download
+  messages stored before say it too.
+- An indexer that answers "too many requests" (HTTP 429) is left alone by RSS syncs and
+  searches for as long as it asks (`Retry-After`), or 10 minutes, instead of being asked again
+  at once. The admin page shows it as a note, and as a problem only when it happens in 3 RSS
+  syncs running.
+- lindera 7.3, which reads Japanese for romanised lyrics and readings over kanji. Each stretch
+  between spaces is now read on its own, as lindera 7 no longer counts a space as a break: in
+  "I love you 君が好き", 君 would otherwise read as the name suffix "kun" rather than "kimi".
+- serde 1.0.230, as 1.0.229 was yanked.
+- Make room weighs who watched a title: several people still using Melete, or one who watched
+  it again, keep it longer, and a title only people who've stopped using Melete (nothing
+  played and no sign-in for 180 days) watched counts as unwatched, with the reason "Its
+  viewers stopped using Melete".
+- With the local AI on, Make room never suggests deleting a title that fits the taste of
+  someone still using Melete (one the local AI would pick for them); a large copy of it can
+  still be swapped or compressed.
+- Make room weighs the world's interest in a title: one popular on TMDB now or with many
+  votes there, a film of a series someone still using Melete follows, or a series still
+  airing is suggested less. TMDB's popularity is kept with each title's details from now on.
+- A watch party link that can't let anyone in any more (used up, past its day, taken back, or
+  its party over) no longer opens a page saying so: the server answers it with nothing at all.
+  Links now name their invite in the address by a lookup that lets no one in
+  (`/g/{lookup}#/guest/{secret}`), the secret still only after `#`. Links made before this show
+  a blank page once they can't let anyone in.
+
+### Fixed
+
+- An anime episode is searched for by its number from the first episode ("One Piece 1050"), as
+  fansub releases name it, by indexers searched by words such as Nyaa, and by every indexer
+  under an order with one season of every episode. Nyaa was asked for the series' name alone,
+  which only gave its newest releases, so older episodes of a long series were never found.
+- A torrent Deluge is still moving to its finished folder is no longer taken as finished, so
+  its copy home starts from where its files end up rather than where they were.
+- A failed download no longer stays a failure once another download brings in what it was
+  for: the same wanted movie, album or song, or every episode of the season it was for,
+  finished after the failed one was grabbed, whichever was grabbed first. Downloads marks it
+  "Another try got it" with no Search again or Try again, a title's page and the progress list
+  leave it out, and admin health doesn't count it. Downloads give the id of the one that
+  brought it in (`superseded_by`). A failed upgrade of something already in the library is
+  still a failure.
+- Search by description reads "nothing over", "not over" and "no longer than" a running time
+  as at most, not at least.
+- An imported track the tag reader can't open, such as FLAC in an Ogg container under a
+  `.flac` name, is still measured: ffprobe gives its length and ffmpeg its loudness, so the
+  album's ReplayGain is worked out from every track instead of being left off. When such a
+  track can't be tagged, the download's note says what the file really is ("couldn't tag
+  16. Song.flac (it's Ogg FLAC, not FLAC)").
+- A season split into parts ("Season 3 Part 1", "Season 3 pt2.", "S03 Pt. 2", "S3 Pt2",
+  "Season 3 Cour 2") is read as that part of the season, not the whole season. A search for the
+  season takes it, and after grabbing a part, the same sync grabs the best release of each other
+  part it found. It never grabs the same part twice, or a part beside a pack of the whole
+  season: when a pack of the whole season ranks first, it's taken alone. "Parts 1-2", "Part
+  1+2" and "Part 1 & 2" are the whole season. A part word that can't be read ("Season 3 Part
+  Five") leaves the season unread, so it's never taken for the whole season.
+- A part of a season is grabbed for its own episodes: as new when nothing of the season is here
+  or only its other parts are on their way, and for the season's missing episodes when files
+  of it are on disk, replacing none of them. The same part brought in before is upgraded only
+  for the episodes that download brought.
+- A part after the first whose files are numbered from 01 (or from no higher than how many
+  files it holds) stays behind with a message saying why: those numbers may be the part's own,
+  so which of the season's episodes they are can't be told. Files numbered past the season's
+  start, or counted from the series' first episode into the season, come home as before.
+- A pack named for several seasons with a plus ("S01+02", "S01+S02", "S1+S2+S3", "Season
+  1+2") is read as all of them, not as its first season alone. Taken for one season, it brought
+  every file into that season's folder, and failed when two seasons each had an episode 01.
+- In a pack, a season's folder ("Season 2", "Show S02", "[Group] Show S2 [BD]") says which
+  season its files are. "Season 2/Show - 01.mkv" was read as the series' first episode, so
+  season 2's episode could come home as season 1's. Each season's folder is read by exact fit:
+  numbered from the season's own first episode, or from the series' first, whichever its
+  numbers fit; when they fit both as different episodes, or neither, the folder stays behind
+  and the download says why. When nothing tells two seasons numbered alike apart, neither
+  comes home.
+- Uindex searches work again: its search page changed layout in December 2026, and every search
+  failed with "no results table". Both its new and old layouts are read. An indexer reply that
+  can't be read now says so in its own terms instead of calling it "not Torznab", and a Uindex
+  page without results says Cloudflare's check wasn't passed or the site changed its page.
+
+### Security
+
+- lettre 0.11.26, for RUSTSEC-2026-0665 to RUSTSEC-2026-0669 (reading emails outside a
+  `FileTransport` folder, quadratic line-ending conversion, predictable MIME boundaries on wasm,
+  and header and SMTP command injection through line breaks), and p521 0.14.1 (through russh),
+  for RUSTSEC-2026-0662 (private keys could leak through its digest signing). Melete sends
+  alerts by SMTP only, with headers of its own, and makes Ed25519 keys only.
+- serde_json 1.0.157, for RUSTSEC-2026-0649 (deserializing a `RawValue` from a map skipped JSON
+  validation) and RUSTSEC-2026-0650 (parsing a `Value` from untrusted input could overflow the
+  stack).
+
 ## [0.14.0] - 2026-12-04
 
 ### Added
@@ -1871,7 +2171,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.14.0...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/Virel0/Melete/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/Virel0/Melete/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Virel0/Melete/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Virel0/Melete/compare/v0.12.0...v0.13.0

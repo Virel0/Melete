@@ -89,7 +89,7 @@ You need Docker with the Compose plugin. Melete runs as uid 10001, or a user you
 [Running as another user](#running-as-another-user)), with a read-only root filesystem and no
 capabilities.
 
-1. Clone this repository on the server, or check out a release's tag (`git checkout v0.14.0`).
+1. Clone this repository on the server, or check out a release's tag (`git checkout v0.15.0`).
 2. Copy `.env.example` to `.env` next to `compose.yaml` and set the folders. Each must exist;
    compose stops rather than let Docker create a missing one as root.
 
@@ -119,11 +119,11 @@ capabilities.
    they're usually set in the web UI, under Settings → Outside services. A value set in `.env`
    wins and can't be changed from the web UI, so uncomment one only to fix it for good.
 3. Choose the image in `.env`; `compose.yaml` itself needn't change. It runs the release it
-   names, `ghcr.io/virel0/melete:0.14.0`. To pin it by its digest (see
+   names, `ghcr.io/virel0/melete:0.15.0`. To pin it by its digest (see
    [Checking a release](#checking-a-release)), or to run another version:
 
    ```sh
-   MELETE_IMAGE=ghcr.io/virel0/melete:0.14.0@sha256:<digest>
+   MELETE_IMAGE=ghcr.io/virel0/melete:0.15.0@sha256:<digest>
    ```
 
    The stem separator and the trailer downloader have their own (`MELETE_STEMS_IMAGE`,
@@ -422,6 +422,8 @@ with what leaves the server.
 | LRCLIB | Synced lyrics | Each track's title, artist, album and length, once per track |
 | LibreTranslate | Translating lyrics | The lines of each song translated, to the server you set (you can run your own) |
 | OpenSubtitles | Missing subtitles | A video's OpenSubtitles hash (from its size and first and last 64 KB), its TMDB or IMDb id, season and episode, and the language; nothing about who asked |
+| A styled subtitles feed you choose (AnimeTosho-style JSON; none built in) | Styled (ASS) subtitles and their fonts for anime episodes that have none, only when an admin asks | The series' title and the episode's number, the ids of the releases found, and the attachments downloaded, to the address you enter and the public hosts its answers name for attachments (never an address on your own network); that address's operator sees them and the server's address. Off while `MELETE_STYLED_SUBTITLES_FEED` is empty; nothing runs on a schedule, and subtitles already fetched stay until removed |
+| GitHub (Helicon's releases) | The local AI's model files, downloaded when an admin presses Download on the Local AI page | A request for each file's public name in the one Helicon release this version names; GitHub sees the server's address and which files. Off unless `MELETE_LOCAL_AI_DOWNLOAD` is on; can go through the proxy |
 | OpenRouter (AI) | Finding titles by describing them | The words typed for that search, with the request that providers not keep or train on it |
 | OpenID Connect | Signing in through your own identity provider | Melete's client id and secret and the sign-in code; only the `openid` scope is asked for |
 | Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, and periodic RSS requests |
@@ -466,20 +468,20 @@ archive, with its SHA-256 in `SHA256SUMS`. Each image has a signed build-provena
 Pull by digest, so the image can't change under you:
 
 ```sh
-docker pull ghcr.io/virel0/melete:0.14.0@sha256:<digest>
+docker pull ghcr.io/virel0/melete:0.15.0@sha256:<digest>
 ```
 
 Check that the image was built by this repository's release workflow (needs the GitHub CLI):
 
 ```sh
-gh attestation verify oci://ghcr.io/virel0/melete:0.14.0@sha256:<digest> --owner Virel0
+gh attestation verify oci://ghcr.io/virel0/melete:0.15.0@sha256:<digest> --owner Virel0
 ```
 
 To use the archive instead, check it against the release's checksums, then load it:
 
 ```sh
 sha256sum --check SHA256SUMS
-docker load --input melete-0.14.0.oci.tar
+docker load --input melete-0.15.0.oci.tar
 ```
 
 When the release has a `SHA256SUMS.asc`, the checksums are signed with the project's release

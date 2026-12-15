@@ -2,9 +2,12 @@
 // Search and Search and choose; opened, its episodes, each with its monitoring, air date,
 // state, size, and its own Search and Search and choose. Episodes are TMDB's list joined with
 // the files on disk, so they're listed once something of the series is in the library. An anime
-// episode without styled subtitles says so, with a search that turns down its copy's group.
+// episode without styled subtitles says so, with a search that turns down its copy's group, and
+// with Find styled subtitles, which fetches only the subtitles from the feed an admin set (per
+// episode, or for the whole series), kept beside the video in Melete and removable.
 
-import { SignedOut, airDate, api, append, h, seasonName, size } from "/web/lib.js";
+import { confirmInline } from "/web/forms.js";
+import { SignedOut, airDate, announce, api, append, h, seasonName, size } from "/web/lib.js";
 import { emptyState, failed, placeholders, stateLabel } from "/web/page-parts.js";
 import { fileRows, monitorSwitch } from "/web/manage-parts.js";
 import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
@@ -17,6 +20,7 @@ export function seasonsPart(v) {
   const sections = numbers.map((n) => season(v, n, wanted.get(n) ?? false, here.get(n)));
   return [
     h("h2", { class: "part" }, "Seasons"),
+    styledPart(v),
     sections.length
       ? sections
       : emptyState(v.t.wanted ? "No seasons are known for it yet. They're listed once TMDB's list or a file of it is here." : "No seasons on disk.", null),
@@ -25,6 +29,117 @@ export function seasonsPart(v) {
 }
 
 const now = () => new Date().toISOString().slice(0, 10);
+
+// ---------- Styled subtitles fetched for anime episodes without them ----------
+
+const STYLED_SETTING = "Enter a styled subtitles feed address under Settings → Outside services to look for them.";
+
+// A line for the whole series: how many episodes have no styled subtitles, and Find for all.
+function styledPart(v) {
+  if (!v.styled || !v.folder) return null;
+  const missing = (v.unstyled ?? []).length;
+  if (!missing && !v.styled.fetched.length) return null;
+  const said = h("p", { class: "form-result", role: "status" });
+  const words = missing
+    ? `${missing === 1 ? "1 episode has" : `${missing} episodes have`} no styled subtitles.`
+    : "Every episode has styled subtitles.";
+  const fetched = v.styled.fetched.length ? ` ${v.styled.fetched.length} fetched.` : "";
+  let find = null;
+  if (missing && v.styled.feed) {
+    find = h("button", { type: "button", class: "quiet" }, missing === 1 ? "Find styled subtitles" : `Find styled subtitles for ${missing} episodes`);
+    find.addEventListener("click", async () => {
+      find.disabled = true;
+      try {
+        await api(`/series/${v.folder.id}/styled-subtitles`, { method: "POST" });
+        said.textContent = "Looking, one episode at a time. Each episode says what was found.";
+        watchStyled(v, (v.unstyled ?? []).map((u) => u.file_id));
+      } catch (err) {
+        if (err instanceof SignedOut) return v.ctx.signedOut();
+        said.textContent = err.message;
+        find.disabled = false;
+      }
+    });
+  }
+  return h(
+    "div",
+    { class: "styled-subtitles" },
+    h("p", { class: "note" }, words + fetched, " Only the subtitles are fetched; the video isn't touched.", v.styled.feed || !missing ? "" : ` ${STYLED_SETTING}`),
+    find ? h("div", { class: "row-actions" }, find) : null,
+    said,
+  );
+}
+
+// What an episode's row says about its styled subtitles, kept up to date in `box`.
+function styledNote(v, fileId, unstyled, episode) {
+  const row = { fileId, unstyled, episode, box: h("div", { class: "styled-note" }) };
+  (v.styledBoxes ??= new Map()).set(fileId, row);
+  renderStyled(v, row);
+  return row.box;
+}
+
+function renderStyled(v, row) {
+  const { fileId, unstyled, episode, box } = row;
+  const fetched = v.styled?.fetched.find((f) => f.file_id === fileId);
+  const asked = v.styled?.asks.find((a) => a.file_id === fileId);
+  if (fetched) {
+    const actions = h("span", { class: "row-actions" });
+    const remove = h("button", { type: "button", class: "quiet", "aria-label": `Remove the styled subtitles fetched for episode ${episode}` }, "Remove");
+    remove.addEventListener("click", () =>
+      confirmInline(actions, {
+        question: "Remove the fetched styled subtitles?",
+        confirm: "Remove",
+        run: async () => {
+          await api(`/files/${fileId}/styled-subtitles`, { method: "DELETE" });
+          v.styled.fetched = v.styled.fetched.filter((f) => f.file_id !== fileId);
+          announce("Removed. The episode has no styled subtitles again.");
+          row.unstyled = true;
+          renderStyled(v, row);
+        },
+      }),
+    );
+    actions.append(remove);
+    box.replaceChildren(h("span", { class: "note episode-note", title: fetched.release }, `Styled subtitles fetched from ${fetched.from}`), actions);
+    return;
+  }
+  if (!unstyled) return box.replaceChildren();
+  const parts = [h("span", { class: "note episode-note" }, "No styled subtitles")];
+  if (asked?.state === "waiting") parts.push(h("span", { class: "note episode-note", role: "status" }, "Looking for them…"));
+  else if (asked && asked.state !== "kept") parts.push(h("span", { class: "note episode-note", role: "status" }, `Not fetched: ${asked.reason}`));
+  if (v.styled?.feed && asked?.state !== "waiting") {
+    const find = h("button", { type: "button", class: "quiet", "aria-label": `Find styled subtitles for episode ${episode}` }, "Find styled subtitles");
+    find.addEventListener("click", async () => {
+      find.disabled = true;
+      try {
+        await api(`/files/${fileId}/styled-subtitles`, { method: "POST" });
+        watchStyled(v, [fileId]);
+      } catch (err) {
+        if (err instanceof SignedOut) return v.ctx.signedOut();
+        find.disabled = false;
+        box.append(h("span", { class: "error" }, err.message));
+      }
+    });
+    parts.push(find);
+  }
+  box.replaceChildren(...parts);
+}
+
+// Follows the asks for `files` until none is waiting, redrawing their rows as they're answered.
+async function watchStyled(v, files) {
+  for (let tries = 0; tries < 400 && v.ctx.current(); tries++) {
+    try {
+      v.styled = await api(`/series/${v.folder.id}/styled-subtitles`);
+    } catch (err) {
+      if (err instanceof SignedOut) return v.ctx.signedOut();
+      return;
+    }
+    for (const id of files) {
+      const row = v.styledBoxes?.get(id);
+      if (row) renderStyled(v, row);
+    }
+    if (!v.styled.asks.some((a) => files.includes(a.file_id) && a.state === "waiting")) return;
+    await new Promise((done) => setTimeout(done, 3000));
+  }
+}
 
 function season(v, n, monitored, here) {
   const { t, ctx } = v;
@@ -107,6 +222,13 @@ function episodeState(v, n, e, monitored) {
   return ["missing", "Missing", 0];
 }
 
+// The file of an episode without styled subtitles, or with some fetched; none otherwise.
+function unstyledOrFetched(v, e, unstyled) {
+  if (unstyled) return unstyled.file_id;
+  const ids = new Set(e.files.map((f) => f.id));
+  return v.styled?.fetched.find((f) => ids.has(f.file_id))?.file_id ?? null;
+}
+
 function episodeTable(v, n, list) {
   const { t, ctx } = v;
   if (!list.length) return h("p", { class: "status" }, "TMDB lists no episodes for it, and none are on disk.");
@@ -143,7 +265,7 @@ function episodeTable(v, n, list) {
       h("th", { scope: "row" }, `${e.episode}. ${e.name ?? "Untitled"}`),
       cell("Aired", e.air_date ? airDate(e.air_date) : "—"),
       // One element per cell: on a phone each cell's content takes a place in the row's grid.
-      cell("State", unstyled ? h("div", {}, stateLabel(mark, words), h("span", { class: "note episode-note" }, "No styled subtitles")) : stateLabel(mark, words)),
+      cell("State", unstyledOrFetched(v, e, unstyled) ? h("div", {}, stateLabel(mark, words), styledNote(v, unstyledOrFetched(v, e, unstyled), Boolean(unstyled), e.episode)) : stateLabel(mark, words)),
       cell("Size", bytes ? size(bytes) : "—", "r"),
       cell("Search", actions ? h("div", { class: "row-actions" }, actions) : "—"),
     );

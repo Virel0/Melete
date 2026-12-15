@@ -1,4 +1,5 @@
-//! Melete's own features, set up on the Features page: they talk to nothing outside the server.
+//! Melete's own features, set up on the Features page: they talk to nothing outside the server,
+//! except the local AI's model downloads, which an admin turns on and starts by hand.
 
 use super::*;
 
@@ -81,12 +82,18 @@ pub(super) const LOCAL_AI: Service = Service {
     name: "Local AI",
     group: Group::Library,
     purpose: "AI that runs on this server",
-    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\", titles like one and mixes from a mood answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. With a model chosen, it also makes subtitles from the speech of videos that have none, with search by sound on, it reads each track so music can be found by how it sounds, and with translation on, it translates a subtitle when someone asks. Needs Melete's image with the local AI, the release's -ai image (compose.ai.yaml). Nothing leaves the server.",
+    about: "Melete's own models, run on this server's CPU, so search by description, titles like one and picks need no outside AI. Each model's files go in the data folder (models/), and only the exact files Melete lists are loaded, checked by size and SHA-256. Turned on, search by description, \"Featured for you\", titles like one and mixes from a mood answer here, and the text encoder reads each movie's and series' name, genres, keywords and premise once, in the background, on a few cores and never while a video is transcoded, and keeps a vector of a few KB for each in the database. With a model chosen, it also makes subtitles from the speech of videos that have none, with search by sound on, it reads each track so music can be found by how it sounds, and with translation on, it translates a subtitle when someone asks. Needs Melete's image with the local AI, the release's -ai image (compose.ai.yaml). Nothing leaves the server, unless an admin downloads the models' files from Helicon's releases.",
     fields: &[
         field(
             "MELETE_LOCAL_AI",
             "Run the local AI",
             "The first run reads every title matched on TMDB, a few a second on a small CPU.",
+            Input::Toggle { on: "on" },
+        ),
+        field(
+            crate::local_ai::download::SETTING,
+            "Download models from Helicon's releases",
+            "Lets an admin download the models' files from the project's own releases on GitHub, with Download on this page, instead of placing them in models/ by hand. Nothing is downloaded until an admin presses it. Only the request for each file leaves the server: GitHub sees this server's address and which files it asks for, and nothing about the household. Each file must have the listed size and SHA-256 before it's used; one that doesn't is deleted. It can go through the proxy. Off: nothing is downloaded, and files placed by hand still work.",
             Input::Toggle { on: "on" },
         ),
         field(
