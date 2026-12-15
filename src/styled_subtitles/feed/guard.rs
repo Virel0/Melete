@@ -25,7 +25,7 @@ pub fn off_limits(ip: IpAddr) -> bool {
         }
         IpAddr::V6(_) => false,
     };
-    crate::deluge::local_ip(ip) || ip.is_unspecified() || shared
+    crate::proxy::addresses::local(ip) || ip.is_unspecified() || shared
 }
 
 /// Whether `url`'s host is written as an address, or names this machine: never an attachment's.
