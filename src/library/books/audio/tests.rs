@@ -294,3 +294,99 @@ async fn long_chapter_and_part_titles_are_cut() {
         assert_eq!(chapters[0].title.as_ref(), Some(&cut), "{}", found.rel_path);
     }
 }
+
+/// An audiobook's folders never name the series of a work it shares with an ebook: that ebook
+/// may be in a library someone can't see, or its series may be the true one.
+#[tokio::test]
+async fn an_audiobooks_folders_never_name_its_works_series() {
+    let books = tempfile::tempdir().unwrap();
+    let listen = tempfile::tempdir().unwrap();
+    epub(
+        &books.path().join("Frank Herbert/Dune.epub"),
+        "<dc:title>Dune</dc:title><dc:creator>Frank Herbert</dc:creator>\
+         <meta name=\"calibre:series\" content=\"Dune Saga\"/>\
+         <meta name=\"calibre:series_index\" content=\"1\"/>",
+        &[],
+    );
+    epub(
+        &books.path().join("Jane Austen/Emma.epub"),
+        "<dc:title>Emma</dc:title><dc:creator>Jane Austen</dc:creator>",
+        &[],
+    );
+    audio(
+        &listen
+            .path()
+            .join("Frank Herbert/Hidden Shelf/03 Dune/Dune.m4b"),
+        1,
+        "album=Dune\nartist=Frank Herbert\n",
+    );
+    audio(
+        &listen
+            .path()
+            .join("Jane Austen/Hidden Shelf/07 Emma/Emma.m4b"),
+        1,
+        "album=Emma\nartist=Jane Austen\n",
+    );
+
+    let pool = crate::db::open_in_memory().await;
+    let configs = [
+        ("books", LibraryKind::Books, books.path()),
+        ("listen", LibraryKind::Audiobooks, listen.path()),
+    ]
+    .map(|(name, kind, path)| super::super::super::LibraryConfig {
+        name: name.into(),
+        kind,
+        path: path.to_path_buf(),
+    });
+    let libraries = super::super::super::sync_config(&pool, &configs)
+        .await
+        .unwrap();
+    // Either order: the ebooks first, then the audiobooks; then a rescan of both.
+    for library in [&libraries[0], &libraries[1], &libraries[0], &libraries[1]] {
+        super::super::scan(&pool, library).await.unwrap();
+    }
+    let works: Vec<(String, i64, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT w.title, (SELECT count(*) FROM book_editions e WHERE e.work_id = w.id),
+             s.name, w.series_number
+         FROM book_works w LEFT JOIN book_series s ON s.id = w.series_id ORDER BY w.title",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        works,
+        [
+            (
+                "Dune".to_owned(),
+                2,
+                Some("Dune Saga".to_owned()),
+                Some("1".to_owned())
+            ),
+            ("Emma".to_owned(), 2, None, None),
+        ]
+    );
+    let series: Vec<String> = sqlx::query_scalar("SELECT name FROM book_series")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(series, ["Dune Saga"]);
+
+    // An audiobook on its own has no series from its folders either.
+    let alone = tempfile::tempdir().unwrap();
+    audio(
+        &alone.path().join("Ann Author/Shelf/02 Alone/Alone.m4b"),
+        1,
+        "album=Alone\nartist=Ann Author\n",
+    );
+    let found = editions(vec![FoundFile {
+        rel_path: "Ann Author/Shelf/02 Alone/Alone.m4b".into(),
+        size: 1,
+        modified: 1,
+    }]);
+    let mut read = read_one(Path::new("ffprobe"), alone.path(), &found[0])
+        .await
+        .unwrap()
+        .unwrap();
+    named_from_path(&mut read, LibraryKind::Audiobooks, &found[0]);
+    assert_eq!((read.series, read.title.as_str()), (None, "Alone"));
+}
