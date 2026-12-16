@@ -150,7 +150,7 @@ pub(super) async fn resize(ffmpeg: &Path, image: &[u8], width: u32) -> anyhow::R
 }
 
 /// The image through ffmpeg's `filter`, as a JPEG.
-async fn to_jpeg(ffmpeg: &Path, image: &[u8], filter: &str) -> anyhow::Result<Vec<u8>> {
+pub(super) async fn to_jpeg(ffmpeg: &Path, image: &[u8], filter: &str) -> anyhow::Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
     let mut child = tokio::process::Command::new(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error"])

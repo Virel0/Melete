@@ -1,5 +1,5 @@
 pub mod absolute;
-mod books;
+pub(crate) mod books;
 
 pub mod changed;
 pub mod extras;

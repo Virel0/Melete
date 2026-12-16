@@ -126,6 +126,15 @@ const COMIC_INFO: &[u8] = br#"<ComicInfo><Series>Some Manga</Series><Number>3</N
     <Writer>Mangaka</Writer><Manga>YesAndRightToLeft</Manga><AgeRating>Teen</AgeRating>
     <Pages><Page Image="1" Type="FrontCover"/><Page Image="2" DoublePage="True"/></Pages></ComicInfo>"#;
 
+/// The start of a PNG `width` by `height`: all a scan reads of a page.
+fn page(width: u32, height: u32) -> Vec<u8> {
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(width.to_be_bytes());
+    png.extend(height.to_be_bytes());
+    png.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    png
+}
+
 /// Pages of an edition: name, kind, double, chapter.
 type PageRow = (String, Option<String>, bool, Option<String>);
 
@@ -147,9 +156,9 @@ async fn reads_a_comics_library() {
     zip(
         &root.join("Some Manga/Some Manga v03.cbz"),
         &[
-            ("p10.jpg", b"j"),
-            ("p2.jpg", b"j"),
-            ("p1.jpg", b"j"),
+            ("p10.jpg", &page(300, 150)),
+            ("p2.jpg", &page(100, 150)),
+            ("p1.jpg", &page(100, 150)),
             ("ComicInfo.xml", COMIC_INFO),
             ("__MACOSX/._p1.jpg", b"j"),
             ("../escape.jpg", b"j"),
@@ -159,15 +168,15 @@ async fn reads_a_comics_library() {
     zip(
         &root.join("Other/Other v01.cbz"),
         &[
-            ("Chapter 2/01.png", b"p"),
-            ("Chapter 1/01.png", b"p"),
-            ("Chapter 1/02.png", b"p"),
+            ("Chapter 2/01.png", &page(10, 15)),
+            ("Chapter 1/01.png", &page(10, 15)),
+            ("Chapter 1/02.png", &page(10, 15)),
         ],
     );
-    for page in ["01.jpg", "02.jpg"] {
-        let path = root.join("Webtoon/Chapter 012.5").join(page);
+    for name in ["01.jpg", "02.jpg"] {
+        let path = root.join("Webtoon/Chapter 012.5").join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, b"j").unwrap();
+        std::fs::write(path, page(80, 2400)).unwrap();
     }
     // A lone cover beside the volumes isn't a comic.
     std::fs::write(root.join("Some Manga/cover.jpg"), b"j").unwrap();
@@ -300,8 +309,8 @@ async fn a_rating_raised_in_a_folders_comicinfo_hides_it_after_a_rescan() {
     let root = dir.path();
     let folder = root.join("Kids/Vol 1");
     std::fs::create_dir_all(&folder).unwrap();
-    for page in ["01.jpg", "02.jpg"] {
-        std::fs::write(folder.join(page), b"j").unwrap();
+    for name in ["01.jpg", "02.jpg"] {
+        std::fs::write(folder.join(name), page(10, 15)).unwrap();
     }
     let info = |rating: &str| format!("<ComicInfo><AgeRating>{rating}</AgeRating></ComicInfo>");
     std::fs::write(folder.join("ComicInfo.xml"), info("Everyone")).unwrap();
@@ -350,13 +359,16 @@ async fn a_hostile_archive_is_noted_not_followed() {
     let deep = "<a>".repeat(10_000);
     zip(
         &root.join("Deep/Deep v01.cbz"),
-        &[("01.jpg", b"j"), ("ComicInfo.xml", deep.as_bytes())],
+        &[
+            ("01.jpg", &page(10, 15)),
+            ("ComicInfo.xml", deep.as_bytes()),
+        ],
     );
     // A huge ComicInfo.xml, which deflates to almost nothing.
     let huge = vec![b' '; 8 << 20];
     zip(
         &root.join("Huge/Huge v01.cbz"),
-        &[("01.jpg", b"j"), ("ComicInfo.xml", &huge)],
+        &[("01.jpg", &page(10, 15)), ("ComicInfo.xml", &huge)],
     );
     let (pool, library) = library(LibraryKind::Comics, root).await;
     let report = super::super::scan(&pool, &library).await.unwrap();
@@ -368,6 +380,31 @@ async fn a_hostile_archive_is_noted_not_followed() {
         .collect();
     assert!(errors[0].contains("deeper"), "{errors:?}");
     assert!(errors[1].contains("more than"), "{errors:?}");
+}
+
+#[tokio::test]
+async fn an_archive_whose_pages_overlap_is_noted_not_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let path = root.join("Overlap/Overlap v01.cbz");
+    zip(
+        &path,
+        &[("01.jpg", &page(10, 15)), ("02.jpg", &page(10, 15))],
+    );
+    // Point the second page's entry at the first page's data.
+    let mut bytes = std::fs::read(&path).unwrap();
+    let second = bytes.windows(4).rposition(|w| w == b"PK\x01\x02").unwrap();
+    bytes[second + 42..second + 46].copy_from_slice(&0u32.to_le_bytes());
+    std::fs::write(&path, bytes).unwrap();
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+    let report = super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!(report.unparsed, 1);
+    let errors: Vec<String> = editions_of(&pool)
+        .await
+        .into_iter()
+        .filter_map(|r| r.3)
+        .collect();
+    assert!(errors[0].contains("overlap"), "{errors:?}");
 }
 
 #[test]
@@ -385,4 +422,44 @@ fn chapters_come_from_folders_then_names() {
         comics::chapters(&names(&["a/1.jpg", "b/x/1.jpg"])),
         [Some("a".into()), Some("x".into())]
     );
+}
+
+#[tokio::test]
+async fn pages_have_their_sizes_and_a_page_that_cant_be_drawn_is_noted() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    // A spread, wider than tall, with no ComicInfo to say so.
+    zip(
+        &root.join("Wide/Wide v01.cbz"),
+        &[("1.png", &page(100, 150)), ("2.png", &page(300, 150))],
+    );
+    zip(
+        &root.join("Text/Text v01.cbz"),
+        &[("1.png", &page(100, 150)), ("2.png", b"not an image")],
+    );
+    zip(
+        &root.join("Vast/Vast v01.cbz"),
+        &[("1.png", &page(20_000, 20_000))],
+    );
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+    let report = super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!((report.files, report.unparsed), (3, 2));
+
+    let sizes: Vec<(i64, i64, bool)> = sqlx::query_as(
+        "SELECT p.width, p.height, p.double FROM book_pages p
+         JOIN book_editions e ON e.id = p.edition_id
+         WHERE e.rel_path = 'Wide/Wide v01.cbz' ORDER BY p.number",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(sizes, [(100, 150, false), (300, 150, true)]);
+    let errors: Vec<(String, String)> = editions_of(&pool)
+        .await
+        .into_iter()
+        .filter_map(|r| Some((r.0, r.3?)))
+        .collect();
+    assert_eq!(errors.len(), 2);
+    assert!(errors[0].1.contains("isn't an image"), "{errors:?}");
+    assert!(errors[1].1.contains("more pixels"), "{errors:?}");
 }

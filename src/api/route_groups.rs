@@ -71,7 +71,7 @@ pub(super) fn lyrics_matching_and_aoide(
 }
 
 /// Titles' artwork and media, importing from the arrs, releases, quality
-/// profiles, indexers, searching, songs, and books and comics.
+/// profiles, indexers, searching, and songs.
 pub(super) fn title_routes(
     router: Router,
     pool: &SqlitePool,
@@ -97,7 +97,6 @@ pub(super) fn title_routes(
         .merge(manage::routes(pool.clone()))
         .merge(search::routes(pool.clone(), tmdb.clone(), slskd.clone()))
         .merge(songs::routes(pool.clone()))
-        .merge(books::routes(pool.clone()))
 }
 
 /// What a signed-in user keeps and does: progress, languages, favourites, playlists, events,

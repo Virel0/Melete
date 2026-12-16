@@ -2,7 +2,8 @@
 //! directory is sized up before it's parsed, so one listing millions of entries is refused
 //! without reading them; only entries whose names stay inside the archive are seen; and each
 //! entry is read into memory with a cap, refusing one that's bigger than allowed or holds more
-//! than it says. Nothing is ever unpacked to disk.
+//! than it says. An archive whose entries overlap is refused, and all that's unpacked from one
+//! opened archive is capped too. Nothing is ever unpacked to disk.
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -15,6 +16,11 @@ use anyhow::{Context, bail};
 pub const MOST_ENTRIES: u64 = 20_000;
 /// Largest archive directory read, in bytes.
 const MOST_DIRECTORY: u64 = 16 << 20;
+/// Most bytes unpacked from one opened archive, all its entries together: a scan reads the start
+/// of each page, and the whole of a few.
+const MOST_UNPACKED: u64 = 512 << 20;
+/// Smallest an entry's own header in the archive can be, before its name.
+const LOCAL_HEADER: u64 = 30;
 /// Largest the end of an archive that holds its directory's location can be: its own 22 bytes,
 /// a comment of up to 64 KiB, and ZIP64's locator before it.
 const MOST_TAIL: u64 = 22 + 0xFFFF + 20;
@@ -24,6 +30,8 @@ pub struct Archive {
     zip: zip::ZipArchive<BufReader<File>>,
     /// Each file's name, when it's safe (see [`safe_name`]), by its index in the archive.
     names: Vec<Option<String>>,
+    /// Bytes that may still be unpacked from it.
+    left: u64,
 }
 
 impl Archive {
@@ -35,6 +43,7 @@ impl Archive {
         if zip.len() as u64 > MOST_ENTRIES {
             bail!("the archive lists more than {MOST_ENTRIES} files");
         }
+        refuse_overlaps(&zip)?;
         let names = (0..zip.len())
             .map(|i| {
                 zip.name_for_index(i)
@@ -42,7 +51,18 @@ impl Archive {
                     .and_then(|name| safe_name(&name))
             })
             .collect();
-        Ok(Self { zip, names })
+        Ok(Self {
+            zip,
+            names,
+            left: MOST_UNPACKED,
+        })
+    }
+
+    /// The same archive with only `bytes` left to unpack.
+    #[cfg(test)]
+    fn with_budget(mut self, bytes: u64) -> Self {
+        self.left = bytes;
+        self
     }
 
     /// The archive's files whose names are safe, in the archive's order.
@@ -76,6 +96,9 @@ impl Archive {
         if said > most {
             bail!("{name} is {said} bytes once unpacked, more than {most} are read");
         }
+        if said > self.left {
+            bail!("the archive unpacks to more than {MOST_UNPACKED} bytes");
+        }
         let mut out = Vec::with_capacity(usize::try_from(said).unwrap_or(0));
         (&mut file)
             .take(said + 1)
@@ -84,8 +107,58 @@ impl Archive {
         if out.len() as u64 > said {
             bail!("{name} holds more than its entry says");
         }
+        self.left -= out.len() as u64;
         Ok(out)
     }
+
+    /// The first `most` bytes of the file `name` (all of it when it's shorter), refusing one
+    /// encrypted: enough to read an image's size from its header without unpacking it whole.
+    pub fn read_start(&mut self, name: &str, most: u64) -> anyhow::Result<Vec<u8>> {
+        let index = self
+            .index(name)
+            .with_context(|| format!("the archive has no {name}"))?;
+        let mut file = self
+            .zip
+            .by_index(index)
+            .with_context(|| format!("reading {name}"))?;
+        if file.encrypted() {
+            bail!("{name} is encrypted");
+        }
+        let cap = most.min(self.left);
+        let mut out = Vec::new();
+        (&mut file)
+            .take(cap)
+            .read_to_end(&mut out)
+            .with_context(|| format!("reading {name}"))?;
+        self.left -= out.len() as u64;
+        if cap < most && out.len() as u64 == cap {
+            bail!("the archive unpacks to more than {MOST_UNPACKED} bytes");
+        }
+        Ok(out)
+    }
+}
+
+/// Refuses an archive whose entries overlap: each entry's header and packed data must end
+/// before the next entry (or the directory) starts. Entries sharing their data would let a small
+/// archive unpack the same bytes many times over.
+fn refuse_overlaps(zip: &zip::ZipArchive<BufReader<File>>) -> anyhow::Result<()> {
+    let mut spans = Vec::with_capacity(zip.len());
+    for i in 0..zip.len() {
+        let entry = zip.by_index_data(i)?;
+        spans.push((entry.header_start(), entry.compressed_size()));
+    }
+    spans.sort_unstable();
+    let starts = spans
+        .iter()
+        .skip(1)
+        .map(|&(start, _)| start)
+        .chain([zip.central_directory_start()]);
+    for (&(start, packed), next) in spans.iter().zip(starts) {
+        if start.saturating_add(LOCAL_HEADER).saturating_add(packed) > next {
+            bail!("the archive's files overlap");
+        }
+    }
+    Ok(())
 }
 
 /// `name` as a path inside the archive, or None when it would leave it or isn't a file: no
@@ -265,6 +338,47 @@ mod tests {
         let err = archive.read("zeros", 1 << 20).unwrap_err();
         assert!(err.to_string().contains("more than"), "{err}");
         assert_eq!(archive.read("zeros", 16 << 20).unwrap().len(), 10 << 20);
+    }
+
+    #[test]
+    fn all_an_archive_unpacks_is_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("many.cbz");
+        let zeros = vec![0u8; 1 << 20];
+        let names = ["1", "2", "3", "4"];
+        let files: Vec<(&str, &[u8])> = names.iter().map(|n| (*n, &zeros[..])).collect();
+        testing::zip(&path, &files);
+        let mut archive = Archive::open(&path).unwrap().with_budget(3 << 20);
+        assert_eq!(archive.read_start("1", 1 << 10).unwrap().len(), 1 << 10);
+        assert_eq!(archive.read("2", 2 << 20).unwrap().len(), 1 << 20);
+        assert_eq!(archive.read("3", 2 << 20).unwrap().len(), 1 << 20);
+        let err = archive.read("4", 2 << 20).unwrap_err();
+        assert!(err.to_string().contains("unpacks to more"), "{err}");
+        let err = archive.read_start("4", 1 << 20).unwrap_err();
+        assert!(err.to_string().contains("unpacks to more"), "{err}");
+        // Each opening has its own budget.
+        assert!(Archive::open(&path).unwrap().read("4", 2 << 20).is_ok());
+    }
+
+    #[test]
+    fn an_archive_whose_files_overlap_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("overlap.cbz");
+        testing::zip(&path, &[("01.jpg", &[7; 4096]), ("02.jpg", &[7; 4096])]);
+        assert!(Archive::open(&path).is_ok());
+        // Point the second entry at the first one's data.
+        let mut bytes = std::fs::read(&path).unwrap();
+        let central: Vec<usize> = bytes
+            .windows(4)
+            .enumerate()
+            .filter(|(_, w)| *w == b"PK\x01\x02")
+            .map(|(i, _)| i)
+            .collect();
+        assert_eq!(central.len(), 2);
+        bytes[central[1] + 42..central[1] + 46].copy_from_slice(&0u32.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        let err = Archive::open(&path).err().unwrap();
+        assert!(err.to_string().contains("overlap"), "{err}");
     }
 
     #[test]

@@ -75,6 +75,8 @@ lofty = "=0.25.5"
 # lindera; flate2 is the deflate it reads with, in the build already through lofty.
 zip = { version = "=9.9.0", default-features = false, features = ["deflate-flate2"] }
 flate2 = { version = "=1.1.10", default-features = false, features = ["rust_backend"] }
+# A comic page's size from its image's header, without decoding the image.
+imagesize = { version = "=0.15.0", default-features = false, features = ["jpeg", "png", "webp", "gif", "heif", "jxl"] }
 # Reading Japanese lyrics (kanji in context) for their pronunciation, with the IPADIC
 # dictionary built in; its build fetches the dictionary once and checks its MD5.
 lindera = { version = "=7.3.0", default-features = false, features = ["embed-ipadic"] }

@@ -33,6 +33,9 @@ INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
     (8, 1, 'kindle.mobi', 'mobi', 1, 1, 1, 1, 1, 6, 'Hidden', NULL, NULL, NULL, NULL, 0, NULL, NULL),
     (9, 1, 'dune.pdf', 'pdf', 1, 1, 1, 1, 1, 1, 'Hidden', NULL, NULL, NULL, NULL, 0, NULL, NULL),
     (10, 1, 'gone.epub', 'epub', 1, 1, 1, 1, 1, 6, 'Hidden', NULL, NULL, NULL, NULL, 0, NULL, 5);
+-- Edition 4 was read before pages had sizes.
+INSERT INTO book_pages (edition_id, number, name, width, height) VALUES (3, 0, 'p1.jpg', 10, 15),
+    (4, 0, '01.jpg', NULL, NULL);
 INSERT INTO book_credits (edition_id, person_id, role, position) VALUES
     (1, 1, 'author', 0), (1, 2, 'author', 1), (1, 2, 'translator', 0), (3, 3, 'author', 0);
 "#;
@@ -58,7 +61,12 @@ async fn setup() -> (sqlx::SqlitePool, axum::Router, String) {
     let (_, token) = crate::auth::issue_token(&pool, user.id, crate::auth::TokenKind::Session, "t")
         .await
         .unwrap();
-    (pool.clone(), super::routes(pool), token)
+    let cache = std::env::temp_dir().join(format!("melete-books-{}", std::process::id()));
+    (
+        pool.clone(),
+        super::routes(pool, cache, "ffmpeg".into()),
+        token,
+    )
 }
 
 #[tokio::test]
@@ -90,12 +98,14 @@ async fn lists_readable_editions_in_the_apps_shape() {
         body[2],
         json!({
             "kind": "manga", "id": "3", "series": "Some Manga", "path": "api/v1/books/editions/3/",
-            "volume": 1, "year": 2019, "pages": 180, "prepared": false, "title": "Some Manga 1",
+            "volume": 1, "year": 2019, "pages": 180, "prepared": true, "title": "Some Manga 1",
             "author": "Mangaka", "position": null, "words": null, "chapters": null,
             "number": "1", "authors": ["Mangaka"], "format": "cbz", "language": "ja",
             "library_id": 2
         })
     );
+    // Read before pages had sizes, it isn't readable until it's read again.
+    assert_eq!(body[3]["prepared"], false);
     // 10.5 is no whole volume: its number says it.
     assert_eq!(
         (&body[3]["volume"], &body[3]["number"]),
@@ -140,4 +150,240 @@ async fn a_restricted_reader_sees_only_their_libraries_and_ratings() {
     );
     let (status, _) = get(&app, "wrong", "/api/v1/books/library").await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// A JPEG `width` by `height`, made by ffmpeg.
+fn jpeg(width: u32, height: u32) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("page.jpg");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg(format!("testsrc=s={width}x{height}"))
+        .args(["-frames:v", "1"])
+        .arg(&path)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success());
+    std::fs::read(path).unwrap()
+}
+
+/// A comics library (category manga) holding one CBZ and one folder of pages, as a scan saw
+/// them; the routes, a token, the pool, and the folders (kept while the test runs).
+async fn comics() -> (
+    axum::Router,
+    String,
+    sqlx::SqlitePool,
+    tempfile::TempDir,
+    tempfile::TempDir,
+) {
+    let library = tempfile::tempdir().unwrap();
+    crate::books::archive::testing::zip(
+        &library.path().join("v01.cbz"),
+        &[("a/1.jpg", &jpeg(400, 600)), ("b/2.jpg", &jpeg(800, 600))],
+    );
+    std::fs::create_dir(library.path().join("c01")).unwrap();
+    std::fs::write(library.path().join("c01/1.jpg"), jpeg(200, 900)).unwrap();
+    let pool = crate::db::open_in_memory().await;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO libraries (id, name, kind, path, category)
+             VALUES (1, 'manga', 'comics', '{}', 'manga');
+         INSERT INTO book_series (id, key, name) VALUES (1, 'somemanga', 'Some Manga');
+         INSERT INTO book_works (id, key, title, series_id, series_number, series_order)
+             VALUES (1, 'w1', 'Some Manga 1', 1, '1', 1), (2, 'w2', 'Strip', NULL, NULL, NULL);
+         INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+             first_seen_generation, seen_generation, read_version, work_id, title, published,
+             pages, age_rating, cover) VALUES
+             (1, 1, 'v01.cbz', 'cbz', 1, 1, 1, 1, 1, 1, 'Some Manga 1', '2019', 2, 13, 'a/1.jpg'),
+             (2, 1, 'c01', 'images', 1, 1, 1, 1, 1, 2, 'Strip', NULL, 1, 13, '1.jpg');
+         INSERT INTO book_pages (edition_id, number, name, double, chapter, width, height) VALUES
+             (1, 0, 'a/1.jpg', 0, 'a', 400, 600), (1, 1, 'b/2.jpg', 1, 'b', 800, 600),
+             (2, 0, '1.jpg', 0, NULL, 200, 900);",
+        library.path().display()
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let user = crate::auth::testing::user(&pool, "reader", false).await;
+    let (_, token) = crate::auth::issue_token(&pool, user.id, crate::auth::TokenKind::Session, "t")
+        .await
+        .unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let app = super::routes(pool.clone(), cache.path().to_path_buf(), "ffmpeg".into());
+    (app, token, pool, library, cache)
+}
+
+/// The status, content type and body of a request.
+async fn fetch(app: &axum::Router, token: &str, uri: &str) -> (StatusCode, String, Vec<u8>) {
+    let request = Request::get(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let kind = response
+        .headers()
+        .get("content-type")
+        .map(|v| v.to_str().unwrap().to_owned())
+        .unwrap_or_default();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, kind, bytes.to_vec())
+}
+
+fn size_of(jpeg: &[u8]) -> (usize, usize) {
+    let size = imagesize::blob_size(jpeg).unwrap();
+    (size.width, size.height)
+}
+
+#[tokio::test]
+async fn a_comics_manifest_gives_its_pages_sizes_direction_and_chapters() {
+    let (app, token, ..) = comics().await;
+    let (status, body) = get(&app, &token, "/api/v1/books/editions/1/manifest.json").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({
+            "@context": "https://readium.org/webpub-manifest/context.jsonld",
+            "metadata": {
+                "@type": "http://schema.org/ComicIssue",
+                "conformsTo": "https://readium.org/webpub-manifest/profiles/divina",
+                "title": "Some Manga 1", "series": "Some Manga", "position": 1, "number": "1",
+                "published": 2019, "language": null, "readingProgression": "rtl",
+                "numberOfPages": 2, "prepared": true
+            },
+            "links": [
+                {"rel": "self", "href": "manifest.json", "type": "application/divina+json"},
+                {"rel": "cover", "href": "cover.jpg", "type": "image/jpeg"}
+            ],
+            "readingOrder": [
+                {"href": "p000.jpg", "type": "image/jpeg", "width": 400, "height": 600,
+                 "properties": {"double": false}},
+                {"href": "p001.jpg", "type": "image/jpeg", "width": 800, "height": 600,
+                 "properties": {"page": "center", "double": true}}
+            ],
+            "toc": [
+                {"number": null, "title": "a", "start": 0, "href": "p000.jpg"},
+                {"number": null, "title": "b", "start": 1, "href": "p001.jpg"}
+            ]
+        })
+    );
+}
+
+#[tokio::test]
+async fn pages_and_covers_are_drawn_to_the_size_asked_and_cached() {
+    let (app, token, _, _library, cache) = comics().await;
+    let page = |uri: &'static str| {
+        let (app, token) = (app.clone(), token.clone());
+        async move {
+            let (status, kind, body) = fetch(&app, &token, uri).await;
+            assert_eq!(
+                (status, kind.as_str()),
+                (StatusCode::OK, "image/jpeg"),
+                "{uri}"
+            );
+            size_of(&body)
+        }
+    };
+    // Never larger than it is; smaller when asked, rounded up to a step.
+    assert_eq!(page("/api/v1/books/editions/1/p000.jpg").await, (400, 600));
+    assert_eq!(
+        page("/api/v1/books/editions/1/p000.jpg?height=250").await,
+        (200, 300)
+    );
+    assert_eq!(
+        page("/api/v1/books/editions/1/p001.jpg?width=399").await,
+        (400, 300)
+    );
+    assert_eq!(page("/api/v1/books/editions/1/cover.jpg").await, (400, 600));
+    // A folder's page, a strip: by default no wider than a screen, so no smaller here.
+    assert_eq!(page("/api/v1/books/editions/2/p000.jpg").await, (200, 900));
+    let drawn = walkdir(cache.path());
+    assert_eq!(drawn, 5, "each drawn page is cached");
+    assert_eq!(page("/api/v1/books/editions/1/p000.jpg").await, (400, 600));
+    assert_eq!(walkdir(cache.path()), drawn);
+
+    for uri in [
+        "/api/v1/books/editions/1/p002.jpg",
+        "/api/v1/books/editions/1/p0.jpg",
+        // Page 1 under another name: each page is cached under one name only.
+        "/api/v1/books/editions/1/p0001.jpg",
+        "/api/v1/books/editions/1/p00001.jpg",
+        "/api/v1/books/editions/1/p+01.jpg",
+        "/api/v1/books/editions/1/../../v01.cbz",
+        "/api/v1/books/editions/1/a%2F1.jpg",
+        "/api/v1/books/editions/9/p000.jpg",
+        "/api/v1/books/editions/9/manifest.json",
+    ] {
+        let (status, ..) = fetch(&app, &token, uri).await;
+        assert!(
+            status == StatusCode::NOT_FOUND || status == StatusCode::BAD_REQUEST,
+            "{uri}: {status}"
+        );
+    }
+    assert_eq!(walkdir(cache.path()), drawn, "nothing more is drawn");
+}
+
+#[tokio::test]
+async fn a_page_that_cant_be_drawn_is_noted_and_not_read_again() {
+    let (app, token, _, library, cache) = comics().await;
+    let page = library.path().join("c01/1.jpg");
+    let good = std::fs::read(&page).unwrap();
+    std::fs::write(&page, b"not an image").unwrap();
+    let uri = "/api/v1/books/editions/2/p000.jpg";
+    assert_eq!(fetch(&app, &token, uri).await.0, StatusCode::NOT_FOUND);
+    assert!(cache.path().join("2/1-1/p000.jpg.broken").exists());
+    // Noted for this copy of the file: not read again while it's the same.
+    std::fs::write(&page, good).unwrap();
+    assert_eq!(fetch(&app, &token, uri).await.0, StatusCode::NOT_FOUND);
+}
+
+/// How many files are under `dir`.
+fn walkdir(dir: &std::path::Path) -> usize {
+    std::fs::read_dir(dir).map_or(0, |entries| {
+        entries
+            .flatten()
+            .map(|e| {
+                if e.file_type().unwrap().is_dir() {
+                    walkdir(&e.path())
+                } else {
+                    1
+                }
+            })
+            .sum()
+    })
+}
+
+#[tokio::test]
+async fn pages_of_what_a_reader_may_not_see_are_not_served() {
+    let (app, token, pool, ..) = comics().await;
+    let reader: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'reader'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    set_restriction(
+        &pool,
+        reader,
+        Some(&Restriction {
+            libraries: None,
+            max_age: Some(12),
+        }),
+    )
+    .await
+    .unwrap();
+    for uri in [
+        "/api/v1/books/editions/1/manifest.json",
+        "/api/v1/books/editions/1/p000.jpg",
+        "/api/v1/books/editions/1/cover.jpg",
+    ] {
+        assert_eq!(
+            fetch(&app, &token, uri).await.0,
+            StatusCode::NOT_FOUND,
+            "{uri}"
+        );
+    }
+    assert_eq!(
+        fetch(&app, "wrong", "/api/v1/books/editions/1/p000.jpg")
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
 }

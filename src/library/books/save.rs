@@ -169,8 +169,8 @@ async fn save(
         .await?;
     for (number, page) in read.pages.iter().flatten().enumerate() {
         sqlx::query(
-            "INSERT INTO book_pages (edition_id, number, name, kind, double, chapter)
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO book_pages (edition_id, number, name, kind, double, chapter, width, height)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(i64::try_from(number)?)
@@ -178,6 +178,8 @@ async fn save(
         .bind(&page.kind)
         .bind(page.double)
         .bind(&page.chapter)
+        .bind(page.width)
+        .bind(page.height)
         .execute(&mut *tx)
         .await?;
     }

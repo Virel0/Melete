@@ -3,6 +3,7 @@
 //! chapters are under). Copy-protected files, files that couldn't be read and formats not
 //! served yet aren't listed.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -10,20 +11,36 @@ use axum::routing::get;
 use axum::{Extension, Json, Router, middleware};
 use serde::Serialize;
 use sqlx::SqlitePool;
+use tokio::sync::Semaphore;
 
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 
-/// The routes, for signed-in users.
-pub fn routes(pool: SqlitePool) -> Router {
+/// The routes, for signed-in users: pages are cached under `cache` and drawn by `ffmpeg`.
+pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
     let auth = AppState {
         pool: pool.clone(),
         limiter: Arc::default(),
     };
+    let pages = pages::Pages {
+        pool: pool.clone(),
+        cache,
+        ffmpeg,
+        drawing: Arc::new(Semaphore::new(pages::DRAWING)),
+        tally: Arc::default(),
+    };
+    let editions = Router::new()
+        .route(
+            "/api/v1/books/editions/{id}/manifest.json",
+            get(pages::manifest),
+        )
+        .route("/api/v1/books/editions/{id}/{file}", get(pages::file))
+        .with_state(pages);
     Router::new()
         .route("/api/v1/books/library", get(library))
-        .route_layer(middleware::from_fn_with_state(auth, require_user))
         .with_state(pool)
+        .merge(editions)
+        .route_layer(middleware::from_fn_with_state(auth, require_user))
 }
 
 /// One readable edition, as the reader apps list it.
@@ -42,7 +59,7 @@ pub(super) struct LibraryEntry {
     year: Option<i64>,
     /// A comic's pages.
     pages: Option<i64>,
-    /// Whether a comic's pages can be fetched.
+    /// Whether a comic's pages can be fetched: once each page's size is known.
     prepared: Option<bool>,
     title: String,
     /// Its first author.
@@ -75,6 +92,8 @@ struct Row {
     pages: Option<i64>,
     language: Option<String>,
     authors: String,
+    /// Whether every page has its size.
+    sized: bool,
 }
 
 async fn library(
@@ -87,7 +106,9 @@ async fn library(
              (SELECT json_group_array(name) FROM (SELECT p.name FROM book_credits c
                   JOIN book_people p ON p.id = c.person_id
                   WHERE c.edition_id = e.id AND c.role = 'author' ORDER BY c.position))
-                 AS authors
+                 AS authors,
+             NOT EXISTS (SELECT 1 FROM book_pages g WHERE g.edition_id = e.id AND g.width IS NULL)
+                 AS sized
          FROM book_editions e
          JOIN libraries l ON l.id = e.library_id
          JOIN book_works w ON w.id = e.work_id
@@ -129,8 +150,7 @@ fn entry(row: Row) -> Result<LibraryEntry, ApiError> {
         volume: whole.filter(|_| comic),
         year,
         pages: row.pages.filter(|_| comic),
-        // Pages are served from the next step on; until then a comic is listed, not readable.
-        prepared: comic.then_some(false),
+        prepared: comic.then_some(row.sized && row.pages.is_some_and(|p| p > 0)),
         title: row.title,
         author: authors.first().cloned(),
         position: whole.filter(|_| !comic),
@@ -144,5 +164,6 @@ fn entry(row: Row) -> Result<LibraryEntry, ApiError> {
     })
 }
 
+mod pages;
 #[cfg(test)]
 mod tests;

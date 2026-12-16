@@ -5,6 +5,7 @@
 //! or read by an older reader. Nothing on disk is ever written.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::Read as _;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -32,9 +33,20 @@ pub(crate) const COMIC_EXTENSIONS: &[&str] = &["cbz", "cbr", "cb7", "pdf"];
 pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
-const READ_VERSION: i64 = 3;
+const READ_VERSION: i64 = 4;
 /// Files read at once; the library usually sits on a network share.
 const READERS: usize = 4;
+/// Bytes of a page read for its size: its header, in every format but a JPEG with a large
+/// thumbnail first. Read whole (to [`MOST_PAGE_BYTES`]) when that isn't enough.
+const HEAD_BYTES: u64 = 256 << 10;
+
+/// The largest page image read or served.
+pub(crate) const MOST_PAGE_BYTES: u64 = 64 << 20;
+
+/// The most pixels a page may have: a page larger than this isn't drawn, so a comic holding one
+/// isn't served.
+pub(crate) const MOST_PIXELS: u64 = 100_000_000;
+
 /// Fewest images that make a folder a comic.
 const FEWEST_PAGES: usize = 2;
 
@@ -107,6 +119,8 @@ struct Page {
     kind: Option<String>,
     double: bool,
     chapter: Option<String>,
+    width: u32,
+    height: u32,
 }
 
 /// What one edition says about itself, from its file or else its path.
