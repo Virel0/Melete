@@ -392,5 +392,33 @@ fn say_restored(data_dir: &std::path::Path, restored: &backup::restore::Restored
     println!("Start Melete again to use it.");
 }
 
+/// `seedbox host-key <host> [port]`: prints the key the seedbox presents, so it can be pinned.
+pub async fn show_seedbox_host_key(args: &[String]) -> anyhow::Result<bool> {
+    // Needs no configuration but the proxy's: it's how the seedbox's key is found before it's
+    // pinned.
+    if let ["seedbox", "host-key", host, rest @ ..] = args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        let port = match rest {
+            [] => 22,
+            [port] => port
+                .parse()
+                .with_context(|| format!("{port:?} isn't a port"))?,
+            _ => bail!("{}", USAGE),
+        };
+        crate::proxy::apply(proxy_setup().await?);
+        let key = crate::seedbox::host_key(host, port).await?;
+        println!("{host}:{port} presents the host key {key}");
+        println!(
+            "Check it with your download server's provider, then set MELETE_SEEDBOX_HOST_KEY={key}"
+        );
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 #[cfg(test)]
 mod tests;

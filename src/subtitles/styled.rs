@@ -40,11 +40,17 @@ pub fn styled_ass(script: &str) -> bool {
                 .trim_start_matches('*')
                 .to_ascii_lowercase(),
         );
-        if styles.len() > 1 || fields[count - 1].split('{').skip(1).any(styled_block) {
+        if styles.len() > 1 || typesets(fields[count - 1]) {
             return true;
         }
     }
     false
+}
+
+/// Whether a dialogue line's text holds an override block that typesets it (places, moves,
+/// clips, rotates, draws, animates or times it as karaoke), as [`styled_ass`] reads them.
+pub fn typesets(text: &str) -> bool {
+    text.split('{').skip(1).any(styled_block)
 }
 
 /// The rest of `line` after `key:`, matched in any case.

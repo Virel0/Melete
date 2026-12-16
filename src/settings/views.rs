@@ -168,6 +168,7 @@ pub(super) fn on(config: &Config, key: &str) -> bool {
         "tmdb" => config.tmdb_token.is_some(),
         "musicbrainz" => config.musicbrainz,
         "album_covers" => config.covers_by_name,
+        "styled_subtitles" => config.styled_subtitles_feed.is_some(),
         "lyrics" => config.lyrics,
         "translation" => config.translation.is_some(),
         "romanisation" => config.romanisation,

@@ -18,7 +18,7 @@ use super::xml::{self, Item};
 /// Most documents a reading order may list.
 const MOST_PARTS: usize = 5_000;
 /// Most items a package's manifest may list: past it, the rest are left out.
-const MOST_ITEMS: usize = 10_000;
+pub(crate) const MOST_ITEMS: usize = 10_000;
 /// Most text a chapter gathers from its documents, in bytes of XHTML: past it, the next
 /// document starts a chapter of its own (under the same title).
 const MOST_CHAPTER_BYTES: usize = 16 << 20;
