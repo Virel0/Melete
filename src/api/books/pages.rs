@@ -20,9 +20,11 @@ use super::super::auth::CurrentUser;
 
 mod cache;
 mod draw;
+mod progress;
 mod source;
 mod text;
 use cache::Tally;
+pub(super) use progress::{list as progress_list, one as progress, put as put_progress};
 pub(super) use text::{chapter, image};
 
 /// The tallest a page is served by default: a large phone's or a tablet's screen.

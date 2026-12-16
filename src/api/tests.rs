@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 469);
+        assert_eq!(checked, 472);
     }
 
     /// The response's fields are exactly the schema's.
@@ -731,6 +731,30 @@ mod openapi {
         assert_shape(&spec, "BookMetadata", &manifest["metadata"]);
         assert_shape(&spec, "BookTocEntry", &manifest["toc"][0]);
         assert_eq!(manifest["toc"][0]["title"], "Front matter");
+    }
+
+    #[tokio::test]
+    async fn reading_places_carry_exactly_the_documented_fields() {
+        let (pool, app, _artwork) = full_server().await;
+        let get = user_get(&pool, &app).await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'books', 'books', '/b');
+             INSERT INTO book_works (id, key, title) VALUES (1, 'w', 'Some Book');
+             INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+                 first_seen_generation, seen_generation, read_version, work_id, title)
+                 VALUES (1, 1, 'b.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Some Book');
+             INSERT INTO book_progress (user_id, edition_id, href, progression,
+                 total_progression, title, text, device, updated_at)
+                 SELECT id, 1, 'chapters/c000.json', 0.5, 0.1, 'One', 'words', NULL, 5 FROM users;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let spec = spec();
+        let one = get("/api/v1/books/editions/1/progress".into()).await;
+        assert_shape(&spec, "BookLocator", &one);
+        let list = get("/api/v1/books/progress".into()).await;
+        assert_shape(&spec, "BookPlace", &list[0]);
     }
 
     #[tokio::test]
@@ -3767,6 +3791,7 @@ mod openapi {
                 "PartyOpenInput",
                 "CollectionTitleInput",
                 "WatchPartyInviteInput",
+                "BookLocatorUpdate",
             ];
             if optional_fields.contains(&name.as_str()) {
                 continue; // Inputs with optional fields.
