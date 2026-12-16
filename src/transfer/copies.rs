@@ -56,7 +56,7 @@ pub(super) fn season_folder(folders: &[&str]) -> SeasonFolder {
                 &[one] => one,
                 _ => continue,
             },
-            Episodes::Standard { season, .. } => season,
+            Episodes::Standard { season, .. } | Episodes::SeasonPart { season, .. } => season,
             _ => continue,
         };
         found = match found {

@@ -123,7 +123,7 @@ fn every_licence_on_the_page_comes_from_a_vendored_file() {
         .skip(1)
         .map(|rest| rest.split('"').next().unwrap())
         .collect();
-    assert_eq!(given.len(), 7);
+    assert_eq!(given.len(), 8);
     for licence in given {
         assert!(known.iter().any(|k| k == licence), "{licence}");
     }
@@ -148,4 +148,29 @@ async fn the_heading_fonts_licence_is_served_and_named() {
     assert!(page().contains(
         "name: \"bricolage-grotesque\",\n    version: \"1.001\",\n    licence: \"OFL-1.1\","
     ));
+}
+
+/// The licence of the font machine-made subtitles are drawn in is served as it ships, and the
+/// page offers it.
+#[tokio::test]
+async fn the_machine_subtitle_fonts_licence_is_served_and_offered() {
+    assert!(SOURCE_SANS.contains("SIL Open Font License, Version 1.1"));
+    assert!(SOURCE_SANS.contains("Reserved Font Name 'Source'"));
+    let request = Request::get("/web/licences/source-sans-3.txt")
+        .body(Body::empty())
+        .unwrap();
+    let response = routes().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "text/plain; charset=utf-8"
+    );
+    let served = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(served, SOURCE_SANS.as_bytes());
+    assert!(page().contains("path: \"/web/licences/source-sans-3.txt\""));
+    assert!(
+        page().contains(
+            "name: \"Source Sans 3\",\n    version: \"3.052\",\n    licence: \"OFL-1.1\","
+        )
+    );
 }

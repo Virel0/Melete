@@ -25,6 +25,8 @@ function episodes(e) {
       return `${seasonName(e.value.season)}, ${e.value.episodes.length > 1 ? "episodes" : "episode"} ${e.value.episodes.join(", ")}`;
     case "seasons":
       return `Whole ${e.value.length > 1 ? "seasons" : "season"} ${e.value.join(", ")}`;
+    case "season_part":
+      return `${seasonName(e.value.season)}, part ${e.value.part}: some of the season's episodes`;
     case "complete_series":
       return "Every season";
     case "absolute":

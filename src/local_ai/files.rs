@@ -55,7 +55,8 @@ type Checked = (u64, SystemTime, State);
 /// Checks already made, by path.
 static CHECKED: LazyLock<Mutex<HashMap<PathBuf, Checked>>> = LazyLock::new(Mutex::default);
 
-fn check_file(folder: &Path, file: &File) -> State {
+/// The state of `file` in `folder`, read again only when its size or time changed.
+pub fn check_file(folder: &Path, file: &File) -> State {
     let path = folder.join(file.name);
     let meta = match std::fs::metadata(&path) {
         Ok(meta) if meta.is_file() => meta,
@@ -77,7 +78,7 @@ fn check_file(folder: &Path, file: &File) -> State {
     {
         return state;
     }
-    let state = match streamed(folder, file) {
+    let state = match hashed(&path, file) {
         Ok(()) => State::Ready,
         Err(state) => state,
     };
@@ -111,10 +112,14 @@ pub fn read_checked(folder: &Path, file: &File) -> Result<Vec<u8>, State> {
     Ok(bytes)
 }
 
-/// Checks `file` in `folder` by reading it a piece at a time, so checking a model of a few GB
-/// doesn't hold it all in memory.
-fn streamed(folder: &Path, file: &File) -> Result<(), State> {
-    let mut opened = match std::fs::File::open(folder.join(file.name)) {
+/// Checks that `path` holds `file`, by reading it a piece at a time, so checking a model of a
+/// few GB doesn't hold it all in memory.
+///
+/// # Errors
+///
+/// The file's [`State`] when it isn't `file`.
+pub fn hashed(path: &Path, file: &File) -> Result<(), State> {
+    let mut opened = match std::fs::File::open(path) {
         Ok(opened) => opened,
         Err(err) if err.kind() == ErrorKind::NotFound => return Err(State::Missing),
         Err(_) => return Err(State::Unreadable),

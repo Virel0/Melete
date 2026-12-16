@@ -53,6 +53,9 @@ pub(super) async fn plan(
         }
         paths.push((file, parts));
     }
+    if let Some(stop) = parts::numbered_within(pool, row, &paths).await? {
+        return Ok(Err(stop));
+    }
     let shared = shared_folder(row, &paths);
     let film = film(row, &paths);
     let only = match taken(pool, row).await? {
