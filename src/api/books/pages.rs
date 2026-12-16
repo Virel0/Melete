@@ -385,17 +385,20 @@ async fn page(
 fn bounds(asked: &Asked, width: u32, height: u32) -> (u32, u32) {
     // One of the fixed sizes, the first at least what was asked: the cache's folder for the
     // size is named from that list, never from the request.
-    let step = |n: u32| {
-        let asked = n.clamp(FEWEST, MOST);
-        (FEWEST..=MOST.div_ceil(STEP) * STEP)
-            .step_by(STEP as usize)
-            .find(|&size| size >= asked)
-            .unwrap_or(MOST)
+    let step = |n: Option<u32>| match n {
+        None => u32::MAX,
+        Some(n) => {
+            let asked = n.clamp(FEWEST, MOST);
+            (FEWEST..=MOST.div_ceil(STEP) * STEP)
+                .step_by(STEP as usize)
+                .find(|&size| size >= asked)
+                .unwrap_or(MOST)
+        }
     };
     match (asked.width, asked.height) {
         (None, None) if height >= width.saturating_mul(STRIP) => (STRIP_WIDTH, u32::MAX),
         (None, None) => (u32::MAX, PAGE_HEIGHT),
-        (w, h) => (w.map_or(u32::MAX, step), h.map_or(u32::MAX, step)),
+        (w, h) => (step(w), step(h)),
     }
 }
 
