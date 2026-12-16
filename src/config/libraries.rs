@@ -38,7 +38,7 @@ pub(super) fn parse_library_vars(
         };
         let Some(kind) = LibraryKind::parse(kind) else {
             bail!(
-                "{key}: unknown library kind {kind:?}; use movies, shows, music, books or comics"
+                "{key}: unknown library kind {kind:?}; use movies, shows, music, books, comics or audiobooks"
             );
         };
         let category = match category {

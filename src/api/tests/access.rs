@@ -164,6 +164,10 @@ const PUBLIC: &[Public] = &[
         "/api/v1/music/stream/{token}",
         "a track's stream link, as the video one",
     ),
+    by_link(
+        "/api/v1/books/stream/{token}",
+        "an audiobook part's stream link, as a track's",
+    ),
     open("GET", "/", "the web UI's page, which signs in by itself"),
     by_link(
         "/g/{lookup}",

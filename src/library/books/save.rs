@@ -1,5 +1,5 @@
-//! Saving a scan of a books or comics library: editions, works, people and pages, and the
-//! editions gone missing, in one transaction.
+//! Saving a scan of a books, comics or audiobooks library: editions, works, people, pages,
+//! chapters and parts, and the editions gone missing, in one transaction.
 
 use super::*;
 
@@ -91,8 +91,8 @@ async fn save(
         "INSERT INTO book_editions (library_id, rel_path, format, size, modified_at,
              first_seen_generation, seen_generation, read_version, read_error, drm, work_id, title,
              language, isbn, publisher, published, description, subjects, reading_direction,
-             age_rating, pages, cover)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             age_rating, pages, cover, duration_seconds)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (library_id, rel_path) DO UPDATE SET
              format = excluded.format, size = excluded.size, modified_at = excluded.modified_at,
              seen_generation = excluded.seen_generation, missing_since = NULL,
@@ -101,7 +101,8 @@ async fn save(
              language = excluded.language, isbn = excluded.isbn, publisher = excluded.publisher,
              published = excluded.published, description = excluded.description,
              subjects = excluded.subjects, reading_direction = excluded.reading_direction,
-             age_rating = excluded.age_rating, pages = excluded.pages, cover = excluded.cover
+             age_rating = excluded.age_rating, pages = excluded.pages, cover = excluded.cover,
+             duration_seconds = excluded.duration_seconds
          RETURNING id, first_seen_generation",
     )
     .bind(library.id)
@@ -130,6 +131,7 @@ async fn save(
             .map(|p| i64::try_from(p.len()).unwrap_or(i64::MAX)),
     )
     .bind(&read.cover)
+    .bind(read.audio.as_ref().map(audio::Listening::duration))
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query("DELETE FROM book_credits WHERE edition_id = ?")
@@ -207,12 +209,59 @@ async fn save_parts(tx: &mut SqliteConnection, id: i64, read: &Read) -> anyhow::
         .execute(&mut *tx)
         .await?;
     }
+    save_listening(tx, id, read.audio.as_ref()).await
+}
+
+/// Saves an audiobook's parts and chapters in place of those it had.
+async fn save_listening(
+    tx: &mut SqliteConnection,
+    id: i64,
+    listening: Option<&audio::Listening>,
+) -> anyhow::Result<()> {
+    // Its chapters go with its parts.
+    sqlx::query("DELETE FROM book_audio_parts WHERE edition_id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    let Some(listening) = listening else {
+        return Ok(());
+    };
+    for (number, part) in listening.parts.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO book_audio_parts (edition_id, number, name, size, duration_seconds, codec)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(i64::try_from(number)?)
+        .bind(&part.name)
+        .bind(part.size)
+        .bind(part.duration)
+        .bind(&part.codec)
+        .execute(&mut *tx)
+        .await?;
+    }
+    for (number, chapter) in listening.chapters.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO book_audio_chapters (edition_id, number, title, part, start_seconds,
+                 duration_seconds)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(id)
+        .bind(i64::try_from(number)?)
+        .bind(&chapter.title)
+        .bind(i64::try_from(chapter.part)?)
+        .bind(chapter.start)
+        .bind(chapter.duration)
+        .execute(&mut *tx)
+        .await?;
+    }
     Ok(())
 }
 
 /// The work an edition holds, made or found by its key; returns its id. A work keeps the title
 /// it was first given, and the series any of its editions names, as an edition named only by
-/// its path (a PDF) knows less than one with metadata (its EPUB).
+/// its path (a PDF) knows less than one with metadata (its EPUB). An audiobook names no series
+/// (see `named_from_path`), so never changes a work's.
 async fn save_work(
     tx: &mut SqliteConnection,
     library: &Library,

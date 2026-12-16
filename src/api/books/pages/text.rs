@@ -115,7 +115,11 @@ pub(super) fn chapter_number(href: &str) -> Option<usize> {
 
 /// The manifest of `edition`, a book: its chapters as the scan found them. A 404 for a book
 /// read before chapters were.
-pub(super) async fn manifest(state: &Pages, edition: Edition) -> Result<Response, ApiError> {
+pub(super) async fn manifest(
+    state: &Pages,
+    edition: Edition,
+    alternates: Vec<Link>,
+) -> Result<Response, ApiError> {
     let chapters: Vec<(Option<String>, i64, i64)> = sqlx::query_as(
         "SELECT title, words, images FROM book_chapters WHERE edition_id = ? ORDER BY number",
     )
@@ -150,16 +154,17 @@ pub(super) async fn manifest(state: &Pages, edition: Edition) -> Result<Response
     }
     let mut links = vec![Link {
         rel: "self",
-        href: "manifest.json",
+        href: "manifest.json".into(),
         media_type: "application/webpub+json",
     }];
     if edition.cover.is_some() {
         links.push(Link {
             rel: "cover",
-            href: "cover.jpg",
+            href: "cover.jpg".into(),
             media_type: "image/jpeg",
         });
     }
+    links.extend(alternates);
     Ok(Json(BookManifest {
         context: "https://readium.org/webpub-manifest/context.jsonld",
         metadata: BookMetadata {

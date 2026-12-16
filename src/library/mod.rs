@@ -74,10 +74,13 @@ pub enum LibraryKind {
     Books,
     /// Manga and comics: CBZ, folders of images, PDF; CBR and CB7 listed.
     Comics,
+    /// Audiobooks: an M4B, MP3 or other audio file, or a folder of them, one per part.
+    Audiobooks,
 }
 
 impl LibraryKind {
-    /// The kind as configured and stored: "movies", "shows", "music", "books" or "comics".
+    /// The kind as configured and stored: "movies", "shows", "music", "books", "comics" or
+    /// "audiobooks".
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Movies => "movies",
@@ -85,11 +88,12 @@ impl LibraryKind {
             Self::Music => "music",
             Self::Books => "books",
             Self::Comics => "comics",
+            Self::Audiobooks => "audiobooks",
         }
     }
 
-    /// The kind named by "movies", "shows", "music", "books" or "comics"; None for anything
-    /// else.
+    /// The kind named by "movies", "shows", "music", "books", "comics" or "audiobooks"; None
+    /// for anything else.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "movies" => Some(Self::Movies),
@@ -97,6 +101,7 @@ impl LibraryKind {
             "music" => Some(Self::Music),
             "books" => Some(Self::Books),
             "comics" => Some(Self::Comics),
+            "audiobooks" => Some(Self::Audiobooks),
             _ => None,
         }
     }
@@ -107,9 +112,9 @@ impl LibraryKind {
         matches!(self, Self::Movies | Self::Shows)
     }
 
-    /// Whether it holds books or comics.
+    /// Whether it holds books, comics or audiobooks.
     pub fn is_reading(self) -> bool {
-        matches!(self, Self::Books | Self::Comics)
+        matches!(self, Self::Books | Self::Comics | Self::Audiobooks)
     }
 }
 

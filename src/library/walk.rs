@@ -145,6 +145,7 @@ fn visit(
                 || has_extension(name, super::books::PAGE_EXTENSIONS)
                 || name.eq_ignore_ascii_case("ComicInfo.xml")
         }
+        Media::Audiobooks => has_extension(name, super::books::AUDIOBOOK_EXTENSIONS),
     };
     let title_file = media == Media::Video && depth == 1 && title_files::is_title_file(name);
     let extra = media == Media::Video && depth > 0 && is_video(name) && !wanted;

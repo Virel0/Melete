@@ -186,8 +186,8 @@ MELETE_TRUSTED_PROXIES=10.20.0.1
     the limit less 384 kbit/s for the sound). Music isn't affected.
   - The limit is the way's, whatever the app's quality setting says. `/api/v1/speedtest`
     still measures what the connection really carries.
-  - **video**: browsing movies and series, playing and streaming them; and books and comics,
-    for the reader apps.
+  - **video**: browsing movies and series, playing and streaming them; and books, comics and
+    audiobooks, for the reader apps.
   - **music**: the music library, playing it, and everything the Aoide apps sync.
   - **requests**: asking for things, following them, importing playlists.
   - **admin**: settings, Wanted, downloads, users, approving requests.

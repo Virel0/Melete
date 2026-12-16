@@ -16,9 +16,9 @@ use super::{Direction, Role, naming};
 /// Largest container, package or table of contents read, in bytes.
 pub const MOST_XML: u64 = 8 << 20;
 /// Longest description kept, in characters.
-const LONGEST_DESCRIPTION: usize = 10_000;
+pub(crate) const LONGEST_DESCRIPTION: usize = 10_000;
 /// Most subjects kept.
-const MOST_SUBJECTS: usize = 50;
+pub(crate) const MOST_SUBJECTS: usize = 50;
 
 /// Encryption that only hides fonts (IDPF's and Adobe's font obfuscation), which isn't copy
 /// protection.

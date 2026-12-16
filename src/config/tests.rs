@@ -123,6 +123,18 @@ fn reads_books_and_comics_libraries() {
 }
 
 #[test]
+fn reads_audiobooks_libraries() {
+    let libraries = parse_library_vars(vars(&[(
+        "MELETE_LIBRARY_LISTEN",
+        "audiobooks:/media/listen",
+    )]))
+    .unwrap();
+    assert_eq!(libraries.len(), 1);
+    assert_eq!(libraries[0].0.kind, LibraryKind::Audiobooks);
+    assert_eq!(libraries[0].1, None);
+}
+
+#[test]
 fn reads_library_categories() {
     let libraries = parse_library_vars(vars(&[
         ("MELETE_LIBRARY_SHOWS", "shows:/media/shows"),
@@ -158,7 +170,7 @@ fn reads_library_categories() {
         ("music,kids:/media/x", "only movies and shows"),
         ("comics,anime:/media/x", "only movies and shows"),
         ("shows,manga:/media/x", "only comics libraries"),
-        ("audiobooks:/media/x", "unknown library kind"),
+        ("audiobooks,manga:/media/x", "only comics libraries"),
         ("films,anime:/media/x", "unknown library kind"),
     ] {
         let err = parse_library_vars(vars(&[("MELETE_LIBRARY_X", value)])).unwrap_err();

@@ -74,7 +74,7 @@ fn pick(named: &mut Named, library_id: i64, paths: Vec<String>) -> (Vec<String>,
 fn log(library: &Library, (paths, more): (Vec<String>, usize)) {
     let why = match library.kind {
         LibraryKind::Music => "no tags to read in this file; it's named from its folders",
-        LibraryKind::Books | LibraryKind::Comics => {
+        LibraryKind::Books | LibraryKind::Comics | LibraryKind::Audiobooks => {
             "this file couldn't be read, or its format isn't read; it's named from its folders"
         }
         _ => "no season and episode in this file's name",

@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 472);
+        assert_eq!(checked, 475);
     }
 
     /// The response's fields are exactly the schema's.
@@ -731,6 +731,33 @@ mod openapi {
         assert_shape(&spec, "BookMetadata", &manifest["metadata"]);
         assert_shape(&spec, "BookTocEntry", &manifest["toc"][0]);
         assert_eq!(manifest["toc"][0]["title"], "Front matter");
+    }
+
+    #[tokio::test]
+    async fn audiobook_manifests_carry_exactly_the_documented_fields() {
+        let (pool, app, _artwork) = full_server().await;
+        let get = user_get(&pool, &app).await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'listen', 'audiobooks', '/a');
+             INSERT INTO book_works (id, key, title) VALUES (1, 'w', 'Some Book');
+             INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+                 first_seen_generation, seen_generation, read_version, work_id, title,
+                 duration_seconds)
+                 VALUES (1, 1, 'b.m4b', 'm4b', 1, 1, 1, 1, 1, 1, 'Some Book', 60.0);
+             INSERT INTO book_audio_parts (edition_id, number, name, size, duration_seconds)
+                 VALUES (1, 0, '', 1, 60.0);
+             INSERT INTO book_audio_chapters (edition_id, number, title, part, start_seconds,
+                 duration_seconds) VALUES (1, 0, 'One', 0, 0, 60.0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let manifest = get("/api/v1/books/editions/1/manifest.json".into()).await;
+        let spec = spec();
+        assert_shape(&spec, "AudiobookManifest", &manifest);
+        assert_shape(&spec, "AudiobookMetadata", &manifest["metadata"]);
+        assert_shape(&spec, "AudiobookPart", &manifest["readingOrder"][0]);
+        assert_shape(&spec, "AudiobookChapter", &manifest["toc"][0]);
     }
 
     #[tokio::test]

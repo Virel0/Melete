@@ -72,7 +72,7 @@ pub enum Refused {
     NoSuchLibrary,
     /// A music library: albums are searched for under Music.
     Music,
-    /// A books or comics library: there's nothing to search for there yet.
+    /// A books, comics or audiobooks library: there's nothing to search for there yet.
     Reading,
     /// Its library isn't responding, as said.
     NotResponding(String),

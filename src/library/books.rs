@@ -1,8 +1,9 @@
-//! Scanning a books or comics library: each EPUB, PDF or comic archive, and each folder of
-//! images in a comics library, is an edition, with what its own file says about it (or, when it
-//! says nothing, what its path says). Editions are grouped into works, shared across libraries,
-//! so an ebook and its audiobook can be one work. Files are read again only when new, changed,
-//! or read by an older reader. Nothing on disk is ever written.
+//! Scanning a books, comics or audiobooks library: each EPUB, PDF or comic archive, each folder
+//! of images in a comics library, and each audiobook (see [`audio`]) is an edition, with what
+//! its own file says about it (or, when it says nothing, what its path says). Editions are
+//! grouped into works, shared across libraries, so an ebook and its audiobook can be one work.
+//! Files are read again only when new, changed, or read by an older reader. Nothing on disk is
+//! ever written.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Read as _;
@@ -20,8 +21,10 @@ use crate::books::naming::{self, Number};
 use crate::books::{Direction, Role, archive::Archive, contents, epub};
 use crate::search_keys::fold;
 
+mod audio;
 mod comics;
 mod save;
+pub(crate) use audio::{AUDIOBOOK_EXTENSIONS, set_ffprobe};
 use comics::{comic_archive, comic_folder};
 use save::store;
 
@@ -57,6 +60,8 @@ struct Found {
     format: Format,
     size: i64,
     modified: i64,
+    /// An audiobook folder's files in order, by path in it, with their sizes.
+    parts: Vec<(String, i64)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +74,14 @@ enum Format {
     Images,
     Mobi,
     Azw3,
+    M4b,
+    M4a,
+    Mp3,
+    Ogg,
+    Opus,
+    Flac,
+    /// A folder of audio files, an audiobook's parts.
+    Audio,
 }
 
 impl Format {
@@ -82,6 +95,13 @@ impl Format {
             Self::Images => "images",
             Self::Mobi => "mobi",
             Self::Azw3 => "azw3",
+            Self::M4b => "m4b",
+            Self::M4a => "m4a",
+            Self::Mp3 => "mp3",
+            Self::Ogg => "ogg",
+            Self::Opus => "opus",
+            Self::Flac => "flac",
+            Self::Audio => "audio",
         }
     }
 
@@ -141,6 +161,8 @@ struct Read {
     pages: Option<Vec<Page>>,
     /// A book's chapters.
     chapters: Option<Vec<contents::Chapter>>,
+    /// An audiobook's parts and chapters.
+    audio: Option<audio::Listening>,
     cover: Option<String>,
     drm: bool,
     error: Option<String>,
@@ -166,10 +188,10 @@ async fn scan_noting(
     progress: &super::progress::Progress,
 ) -> anyhow::Result<ScanReport> {
     let (root, kind) = (library.path.clone(), library.kind);
-    let media = if kind == LibraryKind::Comics {
-        Media::Comics
-    } else {
-        Media::Books
+    let media = match kind {
+        LibraryKind::Comics => Media::Comics,
+        LibraryKind::Audiobooks => Media::Audiobooks,
+        _ => Media::Books,
     };
     let folders = progress.folders();
     let walk =
@@ -181,7 +203,11 @@ async fn scan_noting(
         )
         .await??
         .with_context(|| format!("scanning {}", library.path.display()))?;
-    let found = editions(walked.found);
+    let found = if kind == LibraryKind::Audiobooks {
+        audio::editions(walked.found)
+    } else {
+        editions(walked.found)
+    };
     let known: HashMap<String, (i64, i64)> = sqlx::query_as::<_, (String, i64, i64)>(
         "SELECT rel_path, size, modified_at FROM book_editions
          WHERE library_id = ? AND read_version >= ?",
@@ -199,11 +225,15 @@ async fn scan_noting(
         .cloned()
         .collect();
     let root = library.path.clone();
-    let read = super::health::unless_down(
-        &library.path,
-        tokio::task::spawn_blocking(move || read_all(&root, kind, stale)),
-    )
-    .await??;
+    let read = if kind == LibraryKind::Audiobooks {
+        super::health::unless_down(&library.path, audio::read_all(root, stale)).await??
+    } else {
+        super::health::unless_down(
+            &library.path,
+            tokio::task::spawn_blocking(move || read_all(&root, kind, stale)),
+        )
+        .await??
+    };
     store(
         pool,
         library,
@@ -245,6 +275,7 @@ fn editions(files: Vec<FoundFile>) -> Vec<Found> {
                 format,
                 size: file.size,
                 modified: file.modified,
+                parts: Vec::new(),
             });
         }
     }
@@ -255,6 +286,7 @@ fn editions(files: Vec<FoundFile>) -> Vec<Found> {
                 format: Format::Images,
                 size,
                 modified,
+                parts: Vec::new(),
             });
         }
     }
@@ -373,8 +405,15 @@ fn named_from_path(read: &mut Read, kind: LibraryKind, found: &Found) {
             read.title = name.title;
         }
     } else {
-        let name = naming::book(&found.rel_path);
-        if read.series.is_none() {
+        // A folder of parts is named as a book's folder is, not as a file.
+        let name = if found.format == Format::Audio {
+            naming::book(&format!("{}/_", found.rel_path))
+        } else {
+            naming::book(&found.rel_path)
+        };
+        // An audiobook's folders don't name its series: its work may be an ebook's in a
+        // library some can't see, whose folder names mustn't reach the book they can.
+        if read.series.is_none() && kind != LibraryKind::Audiobooks {
             (read.series, read.number) = (name.series, name.number);
         }
         if read.title.is_empty() {
