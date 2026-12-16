@@ -312,12 +312,22 @@ pub(super) async fn file(
     let Some(edition) = edition(&state.pool, &current, id).await? else {
         return Err(not_found());
     };
-    let (name, (most_width, most_height)) = match file.as_str() {
-        "cover.jpg" => (edition.cover.clone(), (COVER_WIDTH, u32::MAX)),
-        "cover-large.jpg" => (edition.cover.clone(), (COVER_LARGE_WIDTH, u32::MAX)),
+    // The cache's names come from the edition and the stored page, never from the request.
+    let id = edition.id;
+    let (file, name, (most_width, most_height)) = match file.as_str() {
+        "cover.jpg" => (
+            "cover.jpg".to_owned(),
+            edition.cover.clone(),
+            (COVER_WIDTH, u32::MAX),
+        ),
+        "cover-large.jpg" => (
+            "cover-large.jpg".to_owned(),
+            edition.cover.clone(),
+            (COVER_LARGE_WIDTH, u32::MAX),
+        ),
         _ => match page(&state.pool, &edition, &file).await? {
-            Some((name, width, height)) => (Some(name), bounds(&asked, width, height)),
-            None => (None, (0, 0)),
+            Some((file, name, width, height)) => (file, Some(name), bounds(&asked, width, height)),
+            None => (String::new(), None, (0, 0)),
         },
     };
     let Some(name) = name else {
@@ -382,12 +392,13 @@ pub(super) async fn file(
         .into_response())
 }
 
-/// The comic page `file` names (`p000.jpg`): its name in the archive or folder, and its size.
+/// The comic page `file` names (`p000.jpg`): that name as stored, its name in the archive or
+/// folder, and its size.
 async fn page(
     pool: &SqlitePool,
     edition: &Edition,
     file: &str,
-) -> Result<Option<(String, u32, u32)>, ApiError> {
+) -> Result<Option<(String, String, u32, u32)>, ApiError> {
     if edition.format == "epub" {
         return Ok(None);
     }
@@ -404,15 +415,16 @@ async fn page(
     let Ok(number) = i64::try_from(number) else {
         return Ok(None);
     };
-    let row: Option<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
-        "SELECT name, width, height FROM book_pages WHERE edition_id = ? AND number = ?",
+    let row: Option<(i64, String, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT number, name, width, height FROM book_pages WHERE edition_id = ? AND number = ?",
     )
     .bind(edition.id)
     .bind(number)
     .fetch_optional(pool)
     .await?;
-    Ok(row.and_then(|(name, width, height)| {
+    Ok(row.and_then(|(number, name, width, height)| {
         Some((
+            page_file(usize::try_from(number).ok()?),
             name,
             u32::try_from(width?).ok()?,
             u32::try_from(height?).ok()?,
