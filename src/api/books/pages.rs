@@ -435,7 +435,15 @@ async fn page(
 /// The box a page is drawn into: what was asked, rounded up to a step and kept within bounds,
 /// else the default (a screen's height, or for a strip a screen's width).
 fn bounds(asked: &Asked, width: u32, height: u32) -> (u32, u32) {
-    let step = |n: u32| n.clamp(FEWEST, MOST).div_ceil(STEP) * STEP;
+    // One of the fixed sizes, the first at least what was asked: the cache's folder for the
+    // size is named from that list, never from the request.
+    let step = |n: u32| {
+        let asked = n.clamp(FEWEST, MOST);
+        (FEWEST..=MOST.div_ceil(STEP) * STEP)
+            .step_by(STEP as usize)
+            .find(|&size| size >= asked)
+            .unwrap_or(MOST)
+    };
     match (asked.width, asked.height) {
         (None, None) if height >= width.saturating_mul(STRIP) => (STRIP_WIDTH, u32::MAX),
         (None, None) => (u32::MAX, PAGE_HEIGHT),
