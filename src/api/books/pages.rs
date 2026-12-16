@@ -315,7 +315,6 @@ pub(super) async fn file(
         return Err(not_found());
     };
     // The cache's names come from the edition and the stored page, never from the request.
-    let id = edition.id;
     let (file, name, (most_width, most_height)) = match file.as_str() {
         "cover.jpg" => (
             "cover.jpg".to_owned(),
