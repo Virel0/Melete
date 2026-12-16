@@ -197,8 +197,8 @@ pub(in crate::api::books) async fn list(
          JOIN book_editions e ON e.id = p.edition_id
          JOIN libraries l ON l.id = e.library_id
          WHERE p.user_id = ? AND e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
-           AND ((l.kind = 'books' AND e.format = 'epub')
-                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images')))
+           AND ((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
+                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
            AND {}
          ORDER BY p.updated_at DESC, p.edition_id",
         current.access.edition_sql("e")

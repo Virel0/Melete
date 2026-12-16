@@ -32,6 +32,27 @@ pub(crate) const USAGE: &str = "usage:
                                           favourites from the Jellyfin server at <address> (a dry run without
                                           --apply), its API key read from the file or MELETE_IMPORT_JELLYFIN_KEY";
 
+/// Reads or draws a PDF and exits when that's what `args` ask (see [`crate::books::pdf`]).
+/// Run before the log starts: that process's standard output is its answer, and nothing else
+/// may be written there (a library's warning, carried into the log, would be).
+pub(crate) fn pdf_child(args: &[String]) {
+    if let Some(code) = crate::books::pdf::child(args) {
+        std::process::exit(code);
+    }
+}
+
+/// Runs the commands that open nothing and exit: the image's healthcheck (reading or drawing a
+/// PDF ends earlier, in [`pdf_child`]). For anything else, notes this program as what draws
+/// PDFs and returns.
+pub(crate) fn quick_commands(args: &[String]) {
+    if matches!(args, [only] if only == "healthcheck") {
+        std::process::exit(crate::healthcheck::command());
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        crate::books::pdf::set_renderer(exe);
+    }
+}
+
 /// Prints the usage, plainly, when the command line asks for it alone (`--help`, `-h` or
 /// `help`), saying whether it did.
 pub(crate) fn help(args: &[String]) -> bool {

@@ -50,6 +50,8 @@ pub struct Pages {
     pub pool: SqlitePool,
     pub cache: PathBuf,
     pub ffmpeg: PathBuf,
+    /// What draws a PDF's pages: Melete itself; none draws none.
+    pub renderer: Option<PathBuf>,
     pub drawing: Arc<Semaphore>,
     pub tally: Arc<Mutex<Tally>>,
 }
@@ -89,8 +91,8 @@ async fn edition(
          JOIN book_works w ON w.id = e.work_id
          LEFT JOIN book_series s ON s.id = w.series_id
          WHERE e.id = ? AND e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
-           AND ((l.kind = 'books' AND e.format = 'epub')
-                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images')))
+           AND ((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
+                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
            AND {}",
         current.access.edition_sql("e")
     )))

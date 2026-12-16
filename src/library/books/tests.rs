@@ -463,3 +463,41 @@ async fn pages_have_their_sizes_and_a_page_that_cant_be_drawn_is_noted() {
     assert!(errors[0].1.contains("isn't an image"), "{errors:?}");
     assert!(errors[1].1.contains("more pixels"), "{errors:?}");
 }
+
+#[test]
+fn a_pdfs_pages_are_measured_by_the_pdf_reader() {
+    use crate::books::pdf::testing::{pdf, renderer};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.pdf");
+    std::fs::write(&path, pdf(&[(600, 800), (1200, 800)])).unwrap();
+    let read = comics::pdf(&renderer(), &path).unwrap();
+    assert_eq!(read.error, None);
+    assert_eq!(read.cover.as_deref(), Some("0"));
+    let pages: Vec<_> = read
+        .pages
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.name, p.width, p.height, p.double))
+        .collect();
+    assert_eq!(
+        pages,
+        [("0".into(), 600, 800, false), ("1".into(), 1200, 800, true)]
+    );
+    std::fs::write(&path, b"not a pdf").unwrap();
+    assert!(comics::pdf(&renderer(), &path).unwrap().error.is_some());
+}
+
+#[test]
+fn an_encrypted_pdf_is_copy_protected_and_one_not_read_in_time_is_read_again() {
+    use crate::books::pdf::testing::{ENCRYPTED, pdf, renderer};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.pdf");
+    std::fs::write(&path, ENCRYPTED).unwrap();
+    let read = comics::pdf(&renderer(), &path).unwrap();
+    assert!(read.drm);
+    assert_eq!((read.pages, read.error), (None, None));
+    // A reader that fails this once (here, a program that isn't one) leaves the PDF for the
+    // next scan, rather than noting it can't be read.
+    std::fs::write(&path, pdf(&[(600, 800)])).unwrap();
+    assert_eq!(comics::pdf(Path::new("/bin/false"), &path), None);
+}

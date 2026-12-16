@@ -5,3 +5,5 @@ data/fillerlists/*.csv -text linguist-vendored
 data/fillerlists/*.json -text linguist-vendored
 # The subtitle font and its licence, kept byte for byte as released.
 src/local_ai/subtitles/styled/SourceSans3-* -text
+# Test PDFs, kept byte for byte.
+tests/fixtures/pdf/*.pdf binary
