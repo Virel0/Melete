@@ -154,9 +154,10 @@ async fn outdated(
         let rest = &key[key.find('-').map_or(key.len(), |i| i + 1)..];
         let current = if let Some(version) = key.strip_prefix("fonts-") {
             version == format!("{file_id}-{size}-{modified}")
-        } else if rest.starts_with('s') || rest.starts_with('o') {
-            // "{id}-s{index}-{size}-{modified}", and "{id}-o{language hash}-…" for a subtitle
-            // fetched for it: the video's version must match.
+        } else if rest.starts_with('s') || rest.starts_with('o') || rest.starts_with('f') {
+            // "{id}-s{index}-{size}-{modified}", and "{id}-o{language hash}-…" or
+            // "{id}-f{language hash}-…" for subtitles fetched for it: the video's version must
+            // match.
             key.ends_with(&format!("-{size}-{modified}"))
         } else if rest.starts_with('x') {
             let keys = match sidecar_keys.entry(file_id) {

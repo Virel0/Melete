@@ -362,6 +362,12 @@ pub(in crate::api::books) async fn image(
 ) -> Result<Response, ApiError> {
     let edition = book(&state, &current, id).await?;
     let number = numbered(&file, "i", ".jpg", image_file).ok_or_else(not_found)?;
+    // Its place among as many images as a book can list, and the cache's name from that, so
+    // no request text reaches a path.
+    let number = (0..crate::books::contents::MOST_ITEMS)
+        .nth(number)
+        .ok_or_else(not_found)?;
+    let file = format!("i{number:03}.jpg");
     let most = match (asked.width, asked.height) {
         (None, None) => (IMAGE_WIDTH, u32::MAX),
         _ => bounds(&asked, 1, 1),

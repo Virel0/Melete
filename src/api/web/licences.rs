@@ -1,5 +1,6 @@
 //! The licence texts of what the web UI serves from `src/web/vendor`, as they ship beside the
-//! libraries, for the Licences page (`licences.js`) to show. Open to all, as the libraries are.
+//! libraries, and of the font machine-made subtitles are drawn in, for the Licences page
+//! (`licences.js`) to show. Open to all, as the libraries are.
 
 use axum::Router;
 use axum::http::header;
@@ -16,6 +17,9 @@ pub(super) const JASSUB: &str = include_str!("../../web/vendor/jassub-2.5.21/LIC
 /// Bricolage Grotesque's licence (SIL Open Font License 1.1), as its release ships it.
 pub(super) const BRICOLAGE: &str =
     include_str!("../../web/vendor/bricolage-grotesque-1.001/OFL.txt");
+/// Source Sans 3's licence (SIL Open Font License 1.1), as its release ships it: the font
+/// machine-made subtitles are drawn in, which players get with a video's fonts.
+pub(super) const SOURCE_SANS: &str = crate::local_ai::subtitles::styled::font::LICENCE;
 
 pub(super) fn routes() -> Router {
     Router::new()
@@ -24,6 +28,10 @@ pub(super) fn routes() -> Router {
         .route(
             "/web/licences/bricolage-grotesque.txt",
             get(|| async { text(BRICOLAGE) }),
+        )
+        .route(
+            "/web/licences/source-sans-3.txt",
+            get(|| async { text(SOURCE_SANS) }),
         )
 }
 

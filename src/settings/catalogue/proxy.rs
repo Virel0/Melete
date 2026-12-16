@@ -96,6 +96,12 @@ pub(super) const PROXY: Service = Service {
             ON,
         ),
         field(
+            Via::StyledSubtitles.setting(),
+            "Styled subtitles feed through the proxy",
+            "Searches and downloads at the feed address set for styled subtitles.",
+            ON,
+        ),
+        field(
             Via::OpenRouter.setting(),
             "OpenRouter through the proxy",
             "",
@@ -142,6 +148,12 @@ pub(super) const PROXY: Service = Service {
             Via::FlareSolverr.setting(),
             "FlareSolverr through the proxy",
             LOCAL,
+            ON,
+        ),
+        field(
+            Via::Models.setting(),
+            "GitHub (the local AI's models) through the proxy",
+            "Models downloaded from Helicon's releases when an admin asks, from github.com and GitHub's file hosts.",
             ON,
         ),
     ],
