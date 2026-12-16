@@ -1,7 +1,7 @@
 // The three sides of the web UI and what the header lists for each; shell.js draws them.
 //
-// - Watch, for everyone: Home, Movies, Shows, Anime (when a library has the anime category) and
-//   My List. Anime is kept apart from shows wherever the web separates them.
+// - Watch, for everyone: Home, Movies, Shows, Anime (when a library has the anime category),
+//   My List, and Books (when there are books or comics to read). Anime is kept apart from shows wherever the web separates them.
 // - Listen, for everyone: the music sections.
 // - Manage, for admins, and only where the way in opens admin pages: Manage's services, each
 //   with its health in words (manage-services.js).
@@ -30,8 +30,9 @@ export function sideOf({ parts }) {
   return "watch";
 }
 
-// Watch's entries, given the categories the video libraries use (from /browse/libraries).
-export function watchEntries(categories) {
+// Watch's entries, given the categories the video libraries use (from /browse/libraries) and
+// whether there's anything to read (from /books/library).
+export function watchEntries(categories, reading = false) {
   const list = ({ parts }, kind) => parts[0] === kind && !parts[1];
   return [
     { key: "home", name: "Home", href: "#/", here: ({ parts }) => parts.length === 0 },
@@ -39,6 +40,7 @@ export function watchEntries(categories) {
     { key: "shows", name: "Shows", href: "#/shows", here: (route) => list(route, "shows") },
     categories.includes("anime") ? { key: "anime", name: "Anime", href: "#/anime", here: (route) => list(route, "anime") } : null,
     { key: "favourites", name: "My List", href: "#/favourites", here: (route) => list(route, "favourites") },
+    reading ? { key: "books", name: "Books", href: "#/books", here: ({ parts }) => parts[0] === "books" } : null,
     { key: "collections", name: "Collections", href: "#/collections", here: ({ parts }) => parts[0] === "collections" },
     { key: "together", name: "Watch parties", href: "#/together", here: ({ parts }) => parts[0] === "together" },
   ].filter(Boolean);

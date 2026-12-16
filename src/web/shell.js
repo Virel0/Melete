@@ -34,6 +34,8 @@ const STORE = "melete.last-pages";
 let me = null;
 let canManage = false;
 let categories = [];
+// Whether any book or comic may be read, for Watch's Books.
+let reading = false;
 let found = null;
 let side = "watch";
 let route = { parts: [], params: new URLSearchParams() };
@@ -70,7 +72,7 @@ function manageEntries() {
 function entriesOf(key) {
   if (key === "listen") return listenEntries();
   if (key === "manage") return manageEntries();
-  return watchEntries(categories);
+  return watchEntries(categories, reading);
 }
 
 // The count beside a Manage service: problems first, then what's waiting. The number shows;
@@ -152,6 +154,15 @@ async function fetchCategories() {
     draw();
   } catch {
     // Video closed to this way in, or not answering: Watch lists its entries without Anime.
+  }
+  try {
+    // Only whether there's one: the whole library can be thousands.
+    const books = await api("/books/library?limit=1");
+    if (asked !== me) return;
+    reading = books.length > 0;
+    draw();
+  } catch {
+    // Not answering: Watch lists its entries without Books.
   }
 }
 

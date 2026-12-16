@@ -8,10 +8,14 @@ use axum::{Extension, Router};
 
 use crate::ways_in::Opens;
 
+mod font;
 mod guests;
 mod jassub;
 mod licences;
 
+#[cfg(test)]
+use font::HEADING_FONT;
+use font::{HEADING_FONT_PATH, font};
 #[cfg(test)]
 use guests::{GUEST_FILES, GUEST_INDEX};
 pub(crate) use guests::{for_guests, top};
@@ -20,7 +24,7 @@ const INDEX: &str = include_str!("../web/index.html");
 const STYLES: &str = include_str!("../web/app.css");
 /// The styles that follow app.css, in the order the page links them: later rules win, so the
 /// order matters.
-const MORE_STYLES: [(&str, &str); 8] = [
+const MORE_STYLES: [(&str, &str); 9] = [
     ("library.css", include_str!("../web/library.css")),
     ("tools.css", include_str!("../web/tools.css")),
     ("shell.css", include_str!("../web/shell.css")),
@@ -29,17 +33,18 @@ const MORE_STYLES: [(&str, &str); 8] = [
     ("listen.css", include_str!("../web/listen.css")),
     ("watch.css", include_str!("../web/watch.css")),
     ("title.css", include_str!("../web/title.css")),
+    ("books.css", include_str!("../web/books.css")),
 ];
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
-/// The headings' typeface: Bricolage Grotesque 1.001 (OFL-1.1) from its release, its width fixed
-/// and cut to Latin letters. Its licence is served beside the others (licences.rs).
-const HEADING_FONT: &[u8] =
-    include_bytes!("../web/vendor/bricolage-grotesque-1.001/bricolage-grotesque-latin.woff2");
-const HEADING_FONT_PATH: &str = "/web/fonts/bricolage-grotesque-1.001.woff2";
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 205] = [
+const MODULES: [(&str, &str); 210] = [
     ("app.js", include_str!("../web/app.js")),
+    ("books.js", include_str!("../web/books.js")),
+    ("book-reader.js", include_str!("../web/book-reader.js")),
+    ("book-pages.js", include_str!("../web/book-pages.js")),
+    ("book-text.js", include_str!("../web/book-text.js")),
+    ("book-places.js", include_str!("../web/book-places.js")),
     ("shell.js", include_str!("../web/shell.js")),
     ("sides.js", include_str!("../web/sides.js")),
     ("page-parts.js", include_str!("../web/page-parts.js")),
@@ -469,19 +474,6 @@ pub fn routes() -> Router {
         );
     }
     router.merge(jassub::routes()).merge(licences::routes())
-}
-
-/// The headings' font: its name carries its version, so it's kept for good.
-fn font() -> impl IntoResponse {
-    (
-        [
-            (header::CONTENT_TYPE, "font/woff2"),
-            (header::CONTENT_SECURITY_POLICY, POLICY),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            (header::CACHE_CONTROL, FOREVER),
-        ],
-        HEADING_FONT,
-    )
 }
 
 fn file(content_type: &'static str, cache: &'static str, body: &'static str) -> impl IntoResponse {
@@ -2870,5 +2862,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_book_without_a_cover_shows_its_title() {
+        let books = module("books.js");
+        assert!(books.contains(r#"import { drawnArt } from "/web/drawn-art.js";"#));
+        assert!(books.contains(
+            r#"img?.addEventListener("error", () => img.replaceWith(drawnArt(entry.title, { named: true })), { once: true });"#
+        ));
+        assert!(!books.contains("event.target.remove()"));
+    }
+
+    #[test]
+    fn the_books_link_asks_only_whether_theres_a_book() {
+        let shell = module("shell.js");
+        assert!(shell.contains(r#"await api("/books/library?limit=1");"#));
+        assert!(!shell.contains(r#"api("/books/library")"#));
     }
 }

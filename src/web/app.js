@@ -33,6 +33,8 @@ import { tint, titlePage } from "/web/title-page.js";
 import { collectionPage, collectionsPage, personPage } from "/web/people.js";
 import { wantedPage } from "/web/wanted-page.js";
 import { retrier } from "/web/party-intent.js";
+import { booksPage } from "/web/books.js";
+import { bookReader } from "/web/book-reader.js";
 
 const main = document.getElementById("main");
 const bar = document.getElementById("bar");
@@ -275,6 +277,10 @@ async function render() {
       return id ? partyPage(id, ctx, show) : partiesPage(ctx, show);
     }
     if (kind === "search" && !id) return searchPage(params, gen);
+    if (kind === "books" && !id) return booksPage({ current: () => gen === generation });
+    if (kind === "books" && /^\d+$/.test(id) && !under) {
+      return bookReader(id, { current: () => gen === generation, onLeave: (fn) => leaving.push(fn) });
+    }
     if (kind === "people" && /^\d+$/.test(id)) return personPage(id, gen);
     if (kind === "collections" && !id) return collectionsPage(gen);
     if (kind === "collections" && /^\d+$/.test(id)) return collectionPage(id, gen, { admin: me.is_admin });
