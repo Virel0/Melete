@@ -256,7 +256,7 @@ async fn complete_series(
     })
 }
 
-/// "S02E03" or "S02E01-E12".
+/// "S02E03", "S02E01-E12", "season 2" or "season 3, part 2".
 pub(super) fn describe_episodes(episodes: &Episodes) -> String {
     match episodes {
         Episodes::Standard { season, episodes } => {
@@ -281,6 +281,7 @@ pub(super) fn describe_episodes(episodes: &Episodes) -> String {
                     .join(", ")
             ),
         },
+        Episodes::SeasonPart { season, part } => format!("season {season}, part {part}"),
         other => format!("{other:?}"),
     }
 }
@@ -370,7 +371,7 @@ pub(crate) fn mismatch(release: &Release, wanted: &Wanted, target: Target) -> Op
             Target::Series {
                 episode: Some(_), ..
             },
-            Episodes::Seasons(_) | Episodes::CompleteSeries,
+            Episodes::Seasons(_) | Episodes::SeasonPart { .. } | Episodes::CompleteSeries,
         ) => Some("it's a season pack; this searched for one episode".into()),
         (
             Target::Series {
@@ -380,6 +381,15 @@ pub(crate) fn mismatch(release: &Release, wanted: &Wanted, target: Target) -> Op
             },
             Episodes::Seasons(seasons),
         ) => (!seasons.contains(&season)).then(|| format!("it doesn't hold season {season}")),
+        // A part of the season searched for is taken for that part (`rss::grab_best`).
+        (
+            Target::Series {
+                season,
+                episode: None,
+                ..
+            },
+            Episodes::SeasonPart { season: s, .. },
+        ) => (*s != season).then(|| format!("it doesn't hold season {season}")),
         (Target::Series { episode: None, .. }, Episodes::Standard { .. }) => {
             Some(SINGLE_EPISODES.into())
         }

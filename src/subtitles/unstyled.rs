@@ -1,8 +1,8 @@
-//! Anime episodes in the library without styled (ASS/SSA) subtitles: no such track in the file
-//! and no such file beside it. Most anime releases carry their subtitles as an ASS track, drawn
-//! with their signs and styling; one that doesn't (a raw, hardsubs, SRT only) shows plain words
-//! or none, so it's noted and a release that has them can be looked for, turning down the
-//! group whose copy this is.
+//! Anime episodes in the library without styled (ASS/SSA) subtitles: no such track in the file,
+//! no such file beside it, and none fetched for it as it is now (`styled_subtitles`). Most
+//! anime releases carry their subtitles as an ASS track, drawn with their signs and styling;
+//! one that doesn't (a raw, hardsubs, SRT only) shows plain words or none, so it's noted and a
+//! release that has them can be looked for, turning down the group whose copy this is.
 //!
 //! A series is anime as everywhere else: in a library with the anime category, or wanted as
 //! anime. The probe says what's in each file; only files it finds without ASS are looked beside.
@@ -42,6 +42,8 @@ pub async fn unstyled(pool: &SqlitePool, series: Option<i64>) -> anyhow::Result<
                 WHERE w.series_id = s.id AND w.series_type = 'anime'))
            AND NOT EXISTS (SELECT 1 FROM json_each(p.info, '$.subtitles') st
                 WHERE json_extract(st.value, '$.codec') IN ('ass', 'ssa'))
+           AND NOT EXISTS (SELECT 1 FROM styled_subtitles k WHERE k.file_id = f.id
+                AND k.size = f.size AND k.modified_at = f.modified_at)
          ORDER BY 2, s.id, f.season, f.episode",
     )
     .bind(series)

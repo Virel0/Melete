@@ -121,7 +121,7 @@ fn font_type(name: &str, stored: &str) -> &'static str {
 
 /// The last part of a stored name, without folders or control characters; at most 255
 /// characters.
-fn bare_name(stored: &str, index: i64) -> String {
+pub fn bare_name(stored: &str, index: i64) -> String {
     let last = stored.rsplit(['/', '\\']).next().unwrap_or_default();
     let name: String = last.chars().filter(|c| !c.is_control()).take(255).collect();
     let name = name.trim();

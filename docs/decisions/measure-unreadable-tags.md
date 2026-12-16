@@ -1,5 +1,0 @@
-Decision: Measuring an imported album's tracks for ReplayGain takes each track's length from the tag reader, and from ffprobe when the tag reader can't open the file; ffmpeg then measures its loudness as for any other track. Only a track neither can read is noted as "couldn't measure", and then no album gain is written. A track the tag reader can't open is still left untagged, as it came; when ffprobe finds its container differs from what its name says, the note says what it is ("it's Ogg FLAC, not FLAC"), and otherwise it says nothing more, so a damaged file isn't passed off as an unusual container.
-
-Why: The tag reader handles fewer containers than ffmpeg (Ogg FLAC under a `.flac` name, a damaged metadata block), and its length was only needed to weigh the track in the album's loudness. Skipping ffmpeg because of it left whole albums without ReplayGain, though ffmpeg decodes those files. Naming the real container tells an admin the file can be fixed by remuxing rather than replaced.
-
-Date: 2026-12-13

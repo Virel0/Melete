@@ -32,7 +32,7 @@ export async function titlePage(ctx) {
     return [h("h1", {}, "Not found"), emptyState(`${ctx.service.name} has no such title. It may have been taken off the list.`, { href: `#/admin/${key}/library`, label: `Go to ${ctx.service.name}` })];
   }
   const folderId = movies ? t.movie_id : t.series_id;
-  const [folder, wanted, profiles, loads, highFrameRate, unstyled] = await Promise.all([
+  const [folder, wanted, profiles, loads, highFrameRate, unstyled, styled] = await Promise.all([
     folderId ? api(`/${movies ? "movies" : "series"}/${folderId}`).catch(() => null) : null,
     !movies && t.wanted ? api("/wanted/series").then((all) => all.find((w) => w.id === t.wanted_id) ?? null) : null,
     profilesFor(kind).catch(() => []),
@@ -40,11 +40,13 @@ export async function titlePage(ctx) {
     movies && t.tmdb_id ? api("/high-frame-rate-films").catch(() => null) : null,
     // Anime episodes whose subtitles aren't styled, marked in the episode list.
     key === "anime" && folderId ? api(`/series/${folderId}/unstyled-subtitles`).catch(() => []) : [],
+    // Styled subtitles fetched for them, and what came of each ask.
+    key === "anime" && folderId ? api(`/series/${folderId}/styled-subtitles`).catch(() => null) : null,
   ]);
   if (!ctx.current()) return [];
   // Under way or failed; a failure another download made up for is behind it.
   const mine = loads.filter((d) => (movies ? d.wanted_movie_id : d.wanted_series_id) === t.wanted_id && d.state !== "imported" && !d.superseded_by);
-  const v = { ctx, key, kind, movies, t, folder, wanted, profiles, downloads: mine, highFrameRate, unstyled };
+  const v = { ctx, key, kind, movies, t, folder, wanted, profiles, downloads: mine, highFrameRate, unstyled, styled };
   ctx.setTitle?.(t.title);
   return [
     header(v),
