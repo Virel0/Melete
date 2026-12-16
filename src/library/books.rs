@@ -17,7 +17,7 @@ use super::scan::{FoundFile, Media, ScanReport, has_extension, unix_seconds};
 use super::{Library, LibraryKind};
 use crate::books::comicinfo::{self, ComicInfo};
 use crate::books::naming::{self, Number};
-use crate::books::{Direction, Role, archive::Archive, epub};
+use crate::books::{Direction, Role, archive::Archive, contents, epub};
 use crate::search_keys::fold;
 
 mod comics;
@@ -33,7 +33,7 @@ pub(crate) const COMIC_EXTENSIONS: &[&str] = &["cbz", "cbr", "cb7", "pdf"];
 pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
-const READ_VERSION: i64 = 4;
+const READ_VERSION: i64 = 5;
 /// Files read at once; the library usually sits on a network share.
 const READERS: usize = 4;
 /// Bytes of a page read for its size: its header, in every format but a JPEG with a large
@@ -139,6 +139,8 @@ struct Read {
     direction: Option<Direction>,
     age_rating: Option<i64>,
     pages: Option<Vec<Page>>,
+    /// A book's chapters.
+    chapters: Option<Vec<contents::Chapter>>,
     cover: Option<String>,
     drm: bool,
     error: Option<String>,
@@ -287,7 +289,8 @@ fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Read {
     let path = root.join(&found.rel_path);
     let mut read = match found.format {
         Format::Epub => match epub::read(&path) {
-            Ok(epub) => from_epub(epub),
+            Ok(epub) if epub.drm => from_epub(epub),
+            Ok(epub) => with_chapters(from_epub(epub), &path),
             Err(err) => failed(&err),
         },
         Format::Cbz => match comic_archive(&path) {
@@ -331,6 +334,21 @@ fn from_epub(epub: epub::Epub) -> Read {
         drm: epub.drm,
         ..Read::default()
     }
+}
+
+/// `read` with the book's chapters, or with why they can't be read: a book with no text to
+/// read isn't served.
+fn with_chapters(mut read: Read, path: &Path) -> Read {
+    match contents::open(path)
+        .and_then(|(mut archive, layout)| contents::chapters(&mut archive, &layout))
+    {
+        Ok(chapters) if chapters.is_empty() => {
+            read.error = Some("it holds no text that can be read".to_owned());
+        }
+        Ok(chapters) => read.chapters = Some(chapters),
+        Err(err) => read.error = Some(format!("{err:#}")),
+    }
+    read
 }
 
 /// Fills in what the file didn't say from its path.

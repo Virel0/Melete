@@ -15484,16 +15484,16 @@
         "tags": ["Books"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
-        "summary": "A comic's Divina manifest",
-        "description": "The comic's pages in reading order, each with its size in pixels (as its file has it; pages are served smaller, the same shape) and whether it's a spread (ComicInfo says so, or it's wider than tall), the way it reads (its file's direction, else right to left in a manga library, else left to right) and its chapters (the folders its pages are in, or the chapter numbers in their names). Page addresses are relative to the manifest. A 404 for anything you may not see, isn't a comic, or was read before pages had sizes. Read from Melete's own database; nothing leaves the server.",
+        "summary": "A comic's Divina manifest, or a book's WebPub manifest",
+        "description": "For a book (an EPUB): its title, authors, series and language, and its chapters with their words and images, as the scan read them (a 404 for a book read before chapters were); see BookManifest. For a comic: the comic's pages in reading order, each with its size in pixels (as its file has it; pages are served smaller, the same shape) and whether it's a spread (ComicInfo says so, or it's wider than tall), the way it reads (its file's direction, else right to left in a manga library, else left to right) and its chapters (the folders its pages are in, or the chapter numbers in their names). Page addresses are relative to the manifest. A 404 for anything you may not see, isn't a comic or a book, or was read before pages had sizes. Read from Melete's own database; nothing leaves the server.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}],
         "responses": {
           "200": {
             "description": "OK",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/DivinaManifest"}}}
+            "content": {"application/json": {"schema": {"oneOf": [{"$ref": "#/components/schemas/DivinaManifest"}, {"$ref": "#/components/schemas/BookManifest"}]}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
-          "404": {"description": "No such comic you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+          "404": {"description": "No such comic or book you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -15515,6 +15515,47 @@
           "400": {"description": "A size that isn't a number", "content": {"text/plain": {"schema": {"type": "string"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "No such page or cover you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/chapters/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A book's chapter, as blocks",
+        "description": "`c000.json` for a book's first chapter, by exactly the name its manifest lists (`c0000.json` is a 404). Read from the EPUB in the library on each request through Melete's capped archive and XML readers, and cleaned by an allowlist: headings, paragraphs (italics marked with U+0001 before and U+0002 after), the book's own images and scene breaks, and nothing else from the markup (no scripts, styles, forms, attributes or links). An image is named by its place in the book's list (`images/i000.jpg`, relative to the manifest) with the size it's served at by default; an image pointing outside the book, missing from it, or one that can't be drawn, is left out. At most 20,000 blocks or 8 MiB of text are served, with `cut` true when the chapter had more; at most a few chapters are read at once. A copy-protected book is never opened. Nothing leaves the server.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`c000.json`…", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookChapter"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such chapter you may see, or a book that can't be read", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/images/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "One of a book's images",
+        "description": "`i000.jpg` for the first JPEG, PNG, GIF or WebP image the book's package lists, as its chapters name it. A JPEG drawn by ffmpeg from the image in the EPUB, never larger than the image, its shape kept, by default at most 1,400 pixels wide, and cached as pages are. A copy-protected book is never opened.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`i000.jpg`…", "schema": {"type": "string"}},
+          {"name": "height", "in": "query", "required": false, "description": "At most this tall, rounded up to a multiple of 100 between 200 and 4,000.", "schema": {"type": "integer", "minimum": 1}},
+          {"name": "width", "in": "query", "required": false, "description": "At most this wide, the same way.", "schema": {"type": "integer", "minimum": 1}}
+        ],
+        "responses": {
+          "200": {"description": "The image", "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}},
+          "400": {"description": "A size that isn't a number", "content": {"text/plain": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such image you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
@@ -25914,6 +25955,91 @@
           "title": {"type": "string"},
           "start": {"type": "integer", "description": "The index of its first page."},
           "href": {"type": "string"}
+        },
+        "additionalProperties": false
+      },
+      "BookManifest": {
+        "type": "object",
+        "description": "A Readium Web Publication Manifest with the EPUB profile. Its reading order and table of contents name the book's chapters as blocks (`chapters/c000.json`…, relative to the manifest), not the EPUB's own documents.",
+        "required": ["@context", "metadata", "links", "readingOrder", "toc"],
+        "properties": {
+          "@context": {"type": "string"},
+          "metadata": {"$ref": "#/components/schemas/BookMetadata"},
+          "links": {
+            "type": "array",
+            "description": "`self`, and `cover` when the book has one.",
+            "items": {
+              "type": "object",
+              "required": ["rel", "href", "type"],
+              "properties": {"rel": {"type": "string"}, "href": {"type": "string"}, "type": {"type": "string"}},
+              "additionalProperties": false
+            }
+          },
+          "readingOrder": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["href", "type", "title"],
+              "properties": {"href": {"type": "string"}, "type": {"type": "string"}, "title": {"type": "string"}},
+              "additionalProperties": false
+            }
+          },
+          "toc": {"type": "array", "items": {"$ref": "#/components/schemas/BookTocEntry"}}
+        },
+        "additionalProperties": false
+      },
+      "BookMetadata": {
+        "type": "object",
+        "required": ["@type", "conformsTo", "title", "author", "authors", "series", "position", "number", "published", "language", "readingProgression", "words", "numberOfChapters"],
+        "properties": {
+          "@type": {"type": "string"},
+          "conformsTo": {"type": "string"},
+          "title": {"type": "string"},
+          "author": {"type": ["string", "null"], "description": "Its first author."},
+          "authors": {"type": "array", "items": {"type": "string"}},
+          "series": {"type": ["string", "null"]},
+          "position": {"type": ["integer", "null"], "description": "Its number in its series, when whole."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\")."},
+          "published": {"type": ["integer", "null"], "description": "The year."},
+          "language": {"type": ["string", "null"]},
+          "readingProgression": {"type": "string", "enum": ["ltr", "rtl"]},
+          "words": {"type": "integer", "description": "Words in all its chapters."},
+          "numberOfChapters": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "BookTocEntry": {
+        "type": "object",
+        "description": "A chapter: it starts at a document the book's table of contents points to (or, without one, a document with a heading) and takes in the documents after it. One before the first titled chapter is called Front matter.",
+        "required": ["href", "title", "words", "images"],
+        "properties": {
+          "href": {"type": "string"},
+          "title": {"type": "string"},
+          "words": {"type": "integer"},
+          "images": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "BookChapter": {
+        "type": "object",
+        "required": ["title", "blocks", "cut"],
+        "properties": {
+          "title": {"type": "string"},
+          "blocks": {"type": "array", "items": {"$ref": "#/components/schemas/BookBlock"}},
+          "cut": {"type": "boolean", "description": "True when the chapter was longer than is served (20,000 blocks or 8 MiB of text) and the rest is left out."}
+        },
+        "additionalProperties": false
+      },
+      "BookBlock": {
+        "type": "object",
+        "description": "One block of a chapter: `h` a heading and `p` a paragraph (with `x`, their text), `img` an image (with `src`, `w` and `h`, the size it's served at by default), `break` a scene break. Fields a block doesn't have are null.",
+        "required": ["t", "x", "src", "w", "h"],
+        "properties": {
+          "t": {"type": "string", "enum": ["h", "p", "img", "break"]},
+          "x": {"type": ["string", "null"]},
+          "src": {"type": ["string", "null"]},
+          "w": {"type": ["integer", "null"]},
+          "h": {"type": ["integer", "null"]}
         },
         "additionalProperties": false
       }

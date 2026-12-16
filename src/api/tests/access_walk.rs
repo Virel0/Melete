@@ -82,6 +82,8 @@ INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
     (41, 7, 'zyxveil.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Zyxveil Book', 0),
     (42, 8, 'zyxveil.cbz', 'cbz', 1, 1, 1, 1, 1, 2, 'Zyxveil Comic', 0);
 INSERT INTO book_pages (edition_id, number, name, width, height) VALUES (42, 0, '1.jpg', 10, 15);
+INSERT INTO book_chapters (edition_id, number, title, parts, words, images) VALUES
+    (41, 0, 'Zyxveil Chapter', '["c.xhtml"]', 1, 0);
 "#;
 
 /// Libraries: 1 movies and 2 shows (open to the kid), 3 grown-up movies and 4 grown-up shows
@@ -355,6 +357,7 @@ async fn without_the_restriction_the_same_routes_show_them() {
         "/api/v1/home",
         "/api/v1/books/library",
         "/api/v1/books/editions/42/manifest.json",
+        "/api/v1/books/editions/41/manifest.json",
     ] {
         let (status, body) = ask(&w, "GET", uri).await;
         assert!(
