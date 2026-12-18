@@ -29,6 +29,7 @@ mod picks;
 
 pub use budget::*;
 pub use music_mix::Mix;
+pub use music_search::{MusicFilters, Ordering};
 pub use picks::*;
 
 const USER_AGENT: &str = concat!("Melete/", env!("CARGO_PKG_VERSION"));
