@@ -26,6 +26,7 @@ mod backdrop_focus;
 mod background;
 mod backup;
 mod blocklist;
+mod book_requests;
 mod books;
 mod calendar;
 mod classical;
