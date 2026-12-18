@@ -1,6 +1,8 @@
 //! Which audio and subtitle tracks to play a file with for a user, and why, so every app picks
 //! the same: the tracks the user last chose by hand in the series, else their languages in
 //! order, else what the file marks as its default. Untagged tracks are never taken for a match.
+//! A subtitle the local AI already translated for the file is taken only when no subtitle a
+//! person made is in the language wanted, and never makes one be translated.
 
 use serde::Serialize;
 use sqlx::SqlitePool;
@@ -125,9 +127,31 @@ pub struct Pick {
     pub audio_reason: &'static str,
     /// The subtitle track as the subtitle list names it; None for none.
     pub subtitle: Option<String>,
-    /// `series_choice`, `always`, `foreign_audio`, `forced`, `off`, `audio_understood`,
-    /// `no_match` or `no_tracks`.
+    /// `series_choice`, `always`, `foreign_audio`, `machine_translation`, `forced`, `off`,
+    /// `audio_understood`, `no_match` or `no_tracks`.
     pub subtitle_reason: &'static str,
+}
+
+/// Why a subtitle the local AI translated was picked: no subtitle a person made is in the
+/// language wanted, so apps can say it's machine-translated.
+pub const MACHINE_TRANSLATION: &str = "machine_translation";
+
+/// The subtitles the local AI has translated a file's subtitles into, by language, as tracks
+/// named as the subtitle list names them: never forced, never the file's default.
+pub fn machine_translations<'a>(
+    languages: impl IntoIterator<Item = &'a str>,
+) -> Vec<SubtitleTrack> {
+    languages
+        .into_iter()
+        .map(|language| SubtitleTrack {
+            track: crate::local_ai::subtitles::track_id(&format!("translated:{language}")),
+            language: Language::parse(language),
+            default: false,
+            forced: false,
+            hearing_impaired: false,
+            text: true,
+        })
+        .collect()
 }
 
 /// A file's subtitle tracks, embedded first, then those beside it.
@@ -154,12 +178,24 @@ pub fn subtitle_tracks(media: Option<&MediaInfo>, sidecars: &[Sidecar]) -> Vec<S
     embedded.chain(beside).collect()
 }
 
-/// The tracks to play `media` with, among its audio and `subtitles`.
+/// The tracks to play `media` with, among its audio and `subtitles`, with no translations.
+#[cfg(test)]
 pub fn pick(
     preferences: &Preferences,
     choice: &SeriesChoice,
     media: Option<&MediaInfo>,
     subtitles: &[SubtitleTrack],
+) -> Pick {
+    pick_with_translations(preferences, choice, media, (subtitles, &[]))
+}
+
+/// The tracks to play `media` with, among its audio, `subtitles` and the subtitles the local
+/// AI already translated for it (`translations`), taken only where `subtitles` has nothing.
+pub fn pick_with_translations(
+    preferences: &Preferences,
+    choice: &SeriesChoice,
+    media: Option<&MediaInfo>,
+    (subtitles, translations): (&[SubtitleTrack], &[SubtitleTrack]),
 ) -> Pick {
     let audio_streams = media.map_or(&[][..], |m| &m.audio[..]);
     let (audio, audio_reason) = pick_audio(preferences, choice, audio_streams);
@@ -167,8 +203,12 @@ pub fn pick(
         .and_then(|i| audio_streams.iter().find(|a| a.index == i))
         .and_then(|a| a.language.as_deref())
         .and_then(Language::parse);
-    let (subtitle, subtitle_reason) =
-        pick_subtitle(preferences, choice, audio_language.as_ref(), subtitles);
+    let (subtitle, subtitle_reason) = pick_subtitle(
+        preferences,
+        choice,
+        audio_language.as_ref(),
+        (subtitles, translations),
+    );
     Pick {
         audio,
         audio_reason,
@@ -228,13 +268,16 @@ fn pick_subtitle(
     preferences: &Preferences,
     choice: &SeriesChoice,
     audio: Option<&Language>,
-    tracks: &[SubtitleTrack],
+    (tracks, translations): (&[SubtitleTrack], &[SubtitleTrack]),
 ) -> (Option<String>, &'static str) {
-    if tracks.is_empty() {
+    if tracks.is_empty() && translations.is_empty() {
         return (None, "no_tracks");
     }
     if let Some(remembered) = chosen_subtitle(choice, tracks) {
         return (remembered, "series_choice");
+    }
+    if let Some(t) = chosen_translation(choice, translations) {
+        return (Some(t.track.clone()), MACHINE_TRANSLATION);
     }
     let mode = preferences.mode;
     if mode == SubtitleMode::Off {
@@ -253,6 +296,13 @@ fn pick_subtitle(
             .find_map(|w| best_track(tracks, w, |t| !t.forced, |t| !t.hearing_impaired));
         if let Some(t) = found {
             return (Some(t.track.clone()), reason);
+        }
+        // None of the user's languages has one a person made: one translated into them.
+        let translated = wanted
+            .iter()
+            .find_map(|w| best_track(translations, w, |_| true, |_| false));
+        if let Some(t) = translated {
+            return (Some(t.track.clone()), MACHINE_TRANSLATION);
         }
     }
     if let Some(t) = forced_track(wanted, audio, tracks) {
@@ -285,6 +335,22 @@ fn chosen_subtitle(choice: &SeriesChoice, tracks: &[SubtitleTrack]) -> Option<Op
     }
 }
 
+/// A translation into the language of the full subtitles last chosen by hand in the series,
+/// when the file has none a person made in it.
+fn chosen_translation<'a>(
+    choice: &SeriesChoice,
+    translations: &'a [SubtitleTrack],
+) -> Option<&'a SubtitleTrack> {
+    match choice.subtitles.as_ref()? {
+        SubtitleChoice::On {
+            language,
+            forced: false,
+            ..
+        } => best_track(translations, language, |_| true, |_| false),
+        _ => None,
+    }
+}
+
 /// A forced track in one of the user's subtitle languages, else in the audio's language; with
 /// no subtitle languages set, the file's first forced track.
 fn forced_track<'a>(
@@ -310,3 +376,5 @@ fn forced_track<'a>(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod translation_tests;

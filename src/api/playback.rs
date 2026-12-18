@@ -84,6 +84,17 @@ static ON_DEMAND_PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_
 struct PlaybackState {
     pool: SqlitePool,
     ffprobe: Arc<PathBuf>,
+    subtitles: SubtitleCache,
+}
+
+/// The data folder's subtitles folder, where the local AI keeps the translations it made.
+#[derive(Clone)]
+struct SubtitleCache(Arc<PathBuf>);
+
+impl FromRef<PlaybackState> for SubtitleCache {
+    fn from_ref(state: &PlaybackState) -> Self {
+        state.subtitles.clone()
+    }
 }
 
 impl FromRef<PlaybackState> for SqlitePool {
@@ -92,9 +103,16 @@ impl FromRef<PlaybackState> for SqlitePool {
     }
 }
 
-/// File info, playing and watch progress, for everyone signed in, and the stream link playing
-/// gives, which carries its own token.
+/// File info, playing and watch progress, with no subtitles folder (so no translations to
+/// pick).
+#[cfg(test)]
 pub fn routes(pool: SqlitePool, ffprobe: PathBuf) -> Router {
+    routes_with(pool, ffprobe, PathBuf::from("/path/to/no/subtitles"))
+}
+
+/// File info, playing and watch progress, for everyone signed in, and the stream link playing
+/// gives, which carries its own token; the local AI's translations are kept under `subtitles`.
+pub fn routes_with(pool: SqlitePool, ffprobe: PathBuf, subtitles: PathBuf) -> Router {
     let auth = AppState {
         pool: pool.clone(),
         limiter: Arc::default(),
@@ -113,6 +131,7 @@ pub fn routes(pool: SqlitePool, ffprobe: PathBuf) -> Router {
     signed_in.merge(stream).with_state(PlaybackState {
         pool,
         ffprobe: Arc::new(ffprobe),
+        subtitles: SubtitleCache(Arc::new(subtitles)),
     })
 }
 

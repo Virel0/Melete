@@ -240,7 +240,11 @@ pub(super) fn watching_routes(
         .merge(calendar::routes(pool.clone()))
         .merge(matching::routes(pool.clone(), tmdb.clone()))
         .merge(episode_orders::routes(pool.clone(), tmdb.clone()))
-        .merge(playback::routes(pool.clone(), ffprobe.clone()))
+        .merge(playback::routes_with(
+            pool.clone(),
+            ffprobe.clone(),
+            subtitle_cache.clone(),
+        ))
         .merge(next_up::routes(pool.clone()))
         .merge(speedtest::routes(pool.clone()))
         .merge(diagnostics::routes(pool.clone()))

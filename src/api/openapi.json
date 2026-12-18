@@ -26670,13 +26670,14 @@
               "series_choice",
               "always",
               "foreign_audio",
+              "machine_translation",
               "forced",
               "off",
               "audio_understood",
               "no_match",
               "no_tracks"
             ],
-            "description": "`series_choice`: like the subtitles last chosen by hand in this series, or off because they were turned off there. `always`: full subtitles in your first subtitle language the file has. `foreign_audio`: the same, because the audio isn't in one of your subtitle languages (or isn't tagged). `forced`: forced subtitles (the parts in another language) in one of your subtitle languages, else the audio's. `off`: your subtitle mode is off. `audio_understood`: the audio is in one of your subtitle languages and there are no forced ones. `no_match`: nothing in your languages."
+            "description": "`series_choice`: like the subtitles last chosen by hand in this series, or off because they were turned off there. `always`: full subtitles in your first subtitle language the file has. `foreign_audio`: the same, because the audio isn't in one of your subtitle languages (or isn't tagged). `machine_translation`: a subtitle the local AI already translated for this file (MachineSubtitleTrack, `machine_made`), because full subtitles are wanted and none a person or release made is in any of your subtitle languages; also when the subtitles last chosen by hand in this series were full ones in a language this file has only as a translation. Playing never asks for one to be made. `forced`: forced subtitles (the parts in another language) in one of your subtitle languages, else the audio's. `off`: your subtitle mode is off. `audio_understood`: the audio is in one of your subtitle languages and there are no forced ones. `no_match`: nothing in your languages."
           }
         },
         "additionalProperties": false
