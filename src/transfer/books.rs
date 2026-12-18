@@ -9,6 +9,8 @@ use super::*;
 
 mod fits;
 
+pub(crate) use fits::misfit;
+
 /// The wanted book a download is for, with where it goes.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub(crate) struct WantedBook {
@@ -19,7 +21,8 @@ pub(crate) struct WantedBook {
     /// Its ISBN-13s: the one asked for and its Open Library work's.
     #[sqlx(skip)]
     pub(crate) isbns: Vec<String>,
-    library: Option<String>,
+    /// The path of the library it goes in; None when it has none of its kind.
+    pub(crate) library: Option<String>,
 }
 
 /// Why a book's copy stopped: a transfer's own reasons, or held for an admin.
@@ -196,6 +199,33 @@ async fn copy_checked(
     Ok(())
 }
 
+/// Where a wanted book goes: its library, `Author/Title/` in it, and the title as a file name.
+pub(crate) fn destination(wanted: &WantedBook) -> Result<(PathBuf, PathBuf, String), Stop> {
+    let Some(library) = wanted.library.as_deref() else {
+        return Err(Stop::Fail(format!(
+            "the wanted {} has no {} library to go in",
+            wanted.kind,
+            if wanted.kind == "book" {
+                "books"
+            } else {
+                "audiobooks"
+            }
+        )));
+    };
+    let (author, title) = (
+        folder_name(&wanted.author, None),
+        folder_name(&wanted.title, None),
+    );
+    if author.is_empty() || title.is_empty() {
+        return Err(Stop::Fail(
+            "its author or title makes no folder name".into(),
+        ));
+    }
+    let root = PathBuf::from(library);
+    let dir = root.join(&author).join(&title);
+    Ok((root, dir, title))
+}
+
 /// Where the download goes and what of it is fetched: the best-ranked format the release has,
 /// one file of it for an ebook, every file of it for an audiobook.
 async fn plan(
@@ -204,28 +234,10 @@ async fn plan(
     row: &Row,
     wanted: &WantedBook,
 ) -> anyhow::Result<Result<Plan, Stop>> {
-    let Some(library) = wanted.library.as_deref() else {
-        return Ok(Err(Stop::Fail(format!(
-            "the wanted {} has no {} library to go in",
-            wanted.kind,
-            if wanted.kind == "book" {
-                "books"
-            } else {
-                "audiobooks"
-            }
-        ))));
+    let (root, dir, title) = match destination(wanted) {
+        Ok(found) => found,
+        Err(stop) => return Ok(Err(stop)),
     };
-    let (author, title) = (
-        folder_name(&wanted.author, None),
-        folder_name(&wanted.title, None),
-    );
-    if author.is_empty() || title.is_empty() {
-        return Ok(Err(Stop::Fail(
-            "its author or title makes no folder name".into(),
-        )));
-    }
-    let root = PathBuf::from(library);
-    let dir = root.join(&author).join(&title);
     let (Some(save_path), Some(files)) = (row.save_path.as_deref(), row.files.as_deref()) else {
         return Ok(Err(Stop::Fail(
             "Deluge didn't say where its files are".into(),

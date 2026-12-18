@@ -12108,7 +12108,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Search the indexers for a wanted book",
-        "description": "A plain search (author and title) in each turned-on indexer's ebook categories (7000, 7020), or for an audiobook its audiobook category (3030). Each result is decided on with the book release rules, as `GET /api/v1/wanted/books/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
+        "description": "A plain search (author and title) in each turned-on indexer's ebook categories (7000, 7020), or for an audiobook its audiobook category (3030), and on Soulseek when slskd is set up: an ebook as one file, an audiobook as a folder or one M4B. Each result is decided on with the book release rules, as `GET /api/v1/wanted/books/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "Wanted book id.", "schema": {"type": "integer"}}
         ],
@@ -19390,7 +19390,7 @@
           },
           "soulseek": {
             "anyOf": [{"$ref": "#/components/schemas/SoulseekOutcome"}, {"type": "null"}],
-            "description": "How asking Soulseek went; null when it wasn't asked (an RSS sync, a video search, or slskd not set up)."
+            "description": "How asking Soulseek went; null when it wasn't asked (an RSS sync, a video or comic search, or slskd not set up)."
           },
           "releases": {
             "type": "array",

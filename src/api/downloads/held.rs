@@ -61,9 +61,13 @@ pub(super) async fn wrong_book(
     .execute(&state.pool)
     .await?;
     if let Some(book) = book {
-        let (pool, pipeline) = (state.pool.clone(), state.pipeline.clone());
+        let pool = state.pool.clone();
+        let sources = crate::artist_search::Sources {
+            slskd: state.slskd.clone(),
+            pipeline: state.pipeline.clone(),
+        };
         tokio::spawn(async move {
-            if let Err(err) = search_again(&pool, pipeline.as_deref(), book).await {
+            if let Err(err) = search_again(&pool, &sources, book).await {
                 tracing::warn!(error = format!("{err:#}"), book, "could not search again");
             }
         });
@@ -71,16 +75,18 @@ pub(super) async fn wrong_book(
     shown(&state.pool, id).await
 }
 
-/// Searches for the wanted book again and grabs the best result when downloads are on.
+/// Searches for the wanted book again, on Soulseek too when slskd is set up, and grabs the best
+/// result.
 async fn search_again(
     pool: &SqlitePool,
-    pipeline: Option<&Pipeline>,
+    sources: &crate::artist_search::Sources,
     book: i64,
 ) -> anyhow::Result<()> {
     let client = crate::torznab::Client::new()?;
     let target = crate::book_search::Target::Book(book);
-    if let Ok(search_id) = crate::book_search::search(pool, &client, target).await? {
-        crate::book_search::grab_best(pool, pipeline, search_id, &mut Vec::new()).await?;
+    let slskd = sources.slskd.as_deref();
+    if let Ok(search_id) = crate::book_search::search(pool, &client, slskd, target).await? {
+        crate::book_search::grab_best(pool, sources, search_id, &mut Vec::new()).await?;
     }
     Ok(())
 }
