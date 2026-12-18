@@ -240,15 +240,16 @@ async fn choose(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The tracks to play a file with for a user, from its stored probe; None until it's been
-/// probed as it is now (asking for the file's info probes it), so playing never waits on it.
+/// The tracks to play a file with for a user, from its stored probe and the translations the
+/// local AI keeps for it under `subtitles`; None until it's been probed as it is now (asking for
+/// the file's info probes it), so playing never waits on it.
 pub(super) async fn picked(
     pool: &SqlitePool,
-    user_id: i64,
-    file_id: i64,
+    (user_id, file_id): (i64, i64),
+    subtitles: &std::path::Path,
 ) -> Result<Option<Pick>, ApiError> {
-    let row: Option<(String, String, Option<String>)> = sqlx::query_as(
-        "SELECT l.path, f.rel_path, p.info FROM media_files f
+    let row: Option<(String, String, Option<String>, i64, i64)> = sqlx::query_as(
+        "SELECT l.path, f.rel_path, p.info, f.size, f.modified_at FROM media_files f
          JOIN libraries l ON l.id = f.library_id
          JOIN media_probes p ON p.file_id = f.id
          WHERE f.id = ? AND p.size = f.size AND p.modified_at = f.modified_at",
@@ -256,7 +257,7 @@ pub(super) async fn picked(
     .bind(file_id)
     .fetch_optional(pool)
     .await?;
-    let Some((root, rel_path, info)) = row else {
+    let Some((root, rel_path, info, size, modified_at)) = row else {
         return Ok(None);
     };
     let media: Option<MediaInfo> = info.as_deref().map(serde_json::from_str).transpose()?;
@@ -267,9 +268,14 @@ pub(super) async fn picked(
             .unwrap_or_default(),
         Err(_) => Vec::new(),
     };
-    let pick = track_picks::for_file(pool, user_id, file_id, media.as_ref(), &sidecars).await?;
+    let version = (file_id, size, modified_at);
+    let translations = track_picks::translations_of(pool, subtitles, version).await?;
+    let subtitles = (&sidecars[..], &translations[..]);
+    let pick = track_picks::for_file(pool, user_id, file_id, media.as_ref(), subtitles).await?;
     Ok(Some(pick))
 }
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod translation_tests;

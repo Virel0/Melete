@@ -263,13 +263,48 @@ pub async fn set_series_choice(
     Ok(())
 }
 
-/// The tracks to play a file with for a user, from its probe and the subtitles beside it.
+/// The subtitles the local AI has translated a version of a file into and that are still kept
+/// under `subtitles` (the data folder's subtitles folder), as tracks; never asks for one. One
+/// into a language a subtitle was fetched in for the file (from OpenSubtitles, or styled) is
+/// left out: those were made by people, and picking doesn't see them.
+pub async fn translations_of(
+    pool: &SqlitePool,
+    subtitles: &std::path::Path,
+    version: crate::local_ai::translating::Version,
+) -> sqlx::Result<Vec<SubtitleTrack>> {
+    use crate::local_ai::translating;
+    let (file_id, size, modified_at) = version;
+    let mut fetched: Vec<Language> = crate::opensubtitles::fetched_for(pool, file_id)
+        .await?
+        .iter()
+        .filter_map(|f| Language::parse(&f.language))
+        .collect();
+    let styled = crate::styled_subtitles::current(pool, subtitles, file_id, size, modified_at);
+    if let Some((kept, _)) = styled.await? {
+        fetched.extend(Language::parse(&kept.language));
+    }
+    let mut kept = Vec::new();
+    for (language, _) in translating::made_for(pool, version).await? {
+        let Some(parsed) = Language::parse(&language) else {
+            continue;
+        };
+        let near = |f: &Language| parsed.answers(f).is_some() || f.answers(&parsed).is_some();
+        let path = translating::path(subtitles, version, &language);
+        if !fetched.iter().any(near) && tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            kept.push(language);
+        }
+    }
+    Ok(super::machine_translations(kept.iter().map(String::as_str)))
+}
+
+/// The tracks to play a file with for a user, from its probe, the subtitles beside it and those
+/// the local AI already translated for it (`translations_of`).
 pub async fn for_file(
     pool: &SqlitePool,
     user_id: i64,
     file_id: i64,
     media: Option<&MediaInfo>,
-    sidecars: &[Sidecar],
+    (sidecars, translations): (&[Sidecar], &[SubtitleTrack]),
 ) -> sqlx::Result<Pick> {
     // The file's kind's own languages, else the user's.
     let own = match kind_of_file(pool, file_id).await? {
@@ -289,10 +324,10 @@ pub async fn for_file(
         Some(series_id) => series_choice(pool, user_id, series_id).await?,
         None => SeriesChoice::default(),
     };
-    Ok(pick(
+    Ok(pick_with_translations(
         &preferences,
         &choice,
         media,
-        &subtitle_tracks(media, sidecars),
+        (&subtitle_tracks(media, sidecars), translations),
     ))
 }
