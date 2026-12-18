@@ -434,7 +434,7 @@ mod tests {
         assert!(asked[1].contains("cat=7030"), "{asked:?}");
         let grabbed: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
             "SELECT title, wanted_book_id, wanted_comic_id FROM downloads
-             WHERE state != 'downloading' OR wanted_book_id != 5 ORDER BY id",
+             WHERE wanted_book_id IS NOT 5 ORDER BY id",
         )
         .fetch_all(&pool)
         .await
