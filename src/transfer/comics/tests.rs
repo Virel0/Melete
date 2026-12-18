@@ -49,9 +49,9 @@ fn a_pack_brings_each_wanted_volume_it_lacks_in_its_best_format() {
         "Berserk/Berserk v08.epub",
     ]);
     let wanted = berserk(Wants::All, &[1.0], None);
-    let volumes = volumes(&pack, &ranking(), &wanted, &[]).unwrap();
+    let all = volumes(&pack, &ranking(), &wanted, &[]).unwrap();
     assert_eq!(
-        picked(&volumes),
+        picked(&all),
         [
             ("Berserk/Berserk v02.cbz".into(), "Volume 02.cbz".into()),
             ("Berserk/Berserk v03.pdf".into(), "Volume 03.pdf".into()),
@@ -61,9 +61,9 @@ fn a_pack_brings_each_wanted_volume_it_lacks_in_its_best_format() {
     );
     // Only the volumes listed.
     let listed = berserk(Wants::Listed(vec![3.0]), &[], None);
-    let volumes = volumes(&pack, &ranking(), &listed, &[]).unwrap();
+    let some = volumes(&pack, &ranking(), &listed, &[]).unwrap();
     assert_eq!(
-        picked(&volumes),
+        picked(&some),
         [("Berserk/Berserk v03.pdf".into(), "Volume 03.pdf".into())]
     );
     let none = berserk(Wants::Listed(vec![20.0]), &[], None);
