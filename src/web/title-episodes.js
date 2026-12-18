@@ -16,6 +16,7 @@ import { episodeCode, partway, timeLeft } from "/web/watch-play.js";
 import { fileItem } from "/web/title-more.js";
 import { icon } from "/web/music-controls.js";
 import { fillerTag } from "/web/filler-skip.js";
+import { fileChoice } from "/web/file-choice.js";
 
 // Numbered seasons first, Specials last.
 export function seasonOrder(seasons) {
@@ -193,16 +194,20 @@ function episodeRow(series, seasonNumber, e, progress, redraw, admin) {
   const label = `${going ? "Resume" : "Play"} ${code}: ${name}${tag ? ` (${tag})` : ""}`;
   const mark = h("button", { type: "button", class: "icon filled tip-end episode-mark", "aria-pressed": String(Boolean(p?.watched)), "aria-label": `Watched: ${code}` }, icon("check"));
   mark.addEventListener("click", () => markFiles(e.files, !p?.watched, progress, mark).then(redraw));
-  return h("li", { class: `episode-row${going ? " going" : ""}` }, h("a", { class: "episode-play", href, "aria-label": label }, still, words), mark, admin ? episodeFiles(e.files, code) : null);
+  const context = { series: series.id, season: seasonNumber, episode: e.episode };
+  const files = admin || e.files.length > 1 ? episodeFiles(e.files, code, context, admin) : null;
+  return h("li", { class: `episode-row${going ? " going" : ""}` }, h("a", { class: "episode-play", href, "aria-label": label }, still, words), mark, files);
 }
 
-// For an admin: an episode's file (or files), folded, read when it's opened, as About shows a
-// movie's; one Melete brought in from a download has "Wrong file?".
-function episodeFiles(files, code) {
+// An episode's file (or files), folded, read when it's opened, as About shows a movie's: for an
+// admin always, and for everyone when there are several, each with Play to choose it (the
+// episode's own link plays the first). For an admin, one Melete brought in from a download has
+// "Wrong file?".
+function episodeFiles(files, code, context, admin) {
   const list = h("ul", { class: "files about-files" });
   const box = h("details", { class: "episode-file" }, h("summary", { "aria-label": `${files.length > 1 ? "Files" : "File"} of ${code}` }, files.length > 1 ? "Files" : "File"), list);
   box.addEventListener("toggle", () => {
-    if (box.open && !list.childElementCount) list.replaceChildren(...files.map((f) => fileItem(f, true)));
+    if (box.open && !list.childElementCount) list.replaceChildren(...files.map((f) => fileItem(f, admin, fileChoice(f, context, files.length))));
   });
   return box;
 }

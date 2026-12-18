@@ -262,3 +262,121 @@ async fn local_mixes_turn_ai_on_and_arent_counted() {
     let (status, _) = mix(&s, &s.alice, "Jazz").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }
+
+async fn music_search(s: &Setup, token: &str, query: &str) -> (StatusCode, Value) {
+    let body = json!({ "query": query });
+    ask(&s.app, token, "POST", "/api/v1/ai/music/search", body).await
+}
+
+/// The filters the encoder and head themselves, with the rules, make of `phrase` over
+/// `genres` and `artists`.
+fn expected_filters(s: &Setup, phrase: &str, genres: &[&str], artists: &[&str]) -> Value {
+    let encoder = TextModel::load(s.dir.path(), &s.encoder, &tiny(), 1).unwrap();
+    let mut texts = vec![phrase.to_owned()];
+    texts.extend(genres.iter().map(|g| (*g).to_owned()));
+    let vectors = encoder.embed_plain(&texts).unwrap();
+    let device = Device::flex();
+    let weights = std::fs::read(s.dir.path().join(HEAD)).unwrap();
+    let head = MixRules::load(tiny().hidden_size, weights, &device).unwrap();
+    let names: Vec<&[f32]> = vectors[1..].iter().map(Vec::as_slice).collect();
+    let reading = head.read(&vectors[0], &names, &device).unwrap();
+    let asked = mix::asked(&reading.wish, &texts[1..]);
+    let artists: Vec<String> = artists.iter().map(|a| (*a).to_owned()).collect();
+    let this_year = crate::aoide::discover::year_of(crate::db::unix_now().div_euclid(86_400));
+    json!(crate::local_ai::music_search::filters(
+        &asked,
+        phrase,
+        &texts[1..],
+        &artists,
+        this_year
+    ))
+}
+
+#[tokio::test]
+async fn music_by_a_sentence_is_read_here_with_nothing_sent_or_counted() {
+    let s = setup(true).await;
+    sqlx::raw_sql(
+        "UPDATE music_tracks SET artist = 'Miles Davis' WHERE id = 2;
+         UPDATE music_tracks SET album_artist = 'Secret Band' WHERE id = 4;",
+    )
+    .execute(&s.pool)
+    .await
+    .unwrap();
+    let bobs = ["Rock", "Art Rock", "Jazz"];
+    for phrase in [
+        "upbeat rock from the nineties",
+        "mes morceaux de jazz préférés des années 60, au hasard",
+        "Miles Davis",
+        "Secret Band",
+    ] {
+        let (status, body) = music_search(&s, &s.bob, phrase).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            expected_filters(&s, phrase, &bobs, &["Miles Davis"]),
+            "{phrase}"
+        );
+    }
+    // What the words say, whatever the untrained head reads.
+    let (_, body) = music_search(&s, &s.bob, "upbeat rock from the nineties").await;
+    assert_eq!(
+        (&body["genres"], &body["from_year"], &body["to_year"]),
+        (&json!(["Rock"]), &json!(1990), &json!(1999))
+    );
+    assert_eq!(body["search_term"], Value::Null);
+    let french = "mes morceaux de jazz préférés des années 60, au hasard";
+    let (_, body) = music_search(&s, &s.bob, french).await;
+    assert_eq!(
+        (&body["genres"], &body["from_year"], &body["liked_only"]),
+        (&json!(["Jazz"]), &json!(1960), &json!(true))
+    );
+    assert_eq!(body["ordering"], "random");
+    let (_, body) = music_search(&s, &s.bob, "Miles Davis").await;
+    assert_eq!(body["search_term"], "Miles Davis");
+    // An artist only in a library bob can't see is never his search term; alice's it is.
+    let (_, body) = music_search(&s, &s.bob, "Secret Band").await;
+    assert_eq!(body["search_term"], Value::Null);
+    let (_, body) = music_search(&s, &s.alice, "Secret Band").await;
+    assert_eq!(body["search_term"], "Secret Band");
+
+    // Not counted against the hourly limit, and nothing went to OpenRouter.
+    for _ in 0..=SEARCHES_PER_HOUR {
+        let (status, _) = music_search(&s, &s.alice, "jazz").await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, _) = music_search(&s, &s.alice, "  ").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        s.fake.seen.lock().unwrap().is_empty(),
+        "OpenRouter was asked"
+    );
+    let (_, about) = ask(&s.app, &s.alice, "GET", "/api/v1/ai", Value::Null).await;
+    let music = &about["features"]["music_search"];
+    assert_eq!(
+        (&music["available"], &music["engine"]),
+        (&json!(true), &json!("local"))
+    );
+}
+
+#[tokio::test]
+async fn music_by_a_sentence_goes_where_mixes_go() {
+    let s = setup(true).await;
+    set(&s.pool, mix::MIX_SETTING, "openrouter").await;
+    let (status, body) = music_search(&s, &s.bob, "upbeat rock from the nineties").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(s.fake.seen.lock().unwrap().len(), 1);
+    let (_, about) = ask(&s.app, &s.alice, "GET", "/api/v1/ai", Value::Null).await;
+    assert_eq!(about["features"]["music_search"]["engine"], "openrouter");
+
+    // With neither, it's off, and says so.
+    let s = setup(false).await;
+    std::fs::remove_file(s.dir.path().join(HEAD)).unwrap();
+    let (status, _) = music_search(&s, &s.bob, "jazz").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    let (_, about) = ask(&s.app, &s.alice, "GET", "/api/v1/ai", Value::Null).await;
+    let music = &about["features"]["music_search"];
+    assert_eq!(
+        (&music["available"], &music["engine"]),
+        (&json!(false), &Value::Null)
+    );
+}

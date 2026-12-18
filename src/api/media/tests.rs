@@ -701,6 +701,48 @@ async fn season_joins_episodes_and_files() {
     );
 }
 
+/// A file numbered as one episode whose name gives another's title isn't offered as that one,
+/// even before the next numbering run places it where its title says.
+#[tokio::test]
+async fn a_file_titled_as_another_episode_isnt_listed_under_its_numbers() {
+    let f = fixture().await;
+    exec(
+        &f.pool,
+        "INSERT INTO media_files (library_id, rel_path, size, modified_at, series_id, season,
+             episode, first_seen_generation, seen_generation) VALUES
+             (2, 'Severance (2022)/Severance - S01E01 - Good News About Hell.mkv', 1, 1, 1, 1, 1, 1, 1),
+             (2, 'Severance (2022)/Severance_-_S01E03_-_Half_Loop.mkv', 1, 1, 1, 1, 3, 1, 1),
+             (2, 'Severance (2022)/Severance - S01E03 - Something Else.mkv', 1, 1, 1, 1, 3, 1, 1);",
+    )
+    .await;
+    let (_, body) = get(&f, "/api/v1/series/1/seasons/1").await;
+    let paths = |i: usize| -> Vec<String> {
+        body["episodes"][i]["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| file["path"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // Its own title, and a title that's no episode's, stay.
+    assert_eq!(
+        paths(0),
+        [
+            "Severance (2022)/S01E01.mkv",
+            "Severance (2022)/Severance - S01E01 - Good News About Hell.mkv"
+        ]
+    );
+    // "Half Loop" is the 2nd: not the 3rd, as its numbers say.
+    assert_eq!(paths(1), ["Severance (2022)/S01E02E03.mkv"]);
+    assert_eq!(
+        paths(2),
+        [
+            "Severance (2022)/S01E02E03.mkv",
+            "Severance (2022)/Severance - S01E03 - Something Else.mkv"
+        ]
+    );
+}
+
 /// A series the shipped filler data has: its episodes carry their marks, and the series where
 /// they come from with the credit. Severance, which it hasn't, has neither.
 #[tokio::test]

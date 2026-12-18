@@ -561,4 +561,53 @@ mod tests {
                 .contains_key("MELETE_ACME_DOMAIN")
         );
     }
+
+    /// OpenRouter's switch shows on while it's set nowhere, and turned off, its key is still
+    /// said to be set.
+    #[tokio::test]
+    async fn openrouters_switch_is_on_by_default_and_off_keeps_the_key() {
+        let pool = db::open_in_memory().await;
+        let none = |_: &str| None;
+        let view = |config: &Config, stored: &HashMap<String, String>| {
+            views(config, stored, &none)
+                .into_iter()
+                .find(|s| s.key == "openrouter")
+                .unwrap()
+        };
+        let switch = |v: &ServiceView| {
+            let f = v
+                .fields
+                .iter()
+                .find(|f| f.name == "MELETE_OPENROUTER")
+                .unwrap();
+            (f.value.clone(), f.set)
+        };
+        let config = save(
+            &pool,
+            "openrouter",
+            &change(&[("MELETE_OPENROUTER_KEY", Some("k"))]),
+            &none,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let on = view(&config, &stored(&pool).await.unwrap());
+        assert!(on.on);
+        assert_eq!(switch(&on), (Some("on".to_owned()), false), "on by default");
+
+        let config = save(
+            &pool,
+            "openrouter",
+            &change(&[("MELETE_OPENROUTER", Some("off"))]),
+            &none,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(config.openrouter.is_none());
+        let off = view(&config, &stored(&pool).await.unwrap());
+        assert!(!off.on);
+        assert_eq!(switch(&off), (Some("off".to_owned()), true));
+        assert!(off.fields[0].set, "the key is kept");
+    }
 }
