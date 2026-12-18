@@ -33,8 +33,9 @@ pub(crate) async fn wanted(
                 .await?
         }
         None => {
-            sqlx::query_scalar("SELECT id FROM wanted_comics WHERE key = ?")
+            sqlx::query_scalar("SELECT id FROM wanted_comics WHERE key = ? OR mu_series_id = ?")
                 .bind(fold(&asked.title))
+                .bind(asked.mu_series_id)
                 .fetch_optional(pool)
                 .await?
         }
@@ -63,6 +64,7 @@ struct Kept {
     author: Option<String>,
     isbn: Option<String>,
     ol_work_id: Option<String>,
+    mu_series_id: Option<i64>,
     language: Option<String>,
     volumes: Option<String>,
     from_volume: Option<String>,
@@ -74,8 +76,8 @@ struct Kept {
 /// A request as kept, read back as asked for.
 async fn read(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<(String, Asked)>> {
     let kept: Option<Kept> = sqlx::query_as(
-        "SELECT kind, state, title, author, isbn, ol_work_id, language, volumes, from_volume,
-             follow, manga, colour
+        "SELECT kind, state, title, author, isbn, ol_work_id, mu_series_id, language, volumes,
+             from_volume, follow, manga, colour
          FROM requests WHERE id = ?",
     )
     .bind(id)
@@ -106,6 +108,7 @@ async fn read(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<(String, Aske
         isbn: kept.isbn,
         ol_work_id: kept.ol_work_id,
         isbns,
+        mu_series_id: kept.mu_series_id,
         language: kept.language,
         volumes: volumes.map(|v| v.iter().filter_map(|n| Number::parse(n)).collect()),
         from_volume: kept.from_volume.as_deref().and_then(Number::parse),
@@ -256,8 +259,8 @@ async fn want(
     let mut tx = crate::db::write(pool).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO wanted_comics (title, key, manga, colour, language, library_id, monitored,
-             wants, from_volume, from_order, follow_new, added_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?) RETURNING id",
+             wants, from_volume, from_order, follow_new, added_at, mu_series_id)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(&asked.title)
     .bind(fold(&asked.title))
@@ -270,6 +273,7 @@ async fn want(
     .bind(asked.from_volume.as_ref().map(|n| n.value))
     .bind(asked.follow.unwrap_or(false))
     .bind(unix_now())
+    .bind(asked.mu_series_id)
     .fetch_one(&mut *tx)
     .await?;
     add_volumes(&mut tx, id, asked).await?;
@@ -324,6 +328,11 @@ async fn widen(pool: &SqlitePool, comic_id: i64, asked: &Asked) -> anyhow::Resul
             .await?;
         }
     }
+    sqlx::query("UPDATE wanted_comics SET mu_series_id = coalesce(mu_series_id, ?) WHERE id = ?")
+        .bind(asked.mu_series_id)
+        .bind(comic_id)
+        .execute(&mut *tx)
+        .await?;
     if asked.follow == Some(true) {
         sqlx::query("UPDATE wanted_comics SET follow_new = 1 WHERE id = ?")
             .bind(comic_id)

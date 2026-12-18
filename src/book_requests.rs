@@ -26,9 +26,11 @@ use crate::requests::{self, Choice, Refused, RequestView};
 use crate::search_keys::fold;
 
 mod approving;
+mod found;
 mod in_library;
 
 pub use approving::*;
+use found::*;
 pub(crate) use in_library::work_in_library;
 use in_library::*;
 
@@ -58,6 +60,8 @@ pub struct NewBookRequest {
     pub isbn: Option<String>,
     /// Open Library's id for the work, from a search ([`crate::open_library`]).
     pub ol_work_id: Option<String>,
+    /// MangaUpdates' id for a comic series, from a search ([`crate::mangaupdates`]).
+    pub mu_series_id: Option<i64>,
     /// A language code; left out for the requester's own.
     pub language: Option<String>,
     /// A comic's volumes asked for, as numbers ("1", "10.5"); left out for all of it.
@@ -97,6 +101,7 @@ pub struct BookAsked {
     pub author: Option<String>,
     pub isbn: Option<String>,
     pub ol_work_id: Option<String>,
+    pub mu_series_id: Option<i64>,
     pub language: Option<String>,
     /// A comic's volumes listed, null for all of them or from one on.
     pub volumes: Option<Vec<String>>,
@@ -112,6 +117,7 @@ pub struct BookRow {
     author: Option<String>,
     isbn: Option<String>,
     ol_work_id: Option<String>,
+    mu_series_id: Option<i64>,
     language: Option<String>,
     volumes: Option<String>,
     from_volume: Option<String>,
@@ -134,6 +140,7 @@ impl BookRow {
             author: self.author,
             isbn: self.isbn,
             ol_work_id: self.ol_work_id,
+            mu_series_id: self.mu_series_id,
             language: self.language,
             volumes,
             from_volume: self.from_volume,
@@ -154,6 +161,8 @@ pub(crate) struct Asked {
     /// The Open Library work it names, and that work's editions' ISBNs.
     pub(crate) ol_work_id: Option<String>,
     pub(crate) isbns: Vec<String>,
+    /// The MangaUpdates series it names.
+    pub(crate) mu_series_id: Option<i64>,
     pub(crate) language: Option<String>,
     pub(crate) volumes: Option<Vec<Number>>,
     pub(crate) from_volume: Option<Number>,
@@ -204,6 +213,9 @@ fn check(new: &NewBookRequest) -> Result<Asked, String> {
         }
         _ => {}
     }
+    if new.mu_series_id.is_some_and(|id| !comic || id < 1) {
+        return Err("mu_series_id is a MangaUpdates series id, for a comic".into());
+    }
     let language = match &new.language {
         Some(code) => Some(
             crate::languages::Language::parse(code)
@@ -241,9 +253,12 @@ fn check(new: &NewBookRequest) -> Result<Asked, String> {
     };
     let from_volume = new.from_volume.as_deref().map(volume).transpose()?;
     let manga = comic.then(|| new.manga.unwrap_or(false));
-    let colour = match (&new.colour, manga) {
-        (Some(colour), Some(true)) if COLOURS.contains(&colour.as_str()) => Some(colour.clone()),
-        (Some(_), Some(true)) => return Err("colour is colour, black_and_white or either".into()),
+    // A series found on MangaUpdates is a manga by its kind there unless the request says; its
+    // colour is checked once that's known.
+    let maybe_manga = manga == Some(true) || (new.mu_series_id.is_some() && new.manga.is_none());
+    let colour = match (&new.colour, maybe_manga) {
+        (Some(colour), true) if COLOURS.contains(&colour.as_str()) => Some(colour.clone()),
+        (Some(_), true) => return Err("colour is colour, black_and_white or either".into()),
         (Some(_), _) => return Err("colour is for a manga".into()),
         (None, _) => None,
     };
@@ -254,6 +269,7 @@ fn check(new: &NewBookRequest) -> Result<Asked, String> {
         isbn,
         ol_work_id: new.ol_work_id.clone(),
         isbns: Vec::new(),
+        mu_series_id: new.mu_series_id,
         language,
         follow: comic.then(|| new.follow.unwrap_or(volumes.is_none())),
         volumes,
@@ -324,9 +340,13 @@ pub async fn create(
     if asked.language.is_none() {
         asked.language = own_language(pool, user.id, asked.kind).await?;
     }
+    if let Err(refused) = from_mangaupdates(pool, &new, &mut asked).await? {
+        return Ok(Err(refused));
+    }
     if asked.manga == Some(true) && asked.colour.is_none() {
         asked.colour = Some(own_colour(pool, user.id).await?);
     }
+    coloured_edition(pool, &mut asked).await?;
     if let Some(why) = in_library(pool, access, &asked).await? {
         return Ok(Err(Refused::Conflict(why)));
     }
@@ -371,9 +391,9 @@ async fn record(
         .map(|v| serde_json::to_string(&v.iter().map(|n| &n.text).collect::<Vec<_>>()))
         .transpose()?;
     let id: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO requests (user_id, kind, title, author, isbn, ol_work_id, language, volumes,
-             from_volume, follow, manga, colour, state, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?)
+        "INSERT INTO requests (user_id, kind, title, author, isbn, ol_work_id, mu_series_id,
+             language, volumes, from_volume, follow, manga, colour, state, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?)
          ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(user.id)
@@ -382,6 +402,7 @@ async fn record(
     .bind(&asked.author)
     .bind(&asked.isbn)
     .bind(&asked.ol_work_id)
+    .bind(asked.mu_series_id)
     .bind(&asked.language)
     .bind(volumes)
     .bind(asked.from_volume.as_ref().map(|n| &n.text))

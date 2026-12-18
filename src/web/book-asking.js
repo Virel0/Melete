@@ -1,7 +1,7 @@
 // Asking for a book, an audiobook or a comic or manga series by its name: a book by its title
 // and author, a series all of it, from a volume on, or some volumes. A book or audiobook can
-// also be found on Open Library, when that's on, and asked for as the work found. Part of
-// Requests' Ask for something.
+// also be found on Open Library, and a manga series on MangaUpdates, when those are on, and
+// asked for as what was found. Part of Requests' Ask for something.
 
 import { field, form, group } from "/web/forms.js";
 import { SignedOut, announce, api, h } from "/web/lib.js";
@@ -62,11 +62,13 @@ export function bookAsking(ctx) {
     author.box.hidden = isbn.box.hidden = find.hidden = series;
     found.replaceChildren();
     volumes.box.hidden = follow.box.hidden = !series;
-    colour.box.hidden = k !== "manga";
+    colour.box.hidden = findManga.hidden = k !== "manga";
   };
   const found = h("div", { class: "results", "aria-live": "polite" });
   const find = h("button", { type: "button", class: "quiet" }, "Find it on Open Library");
   find.addEventListener("click", () => findWork(ctx, { what, title, author, language }, found));
+  const findManga = h("button", { type: "button", class: "quiet" }, "Find it on MangaUpdates");
+  findManga.addEventListener("click", () => findSeries(ctx, { title, volumes, followBox, colour, language }, found));
   what.input.addEventListener("change", shape);
   shape();
 
@@ -95,7 +97,7 @@ export function bookAsking(ctx) {
     "Books, audiobooks and comics",
     h("p", { class: "note" }, "Ask for one by its name. An admin decides, unless your requests go straight through."),
     asking,
-    h("div", { class: "form-actions" }, find),
+    h("div", { class: "form-actions" }, find, findManga),
     found,
   );
 }
@@ -120,37 +122,99 @@ async function findWork(ctx, { what, title, author, language }, found) {
     return found.replaceChildren(h("p", { class: "status" }, err.message));
   }
   if (!ctx.current()) return;
-  const row = (w) => {
-    const result = h("span", { class: "note", role: "status" });
-    const actions = h("div", { class: "row-actions" });
-    if (w.requested) actions.append(h("a", { class: "badge", href: "#/requests/mine" }, "You asked for this"));
-    else if (w.in_library) actions.append(h("span", { class: "badge" }, "In your library"));
-    else {
-      const ask = h("button", { type: "button" }, "Ask for it");
-      ask.addEventListener("click", async () => {
+  const row = (w) =>
+    foundRow(ctx, {
+      title: w.title,
+      facts: [`by ${w.author}`, w.year ? String(w.year) : null, w.wanted && !w.in_library ? "Wanted" : null],
+      asked: w.requested,
+      here: w.in_library,
+      body: () => {
         const body = { kind, title: w.title, author: w.author, ol_work_id: w.ol_work_id };
         if (language.input.value.trim()) body.language = language.input.value.trim();
-        ask.disabled = true;
-        try {
-          const asked = await api("/requests/books", { method: "POST", body });
-          announce(said(asked));
-          actions.replaceChildren(h("a", { class: "badge", href: "#/requests/mine" }, "See your requests"), result);
-          result.textContent = said(asked);
-        } catch (err) {
-          if (err instanceof SignedOut) return ctx.signedOut();
-          result.textContent = err.message;
-          ask.disabled = false;
-        }
-      });
-      actions.append(ask, result);
-    }
-    const facts = [`by ${w.author}`, w.year ? String(w.year) : null, w.wanted && !w.in_library ? "Wanted" : null].filter(Boolean);
-    return h("li", {}, h("div", {}, h("strong", {}, w.title), h("p", { class: "note" }, facts.join(", "))), actions);
-  };
+        return body;
+      },
+    });
   found.replaceChildren(
     works.length
       ? h("ul", { class: "rows", "aria-label": "Found on Open Library" }, works.map(row))
       : h("p", { class: "status" }, "Nothing found on Open Library. Try fewer words, or ask for it by name above."),
     h("p", { class: "note" }, "Found on Open Library (openlibrary.org)."),
+  );
+}
+
+// A row found by a search, with what it is and a button to ask for it with `body`, or why
+// there's no need.
+function foundRow(ctx, { title, facts, asked, here, body }) {
+  const result = h("span", { class: "note", role: "status" });
+  const actions = h("div", { class: "row-actions" });
+  if (asked) actions.append(h("a", { class: "badge", href: "#/requests/mine" }, "You asked for this"));
+  else if (here) actions.append(h("span", { class: "badge" }, "In your library"));
+  else {
+    const ask = h("button", { type: "button" }, "Ask for it");
+    ask.addEventListener("click", async () => {
+      const sent = body();
+      if (!sent) return;
+      ask.disabled = true;
+      try {
+        const done = await api("/requests/books", { method: "POST", body: sent });
+        announce(said(done));
+        actions.replaceChildren(h("a", { class: "badge", href: "#/requests/mine" }, "See your requests"), result);
+        result.textContent = said(done);
+      } catch (err) {
+        if (err instanceof SignedOut) return ctx.signedOut();
+        result.textContent = err.message;
+        ask.disabled = false;
+      }
+    });
+    actions.append(ask, result);
+  }
+  return h("li", {}, h("div", {}, h("strong", {}, title), h("p", { class: "note" }, facts.filter(Boolean).join(", "))), actions);
+}
+
+// Manga series on MangaUpdates by the title typed, each asked for with the volumes, following
+// and colour chosen in the form.
+async function findSeries(ctx, { title, volumes, followBox, colour, language }, found) {
+  const q = title.input.value.trim();
+  if (!q) {
+    title.fail("Enter the series to look for.");
+    return title.input.focus();
+  }
+  title.clear();
+  found.replaceChildren(h("p", { class: "status" }, "Looking…"));
+  let series;
+  try {
+    series = await api(`/requests/search/manga?${new URLSearchParams({ q })}`);
+  } catch (err) {
+    if (err instanceof SignedOut) return ctx.signedOut();
+    return found.replaceChildren(h("p", { class: "status" }, err.message));
+  }
+  if (!ctx.current()) return;
+  const body = (s) => () => {
+    const asked = volumesAsked(volumes.input.value);
+    volumes.clear();
+    if (asked.error) {
+      volumes.fail(asked.error);
+      volumes.input.focus();
+      return null;
+    }
+    const sent = { kind: "comic", title: s.title, mu_series_id: s.mu_series_id, manga: true, ...asked };
+    if (!followBox.checked) sent.follow = false;
+    if (colour.input.value) sent.colour = colour.input.value;
+    if (language.input.value.trim()) sent.language = language.input.value.trim();
+    return sent;
+  };
+  const row = (s) =>
+    foundRow(ctx, {
+      title: s.title,
+      facts: [s.kind, s.year ? String(s.year) : null, s.volumes_in_library ? `${s.volumes_in_library} in your library` : null, s.wanted ? "Wanted" : null],
+      asked: s.requested,
+      here: false,
+      body: body(s),
+    });
+  found.replaceChildren(
+    series.length
+      ? h("ul", { class: "rows", "aria-label": "Found on MangaUpdates" }, series.map(row))
+      : h("p", { class: "status" }, "Nothing found on MangaUpdates. Try fewer words, or ask for it by name above."),
+    h("p", { class: "note" }, "Series data from MangaUpdates (mangaupdates.com)."),
   );
 }

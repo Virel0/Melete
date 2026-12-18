@@ -729,6 +729,20 @@ mod tests {
         assert!(asking.contains("Found on Open Library (openlibrary.org)."));
     }
 
+    /// A manga series can be found on MangaUpdates from the ask form and asked for as the
+    /// series found, with MangaUpdates credited wherever its data is shown.
+    #[test]
+    fn manga_are_found_on_mangaupdates_and_credited() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let asking = module("book-asking.js");
+        assert!(asking.contains("api(`/requests/search/manga?${new URLSearchParams({ q })}`)"));
+        assert!(asking.contains("mu_series_id: s.mu_series_id, manga: true, ...asked"));
+        assert!(asking.contains("Series data from MangaUpdates (mangaupdates.com)."));
+        assert!(
+            module("wanted-books.js").contains("series data from MangaUpdates (mangaupdates.com)")
+        );
+    }
+
     /// The appearance chosen in Your account is set before anything is drawn: theme.js is a
     /// plain script ahead of the styles, so it runs before the first paint, and the light palette
     /// follows what it sets rather than a media query it would have to fight.

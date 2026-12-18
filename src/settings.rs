@@ -98,6 +98,11 @@ pub async fn open_library(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_OPEN_LIBRARY").await?.as_deref() == Some("on"))
 }
 
+/// Whether manga to request are found on MangaUpdates (`MELETE_MANGAUPDATES`); off by default.
+pub async fn mangaupdates(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(value(pool, "MELETE_MANGAUPDATES").await?.as_deref() == Some("on"))
+}
+
 /// Whether search memory is on (`MELETE_SEARCH_MEMORY`): what each person opens and plays
 /// after a search by description moves it up in their next same search. On unless set to
 /// `off`.

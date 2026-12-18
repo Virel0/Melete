@@ -79,6 +79,9 @@ struct ComicRow {
     from_volume: Option<String>,
     follow_new: bool,
     added_at: i64,
+    mu_series_id: Option<i64>,
+    mu_volumes: Option<i64>,
+    mu_complete: Option<bool>,
     /// The volumes listed, as a JSON array.
     volumes: String,
     /// The series' volumes in a comics library, as a JSON array.
@@ -103,6 +106,12 @@ struct WantedComic {
     /// Whether volumes that come out later are wanted.
     follow_new: bool,
     added_at: i64,
+    /// MangaUpdates' series, when it was asked for by one.
+    mu_series_id: Option<i64>,
+    /// How many volumes MangaUpdates says it has, once its page was read.
+    mu_volumes: Option<i64>,
+    /// Whether MangaUpdates says it's complete, once its page was read.
+    mu_complete: Option<bool>,
     /// The series' volumes in a comics library, in order.
     in_library: Vec<String>,
 }
@@ -110,7 +119,8 @@ struct WantedComic {
 async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>, ApiError> {
     let rows: Vec<ComicRow> = sqlx::query_as(
         "SELECT w.id, w.title, w.manga, w.colour, w.language, w.library_id, w.monitored,
-             w.wants, w.from_volume, w.follow_new, w.added_at,
+             w.wants, w.from_volume, w.follow_new, w.added_at, w.mu_series_id,
+             m.volumes AS mu_volumes, m.complete AS mu_complete,
              (SELECT coalesce(json_group_array(number), '[]') FROM
                  (SELECT number FROM wanted_comic_volumes WHERE comic_id = w.id
                   ORDER BY number_order)) AS volumes,
@@ -120,7 +130,8 @@ async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>
                   JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
                   JOIN libraries l ON l.id = e.library_id AND l.kind = 'comics'
                   WHERE s.key = w.key ORDER BY k.series_order)) AS in_library
-         FROM wanted_comics w ORDER BY w.title COLLATE NOCASE, w.id",
+         FROM wanted_comics w LEFT JOIN mangaupdates_series m ON m.id = w.mu_series_id
+         ORDER BY w.title COLLATE NOCASE, w.id",
     )
     .fetch_all(&pool)
     .await?;
@@ -139,6 +150,9 @@ async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>
             volumes: serde_json::from_str(&row.volumes)?,
             follow_new: row.follow_new,
             added_at: row.added_at,
+            mu_series_id: row.mu_series_id,
+            mu_volumes: row.mu_volumes,
+            mu_complete: row.mu_complete,
             in_library: serde_json::from_str(&row.in_library)?,
         });
     }

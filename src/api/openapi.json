@@ -4972,6 +4972,7 @@
                 "title": {"type": "string", "minLength": 1, "maxLength": 300, "description": "The book's title, or the comic's series."},
                 "author": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Needed for a book or audiobook; not for a comic."},
                 "isbn": {"type": "string", "description": "ISBN-10 or ISBN-13, for a book or audiobook."},
+                "mu_series_id": {"type": "integer", "minimum": 1, "description": "MangaUpdates' series id, for a comic found by GET /api/v1/requests/search/manga lately. Its page is read first, once a week at most (with MangaUpdates on). The title is taken from MangaUpdates (`title` is still sent, but not used); unless the request says, it's a manga when MangaUpdates calls it Manga, Manhwa, Manhua or Doujinshi, and a complete series doesn't follow new volumes. Asked for in colour, a coloured edition MangaUpdates lists as a series of its own is asked for instead. A series no search found lately is refused (400)."},
                 "ol_work_id": {"type": "string", "pattern": "^OL[0-9]{1,10}W$", "description": "Open Library's work id, for a book or audiobook found by GET /api/v1/requests/search/books lately. Its title, first author and editions' ISBNs are taken from what Open Library said: `title` and `author` are still sent, but not used. A work no search found lately is refused (400)."},
                 "language": {"type": "string", "description": "A language code (\"en\", \"fra\", \"pt-BR\"); left out for the requester's own."},
                 "volumes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500, "description": "A comic's volumes, as numbers (\"1\", \"10.5\"); left out for all of it."},
@@ -5047,6 +5048,25 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "409": {"description": "Open Library is off", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "502": {"description": "Open Library failed or couldn't be reached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/requests/search/manga": {
+      "get": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Find a manga series to ask for on MangaUpdates",
+        "description": "Series on MangaUpdates whose title matches `q`, as MangaUpdates ranks them (20 at most), each with how many of its volumes are in a comics library you may see, and whether it's wanted already or asked for by you already. Only `q` leaves the server, to api.mangaupdates.com, which sees the server's address; one request a second at most. Each series found is kept, so a comic request can name it by `mu_series_id` (POST /api/v1/requests/books); series nothing names are forgotten 30 days after a search last listed them. Series data from MangaUpdates (mangaupdates.com). A route of its own, so apps that search only for films and music never meet a comic. Needs MangaUpdates on (`MELETE_MANGAUPDATES`): off, it's refused (409) and nothing is asked.",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "description": "The series' title.", "schema": {"type": "string", "minLength": 1, "maxLength": 300}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/MangaCandidate"}}}}},
+          "400": {"description": "`q` empty or too long", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"description": "MangaUpdates is off", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "502": {"description": "MangaUpdates failed or couldn't be reached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -20027,6 +20047,7 @@
           "author",
           "isbn",
           "ol_work_id",
+          "mu_series_id",
           "language",
           "volumes",
           "from_volume",
@@ -20083,6 +20104,7 @@
           "author": {"type": ["string", "null"], "description": "A book's or audiobook's; null for a comic."},
           "isbn": {"type": ["string", "null"], "description": "ISBN-13, when it was asked for by one."},
           "ol_work_id": {"type": ["string", "null"], "description": "Open Library's work, for a book or audiobook found by a search (GET /api/v1/requests/search/books)."},
+          "mu_series_id": {"type": ["integer", "null"], "description": "MangaUpdates' series, for a comic found by a search (GET /api/v1/requests/search/manga): the coloured edition's when it was asked for in colour and MangaUpdates lists one."},
           "language": {"type": ["string", "null"], "description": "The language asked for (\"en\", \"pt-BR\"); null for any."},
           "volumes": {"type": ["array", "null"], "items": {"type": "string"}, "description": "A comic's volumes asked for one by one, in order; null for all of it or from a volume on."},
           "from_volume": {"type": ["string", "null"], "description": "A comic's volumes from this one on."},
@@ -20118,6 +20140,21 @@
         },
         "additionalProperties": false
       },
+      "MangaCandidate": {
+        "description": "A series found on MangaUpdates, as the user is shown it.",
+        "type": "object",
+        "required": ["title", "kind", "year", "mu_series_id", "volumes_in_library", "wanted", "requested"],
+        "properties": {
+          "title": {"type": "string"},
+          "kind": {"type": ["string", "null"], "description": "Manga, Manhwa, Manhua and so on, as MangaUpdates says."},
+          "year": {"type": ["integer", "null"]},
+          "mu_series_id": {"type": "integer", "description": "MangaUpdates' series id, to ask for it by."},
+          "volumes_in_library": {"type": "integer", "description": "How many of its volumes are in a comics library you may see."},
+          "wanted": {"type": "boolean", "description": "On the wanted list already."},
+          "requested": {"type": "boolean", "description": "Asked for by you already, and not declined."}
+        },
+        "additionalProperties": false
+      },
       "WantedBook": {
         "type": "object",
         "required": ["id", "kind", "title", "author", "isbn", "ol_work_id", "language", "library_id", "monitored", "added_at", "in_library"],
@@ -20138,7 +20175,7 @@
       },
       "WantedComic": {
         "type": "object",
-        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "in_library"],
+        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "in_library"],
         "properties": {
           "id": {"type": "integer"},
           "title": {"type": "string", "description": "The series."},
@@ -20152,6 +20189,9 @@
           "volumes": {"type": "array", "items": {"type": "string"}, "description": "Volumes asked for one by one, in order."},
           "follow_new": {"type": "boolean", "description": "Whether volumes that come out later are wanted."},
           "added_at": {"type": "integer", "description": "Unix seconds."},
+          "mu_series_id": {"type": ["integer", "null"], "description": "MangaUpdates' series, when it was asked for by one."},
+          "mu_volumes": {"type": ["integer", "null"], "description": "How many volumes MangaUpdates says it has, once its page was read."},
+          "mu_complete": {"type": ["boolean", "null"], "description": "Whether MangaUpdates says it's complete, once its page was read."},
           "in_library": {"type": "array", "items": {"type": "string"}, "description": "The series' volumes a comics library has, in order."}
         },
         "additionalProperties": false
@@ -24664,6 +24704,7 @@
               "musicbrainz",
               "album_covers",
               "open_library",
+              "mangaupdates",
               "lyrics",
               "translation",
               "romanisation",

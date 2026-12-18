@@ -70,6 +70,7 @@ mod lrclib;
 mod lyrics;
 mod make_room;
 mod manage;
+mod mangaupdates;
 mod metadata;
 mod mixes;
 mod music_convert;
