@@ -132,7 +132,14 @@ async fn save(
         Err(_) => Err(anyhow::anyhow!("the services weren't set up afresh")),
     };
     if let Err(err) = rebuilt {
-        settings::restore(&state.pool, changes.values.keys(), &before).await?;
+        // Every one of the service's settings: saving may have cleared some it wasn't given,
+        // those a removed secret took with it.
+        let names: Vec<String> = settings::SERVICES
+            .iter()
+            .filter(|s| s.key == key)
+            .flat_map(|s| s.fields.iter().map(|f| f.name.to_owned()))
+            .collect();
+        settings::restore(&state.pool, names.iter(), &before).await?;
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             format!("couldn't set it up, so nothing changed: {err:#}"),
@@ -512,6 +519,39 @@ mod tests {
                 .unwrap()
                 .contains_key("MELETE_LYRICS")
         );
+    }
+
+    /// A removed key that took its model with it, put back with the model when the services
+    /// can't be set up without it.
+    #[tokio::test]
+    async fn what_a_removed_secret_took_is_put_back_too() {
+        let pool = db::open_in_memory().await;
+        let admin = token(&pool, "admin", true).await;
+        let uri = "/api/v1/settings/services/openrouter";
+        let set_up = json!({"values": {
+            "MELETE_OPENROUTER_KEY": "k",
+            "MELETE_OPENROUTER_MODEL": "vendor/model",
+        }});
+        let working = routes(pool.clone(), rebuilds(true));
+        let (status, view) = send(&working, "PUT", uri, &admin, Some(set_up)).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(
+            view["fields"][0]["clears"],
+            json!(["MELETE_OPENROUTER_MODEL"])
+        );
+
+        let removed = json!({"values": {"MELETE_OPENROUTER_KEY": null}});
+        let failing = routes(pool.clone(), rebuilds(false));
+        let (status, _) = send(&failing, "PUT", uri, &admin, Some(removed.clone())).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        let kept = settings::stored(&pool).await.unwrap();
+        assert_eq!(kept["MELETE_OPENROUTER_KEY"], "k");
+        assert_eq!(kept["MELETE_OPENROUTER_MODEL"], "vendor/model");
+
+        let (status, view) = send(&working, "PUT", uri, &admin, Some(removed)).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(view["on"], json!(false));
+        assert_eq!(view["fields"][1]["set"], json!(false));
     }
 
     #[tokio::test]

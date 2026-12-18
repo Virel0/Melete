@@ -59,20 +59,24 @@ pub(super) async fn hero_clip(
     }))
 }
 
-/// The movie's first file, or the series' first episode on disk, specials last.
+/// The movie's first file, or the series' first episode on disk, specials last: of the first
+/// few, the first whose name gives no other episode's title
+/// ([`crate::library::recognise::misnumbered`]).
 async fn first_file(pool: &SqlitePool, title: TitleRef) -> sqlx::Result<Option<i64>> {
     let query = if title.series {
         "SELECT id FROM media_files
          WHERE series_id = ? AND missing_since IS NULL AND season IS NOT NULL
-         ORDER BY season = 0, season, episode, rel_path LIMIT 1"
+         ORDER BY season = 0, season, episode, rel_path LIMIT 5"
     } else {
         "SELECT id FROM media_files WHERE movie_id = ? AND missing_since IS NULL
          ORDER BY rel_path LIMIT 1"
     };
-    sqlx::query_scalar(query)
+    let first: Vec<i64> = sqlx::query_scalar(query)
         .bind(title.id)
-        .fetch_optional(pool)
-        .await
+        .fetch_all(pool)
+        .await?;
+    let wrong = crate::library::recognise::misnumbered(&mut *pool.acquire().await?, &first).await?;
+    Ok(first.into_iter().find(|id| !wrong.contains(id)))
 }
 
 /// A file's length, as its probe found it.

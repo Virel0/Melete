@@ -1,5 +1,6 @@
 //! Requests: anyone signed in asks for a title or for music and follows it; admins approve or
-//! decline, choose where approved titles go, and whose requests are let through.
+//! decline, choose where approved titles go, and whose requests are let through. Lists and
+//! streams give book requests only to clients that ask for them by kind.
 
 use std::sync::Arc;
 
@@ -32,6 +33,7 @@ use admin_settings::*;
 use asking::*;
 use deciding::*;
 use listing::*;
+pub(crate) use listing::{kinds_asked, newest};
 use playlists::*;
 
 #[derive(Clone)]
