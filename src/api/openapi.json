@@ -2392,12 +2392,41 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Get a stream URL for a file, and where to resume",
+        "description": "Plays the file asked for, so a player can offer each of a movie's or an episode's files and play the one chosen. Saying what the file is played as (`movie`, `series`, or `series` with `season` and `episode`, as in a movie's or a season's files) makes the server refuse one that isn't, with a 409: say it when the file was picked from such a list, so a list drawn before the file was counted as another episode never plays it as this one. Extras are never checked.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
             "description": "File id from a movie or episode's files, or an extra's id.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "movie",
+            "in": "query",
+            "required": false,
+            "description": "The movie the file is played as: it must be one of its files.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "series",
+            "in": "query",
+            "required": false,
+            "description": "The series the file is played as: alone, it must be one of the series' files; with `season` and `episode`, one of that episode's (one numbered as it, alone or with others, whose name gives no other episode's title).",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `episode`: the episode's season in the order the series follows.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "episode",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `season`: the episode's number in its season.",
             "schema": {"type": "integer"}
           }
         ],
@@ -2411,6 +2440,10 @@
           "404": {
             "description": "No such file",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "The file isn't one of the files of the movie, series or episode it was asked to be played as. Ask for the title's or season's files again.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotItsFile"}}}
           },
           "503": {
             "description": "The file's library isn't responding; the message says so (\"the movies library isn't responding\"), for a player to show",
@@ -15918,6 +15951,16 @@
           "current_password": {"type": "string"},
           "new_password": {"type": "string", "minLength": 8, "maxLength": 1024}
         }
+      },
+      "NotItsFile": {
+        "type": "object",
+        "required": ["error", "reason"],
+        "properties": {
+          "error": {"type": "string"},
+          "reason": {"const": "not_its_file"}
+        },
+        "additionalProperties": false,
+        "description": "A file played as a movie, series or episode it isn't one of the files of."
       },
       "Refusal": {
         "type": "object",

@@ -28,12 +28,14 @@ use crate::{auth, probe};
 
 mod files;
 mod limits;
+mod played_as;
 mod reports;
 mod resuming;
 mod streams;
 
 pub(super) use files::*;
 pub(super) use limits::*;
+use played_as::*;
 use reports::*;
 pub(super) use resuming::*;
 pub(super) use streams::*;
