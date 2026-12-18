@@ -133,3 +133,98 @@ async fn admin_health_counts_only_the_requests_apps_list() {
         .collect();
     assert_eq!(counts, [1]);
 }
+
+#[tokio::test]
+async fn a_book_request_is_asked_for_on_its_own_route_and_approved_into_the_wanted_list() {
+    let pool = db::open_in_memory().await;
+    let (admin, alice) = (
+        token(&pool, "admin", true).await,
+        token(&pool, "alice", false).await,
+    );
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind, path) VALUES
+             (1, 'books', 'books', '/b'), (4, 'more books', 'books', '/b2'),
+             (3, 'comics', 'comics', '/c');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = routes(pool.clone(), None, Sources::default());
+    let spec: Value = serde_json::from_str(include_str!("../../openapi.json")).unwrap();
+    let ask = |token: &str, body: Value| {
+        let (app, token) = (app.clone(), token.to_owned());
+        async move { send(&app, "POST", "/api/v1/requests/books", &token, Some(body)).await }
+    };
+    let (status, book) = ask(
+        &alice,
+        json!({"kind": "book", "title": "Piranesi", "author": "Susanna Clarke"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{book}");
+    assert_eq!(fields(&book), documented(&spec, "BookRequest"));
+    assert_eq!(
+        (&book["service"], &book["state"], &book["search_started"]),
+        (&json!("books"), &json!("requested"), &json!(false))
+    );
+    let (status, said) = ask(&alice, json!({"kind": "book", "title": "Piranesi"})).await;
+    assert_eq!(
+        (status, said["error"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("a book is asked for with its author")
+        )
+    );
+    let (status, _) = ask(
+        &alice,
+        json!({"kind": "book", "title": "A", "author": "B", "library_id": 1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "only admins choose");
+
+    // Two books libraries and none set: an admin chooses, and a video profile isn't a choice.
+    let approve = format!("/api/v1/requests/{}/approve", book["id"]);
+    let (status, said) = send(&app, "POST", &approve, &admin, None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{said}");
+    let (status, _) = send(
+        &app,
+        "POST",
+        &approve,
+        &admin,
+        Some(json!({"profile_id": 1})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, approved) = send(
+        &app,
+        "POST",
+        &approve,
+        &admin,
+        Some(json!({"library_id": 4})),
+    )
+    .await;
+    assert_eq!(
+        (status, &approved["state"]),
+        (StatusCode::OK, &json!("approved"))
+    );
+    let placed: (i64, String) = sqlx::query_as("SELECT library_id, key FROM wanted_books")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(placed, (4, "name:susannaclarke\u{1f}piranesi".into()));
+
+    // An admin's own comic is approved at once, in the only comics library.
+    let (status, comic) = ask(
+        &admin,
+        json!({"kind": "comic", "title": "Frieren", "manga": true, "from_volume": "3"}),
+    )
+    .await;
+    assert_eq!(
+        (status, &comic["state"], &comic["service"], &comic["colour"]),
+        (
+            StatusCode::CREATED,
+            &json!("approved"),
+            &json!("manga"),
+            &json!("either")
+        )
+    );
+}
