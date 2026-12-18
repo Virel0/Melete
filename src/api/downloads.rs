@@ -907,10 +907,18 @@ mod tests {
         let app = routes(pool.clone(), None, None);
         let (status, body) = send(&app, "GET", "/api/v1/downloads", &token).await;
         assert_eq!(status, StatusCode::OK);
+        let listed = |id: i64| {
+            body.as_array()
+                .unwrap()
+                .iter()
+                .find(|d| d["id"] == id)
+                .unwrap()
+        };
         assert_eq!(
-            body[0]["held"],
+            listed(1)["held"],
             "it says it's \"Children of Dune\" by Frank Herbert"
         );
+        assert_eq!(listed(2)["held"], Value::Null);
         let (status, body) = send(&app, "POST", "/api/v1/downloads/1/import-anyway", &token).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["held"], Value::Null);
