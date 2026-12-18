@@ -23,10 +23,11 @@ function aOrAn(label) {
   return /address/i.test(words) ? "an address" : `${/^[aeiouAEIOU]/.test(words) ? "an" : "a"} ${words}`;
 }
 
-// What a service is waiting for when it's off though something of it is set: the first of its
-// settings to type in (its address, key or host), while that one isn't set.
+// What a service is waiting for when it's off though something of it is typed in: the first of
+// its settings to type in (its address, key or host), while that one isn't set. A switch left on
+// doesn't count, so a service turned off by removing its key says Off.
 function missing(s) {
-  const started = s.fields.some((f) => (f.input.toggle ? f.value === f.input.toggle.on : f.set));
+  const started = s.fields.some((f) => !f.input.toggle && !f.input.choice && f.set);
   const first = s.fields.find((f) => !f.input.toggle && !f.input.choice);
   return started && first && !first.set ? aOrAn(first.label) : null;
 }
@@ -121,9 +122,9 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
   const saving = form(fields, `Save ${s.name}`, async () => {
     const changed = values(inputs);
     if (!Object.keys(changed).length) return "Nothing to save.";
-    await api(`/settings/services/${s.key}`, { method: "PUT", body: { values: changed } });
+    const saved = await api(`/settings/services/${s.key}`, { method: "PUT", body: { values: changed } });
     announce(`${s.name} saved`);
-    ctx.reload(`${s.name} saved, and in use now.`);
+    ctx.reload(saved.on ? `${s.name} saved, and in use now.` : `${s.name} saved. It's off now.`);
     return null;
   });
   // A setting of Melete's own has nothing to connect to, so no test.

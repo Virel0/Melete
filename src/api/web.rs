@@ -1998,6 +1998,25 @@ mod tests {
         MODULES.iter().find(|(n, _)| *n == name).unwrap().1
     }
 
+    /// Removing a key says what it takes with it, saving says when the service is off, and a
+    /// service turned off by removing its key says Off, not what it needs, whatever switches
+    /// are left on.
+    #[test]
+    fn a_service_turned_off_by_removing_its_key_says_so() {
+        let fields = module("service-fields.js");
+        assert!(fields.contains("export function clearedWith(service, f)"));
+        assert!(fields.contains("(f.clears ?? [])"));
+        assert!(fields.contains("too, which can't be kept without it."));
+        assert!(fields.contains(r#"remove.setAttribute("aria-describedby", `${removeId}-hint`)"#));
+        let services = module("services.js");
+        assert!(services.contains(
+            "saved.on ? `${s.name} saved, and in use now.` : `${s.name} saved. It's off now.`"
+        ));
+        assert!(
+            services.contains("s.fields.some((f) => !f.input.toggle && !f.input.choice && f.set)")
+        );
+    }
+
     #[test]
     fn a_hand_over_keeps_one_listen_per_play() {
         let player = module("music-player.js");

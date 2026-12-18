@@ -14,7 +14,8 @@ pub(super) const OPENROUTER: Service = Service {
             "API key",
             "From your OpenRouter account's Keys page. Set a credit limit on it there.",
             Input::Secret,
-        ),
+        )
+        .needed_by(&["MELETE_OPENROUTER_MODEL"]),
         field(
             "MELETE_OPENROUTER_MODEL",
             "Model",
