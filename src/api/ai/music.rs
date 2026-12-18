@@ -2,10 +2,12 @@
 //! into filters or smart-playlist rules and never picks tracks; the apps run those against the
 //! library as they run their own. What goes to OpenRouter: the words, and the names of the
 //! genres the asker may see (so the model uses the library's own); never a title, an artist,
-//! listening history or who asked. Each call counts as one of the user's AI searches. A mix
-//! made by the local AI (`crate::local_ai::mix`) sends nothing and isn't counted.
+//! listening history or who asked. Each call counts as one of the user's AI searches. A mix or
+//! a search answered by the local AI (`crate::local_ai::mix`, `crate::local_ai::music_search`)
+//! sends nothing and isn't counted; it answers both while it answers mixes.
 
 use super::*;
+use crate::local_ai::music_search;
 
 /// The most genres told: the ones with the most tracks, which keeps a library with thousands
 /// of stray tags to a prompt of a few thousand words.
@@ -23,12 +25,27 @@ pub(super) struct MusicMix {
     description: String,
 }
 
-/// Filters for music that fits a description, for the app to run against the library.
+/// Filters for music that fits a description, for the app to run against the library. Read
+/// here when the local AI answers mixes, with nothing sent and the hourly limit not counted;
+/// otherwise by OpenRouter.
 pub(super) async fn search(
     State(state): State<AiState>,
     Extension(current): Extension<CurrentUser>,
     Json(body): Json<MusicSearch>,
 ) -> Result<Json<Value>, ApiError> {
+    let (pool, models) = (&state.pool, state.models.as_path());
+    if state.mixer.answers(&state.local, pool, models).await? {
+        let query = described(&body.query)?;
+        let genres = genres(pool, &current.access).await?;
+        let asked = state
+            .mixer
+            .read(&state.local, pool, models, query, &genres)
+            .await?;
+        let artists = artists(pool, &current.access).await?;
+        let this_year = crate::aoide::discover::year_of(crate::db::unix_now().div_euclid(86_400));
+        let filters = music_search::filters(&asked, query, &genres, &artists, this_year);
+        return Ok(Json(json!(filters)));
+    }
     let (client, query) = ready(&state, &current, &body.query)?;
     let genres = genres(&state.pool, &current.access).await?;
     let filters = client.music_filters(query, &genres).await.map_err(failed)?;
@@ -81,6 +98,22 @@ async fn genres(pool: &SqlitePool, access: &crate::access::Access) -> sqlx::Resu
         access.track_sql("t")
     )))
     .bind(MAX_GENRES)
+    .fetch_all(pool)
+    .await
+}
+
+/// The artists and album artists of the tracks present that the user may see, each once.
+async fn artists(pool: &SqlitePool, access: &crate::access::Access) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT DISTINCT name FROM (
+             SELECT t.artist AS name FROM music_tracks t
+              WHERE t.missing_since IS NULL AND t.artist IS NOT NULL AND {tracks}
+             UNION
+             SELECT t.album_artist FROM music_tracks t
+              WHERE t.missing_since IS NULL AND t.album_artist IS NOT NULL AND {tracks})
+         ORDER BY name",
+        tracks = access.track_sql("t")
+    )))
     .fetch_all(pool)
     .await
 }

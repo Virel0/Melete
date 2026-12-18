@@ -5671,6 +5671,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "image",
  "imagesize",
  "instant-acme",
  "ipnetwork",

@@ -177,6 +177,11 @@ impl Mixer {
         }
     }
 
+    /// The head whose files must be ready.
+    pub fn model(&self) -> Model {
+        self.model
+    }
+
     /// Whether mixes are made here, the models being in `folder`: in a build with the local
     /// AI, turned on, not handed to OpenRouter, and with the files of `searcher`'s encoder and
     /// of the head ready.
@@ -215,17 +220,38 @@ impl Mixer {
         description: &str,
         genres: &[String],
     ) -> anyhow::Result<Mix> {
+        let asked = self
+            .read(searcher, pool, folder, description, genres)
+            .await?;
+        Ok(rules(&asked, description))
+    }
+
+    /// What the head reads of `description` over a library whose genres are `genres`, with
+    /// `searcher`'s encoder and the head from `folder`: the genres that fit, and any song length
+    /// or part of the listening history asked for.
+    ///
+    /// # Errors
+    ///
+    /// When the encoder or the head can't be loaded or run; always in a build without the
+    /// local AI.
+    pub async fn read(
+        &self,
+        searcher: &Searcher,
+        pool: &SqlitePool,
+        folder: &Path,
+        description: &str,
+        genres: &[String],
+    ) -> anyhow::Result<Asked> {
         #[cfg(feature = "local-ai")]
         {
-            let asked = reading::read(
+            reading::read(
                 &self.held,
                 self.model,
                 (searcher, pool, folder),
                 description,
                 genres,
             )
-            .await?;
-            Ok(rules(&asked, description))
+            .await
         }
         #[cfg(not(feature = "local-ai"))]
         {

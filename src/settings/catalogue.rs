@@ -65,6 +65,10 @@ pub struct Field {
     /// them, so a service can be turned off by removing its key alone.
     #[serde(skip)]
     pub needing_it: &'static [&'static str],
+    /// The value it takes when it's set nowhere, when that isn't empty or off: a switch that's
+    /// on by default.
+    #[serde(skip)]
+    pub default: Option<&'static str>,
 }
 
 impl Field {
@@ -73,6 +77,14 @@ impl Field {
     pub(super) const fn needed_by(self, names: &'static [&'static str]) -> Field {
         Field {
             needing_it: names,
+            ..self
+        }
+    }
+
+    /// This setting, taking `value` when it's set nowhere.
+    pub(super) const fn defaulting_to(self, value: &'static str) -> Field {
+        Field {
+            default: Some(value),
             ..self
         }
     }
@@ -145,6 +157,7 @@ pub(super) const fn field(
         hint,
         input,
         needing_it: &[],
+        default: None,
     }
 }
 

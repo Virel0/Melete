@@ -7,9 +7,11 @@ pub(super) async fn play(
     State(pool): State<SqlitePool>,
     Extension(current): Extension<CurrentUser>,
     Path(file_id): Path<i64>,
+    Query(asked): Query<PlayedAs>,
     limit: Option<Extension<crate::ways_in::VideoLimit>>,
 ) -> Result<Json<Value>, ApiError> {
     require_playable(&pool, &current.access, file_id).await?;
+    require_played_as(&pool, file_id, &asked).await?;
     answering(&pool, file_id).await?;
     let tracks = super::super::languages::picked(&pool, current.user.id, file_id).await?;
     let (token, expires_at) = create_play_session(&pool, current.token_id, file_id, None).await?;

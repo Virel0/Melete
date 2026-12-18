@@ -152,6 +152,7 @@ export const SERVICES = [
           { key: "libraries", name: "Libraries" },
           { key: "services", name: "Outside services" },
           { key: "features", name: "Features" },
+          { key: "ai", name: "AI" },
           { key: "downloading", name: "Downloading" },
           { key: "matching", name: "Matching" },
         ],

@@ -6,7 +6,7 @@
 mod machine;
 mod originals;
 mod styled;
-mod translate;
+pub(super) mod translate;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -51,6 +51,10 @@ pub fn routes(pool: SqlitePool, ffprobe: PathBuf, ffmpeg: PathBuf, cache: PathBu
         .route(
             "/api/v1/files/{id}/subtitles/translate",
             post(translate::translate),
+        )
+        .route(
+            "/api/v1/files/{id}/subtitles/translations",
+            get(translate::translations),
         )
         .route_layer(middleware::from_fn_with_state(auth, require_playback));
     // The stream link's own token is the credential here.
@@ -864,5 +868,78 @@ mod tests {
             (status, said["language"].as_str()),
             (StatusCode::OK, Some("fr"))
         );
+    }
+
+    #[tokio::test]
+    async fn how_translations_stand_is_read_without_asking_again() {
+        let f = fixture().await;
+        sqlx::raw_sql(
+            "INSERT INTO settings (name, value, updated_at) VALUES ('MELETE_LOCAL_AI', 'on', 0),
+                 ('MELETE_LOCAL_AI_TRANSLATION', 'on', 0)",
+        )
+        .execute(&f.pool)
+        .await
+        .unwrap();
+        let stands = |f: &Fixture| {
+            let (app, token) = (f.app.clone(), f.token.clone());
+            async move {
+                let request = Request::get("/api/v1/files/1/subtitles/translations")
+                    .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap();
+                let response = app.oneshot(request).await.unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let body = response.into_body().collect().await.unwrap().to_bytes();
+                serde_json::from_slice::<Value>(&body).unwrap()
+            }
+        };
+        assert_eq!(stands(&f).await, json!([]));
+        let request = Request::get("/api/v1/files/99/subtitles/translations")
+            .header(header::AUTHORIZATION, format!("Bearer {}", f.token))
+            .body(Body::empty())
+            .unwrap();
+        let response = f.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+        if !crate::local_ai::BUILT {
+            return;
+        }
+        let user: i64 = sqlx::query_scalar("SELECT user_id FROM tokens WHERE id = ?")
+            .bind(f.token_id)
+            .fetch_one(&f.pool)
+            .await
+            .unwrap();
+        let shown = std::sync::atomic::AtomicBool::new(false);
+        let everyone = crate::access::Access::everything();
+        let event = || translate::event(&f.pool, (user, &everyone), 0, &shown);
+        assert_eq!(event().await.unwrap(), None, "nothing asked, nothing sent");
+
+        let (status, _) = ask(&f, json!({ "track": "s2", "language": "en" })).await;
+        assert_eq!(status, StatusCode::OK);
+        let waiting = json!([{ "file": 1, "track": null, "from_track": "s2", "language": "en",
+                               "from_language": "fr", "state": "waiting", "error": null,
+                               "lines_done": null, "lines_total": null }]);
+        assert_eq!(stands(&f).await, waiting);
+        let sent: Value = serde_json::from_str(&event().await.unwrap().unwrap()).unwrap();
+        assert_eq!(sent, waiting);
+
+        sqlx::query(
+            "UPDATE machine_translations SET state = 'made', cues = 1, made_at = 5,
+                 lines_done = 1, lines_total = 1",
+        )
+        .execute(&f.pool)
+        .await
+        .unwrap();
+        let track = crate::local_ai::subtitles::track_id("translated:en");
+        let made = stands(&f).await;
+        assert_eq!(
+            (&made[0]["state"], &made[0]["track"], &made[0]["lines_done"]),
+            (&json!("made"), &json!(track), &json!(1))
+        );
+        // Settled before the stream opened: no longer sent, and `[]` once something was.
+        let later = translate::event(&f.pool, (user, &everyone), 6, &shown).await;
+        assert_eq!(later.unwrap().as_deref(), Some("[]"));
+        let fresh = std::sync::atomic::AtomicBool::new(false);
+        let opened_later = translate::event(&f.pool, (user, &everyone), 6, &fresh).await;
+        assert_eq!(opened_later.unwrap(), None);
     }
 }

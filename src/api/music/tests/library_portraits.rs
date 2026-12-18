@@ -32,7 +32,6 @@ async fn with_commons() -> (Fixture, Router, commons::Log, String) {
     let app = routes_with(
         f.pool.clone(),
         f.covers.path().join("music"),
-        "ffmpeg".into(),
         None,
         Some(Arc::new(wiki)),
     );
