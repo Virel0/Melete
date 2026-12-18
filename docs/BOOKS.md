@@ -298,6 +298,11 @@ new ones found and downloaded.
 
 - PDF pages are drawn with `hayro` (pure Rust), with PDFium as the fallback.
 - Ebooks and audiobooks each have their own library kind, linked as one work.
+- Step 2: a download that doesn't fit what was asked for is held for an admin ("Import anyway"
+  or "Wrong book"); a comic's file name counts when its file says nothing; comics by volume,
+  chapters later; following authors and novel series later; a language per request; MOBI and
+  AZW3 never grabbed; a manga's colour (coloured, black-and-white or either) per request, the
+  requester's preference by default.
 
 ## To decide
 
