@@ -164,6 +164,9 @@ pub(super) async fn approve_as(
     let Some(asked) = asked else {
         return Ok(Err(Refused::NotFound));
     };
+    if crate::book_requests::KINDS.contains(&asked.kind.as_str()) {
+        return crate::book_requests::approve_request(pool, id, by, choice).await;
+    }
     if asked.state != "requested" {
         return Ok(Err(Refused::Decided));
     }
@@ -308,7 +311,7 @@ pub(crate) async fn want_from_tmdb(
 }
 
 /// Marks a request approved, linked to what it became on the wanted list.
-pub(super) async fn decided(
+pub(crate) async fn decided(
     pool: &SqlitePool,
     id: i64,
     column: &str,
