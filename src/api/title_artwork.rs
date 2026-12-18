@@ -34,7 +34,6 @@ pub(super) struct ArtworkState {
     tmdb: Option<Arc<tmdb::Client>>,
     images: Option<Arc<tmdb::Images>>,
     artwork_dir: PathBuf,
-    ffmpeg: PathBuf,
 }
 
 impl ArtworkState {
@@ -43,25 +42,18 @@ impl ArtworkState {
         tmdb: Option<Arc<tmdb::Client>>,
         images: tmdb::Images,
         artwork_dir: PathBuf,
-        ffmpeg: PathBuf,
     ) -> Self {
         Self {
             pool,
             tmdb,
             images: Some(Arc::new(images)),
             artwork_dir,
-            ffmpeg,
         }
     }
 
     /// TMDB, when it's set up.
     pub(super) fn tmdb(&self) -> Option<Arc<tmdb::Client>> {
         self.tmdb.clone()
-    }
-
-    /// The ffmpeg binary, which also resizes titles' own images.
-    pub(super) fn ffmpeg(&self) -> &std::path::Path {
-        &self.ffmpeg
     }
 
     #[cfg(test)]
@@ -72,7 +64,6 @@ impl ArtworkState {
             tmdb: None,
             images: None,
             artwork_dir: PathBuf::new(),
-            ffmpeg: PathBuf::new(),
         }
     }
 }
@@ -84,9 +75,8 @@ pub fn routes(
     tmdb: Option<Arc<tmdb::Client>>,
     images: tmdb::Images,
     artwork_dir: PathBuf,
-    ffmpeg: PathBuf,
 ) -> Router {
-    routes_from(ArtworkState::new(pool, tmdb, images, artwork_dir, ffmpeg))
+    routes_from(ArtworkState::new(pool, tmdb, images, artwork_dir))
 }
 
 pub(super) fn routes_from(state: ArtworkState) -> Router {
@@ -263,8 +253,7 @@ async fn focus(state: &ArtworkState, path: Option<&str>) -> Result<Value, ApiErr
     let size = BACKDROP_SIZE;
     let cached = state.artwork_dir.join(size).join(file);
     let bytes = if super::local_artwork::is_local(file) {
-        let local =
-            super::local_artwork::image(&state.pool, &state.artwork_dir, &state.ffmpeg, size, file);
+        let local = super::local_artwork::image(&state.pool, &state.artwork_dir, size, file);
         match local.await? {
             Some(bytes) => bytes,
             None => return Ok(Value::Null),
@@ -396,7 +385,6 @@ mod tests {
                 tmdb_on.then(|| Arc::new(client)),
                 images,
                 artwork.path().join("cache"),
-                "ffmpeg".into(),
             ),
             pool,
             token,

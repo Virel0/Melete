@@ -53,6 +53,15 @@ pub async fn of_image(image: &[u8]) -> anyhow::Result<(f64, f64)> {
     Ok(focus(&grey, WIDTH, HEIGHT))
 }
 
+/// [`of_image`], of pixels already decoded.
+pub fn of_pixels(pixels: &image::RgbImage) -> (f64, f64) {
+    focus(
+        &crate::still_image::grey_of(pixels, WIDTH, HEIGHT),
+        WIDTH,
+        HEIGHT,
+    )
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use std::path::Path;

@@ -242,7 +242,6 @@ pub fn server_with(
         tmdb.clone(),
         images.clone(),
         artwork_dir.clone(),
-        ffmpeg.clone(),
     );
     let subtitle_cache = data_dir.join("subtitles");
     // One limiter for every password check, so guesses add up wherever they're made.

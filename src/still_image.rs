@@ -1,5 +1,5 @@
-//! Still images (artwork, album covers, artists' portraits) read, scaled and made JPEGs in
-//! Melete itself, without ffmpeg.
+//! Still images (artwork, album covers, artists' portraits) read, cropped, scaled and made JPEGs
+//! in Melete itself, without ffmpeg.
 //!
 //! Every image is treated as hostile: they come from TMDB, the Cover Art Archive and the
 //! library's own folders. Only JPEG, PNG, WebP and GIF are read (the build has no other
@@ -32,14 +32,14 @@ const QUALITY: u8 = 86;
 
 static TURNS: Semaphore = Semaphore::const_new(AT_ONCE);
 
-/// Runs `work` on the decoded image on a blocking thread, when it's this image's turn.
-async fn on_a_blocking_thread<T: Send + 'static>(
+/// Runs `work` on the decoded image's pixels on a blocking thread, when it's this image's turn.
+pub async fn with_pixels<T: Send + 'static>(
     image: &[u8],
-    work: impl FnOnce(DynamicImage) -> anyhow::Result<T> + Send + 'static,
+    work: impl FnOnce(RgbImage) -> anyhow::Result<T> + Send + 'static,
 ) -> anyhow::Result<T> {
     let _turn = TURNS.acquire().await?;
     let bytes = image.to_vec();
-    tokio::task::spawn_blocking(move || work(decode(&bytes)?)).await?
+    tokio::task::spawn_blocking(move || work(decode(&bytes)?.into_rgb8())).await?
 }
 
 /// The image in `bytes`, turned upright as its EXIF orientation says; an error when it isn't a
@@ -73,22 +73,26 @@ pub fn decode(bytes: &[u8]) -> anyhow::Result<DynamicImage> {
 /// The image at exactly `width` by `height`, each pixel the average of the area it covers, in
 /// grey (BT.601's weights, as a JPEG's own luma is).
 pub async fn grey(image: &[u8], width: usize, height: usize) -> anyhow::Result<Vec<u8>> {
-    on_a_blocking_thread(image, move |image| {
-        Ok(area(&image.into_rgb8(), width, height)
-            .into_iter()
-            .map(|[r, g, b]| to_byte(0.299 * r + 0.587 * g + 0.114 * b))
-            .collect())
-    })
-    .await
+    with_pixels(image, move |pixels| Ok(grey_of(&pixels, width, height))).await
+}
+
+/// [`grey`], of pixels already decoded.
+pub fn grey_of(pixels: &RgbImage, width: usize, height: usize) -> Vec<u8> {
+    area(pixels, width, height)
+        .into_iter()
+        .map(|[r, g, b]| to_byte(0.299 * r + 0.587 * g + 0.114 * b))
+        .collect()
 }
 
 /// The image as a JPEG at most `width` pixels wide (never wider than it is), its shape kept and
 /// its height even.
 pub async fn jpeg(image: &[u8], width: u32) -> anyhow::Result<Vec<u8>> {
-    on_a_blocking_thread(image, move |image| {
-        encode(&scaled(&image.into_rgb8(), width))
-    })
-    .await
+    with_pixels(image, move |pixels| as_jpeg(&pixels, width)).await
+}
+
+/// [`jpeg`], of pixels already decoded.
+pub fn as_jpeg(pixels: &RgbImage, width: u32) -> anyhow::Result<Vec<u8>> {
+    encode(&scaled(pixels, width))
 }
 
 /// The size an image `width` by `height` is shown at, at most `most` wide: never wider than it
