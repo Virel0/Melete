@@ -80,7 +80,7 @@ async fn a_book_is_searched_for_in_its_kinds_categories_and_every_result_kept_wi
     want(&pool).await;
     let client = torznab::Client::new().unwrap();
     assert_eq!(
-        search(&pool, &client, Target::Book(4)).await.unwrap(),
+        search(&pool, &client, None, Target::Book(4)).await.unwrap(),
         Err(Refused::NoIndexers)
     );
     let (base, log) = indexer(&[
@@ -96,7 +96,7 @@ async fn a_book_is_searched_for_in_its_kinds_categories_and_every_result_kept_wi
         &[("Books", "[2000,7000,7020]"), ("Video only", "[2000,5000]")],
     )
     .await;
-    let id = search(&pool, &client, Target::Book(4))
+    let id = search(&pool, &client, None, Target::Book(4))
         .await
         .unwrap()
         .unwrap();
@@ -132,7 +132,7 @@ async fn a_book_is_searched_for_in_its_kinds_categories_and_every_result_kept_wi
         .await
         .unwrap()
         .into_iter()
-        .map(|(_, title)| title)
+        .map(|(_, title, _)| title)
         .collect();
     assert_eq!(
         best,
@@ -142,7 +142,7 @@ async fn a_book_is_searched_for_in_its_kinds_categories_and_every_result_kept_wi
         ]
     );
     // An audiobook is asked for in its own category; no indexer here has it.
-    let id = search(&pool, &client, Target::Book(5))
+    let id = search(&pool, &client, None, Target::Book(5))
         .await
         .unwrap()
         .unwrap();
@@ -152,7 +152,9 @@ async fn a_book_is_searched_for_in_its_kinds_categories_and_every_result_kept_wi
         Some("it has no audiobook categories")
     );
     assert_eq!(
-        search(&pool, &client, Target::Book(99)).await.unwrap(),
+        search(&pool, &client, None, Target::Book(99))
+            .await
+            .unwrap(),
         Err(Refused::NotWanted)
     );
 }
@@ -169,7 +171,7 @@ async fn a_manga_in_colour_takes_the_coloured_release_with_the_most_wanted_volum
     ])
     .await;
     add_indexers(&pool, &base, &[("Comics", "[7030]")]).await;
-    let id = search(&pool, &client, Target::Comic(7))
+    let id = search(&pool, &client, None, Target::Comic(7))
         .await
         .unwrap()
         .unwrap();
@@ -184,7 +186,7 @@ async fn a_manga_in_colour_takes_the_coloured_release_with_the_most_wanted_volum
         .await
         .unwrap()
         .into_iter()
-        .map(|(_, title)| title)
+        .map(|(_, title, _)| title)
         .collect();
     assert_eq!(
         best,
@@ -192,7 +194,17 @@ async fn a_manga_in_colour_takes_the_coloured_release_with_the_most_wanted_volum
     );
     // Downloads are off: nothing is grabbed, and it says why.
     let mut grabbed = Vec::new();
-    grab_best(&pool, None, id, &mut grabbed).await.unwrap();
+    grab_best(
+        &pool,
+        &Sources {
+            slskd: None,
+            pipeline: None,
+        },
+        id,
+        &mut grabbed,
+    )
+    .await
+    .unwrap();
     assert_eq!(grabbed.len(), 1);
     assert_eq!(
         grabbed[0].refused.as_deref(),
@@ -204,7 +216,7 @@ async fn a_manga_in_colour_takes_the_coloured_release_with_the_most_wanted_volum
         ..book_release::Rules::default()
     };
     book_release::save(&pool, &rules, 1).await.unwrap();
-    let id = search(&pool, &client, Target::Comic(7))
+    let id = search(&pool, &client, None, Target::Comic(7))
         .await
         .unwrap()
         .unwrap();
@@ -212,7 +224,7 @@ async fn a_manga_in_colour_takes_the_coloured_release_with_the_most_wanted_volum
         .await
         .unwrap()
         .into_iter()
-        .map(|(_, title)| title)
+        .map(|(_, title, _)| title)
         .collect();
     assert_eq!(
         best,
@@ -248,4 +260,86 @@ async fn a_download_is_for_one_wanted_title_and_a_books_counts_as_on_its_way() {
             .to_string()
             .contains("a download is for one wanted title")
     );
+}
+
+#[tokio::test]
+async fn an_ebook_is_searched_for_on_soulseek_too_and_the_best_grabbed_from_either() {
+    let pool = crate::db::open_in_memory().await;
+    want(&pool).await;
+    let client = torznab::Client::new().unwrap();
+    let answer = serde_json::json!([{
+        "username": "alice", "hasFreeUploadSlot": true, "queueLength": 0, "uploadSpeed": 100,
+        "files": [
+            { "filename": "@@b\\Frank Herbert\\Dune.epub", "size": 900 },
+            { "filename": "@@b\\Frank Herbert\\Dune.pdf", "size": 800 },
+        ],
+    }]);
+    let (slskd, seen) = crate::slskd::testing::start(answer, 1).await;
+    // No indexers: Soulseek alone is asked.
+    let id = search(&pool, &client, Some(&slskd), Target::Book(4))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(seen.lock().unwrap().texts, ["Frank Herbert Dune"]);
+    let view = crate::search::get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(view.wanted_book_id, Some(4));
+    assert_eq!(view.soulseek.as_ref().map(|o| o.results), Some(2));
+    assert_eq!(
+        titles(&view),
+        [
+            ("Frank Herbert - Dune.epub", true),
+            ("Frank Herbert - Dune.pdf", true)
+        ]
+    );
+    assert!(view.releases.iter().all(|r| r.source == "soulseek"));
+    let best: Vec<(String, Option<String>)> = best_first(&pool, id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(_, title, user)| (title, user))
+        .collect();
+    assert_eq!(
+        best,
+        [
+            ("Frank Herbert - Dune.epub".into(), Some("alice".into())),
+            ("Frank Herbert - Dune.pdf".into(), Some("alice".into()))
+        ],
+        "EPUB ranks over PDF"
+    );
+
+    // Downloads (Deluge) off: the Soulseek result is still fetched, through slskd.
+    let sources = Sources {
+        slskd: Some(std::sync::Arc::new(slskd)),
+        pipeline: None,
+    };
+    let mut grabbed = Vec::new();
+    grab_best(&pool, &sources, id, &mut grabbed).await.unwrap();
+    let download = grabbed[0].download_id.expect("grabbed through slskd");
+    let row: (String, Option<i64>, String) = sqlx::query_as(
+        "SELECT source, wanted_book_id, json_extract(soulseek, '$.parts[0].files[0].filename')
+         FROM downloads WHERE id = ?",
+    )
+    .bind(download)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            "soulseek".into(),
+            Some(4),
+            "@@b\\Frank Herbert\\Dune.epub".into()
+        )
+    );
+    assert!(taken(&pool, Target::Book(4)).await.unwrap());
+
+    // A comic isn't asked for on Soulseek; with no indexers there's nowhere to search.
+    let (slskd, seen) = crate::slskd::testing::start(serde_json::json!([]), 1).await;
+    assert_eq!(
+        search(&pool, &client, Some(&slskd), Target::Comic(7))
+            .await
+            .unwrap(),
+        Err(Refused::NoIndexers)
+    );
+    assert!(seen.lock().unwrap().texts.is_empty());
 }

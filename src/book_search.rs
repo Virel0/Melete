@@ -1,18 +1,21 @@
 //! Searching indexers for a wanted book, audiobook or comic: every turned-on indexer's
-//! categories for its kind at once (ebooks 7000 and 7020, comics 7030, audiobooks 3030), each
+//! categories for its kind at once (ebooks 7000 and 7020, comics 7030, audiobooks 3030), and
+//! Soulseek too for an ebook or audiobook when slskd is set up ([`crate::book_soulseek`]), each
 //! result decided on with the book release rules (see [`crate::book_release`]). Every result is
-//! kept with its reasons, as other searches' are, and the best accepted one can be grabbed: in
-//! the colour wanted first, then the most wanted volumes, then the best format, then the most
-//! seeders.
+//! kept with its reasons, as other searches' are, and the best accepted one can be grabbed,
+//! whichever source it's from: in the colour wanted first, then the most wanted volumes, then
+//! the best format, then the most seeders.
 
 use sqlx::SqlitePool;
 
+use crate::artist_search::Sources;
 use crate::book_release::{self, Decision, Wanted};
+use crate::book_soulseek::{self, Found};
 use crate::db::unix_now;
-use crate::downloads::{self, Pipeline, Refused as GrabRefused};
+use crate::downloads::{self, Refused as GrabRefused};
 use crate::rss::Grabbed;
 use crate::search::{IndexerOutcome, IndexerRow, Refused, enabled_indexers};
-use crate::torznab;
+use crate::{slskd, soulseek, soulseek_downloads, torznab};
 
 /// Searches are kept this long, as other searches are.
 const KEEP_SECONDS: i64 = 30 * 24 * 3600;
@@ -99,11 +102,13 @@ pub async fn taken(pool: &SqlitePool, target: Target) -> sqlx::Result<bool> {
     .await
 }
 
-/// Searches every turned-on indexer for a wanted book or comic and stores what they found,
-/// decided on; returns the search's id.
+/// Searches every turned-on indexer, and Soulseek for an ebook or audiobook when `slskd` is
+/// given, for a wanted book or comic and stores what they found, decided on; returns the
+/// search's id.
 pub async fn search(
     pool: &SqlitePool,
     client: &torznab::Client,
+    slskd: Option<&slskd::Client>,
     target: Target,
 ) -> anyhow::Result<Result<i64, Refused>> {
     let wanted = match target {
@@ -113,12 +118,21 @@ pub async fn search(
     let Some(wanted) = wanted else {
         return Ok(Err(Refused::NotWanted));
     };
+    let slskd = slskd.filter(|_| matches!(target, Target::Book(_)));
     let indexers = enabled_indexers(pool).await?;
-    if indexers.is_empty() {
+    if indexers.is_empty() && slskd.is_none() {
         return Ok(Err(Refused::NoIndexers));
     }
     let rules = book_release::rules(pool).await?;
-    let outcomes = ask_indexers(client, &indexers, &wanted).await?;
+    let asking_soulseek = async {
+        let client = slskd?;
+        let author = wanted.author.as_deref().unwrap_or_default();
+        Some(soulseek::search_loosely(client, author, &wanted.title).await)
+    };
+    let (outcomes, answered) =
+        tokio::join!(ask_indexers(client, &indexers, &wanted), asking_soulseek);
+    let outcomes = outcomes?;
+    let soulseek = answered.map(|answer| book_soulseek::found(answer, &wanted, &rules));
     let summary: Vec<&IndexerOutcome> = outcomes.iter().map(|(o, _)| o).collect();
     let decided: Vec<(i64, &torznab::Item, Decision)> = outcomes
         .iter()
@@ -129,7 +143,14 @@ pub async fn search(
             })
         })
         .collect();
-    Ok(Ok(store(pool, target, &summary, &decided).await?))
+    Ok(Ok(store(
+        pool,
+        target,
+        &summary,
+        &decided,
+        soulseek.as_ref(),
+    )
+    .await?))
 }
 
 /// Every indexer's answer, in the indexers' order.
@@ -183,6 +204,7 @@ pub async fn store(
     target: Target,
     summary: &[&IndexerOutcome],
     decided: &[(i64, &torznab::Item, Decision)],
+    soulseek: Option<&Found>,
 ) -> anyhow::Result<i64> {
     let now = unix_now();
     let mut tx = crate::db::write(pool).await?;
@@ -191,12 +213,18 @@ pub async fn store(
         .execute(&mut *tx)
         .await?;
     let search_id: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO searches ({}, searched_at, indexers) VALUES (?, ?, ?) RETURNING id",
+        "INSERT INTO searches ({}, searched_at, indexers, soulseek) VALUES (?, ?, ?, ?)
+         RETURNING id",
         target.column()
     )))
     .bind(target.id())
     .bind(now)
     .bind(serde_json::to_string(&summary)?)
+    .bind(
+        soulseek
+            .map(|f| serde_json::to_string(&f.outcome))
+            .transpose()?,
+    )
     .fetch_one(&mut *tx)
     .await?;
     let sealing = crate::secrets::sealing(&mut *tx).await?;
@@ -223,15 +251,36 @@ pub async fn store(
         .execute(&mut *tx)
         .await?;
     }
+    for (candidate, name, decision) in soulseek.map(|f| f.results.as_slice()).unwrap_or_default() {
+        sqlx::query(
+            "INSERT INTO release_decisions (search_id, title, size, accepted, decision, soulseek)
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(search_id)
+        .bind(name)
+        .bind(candidate.size())
+        .bind(decision.accepted)
+        .bind(serde_json::to_string(&decision)?)
+        .bind(serde_json::to_string(&candidate.source)?)
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(search_id)
 }
 
-/// A search's accepted torrents, best first, leaving out blocklisted names.
-pub async fn best_first(pool: &SqlitePool, search_id: i64) -> anyhow::Result<Vec<(i64, String)>> {
-    let rows: Vec<(i64, String, String, Option<i64>)> = sqlx::query_as(
-        "SELECT id, title, decision, seeders FROM release_decisions
-         WHERE search_id = ? AND accepted = 1 AND soulseek IS NULL
+/// A search's accepted results, best first, leaving out blocklisted names: each one's id,
+/// title, and Soulseek user (none for a torrent).
+pub async fn best_first(
+    pool: &SqlitePool,
+    search_id: i64,
+) -> anyhow::Result<Vec<(i64, String, Option<String>)>> {
+    /// A result's id, title, decision, seeders, and Soulseek user.
+    type Row = (i64, String, String, Option<i64>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT id, title, decision, seeders, json_extract(soulseek, '$.username')
+         FROM release_decisions
+         WHERE search_id = ? AND accepted = 1
            AND lower(title) NOT IN (SELECT lower(title) FROM blocklist)
          ORDER BY id",
     )
@@ -239,7 +288,7 @@ pub async fn best_first(pool: &SqlitePool, search_id: i64) -> anyhow::Result<Vec
     .fetch_all(pool)
     .await?;
     let mut ranked = Vec::with_capacity(rows.len());
-    for (id, title, decision, seeders) in rows {
+    for (id, title, decision, seeders, user) in rows {
         let decision: serde_json::Value = serde_json::from_str(&decision)?;
         let score = (
             !decision["fallback"].as_bool().unwrap_or(true),
@@ -247,47 +296,60 @@ pub async fn best_first(pool: &SqlitePool, search_id: i64) -> anyhow::Result<Vec
             decision["rank"].as_i64().unwrap_or(-1),
             seeders.unwrap_or(0),
         );
-        ranked.push((score, id, title));
+        ranked.push((score, id, title, user));
     }
     // Best first; equals keep the order they were found in.
     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
     Ok(ranked
         .into_iter()
-        .map(|(_, id, title)| (id, title))
+        .map(|(_, id, title, user)| (id, title, user))
         .collect())
 }
 
-/// Grabs the best accepted result of a search, trying the next when one can't be fetched.
+/// Grabs the best accepted result of a search, trying the next when one can't be fetched: a
+/// torrent needs Deluge, a Soulseek result slskd.
 pub async fn grab_best(
     pool: &SqlitePool,
-    pipeline: Option<&Pipeline>,
+    sources: &Sources,
     search_id: i64,
     grabbed: &mut Vec<Grabbed>,
 ) -> anyhow::Result<()> {
-    for (release_id, title) in best_first(pool, search_id)
+    let mut said_off = false;
+    for (release_id, title, user) in best_first(pool, search_id)
         .await?
         .into_iter()
         .take(GRAB_TRIES)
     {
-        let Some(pipeline) = pipeline else {
-            grabbed.push(Grabbed {
-                release_id,
-                title,
-                upgrade: false,
-                download_id: None,
-                refused: Some("downloads are off (MELETE_DOWNLOADS)".into()),
-            });
-            return Ok(());
+        let outcome = match (user.is_some(), &sources.slskd, &sources.pipeline) {
+            (true, Some(slskd), _) => soulseek_downloads::grab(pool, slskd, release_id).await?,
+            (true, None, _) => Err(GrabRefused::Soulseek),
+            (false, _, Some(pipeline)) => {
+                downloads::grab(pool, &pipeline.deluge, &pipeline.fetcher, release_id).await?
+            }
+            // Said once; a Soulseek result further down may still be fetched.
+            (false, _, None) => {
+                if !said_off {
+                    grabbed.push(Grabbed {
+                        release_id,
+                        title,
+                        upgrade: false,
+                        download_id: None,
+                        refused: Some("downloads are off (MELETE_DOWNLOADS)".into()),
+                    });
+                }
+                said_off = true;
+                continue;
+            }
         };
-        let outcome =
-            downloads::grab(pool, &pipeline.deluge, &pipeline.fetcher, release_id).await?;
         let (download_id, refused, try_next) = match outcome {
             Ok(download) => (Some(download.id), None, false),
             Err(
                 refused @ (GrabRefused::Fetch(_)
                 | GrabRefused::Deluge(_)
                 | GrabRefused::NoLink
-                | GrabRefused::Blocklisted),
+                | GrabRefused::Blocklisted
+                | GrabRefused::Slskd(_)
+                | GrabRefused::Soulseek),
             ) => (None, Some(refused.to_string()), true),
             Err(refused) => (None, Some(refused.to_string()), false),
         };

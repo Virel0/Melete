@@ -20,7 +20,7 @@ use crate::slskd::{File, Response};
 /// A folder with fewer tracks than this share of the fullest copy found is taken for a part.
 const COMPLETE_SHARE: f64 = 0.8;
 
-static DISC: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static DISC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(cd|dis[ck])\s*[-_.]?\s*\d{1,2}\b")
         .expect("a literal pattern, valid as written")
 });

@@ -82,16 +82,18 @@ async fn search_album(
     view(&state.pool, searched).await
 }
 
-/// Searches every indexer's categories for its kind for a wanted book or audiobook.
+/// Searches every indexer's categories for its kind, and Soulseek when slskd is set up, for a
+/// wanted book or audiobook.
 async fn search_book(
     State(state): State<SearchState>,
     Path(id): Path<i64>,
 ) -> Result<Json<SearchView>, ApiError> {
     let client = torznab::Client::new()?;
     let target = crate::book_search::Target::Book(id);
+    let slskd = state.slskd.as_deref();
     view(
         &state.pool,
-        crate::book_search::search(&state.pool, &client, target).await?,
+        crate::book_search::search(&state.pool, &client, slskd, target).await?,
     )
     .await
 }
@@ -103,9 +105,10 @@ async fn search_comic(
 ) -> Result<Json<SearchView>, ApiError> {
     let client = torznab::Client::new()?;
     let target = crate::book_search::Target::Comic(id);
+    let slskd = state.slskd.as_deref();
     view(
         &state.pool,
-        crate::book_search::search(&state.pool, &client, target).await?,
+        crate::book_search::search(&state.pool, &client, slskd, target).await?,
     )
     .await
 }

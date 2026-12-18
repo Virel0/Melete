@@ -336,7 +336,12 @@ async fn fetch_book(
     target: book_search::Target,
     fetched: &mut Fetched,
 ) -> anyhow::Result<()> {
-    if sources.pipeline.is_none() {
+    // Soulseek is asked for ebooks and audiobooks only.
+    let slskd = sources
+        .slskd
+        .clone()
+        .filter(|_| matches!(target, book_search::Target::Book(_)));
+    if sources.pipeline.is_none() && slskd.is_none() {
         fetched
             .notes
             .push("downloads are off (MELETE_DOWNLOADS)".into());
@@ -344,11 +349,14 @@ async fn fetch_book(
         fetched.notes.push("it's downloading".into());
     } else {
         let client = torznab::Client::new()?;
-        match book_search::search(pool, &client, target).await? {
+        match book_search::search(pool, &client, slskd.as_deref(), target).await? {
             Ok(search_id) => {
                 fetched.searches.push(search_id);
-                let pipeline = sources.pipeline.as_deref();
-                book_search::grab_best(pool, pipeline, search_id, &mut fetched.grabbed).await?;
+                let both = artist_search::Sources {
+                    slskd,
+                    pipeline: sources.pipeline.clone(),
+                };
+                book_search::grab_best(pool, &both, search_id, &mut fetched.grabbed).await?;
             }
             Err(refused) => fetched.notes.push(refused.to_string()),
         }

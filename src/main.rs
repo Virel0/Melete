@@ -29,6 +29,7 @@ mod blocklist;
 mod book_release;
 mod book_requests;
 mod book_search;
+mod book_soulseek;
 mod books;
 mod calendar;
 mod classical;

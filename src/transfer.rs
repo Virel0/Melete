@@ -49,7 +49,10 @@ mod tracking;
 mod verify;
 
 pub use again::*;
-use cleanup::*;
+pub(crate) use books::{
+    BookStop, WantedBook, destination as book_destination, hold, misfit, pick, wanted_book,
+};
+pub(crate) use cleanup::{clean_up, make_dirs};
 pub use copy::*;
 pub(crate) use destination::*;
 pub(crate) use extras::*;
