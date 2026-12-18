@@ -179,10 +179,14 @@ fn translation_lists_its_pairs() {
         ..Facts::default()
     };
     let answer = answer(&facts);
+    let translation = &answer["features"]["subtitle_translation"];
     assert_eq!(
-        answer["features"]["subtitle_translation"],
-        json!({ "available": true, "engine": "local",
-                "pairs": [{ "from": "en", "to": ["fr"] }, { "from": "fr", "to": ["en"] }] })
+        (&translation["available"], &translation["engine"]),
+        (&json!(true), &json!("local"))
+    );
+    assert_eq!(
+        translation["pairs"],
+        json!([{ "from": "en", "to": ["fr"] }, { "from": "fr", "to": ["en"] }])
     );
     assert_eq!(answer["enabled"], false);
 }

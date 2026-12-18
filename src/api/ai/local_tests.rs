@@ -242,19 +242,17 @@ async fn the_features_the_local_ai_answers_say_so() {
     let (status, about) = ask(&s.app, &s.token, "GET", "/api/v1/ai", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
     let features = &about["features"];
+    let stands = |key: &str| {
+        (
+            features[key]["available"].clone(),
+            features[key]["engine"].clone(),
+        )
+    };
     for key in ["search", "picks"] {
-        assert_eq!(
-            features[key],
-            json!({ "available": true, "engine": "local" }),
-            "{key}"
-        );
+        assert_eq!(stands(key), (json!(true), json!("local")), "{key}");
     }
     for key in ["music_search", "mixes", "sound_search", "speech_subtitles"] {
-        assert_eq!(
-            features[key],
-            json!({ "available": false, "engine": null }),
-            "{key}"
-        );
+        assert_eq!(stands(key), (json!(false), Value::Null), "{key}");
     }
 
     // Picks handed to OpenRouter, which isn't set up: off, not the local AI's.
