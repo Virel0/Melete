@@ -1050,6 +1050,61 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn books_comics_and_audiobooks_are_searched_in_their_own_categories() {
+        assert_eq!(apibay_categories(&[7000, 7020]).0, "600");
+        assert_eq!(apibay_categories(&[7030]).1, [(601, 7020), (602, 7030)]);
+        assert_eq!(apibay_categories(&[3030]), ("100", &[(102, 3030)][..]));
+        assert_eq!(apibay_categories(&[3000, 3040]).0, "100");
+        assert_eq!(
+            apibay_categories(&[3000, 3030]).1,
+            [(101, 3000), (104, 3040)]
+        );
+        assert_eq!(apibay_categories(&[7020, 2000]).0, "200");
+        assert_eq!(apibay_categories(&[]).0, "200");
+
+        let (url, log) = trackers().await;
+        let client = Client::new().unwrap();
+        let endpoint = Endpoint {
+            url: &url,
+            api_key: "",
+        };
+        client
+            .search_as(
+                Kind::Apibay,
+                &endpoint,
+                &[
+                    ("t", "search"),
+                    ("cat", "7000,7020"),
+                    ("q", "Frank Herbert Dune"),
+                ],
+            )
+            .await
+            .unwrap();
+        assert!(
+            log.lock().unwrap()[0].ends_with("&cat=600"),
+            "{:?}",
+            log.lock().unwrap()
+        );
+        // Manga in Nyaa's English-translated Literature, its words as asked.
+        log.lock().unwrap().clear();
+        let manga = client
+            .search_as(
+                Kind::Nyaa,
+                &endpoint,
+                &[("t", "search"), ("cat", "7030"), ("q", "Berserk 2022")],
+            )
+            .await
+            .unwrap();
+        assert!(manga.iter().all(|item| item.categories == [7030]));
+        assert!(!manga.is_empty());
+        let asked = log.lock().unwrap()[0].clone();
+        assert!(
+            asked.contains("c=3_1") && asked.contains("q=Berserk+2022"),
+            "{asked}"
+        );
+    }
+
     const UINDEX: &str = include_str!("../tests/fixtures/uindex/search.html");
 
     #[test]
