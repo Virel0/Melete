@@ -4922,6 +4922,50 @@
         }
       }
     },
+    "/api/v1/requests/books": {
+      "post": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Ask for a book, an audiobook or a comic series",
+        "description": "A book or an audiobook by its title and author, a comic or manga by its series: all of it, from a volume on (`from_volume`), or some volumes (`volumes`). It's in the language asked for, else the requester's own (for an audiobook the first they listen in, else the first they read subtitles in; for the rest the other way round), else any. A manga has a colour: the one asked for, else the requester's own preference, else the admins' default for manga, else either. What's in a library the requester may see already is refused (409): a book's or audiobook's work by its author and title, a comic when every volume listed is there. It's kept with the other requests and approved, declined and withdrawn on their routes, and joins the wanted lists where the book request defaults say: at once for an admin, a user whose requests are let through, or something wanted already (a comic wanted already gets the volumes asked for added; nothing wanted stops being wanted). An admin may choose `library_id`, `monitored` and `search_now`; anyone else choosing is refused. Lists and streams give book requests only to a client that names their kinds (`kinds`).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["kind", "title"],
+              "properties": {
+                "kind": {"type": "string", "enum": ["book", "audiobook", "comic"]},
+                "title": {"type": "string", "minLength": 1, "maxLength": 300, "description": "The book's title, or the comic's series."},
+                "author": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Needed for a book or audiobook; not for a comic."},
+                "isbn": {"type": "string", "description": "ISBN-10 or ISBN-13, for a book or audiobook."},
+                "language": {"type": "string", "description": "A language code (\"en\", \"fra\", \"pt-BR\"); left out for the requester's own."},
+                "volumes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500, "description": "A comic's volumes, as numbers (\"1\", \"10.5\"); left out for all of it."},
+                "from_volume": {"type": "string", "description": "A comic's volumes from this one on, instead of `volumes`."},
+                "follow": {"type": "boolean", "description": "Whether a comic's later volumes are wanted as they come out; left out for yes unless `volumes` lists some."},
+                "manga": {"type": "boolean", "description": "Whether a comic is a manga: it goes where manga goes, and has a colour."},
+                "colour": {"type": "string", "enum": ["colour", "black_and_white", "either"], "description": "A manga's; left out for the requester's preference."},
+                "library_id": {"type": "integer", "description": "Admins only: instead of the defaults."},
+                "monitored": {"type": "boolean", "description": "Admins only: whether it's monitored on the wanted list; left out for yes."},
+                "search_now": {"type": "boolean", "description": "Admins only: whether it's searched for at once."}
+              },
+              "additionalProperties": false
+            }}}
+        },
+        "responses": {
+          "201": {
+            "description": "Asked for, or approved at once",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookRequest"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {
+            "description": "In the library already, or asked for already and waiting",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/requests/events": {
       "get": {
         "tags": ["Requests"],

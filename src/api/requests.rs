@@ -1,6 +1,6 @@
-//! Requests: anyone signed in asks for a title or for music and follows it; admins approve or
-//! decline, choose where approved titles go, and whose requests are let through. Lists and
-//! streams give book requests only to clients that ask for them by kind.
+//! Requests: anyone signed in asks for a title, for music or for a book and follows it; admins
+//! approve or decline, choose where approved titles go, and whose requests are let through.
+//! Lists and streams give book requests only to clients that ask for them by kind.
 
 use std::sync::Arc;
 
@@ -25,12 +25,14 @@ use crate::requests::{self, Choice, NewRequest, Refused, RequestView};
 
 mod admin_settings;
 mod asking;
+mod books;
 mod deciding;
 mod listing;
 mod playlists;
 
 use admin_settings::*;
 use asking::*;
+use books::*;
 use deciding::*;
 use listing::*;
 pub(crate) use listing::{kinds_asked, newest};
@@ -77,6 +79,7 @@ pub fn routes_with(
     };
     let users = Router::new()
         .route("/api/v1/requests", get(list).post(create))
+        .route("/api/v1/requests/books", post(create_book))
         .route("/api/v1/requests/events", get(events))
         .route("/api/v1/requests/search", get(search))
         .route(
