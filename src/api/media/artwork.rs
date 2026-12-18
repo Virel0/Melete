@@ -39,15 +39,9 @@ pub(super) async fn artwork(
     }
     let path = state.artwork_dir.join(&size).join(&file);
     let bytes = if crate::api::local_artwork::is_local(&file) {
-        crate::api::local_artwork::image(
-            &state.pool,
-            &state.artwork_dir,
-            state.title_artwork.ffmpeg(),
-            &size,
-            &file,
-        )
-        .await?
-        .ok_or_else(|| not_found("artwork"))?
+        crate::api::local_artwork::image(&state.pool, &state.artwork_dir, &size, &file)
+            .await?
+            .ok_or_else(|| not_found("artwork"))?
     } else {
         match tokio::fs::read(&path).await {
             Ok(bytes) => bytes,

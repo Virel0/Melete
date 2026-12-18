@@ -872,3 +872,37 @@ fn flaresolverr_is_behind_the_vpn_only_when_said() {
     assert!(config(on).unwrap().flaresolverr_behind_vpn);
     assert!(config(&[("MELETE_FLARESOLVERR_BEHIND_VPN", "yes")]).is_err());
 }
+
+/// OpenRouter's switch: unset, a key alone keeps it on, as before there was a switch; off, it's
+/// off whatever else is set, with the key kept where it was.
+#[test]
+fn openrouter_turned_off_is_off_with_its_key_set() {
+    let config = |pairs: &'static [(&'static str, &'static str)]| {
+        Config::from_lookup(|k| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == k)
+                .map(|(_, v)| v.to_string())
+        })
+    };
+    const KEY: (&str, &str) = ("MELETE_OPENROUTER_KEY", "sk-or-1");
+    assert!(config(&[KEY]).unwrap().openrouter.is_some());
+    let on = config(&[KEY, ("MELETE_OPENROUTER", "on")]).unwrap();
+    assert!(on.openrouter.is_some());
+    let off = config(&[
+        KEY,
+        ("MELETE_OPENROUTER_MODEL", "vendor/model"),
+        ("MELETE_OPENROUTER", "off"),
+    ])
+    .unwrap();
+    assert!(off.openrouter.is_none());
+    let keyless = config(&[("MELETE_OPENROUTER", "on")]).unwrap();
+    assert!(keyless.openrouter.is_none(), "on, but no key");
+    let err = config(&[KEY, ("MELETE_OPENROUTER", "yes")])
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("MELETE_OPENROUTER=\"yes\" should be on or off"),
+        "{err}"
+    );
+}
