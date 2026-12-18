@@ -95,6 +95,7 @@ pub(super) fn title_routes(
         .merge(manage::routes(pool.clone()))
         .merge(search::routes(pool.clone(), tmdb.clone(), slskd.clone()))
         .merge(songs::routes(pool.clone()))
+        .merge(wanted_books::routes(pool.clone()))
 }
 
 /// What a signed-in user keeps and does: progress, languages, favourites, playlists, events,
@@ -113,6 +114,7 @@ pub(super) fn account_routes(
         .merge(progress::routes(pool.clone()))
         .merge(languages::routes(pool.clone()))
         .merge(preferences::routes(pool.clone()))
+        .merge(reading::routes(pool.clone()))
         .merge(favourites::routes(pool.clone()))
         .merge(filler_skip::routes(pool.clone()))
         .merge(access::routes(pool.clone()))
