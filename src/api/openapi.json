@@ -23843,6 +23843,18 @@
         },
         "additionalProperties": false
       },
+      "AiFeature": {
+        "type": "object",
+        "required": ["key", "name", "engine", "sends", "note"],
+        "properties": {
+          "key": {"type": "string", "enum": ["search", "music_search", "mixes", "picks", "sound", "subtitles", "translation"]},
+          "name": {"type": "string", "description": "What an admin calls it, e.g. \"Finding movies and series by description\"."},
+          "engine": {"type": "string", "enum": ["local", "openrouter", "off"], "description": "The engine it uses now: the local AI on this server, OpenRouter outside it, or neither."},
+          "sends": {"type": "string", "description": "What leaves the server for it now, in a sentence."},
+          "note": {"type": ["string", "null"], "description": "Why it isn't on the local AI its settings ask for (a build without it, or model files not ready), or what would turn it on; null when there's nothing to say."}
+        },
+        "additionalProperties": false
+      },
       "OutsideServiceField": {
         "type": "object",
         "required": ["name", "label", "hint", "input", "value", "set", "from", "clears"],
@@ -24481,8 +24493,13 @@
       },
       "LocalAi": {
         "type": "object",
-        "required": ["built", "on", "threads", "models", "titles", "download"],
+        "required": ["built", "on", "threads", "models", "titles", "download", "features"],
         "properties": {
+          "features": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/AiFeature"},
+            "description": "Each AI feature in a fixed order (finding movies and series by description, finding music by description, mixes from a mood, Featured for you and titles like one, finding music by its sound, subtitles from speech, translating subtitles), the engine it uses now and what leaves the server for it, for the AI page. The local AI answers a feature when its settings ask for it and, in a build with the local AI, its models' files are ready; otherwise OpenRouter answers the features it can when it's set up (picks only with MELETE_AI_PICKS on); otherwise the feature is off."
+          },
           "built": {"type": "boolean", "description": "Whether this build can run models (built with the local AI)."},
           "on": {"type": "boolean", "description": "Whether an admin turned the local AI on (MELETE_LOCAL_AI)."},
           "threads": {"type": "integer", "minimum": 1, "description": "How many cores the models may use at once."},
