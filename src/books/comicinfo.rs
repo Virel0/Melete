@@ -35,6 +35,9 @@ pub struct ComicInfo {
     pub direction: Option<Direction>,
     pub age_rating: Option<i64>,
     pub isbn: Option<String>,
+    /// Whether it says it's in black and white (`BlackAndWhite`): Some(false) for colour,
+    /// None when it doesn't say.
+    pub black_and_white: Option<bool>,
     pub pages: Vec<PageInfo>,
 }
 
@@ -118,6 +121,13 @@ fn field(info: &mut ComicInfo, name: &str, text: String) {
         }
         "AgeRating" => info.age_rating = age(&text),
         "GTIN" => info.isbn = naming::isbn13(&text),
+        "BlackAndWhite" => {
+            info.black_and_white = match text.as_str() {
+                "Yes" => Some(true),
+                "No" => Some(false),
+                _ => None,
+            };
+        }
         _ => {
             if let Some((_, role)) = PEOPLE.iter().find(|(field, _)| *field == name) {
                 for person in list(&text) {
@@ -148,6 +158,21 @@ pub fn age(rating: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_whether_it_says_its_black_and_white() {
+        let said = |value: &str| {
+            parse(&format!(
+                "<ComicInfo><Series>Berserk</Series><BlackAndWhite>{value}</BlackAndWhite></ComicInfo>"
+            ))
+            .unwrap()
+            .black_and_white
+        };
+        assert_eq!(said("Yes"), Some(true));
+        assert_eq!(said("No"), Some(false));
+        assert_eq!(said("Unknown"), None);
+        assert_eq!(parse("<ComicInfo/>").unwrap().black_and_white, None);
+    }
 
     #[test]
     fn reads_a_comicinfo() {

@@ -169,7 +169,7 @@ fn not_the_book(name: &str, title: &str, author: &str) -> Option<String> {
 /// Why `name` isn't of the series `title`, or None when it is: the series' name, colour words
 /// left out (a coloured edition's releases word them their own way), followed by its volume
 /// (or chapter, refused later as such) or something that isn't another series' name.
-fn not_the_series(name: &str, title: &str) -> Option<String> {
+pub(crate) fn not_the_series(name: &str, title: &str) -> Option<String> {
     let plain = crate::books::colour::without_colour_words(title);
     let name = comparable(&crate::books::colour::without_colour_words(name));
     let words: Vec<&str> = name.split(' ').collect();
@@ -187,7 +187,7 @@ fn not_the_series(name: &str, title: &str) -> Option<String> {
 }
 
 /// The wanted volumes from `first` to `last` that no library has.
-fn wanted_volumes(wanted: &Wanted, first: &Number, last: &Number) -> Vec<String> {
+pub(crate) fn wanted_volumes(wanted: &Wanted, first: &Number, last: &Number) -> Vec<String> {
     let inside = |v: f64| v >= first.value && v <= last.value && !wanted.have.contains(&v);
     let listed = |list: &[f64]| {
         list.iter()

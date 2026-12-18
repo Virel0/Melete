@@ -1,23 +1,24 @@
-//! An admin's choice for a book download held because its files didn't fit the wanted book:
-//! "Import anyway" brings it home unchecked; "Wrong book" blocklists it, fails it and searches
-//! for the book again, grabbing the best result when downloads are on.
+//! An admin's choice for a book or comic download held because its files didn't fit what's
+//! wanted: "Import anyway" brings it home unchecked; "Wrong book" blocklists it, fails it and
+//! searches for the book or comic again, grabbing the best result when downloads are on.
 
 use super::*;
+use crate::book_search::Target;
 
-/// The held download `id`'s wanted book, or why there's nothing to choose.
-async fn held_book(pool: &SqlitePool, id: i64) -> Result<Option<i64>, ApiError> {
-    let row: Option<(Option<String>, Option<i64>)> =
-        sqlx::query_as("SELECT held, wanted_book_id FROM downloads WHERE id = ?")
+/// The held download `id`'s wanted book or comic, or why there's nothing to choose.
+async fn held_book(pool: &SqlitePool, id: i64) -> Result<Option<Target>, ApiError> {
+    let row: Option<(Option<String>, Option<i64>, Option<i64>)> =
+        sqlx::query_as("SELECT held, wanted_book_id, wanted_comic_id FROM downloads WHERE id = ?")
             .bind(id)
             .fetch_optional(pool)
             .await?;
     match row {
         None => Err(ApiError::new(StatusCode::NOT_FOUND, "no such download")),
-        Some((None, _)) => Err(ApiError::new(
+        Some((None, ..)) => Err(ApiError::new(
             StatusCode::CONFLICT,
             "it isn't held: there's nothing to choose",
         )),
-        Some((Some(_), book)) => Ok(book),
+        Some((Some(_), book, comic)) => Ok(book.map(Target::Book).or(comic.map(Target::Comic))),
     }
 }
 
@@ -68,22 +69,21 @@ pub(super) async fn wrong_book(
         };
         tokio::spawn(async move {
             if let Err(err) = search_again(&pool, &sources, book).await {
-                tracing::warn!(error = format!("{err:#}"), book, "could not search again");
+                tracing::warn!(error = format!("{err:#}"), ?book, "could not search again");
             }
         });
     }
     shown(&state.pool, id).await
 }
 
-/// Searches for the wanted book again, on Soulseek too when slskd is set up, and grabs the best
-/// result.
+/// Searches for the wanted book or comic again, on Soulseek too for a book when slskd is set
+/// up, and grabs the best result.
 async fn search_again(
     pool: &SqlitePool,
     sources: &crate::artist_search::Sources,
-    book: i64,
+    target: Target,
 ) -> anyhow::Result<()> {
     let client = crate::torznab::Client::new()?;
-    let target = crate::book_search::Target::Book(book);
     let slskd = sources.slskd.as_deref();
     if let Ok(search_id) = crate::book_search::search(pool, &client, slskd, target).await? {
         crate::book_search::grab_best(pool, sources, search_id, &mut Vec::new()).await?;
