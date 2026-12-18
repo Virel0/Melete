@@ -14,6 +14,7 @@ mod between;
 mod steps;
 
 pub(crate) use between::*;
+pub(crate) use steps::number_episodes;
 use steps::*;
 
 /// Scans, subtitle cache cleaning, TMDB matching and probing: on the scan schedule, from the

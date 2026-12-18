@@ -143,3 +143,11 @@ fn a_title_wins_over_the_numbering_and_one_the_order_leaves_out_is_nowhere() {
         Some((1, 13, None, true))
     );
 }
+
+#[test]
+fn underscores_stand_for_spaces_before_a_title() {
+    assert_eq!(
+        title_words("Show_-_S02E36_-_Copy_vs._Copy!_[1080p]"),
+        ["copy", "vs", "copy", "1080p"]
+    );
+}
