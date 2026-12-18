@@ -62,6 +62,7 @@ struct Kept {
     title: String,
     author: Option<String>,
     isbn: Option<String>,
+    ol_work_id: Option<String>,
     language: Option<String>,
     volumes: Option<String>,
     from_volume: Option<String>,
@@ -73,8 +74,8 @@ struct Kept {
 /// A request as kept, read back as asked for.
 async fn read(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<(String, Asked)>> {
     let kept: Option<Kept> = sqlx::query_as(
-        "SELECT kind, state, title, author, isbn, language, volumes, from_volume, follow, manga,
-             colour
+        "SELECT kind, state, title, author, isbn, ol_work_id, language, volumes, from_volume,
+             follow, manga, colour
          FROM requests WHERE id = ?",
     )
     .bind(id)
@@ -91,11 +92,20 @@ async fn read(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<(String, Aske
         .as_deref()
         .map(serde_json::from_str)
         .transpose()?;
+    let isbns = match &kept.ol_work_id {
+        Some(id) => crate::open_library::kept(pool, id)
+            .await?
+            .map(|w| w.isbns)
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
     let asked = Asked {
         kind,
         title: kept.title,
         author: kept.author,
         isbn: kept.isbn,
+        ol_work_id: kept.ol_work_id,
+        isbns,
         language: kept.language,
         volumes: volumes.map(|v| v.iter().filter_map(|n| Number::parse(n)).collect()),
         from_volume: kept.from_volume.as_deref().and_then(Number::parse),
@@ -138,6 +148,9 @@ pub async fn approve_request(
             want(pool, &asked, library).await?
         }
     };
+    if column == "wanted_book_id" {
+        keep_editions(pool, wanted_id, &asked).await?;
+    }
     if let Some(monitored) = choice.monitored {
         let table = match column {
             "wanted_comic_id" => "wanted_comics",
@@ -262,6 +275,25 @@ async fn want(
     add_volumes(&mut tx, id, asked).await?;
     tx.commit().await?;
     Ok(("wanted_comic_id", id))
+}
+
+/// Keeps with a wanted book the Open Library work a request named, when it has none yet, and
+/// the ISBNs it was asked for by: what a download is checked against.
+async fn keep_editions(pool: &SqlitePool, book_id: i64, asked: &Asked) -> sqlx::Result<()> {
+    let mut tx = crate::db::write(pool).await?;
+    sqlx::query("UPDATE wanted_books SET ol_work_id = coalesce(ol_work_id, ?) WHERE id = ?")
+        .bind(&asked.ol_work_id)
+        .bind(book_id)
+        .execute(&mut *tx)
+        .await?;
+    for isbn in asked.isbn.iter().chain(&asked.isbns) {
+        sqlx::query("INSERT OR IGNORE INTO wanted_book_isbns (wanted_book_id, isbn) VALUES (?, ?)")
+            .bind(book_id)
+            .bind(isbn)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await
 }
 
 /// Adds what a request asks for to a comic wanted already: all of it, volumes from an earlier

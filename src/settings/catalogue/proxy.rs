@@ -83,6 +83,12 @@ pub(super) const PROXY: Service = Service {
             ON,
         ),
         field(
+            Via::OpenLibrary.setting(),
+            "Open Library through the proxy",
+            "Finding books to request, from openlibrary.org.",
+            ON,
+        ),
+        field(
             Via::ListenBrainz.setting(),
             "ListenBrainz through the proxy",
             "For You, from labs.api.listenbrainz.org and api.listenbrainz.org.",

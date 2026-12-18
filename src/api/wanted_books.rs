@@ -38,23 +38,27 @@ struct WantedBook {
     title: String,
     author: String,
     isbn: Option<String>,
+    /// Open Library's work, when it was asked for by one.
+    ol_work_id: Option<String>,
     language: Option<String>,
     library_id: Option<i64>,
     monitored: bool,
     added_at: i64,
-    /// Whether a library of its kind has it.
+    /// Whether a library of its kind has it, by its author and title or an ISBN it's wanted by.
     in_library: bool,
 }
 
 async fn books(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedBook>>, ApiError> {
     let books: Vec<WantedBook> = sqlx::query_as(
-        "SELECT w.id, w.kind, w.title, w.author, w.isbn, w.language, w.library_id, w.monitored,
-             w.added_at,
+        "SELECT w.id, w.kind, w.title, w.author, w.isbn, w.ol_work_id, w.language, w.library_id,
+             w.monitored, w.added_at,
              EXISTS (SELECT 1 FROM book_works k
                  JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
                  JOIN libraries l ON l.id = e.library_id
                      AND l.kind = iif(w.kind = 'book', 'books', 'audiobooks')
-                 WHERE k.key = w.key) AS in_library
+                 WHERE k.key = w.key OR e.isbn IN
+                     (SELECT isbn FROM wanted_book_isbns WHERE wanted_book_id = w.id))
+                 AS in_library
          FROM wanted_books w ORDER BY w.author COLLATE NOCASE, w.title COLLATE NOCASE, w.id",
     )
     .fetch_all(&pool)

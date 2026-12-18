@@ -67,6 +67,10 @@ pub struct Config {
     /// and none from the Cover Art Archive (`MELETE_COVERS_BY_NAME=on`; off by default, since
     /// each album's artist and title leave the server).
     pub covers_by_name: bool,
+    /// Finding books to request on Open Library (`MELETE_OPEN_LIBRARY=on`; off by default,
+    /// since the words searched for leave the server). Read where it's used, as it can change
+    /// while running; kept here for Settings to say whether it's on.
+    pub open_library: bool,
     /// The styled subtitles feed's address (`MELETE_STYLED_SUBTITLES_FEED`; https only, none by
     /// default, so nothing is asked until an admin enters one). Read where it's used, as it can
     /// change while running; kept here for Settings to say whether it's on.
@@ -271,6 +275,7 @@ impl Config {
             musicbrainz,
             listenbrainz,
             covers_by_name: switch(&get, "MELETE_COVERS_BY_NAME")?,
+            open_library: switch(&get, "MELETE_OPEN_LIBRARY")?,
             styled_subtitles_feed: styled_subtitles_feed(&get)?,
             local_ai: switch(&get, "MELETE_LOCAL_AI")?,
             lyrics,
