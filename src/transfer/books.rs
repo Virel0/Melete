@@ -275,15 +275,8 @@ async fn plan(
     )
 }
 
-/// The files fetched, with their names in the library: of the first format in `ranking` the
-/// release has, an ebook's one file (named for the book) or an audiobook's every file (by its
-/// own name). Paths that leave the torrent's folder are refused.
-pub(crate) fn pick<'a>(
-    files: &'a [TorrentFile],
-    ranking: &[String],
-    kind: &str,
-    title: &str,
-) -> Result<Vec<(&'a TorrentFile, String)>, Stop> {
+/// Refuses a list naming a file outside the torrent's folder.
+pub(crate) fn odd_paths(files: &[TorrentFile]) -> Result<(), Stop> {
     for file in files {
         let parts: Vec<&str> = file.path.split('/').collect();
         if file.path.starts_with('/')
@@ -297,6 +290,19 @@ pub(crate) fn pick<'a>(
             )));
         }
     }
+    Ok(())
+}
+
+/// The files fetched, with their names in the library: of the first format in `ranking` the
+/// release has, an ebook's one file (named for the book) or an audiobook's every file (by its
+/// own name). Paths that leave the torrent's folder are refused.
+pub(crate) fn pick<'a>(
+    files: &'a [TorrentFile],
+    ranking: &[String],
+    kind: &str,
+    title: &str,
+) -> Result<Vec<(&'a TorrentFile, String)>, Stop> {
+    odd_paths(files)?;
     let name = |file: &TorrentFile| file.path.rsplit('/').next().unwrap_or_default().to_owned();
     for format in ranking {
         let extension = format.to_lowercase();

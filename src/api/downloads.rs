@@ -966,4 +966,33 @@ mod tests {
         let (status, _) = send(&app, "POST", "/api/v1/downloads/1/wrong-book", &token).await;
         assert_eq!(status, StatusCode::CONFLICT, "chosen once only");
     }
+
+    #[tokio::test]
+    async fn a_held_comic_is_chosen_for_as_a_book_is() {
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        sqlx::raw_sql(
+            "INSERT INTO wanted_comics (id, title, key, manga, monitored, wants, follow_new,
+                 added_at) VALUES (7, 'Saga', 'saga', 0, 1, 'all', 1, 0);
+             INSERT INTO downloads (id, infohash, title, wanted_comic_id, decision, state,
+                 added_at, updated_at, held)
+             VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Saga v01-v03', 7, '{}',
+                 'completed', 0, 0, 'Volume 02.cbz: it says it''s Paper Girls');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let app = routes(pool.clone(), None, None);
+        let (status, body) = send(&app, "POST", "/api/v1/downloads/1/wrong-book", &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            (body["state"].as_str(), body["held"].as_str()),
+            (Some("failed"), None)
+        );
+        let listed: Vec<String> = sqlx::query_scalar("SELECT title FROM blocklist")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(listed, ["Saga v01-v03"]);
+    }
 }
