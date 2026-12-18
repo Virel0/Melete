@@ -69,7 +69,8 @@ pub(super) const EMAIL: Service = Service {
             "Only for a server that wants a login.",
             Input::Text,
         ),
-        field("MELETE_SMTP_PASSWORD", "Password", "", Input::Secret),
+        field("MELETE_SMTP_PASSWORD", "Password", "", Input::Secret)
+            .needed_by(&["MELETE_SMTP_USERNAME"]),
         field(
             "MELETE_ALERT_EMAIL_FROM",
             "From",

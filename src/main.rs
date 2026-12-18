@@ -10,6 +10,7 @@ mod access;
 mod acme;
 mod admin_health;
 mod ai;
+mod ai_engines;
 mod ai_picks;
 mod album_fix;
 mod album_search;

@@ -232,7 +232,8 @@ pub fn oidc_url_allowed(url: &reqwest::Url) -> bool {
     }
 }
 
-/// OpenRouter's settings: off without a key; a model without one is a mistake.
+/// OpenRouter's settings: off without a key, or turned off (`MELETE_OPENROUTER=off`), which
+/// keeps the key for turning it on again; a model without a key is a mistake.
 pub(super) fn openrouter(
     get: &impl Fn(&str) -> Option<String>,
 ) -> anyhow::Result<Option<OpenRouter>> {
@@ -241,6 +242,12 @@ pub(super) fn openrouter(
             .map(|v| v.trim().to_owned())
             .filter(|v| !v.is_empty())
     };
+    // On unless turned off, so a setup with only a key, as before there was a switch, stays on.
+    match value("MELETE_OPENROUTER").as_deref() {
+        None | Some("on") => {}
+        Some("off") => return Ok(None),
+        Some(other) => bail!("MELETE_OPENROUTER={other:?} should be on or off"),
+    }
     let model = value("MELETE_OPENROUTER_MODEL");
     let Some(key) = value("MELETE_OPENROUTER_KEY") else {
         if model.is_some() {

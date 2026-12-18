@@ -23,10 +23,11 @@ function aOrAn(label) {
   return /address/i.test(words) ? "an address" : `${/^[aeiouAEIOU]/.test(words) ? "an" : "a"} ${words}`;
 }
 
-// What a service is waiting for when it's off though something of it is set: the first of its
-// settings to type in (its address, key or host), while that one isn't set.
+// What a service is waiting for when it's off though something of it is typed in: the first of
+// its settings to type in (its address, key or host), while that one isn't set. A switch left on
+// doesn't count, so a service turned off by removing its key says Off.
 function missing(s) {
-  const started = s.fields.some((f) => (f.input.toggle ? f.value === f.input.toggle.on : f.set));
+  const started = s.fields.some((f) => !f.input.toggle && !f.input.choice && f.set);
   const first = s.fields.find((f) => !f.input.toggle && !f.input.choice);
   return started && first && !first.set ? aOrAn(first.label) : null;
 }
@@ -96,8 +97,9 @@ function blocked(inputs, saving, test, why) {
 // the server folded under them; its own page draws it, and Indexers → Soulseek shows slskd's. A
 // feature that only works with another service (`needed`) is drawn under that one's, a heading
 // lower, and is blocked while that one is off; `features` are the ones drawn under this one.
-// `heading` is the heading's level, and `note` a paragraph to put above the settings.
-export function serviceSection(ctx, s, { needed = null, features = [], heading = needed ? "h4" : "h3", note = null } = {}) {
+// `heading` is the heading's level, `note` a paragraph to put above the settings, and `actions`
+// what to put under them.
+export function serviceSection(ctx, s, { needed = null, features = [], heading = needed ? "h4" : "h3", note = null, actions = null } = {}) {
   const inputs = s.fields.map((f) => [f.name, input(s, f)]);
   const tested = h("p", { class: "form-result", role: "status" });
   const test = h("button", { type: "button", class: "quiet" }, "Test connection");
@@ -121,9 +123,9 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
   const saving = form(fields, `Save ${s.name}`, async () => {
     const changed = values(inputs);
     if (!Object.keys(changed).length) return "Nothing to save.";
-    await api(`/settings/services/${s.key}`, { method: "PUT", body: { values: changed } });
+    const saved = await api(`/settings/services/${s.key}`, { method: "PUT", body: { values: changed } });
     announce(`${s.name} saved`);
-    ctx.reload(`${s.name} saved, and in use now.`);
+    ctx.reload(saved.on ? `${s.name} saved, and in use now.` : `${s.name} saved. It's off now.`);
     return null;
   });
   // A setting of Melete's own has nothing to connect to, so no test.
@@ -176,6 +178,7 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
     s.turn_on && turnOnSteps(s),
     saving,
     s.testable && tested,
+    actions,
     extra,
     features.length
       ? [
@@ -187,8 +190,11 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
 }
 
 // Where a service lives when it isn't here: slskd is Soulseek's, under Indexers; Deluge and
-// the download server are System's Downloading.
+// the download server are System's Downloading; the local AI and OpenRouter are on the AI page,
+// together.
 const ELSEWHERE = {
+  local_ai: { href: "#/admin/system/ai", name: "AI" },
+  openrouter: { href: "#/admin/system/ai", name: "AI" },
   slskd: { href: "#/admin/indexers/soulseek", name: "Indexers, Soulseek" },
   downloads: { href: "#/admin/system/downloading", name: "System, Downloading" },
   seedbox: { href: "#/admin/system/downloading", name: "System, Downloading" },
