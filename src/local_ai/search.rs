@@ -75,6 +75,11 @@ impl Searcher {
         Ok(ready(folder, self.model).await)
     }
 
+    /// The encoder whose files must be ready.
+    pub fn model(&self) -> Model {
+        self.model
+    }
+
     /// Whether the encoder's files in `folder` are all the catalogue's.
     pub async fn encoder_ready(&self, folder: &Path) -> bool {
         ready(folder, self.model).await

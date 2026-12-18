@@ -15,6 +15,7 @@ import { decide, imports, settings as requestSettings } from "/web/requests.js";
 import { libraries, matching } from "/web/settings.js";
 import { users } from "/web/users.js";
 import { features, services } from "/web/services.js";
+import { aiPage } from "/web/ai-settings.js";
 import { diagnostics } from "/web/diagnostics.js";
 import { indexerAdd, indexerList, soulseek } from "/web/indexers.js";
 import { releaseTry } from "/web/release-try.js";
@@ -91,6 +92,7 @@ const PAGES = {
     libraries,
     services,
     features,
+    ai: aiPage,
     downloading,
     matching,
     backups: systemBackups,
