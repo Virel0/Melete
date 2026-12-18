@@ -11955,7 +11955,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Change an outside service's settings",
-        "description": "Saved, and the outside services set up afresh with them without a restart: requests under way finish as they began, background work (downloads, transfers, imports) stops and takes up where it left off. A setting from .env can't be changed here. When the services can't be set up with the change, nothing changes.",
+        "description": "Saved, and the outside services set up afresh with them without a restart: requests under way finish as they began, background work (downloads, transfers, imports) stops and takes up where it left off. A setting from .env can't be changed here. A secret removed (null) takes with it the settings of the service that can't be kept without it (its field's clears), whatever the body says of them, so removing a key alone turns its service off. When the services can't be set up with the change, nothing changes.",
         "parameters": [
           {"name": "key", "in": "path", "required": true, "description": "The service.", "schema": {"type": "string"}}
         ],
@@ -23845,7 +23845,7 @@
       },
       "OutsideServiceField": {
         "type": "object",
-        "required": ["name", "label", "hint", "input", "value", "set", "from"],
+        "required": ["name", "label", "hint", "input", "value", "set", "from", "clears"],
         "properties": {
           "name": {"type": "string", "description": "The environment variable it stands for, e.g. MELETE_TMDB_TOKEN."},
           "label": {"type": "string"},
@@ -23898,6 +23898,11 @@
             "type": "string",
             "enum": ["environment", "settings", "default"],
             "description": "Where its value comes from: .env (which wins, and can't be changed here), what was saved here, or the built-in default."
+          },
+          "clears": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "For a secret saved here, the settings of the same service, by name, that removing it clears too, as things stand: those that can't be kept without it (an OpenRouter model without the key, say). Empty for any other setting, and when nothing needs it."
           }
         },
         "additionalProperties": false
