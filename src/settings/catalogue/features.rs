@@ -146,6 +146,12 @@ pub(super) const LOCAL_AI: Service = Service {
                 options: crate::local_ai::search::SEARCH_CHOICES,
             },
         ),
+        field(
+            crate::local_ai::on_device::SETTING,
+            "Let apps keep models on devices",
+            "Lets the apps download the text encoder and the mix-rules model (about 225 MB) from this server and keep them on a phone or computer, so mixes from a mood and music by a sentence still work there with no connection, while those are answered here by the local AI. Only to signed-in devices, at most two files at once per person, each checked by size and SHA-256 before it's sent. Nothing is fetched from outside for it, and no library data goes with them; what someone types on the device stays there. The app deletes them when someone signs out, when this is turned off, or after 90 days unused. Off: devices can't download them, and the apps ask this server as before.",
+            Input::Toggle { on: "on" },
+        ),
     ],
 };
 

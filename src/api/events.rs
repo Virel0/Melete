@@ -21,6 +21,10 @@
 //! - `watch_party`: the watch parties the device is in, as `GET /api/v1/watch-parties` lists
 //!   them, each time one changes; sent once the device is in one, and as `[]` once it's in none
 //!   again.
+//! - `ai_device_changed`: `{"version"}`, which changes whenever what a device may keep for
+//!   answering AI features itself does (`GET /api/v1/ai/device`): the models, the feature being
+//!   turned off, or what the user may see; sent once devices may keep models, and on after it's
+//!   turned off.
 //!
 //! Only what the way in opens is sent: no `sync` without music, and so on. The
 //! stream ends when its session signs out and after 10 minutes; clients reconnect, and work
@@ -46,8 +50,14 @@ use crate::ways_in::{Opens, Part};
 /// How many of a user's newest requests are followed.
 const REQUESTS: i64 = 50;
 
-/// The event stream, for everyone signed in.
+/// The event stream, for everyone signed in, with no local AI models.
+#[cfg(test)]
 pub fn routes(pool: SqlitePool) -> Router {
+    routes_with(pool, std::path::PathBuf::from("/path/to/no/models"))
+}
+
+/// The event stream, for everyone signed in, the local AI's models being in `models`.
+pub fn routes_with(pool: SqlitePool, models: std::path::PathBuf) -> Router {
     let auth = AppState {
         pool: pool.clone(),
         limiter: Arc::default(),
@@ -55,7 +65,7 @@ pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/v1/events", get(events))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
-        .with_state(pool)
+        .with_state((pool, Arc::new(models)))
 }
 
 #[derive(Deserialize)]
@@ -167,7 +177,7 @@ async fn scans(
 }
 
 async fn events(
-    State(pool): State<SqlitePool>,
+    State((pool, models)): State<(SqlitePool, Arc<std::path::PathBuf>)>,
     Extension(current): Extension<CurrentUser>,
     opens: Option<Extension<Opens>>,
     Query(query): Query<EventsQuery>,
@@ -195,6 +205,7 @@ async fn events(
     let listened = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let watched = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let scanned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let kept_models = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // A watch party's changes are sent at once: a play set a moment ahead must reach every
     // device before it starts.
     let wake = video.then(crate::watch_party::changes);
@@ -204,6 +215,7 @@ async fn events(
         let listened = listened.clone();
         let watched = watched.clone();
         let scanned = scanned.clone();
+        let (kept_models, models) = (kept_models.clone(), models.clone());
         async move {
             let mut kinds = Vec::new();
             if shared_music {
@@ -229,6 +241,13 @@ async fn events(
             }
             if music && let Some(pins) = super::music_pins::event(&pool, user).await? {
                 kinds.push(("pins", pins));
+            }
+            if music
+                && let Some(changed) =
+                    crate::local_ai::on_device::event(&pool, &access.key(), &models, &kept_models)
+                        .await?
+            {
+                kinds.push(("ai_device_changed", changed));
             }
             if shared_music
                 && let Some(people) = super::music_household::snapshot(&pool, user).await?

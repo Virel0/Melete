@@ -177,6 +177,11 @@ impl Mixer {
         }
     }
 
+    /// The head whose files must be ready.
+    pub fn model(&self) -> Model {
+        self.model
+    }
+
     /// Whether mixes are made here, the models being in `folder`: in a build with the local
     /// AI, turned on, not handed to OpenRouter, and with the files of `searcher`'s encoder and
     /// of the head ready.
