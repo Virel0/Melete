@@ -11,7 +11,9 @@ pub type Log = Arc<Mutex<Vec<String>>>;
 
 /// A fake MangaUpdates: a search for "Berserk" finds the series (id 1) and a record with no
 /// title; series 1 has 41 volumes, is ongoing, and has a coloured edition (id 2) beside a
-/// spin-off; series 3 is complete in 2 volumes with no coloured edition; any other is a 404.
+/// spin-off; series 3 is complete in 2 volumes with no coloured edition; series 5 lists its
+/// coloured edition (id 6) only as a spin-off, beside one that isn't coloured; any other is a
+/// 404.
 pub async fn start() -> (super::Client, Log) {
     let log: Log = Arc::default();
     let router = axum::Router::new()
@@ -47,6 +49,18 @@ pub async fn start() -> (super::Client, Log) {
                              "related_series_name": "Berserk Colored Prototype Spin-Off"},
                             {"relation_type": "Alternate Version", "related_series_id": 2,
                              "related_series_name": "Berserk (Colored)"},
+                        ],
+                    }),
+                    5 => serde_json::json!({
+                        "series_id": 5, "title": "Maken-Ki!", "status": "24 Volumes (Complete)",
+                        "completed": true,
+                        "related_series": [
+                            {"relation_type": "Prequel", "related_series_id": 8,
+                             "related_series_name": "Maken-Ki! Kai!! Colored"},
+                            {"relation_type": "Spin-Off", "related_series_id": 10,
+                             "related_series_name": "Maken-Ki! Side Stories"},
+                            {"relation_type": "Spin-Off", "related_series_id": 6,
+                             "related_series_name": "Maken-ki! - Full Color"},
                         ],
                     }),
                     3 => serde_json::json!({
