@@ -23,6 +23,24 @@ fn years_are_read_only_with_a_word_saying_how() {
         years("after 1990 but before 2000"),
         (Some(1991), Some(1999))
     );
+    // A decade in words.
+    assert_eq!(
+        years("upbeat rock from the nineties"),
+        (Some(1990), Some(1999))
+    );
+    assert_eq!(years("Sixties soul"), (Some(1960), Some(1969)));
+    assert_eq!(years("eighties and nineties pop"), (Some(1980), Some(1999)));
+    assert_eq!(years("noughties indie"), (Some(2000), Some(2009)));
+    assert_eq!(
+        years("du jazz des années quatre-vingt-dix"),
+        (Some(1990), Some(1999))
+    );
+    assert_eq!(years("les années soixante-dix"), (Some(1970), Some(1979)));
+    assert_eq!(years("années soixante"), (Some(1960), Some(1969)));
+    assert_eq!(years("les années quatre-vingts"), (Some(1980), Some(1989)));
+    assert_eq!(years("années cinquante"), (Some(1950), Some(1959)));
+    // Twenties is as often an age.
+    assert_eq!(years("songs for my twenties"), (None, None));
     // A year alone is a title's as often as not.
     assert_eq!(years("like 2001 a space odyssey"), (None, None));
     assert_eq!(years("blade runner 2049"), (None, None));

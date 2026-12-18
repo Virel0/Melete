@@ -140,12 +140,13 @@ pub(super) async fn facts(state: &AiState) -> sqlx::Result<Facts> {
     } else {
         LocalPicks::Stuck
     };
+    // Music by a sentence is read by the mix-rules head, so it goes where mixes go.
     let mixes = state.mixer.answers(&state.local, pool, models).await?;
     Ok(Facts {
         openrouter: state.client.is_some(),
         ai_picks: crate::ai_picks::on(pool).await?,
         search: state.local.answers(pool, models).await?,
-        music_search: false,
+        music_search: mixes,
         mixes,
         picks,
         sound: state.sound.answers(pool, models).await?,
