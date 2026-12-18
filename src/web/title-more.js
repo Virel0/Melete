@@ -8,13 +8,15 @@
 //   for when it's opened.
 // - moreLikeThis(kind, id, gen): "More like this", a row drawn once it's in; nothing when
 //   there are no titles like it.
-// - fileItem(file, admin): one file's row, as About and an episode's File show it.
+// - fileItem(file, admin, play): one file's row, as About and an episode's Files show it; with
+//   `play` (`fileChoice`), a Play link for that file.
 // - extrasPage(kind, id, gen) and castPage(kind, id, gen): `#/movies/5/extras`, `…/cast`.
 
 import { SignedOut, announce, api, clock, fileName, h, languageName, loading, plural, runtime, show, size } from "/web/lib.js";
 import { confirmInline } from "/web/forms.js";
 import { generation, signIn } from "/web/page-state.js";
 import { playHref } from "/web/cards.js";
+import { fileChoice } from "/web/file-choice.js";
 import { row } from "/web/watch-tiles.js";
 import { collectionHref, creditsSection } from "/web/people.js";
 
@@ -57,9 +59,9 @@ function fileFacts(info) {
 
 // One file in About or an episode's File: its name and size, and what's in it once read. For an
 // admin, a file Melete brought in from a download also gets "Wrong file?".
-export function fileItem(file, admin) {
+export function fileItem(file, admin, play = null) {
   const facts = h("span", { class: "note" }, "Reading…");
-  const actions = h("div", { class: "row-actions" });
+  const actions = h("div", { class: "row-actions" }, play ? h("a", { class: "button quiet", href: play.href, "aria-label": play.label }, "Play") : null);
   const li = h("li", {}, h("span", { class: "path", title: file.path }, fileName(file.path)), h("span", { class: "size" }, size(file.size)), facts, actions);
   api(`/files/${file.id}`)
     .then((info) => {
@@ -140,7 +142,8 @@ export function aboutSection(title, files, { admin = false, kind, unparsed = [] 
   );
   // Read only when someone opens it, a file at a time.
   box.addEventListener("toggle", () => {
-    if (box.open && !list.childElementCount) list.replaceChildren(...files.slice(0, 20).map((f) => fileItem(f, admin)));
+    const context = kind === "movie" ? { movie: title.id } : null;
+    if (box.open && !list.childElementCount) list.replaceChildren(...files.slice(0, 20).map((f) => fileItem(f, admin, fileChoice(f, context, files.length))));
   });
   return h("section", { class: "about-section", "aria-label": "About" }, box);
 }

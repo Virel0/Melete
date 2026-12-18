@@ -38,7 +38,7 @@ const MORE_STYLES: [(&str, &str); 9] = [
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 210] = [
+const MODULES: [(&str, &str); 211] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -108,6 +108,7 @@ const MODULES: [(&str, &str); 210] = [
         include_str!("../web/title-episodes.js"),
     ),
     ("title-more.js", include_str!("../web/title-more.js")),
+    ("file-choice.js", include_str!("../web/file-choice.js")),
     ("title-trailer.js", include_str!("../web/title-trailer.js")),
     ("title-order.js", include_str!("../web/title-order.js")),
     ("title-filler.js", include_str!("../web/title-filler.js")),

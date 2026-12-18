@@ -2,6 +2,7 @@
 
 import { episodeLabel, h } from "/web/lib.js";
 import { drawnArt } from "/web/drawn-art.js";
+import { playHref } from "/web/file-choice.js";
 
 // The title is under the picture, so the picture says nothing to screen readers. Without a
 // picture, art is drawn from `name` when one is given.
@@ -33,12 +34,8 @@ export function titleCard(kind, item, badge = null) {
   );
 }
 
-// The player's address for a file, with what it belongs to.
-export function playHref(fileId, context, fromStart = false) {
-  const params = new URLSearchParams(context);
-  if (fromStart) params.set("start", "0");
-  return `#/play/${fileId}?${params}`;
-}
+// The player's address for a file, with what it belongs to (`file-choice.js`).
+export { playHref };
 
 export function continueCard(item) {
   const href =
