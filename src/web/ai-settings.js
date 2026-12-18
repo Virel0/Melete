@@ -1,11 +1,11 @@
 // The AI page, for admins: every AI setting in one place. First what each AI feature uses now
 // (the local AI on this server, OpenRouter outside it, or neither) and what leaves the server
-// for it, then the local AI's settings and state, then OpenRouter's, with its own way to turn
-// it off. The settings are the same ones, saved the same way, as when they were on Features
-// and Outside services.
+// for it, then the local AI's settings and state, then OpenRouter's, with its own switch. The
+// settings are the same ones, saved the same way, as when they were on Features and Outside
+// services.
 
-import { confirmInline, group } from "/web/forms.js";
-import { announce, api, h } from "/web/lib.js";
+import { group } from "/web/forms.js";
+import { SignedOut, announce, api, h } from "/web/lib.js";
 import { stateLabel } from "/web/page-parts.js";
 import { serviceSection } from "/web/services.js";
 
@@ -47,26 +47,35 @@ function featureTable(features) {
   );
 }
 
-// OpenRouter's off switch: removing its key, which takes its model with it, so nothing more is
-// sent there. Only while it's on with a key saved here; one from .env is changed there.
-export function turnOff(ctx, s) {
+// OpenRouter's own switch (MELETE_OPENROUTER): Turn off while it's on, Turn on while it's
+// turned off with a key set. The key stays stored either way, so turning it on again needs
+// nothing re-entered. Not offered while .env sets the switch; Remove it under the key still
+// removes the key.
+export function onOff(ctx, s) {
+  const toggle = s.fields.find((f) => f.name === "MELETE_OPENROUTER");
   const key = s.fields.find((f) => f.input === "secret");
-  if (!s.on || key?.from !== "settings") return null;
-  const actions = h("div", { class: "form-actions" });
-  const button = h("button", { type: "button", class: "quiet" }, `Turn off ${s.name}`);
-  button.addEventListener("click", () =>
-    confirmInline(actions, {
-      question: `Turn off ${s.name}? Its API key is removed, so turning it on again needs the key.`,
-      confirm: "Turn off",
-      run: async () => {
-        await api(`/settings/services/${s.key}`, { method: "PUT", body: { values: { [key.name]: null } } });
-        announce(`${s.name} turned off`);
-        ctx.reload(`${s.name} is off. Nothing more is sent to it.`);
-      },
-    }),
-  );
-  actions.append(button);
-  return actions;
+  if (!toggle || toggle.from === "environment") return null;
+  const turningOn = !s.on && key?.set && toggle.value === "off";
+  if (!s.on && !turningOn) return null;
+  const result = h("p", { class: "form-result", role: "status" });
+  const button = h("button", { type: "button", class: "quiet" }, `${turningOn ? "Turn on" : "Turn off"} ${s.name}`);
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    result.classList.remove("error");
+    result.textContent = "";
+    try {
+      const value = turningOn ? toggle.input.toggle.on : "off";
+      const saved = await api(`/settings/services/${s.key}`, { method: "PUT", body: { values: { [toggle.name]: value } } });
+      announce(`${s.name} turned ${saved.on ? "on" : "off"}`);
+      ctx.reload(saved.on ? `${s.name} is on.` : `${s.name} is off. Nothing more is sent to it, and its key is kept for turning it on again.`);
+    } catch (err) {
+      if (err instanceof SignedOut) return ctx.signedOut();
+      result.textContent = err.message;
+      result.classList.add("error");
+      button.disabled = false;
+    }
+  });
+  return h("div", { class: "form-actions" }, button, result);
 }
 
 export async function aiPage(ctx) {
@@ -78,6 +87,6 @@ export async function aiPage(ctx) {
     h("p", { class: "note" }, INTRO),
     group("What each feature uses", featureTable(features)),
     local && serviceSection(ctx, local, { heading: "h2" }),
-    openrouter && serviceSection(ctx, openrouter, { heading: "h2", actions: turnOff(ctx, openrouter) }),
+    openrouter && serviceSection(ctx, openrouter, { heading: "h2", actions: onOff(ctx, openrouter) }),
   ];
 }

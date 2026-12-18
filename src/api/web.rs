@@ -2032,10 +2032,11 @@ mod tests {
             .unwrap();
         let outside = page.find("serviceSection(ctx, openrouter,").unwrap();
         assert!(local < outside, "the local AI comes first");
-        assert!(page.contains("actions: turnOff(ctx, openrouter)"));
-        assert!(page.contains(r#"if (!s.on || key?.from !== "settings") return null;"#));
-        assert!(page.contains("body: { values: { [key.name]: null } }"));
-        assert!(page.contains(r#"confirm: "Turn off""#));
+        assert!(page.contains("actions: onOff(ctx, openrouter)"));
+        assert!(page.contains(r#"const turningOn = !s.on && key?.set && toggle.value === "off";"#));
+        assert!(page.contains(r#"const value = turningOn ? toggle.input.toggle.on : "off";"#));
+        assert!(page.contains("body: { values: { [toggle.name]: value } }"));
+        assert!(page.contains("`${turningOn ? \"Turn on\" : \"Turn off\"} ${s.name}`"));
         let services = module("services.js");
         assert!(services.contains(r##"local_ai: { href: "#/admin/system/ai", name: "AI" }"##));
         assert!(services.contains(r##"openrouter: { href: "#/admin/system/ai", name: "AI" }"##));

@@ -341,7 +341,7 @@ async fn admins_see_which_engine_answers_each_ai_feature() {
         .await
         .unwrap()
         .unwrap();
-    let (_, body) = get(admin).await;
+    let (_, body) = get(admin.clone()).await;
     let features = &body["features"];
     assert_eq!(features[0]["engine"], "openrouter");
     assert!(
@@ -352,6 +352,15 @@ async fn admins_see_which_engine_answers_each_ai_feature() {
     );
     assert_eq!(features[3]["key"], "picks");
     assert_eq!(features[3]["engine"], "off", "AI picks are off");
+
+    // Turned off, with the key kept: off in the table too.
+    let values = [("MELETE_OPENROUTER".to_owned(), Some("off".to_owned()))];
+    crate::settings::save(&pool, "openrouter", &values.into_iter().collect(), &none)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, body) = get(admin.clone()).await;
+    assert!(engines(&body).iter().all(|(_, e)| e == "off"), "{body}");
 
     let (status, _) = get(token(&pool, "bob", false).await).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
