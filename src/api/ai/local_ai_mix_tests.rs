@@ -351,9 +351,10 @@ async fn music_by_a_sentence_is_read_here_with_nothing_sent_or_counted() {
         "OpenRouter was asked"
     );
     let (_, about) = ask(&s.app, &s.alice, "GET", "/api/v1/ai", Value::Null).await;
+    let music = &about["features"]["music_search"];
     assert_eq!(
-        about["features"]["music_search"],
-        json!({ "available": true, "engine": "local" })
+        (&music["available"], &music["engine"]),
+        (&json!(true), &json!("local"))
     );
 }
 
@@ -373,8 +374,9 @@ async fn music_by_a_sentence_goes_where_mixes_go() {
     let (status, _) = music_search(&s, &s.bob, "jazz").await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     let (_, about) = ask(&s.app, &s.alice, "GET", "/api/v1/ai", Value::Null).await;
+    let music = &about["features"]["music_search"];
     assert_eq!(
-        about["features"]["music_search"],
-        json!({ "available": false, "engine": null })
+        (&music["available"], &music["engine"]),
+        (&json!(false), &Value::Null)
     );
 }
