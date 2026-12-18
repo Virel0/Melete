@@ -1,0 +1,155 @@
+//! Which wanted books, audiobooks and comics are missing, for "Search all missing" and RSS
+//! syncs, and following a comic series' new volumes on MangaUpdates.
+
+use super::*;
+use crate::mangaupdates;
+
+/// A monitored wanted book or comic, by target, with its name as shown.
+pub type Missing = (Target, String);
+
+/// MangaUpdates, when it's on (`MELETE_MANGAUPDATES`).
+pub async fn mangaupdates_client(
+    pool: &SqlitePool,
+) -> sqlx::Result<Option<std::sync::Arc<mangaupdates::Client>>> {
+    Ok(if crate::settings::mangaupdates(pool).await? {
+        mangaupdates::shared()
+    } else {
+        None
+    })
+}
+
+/// Reads again, once a week at most, the MangaUpdates page of each monitored wanted comic that
+/// follows new volumes, so the volumes it lists come to be wanted, when `client` is given
+/// (MangaUpdates is on); and keeps, for a comic whose count wasn't known when it was asked
+/// for, the count its series has once it is.
+pub async fn follow_new_volumes(
+    pool: &SqlitePool,
+    client: Option<&mangaupdates::Client>,
+) -> anyhow::Result<()> {
+    if let Some(client) = client {
+        let followed: Vec<i64> = sqlx::query_scalar(
+            "SELECT DISTINCT mu_series_id FROM wanted_comics
+             WHERE monitored = 1 AND follow_new = 1 AND mu_series_id IS NOT NULL",
+        )
+        .fetch_all(pool)
+        .await?;
+        for series in followed {
+            mangaupdates::refresh(pool, client, series, unix_now()).await?;
+        }
+    }
+    sqlx::query(
+        "UPDATE wanted_comics SET volumes_known =
+             (SELECT volumes FROM mangaupdates_series m WHERE m.id = mu_series_id)
+         WHERE volumes_known IS NULL AND mu_series_id IS NOT NULL",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Every monitored wanted book, audiobook and comic still missing with nothing on its way, in
+/// the order they were wanted: books first, then comics.
+pub async fn missing(pool: &SqlitePool) -> anyhow::Result<Vec<Missing>> {
+    let books: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM wanted_books WHERE monitored = 1 ORDER BY added_at, id")
+            .fetch_all(pool)
+            .await?;
+    let comics: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM wanted_comics WHERE monitored = 1 ORDER BY added_at, id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let targets = books
+        .into_iter()
+        .map(Target::Book)
+        .chain(comics.into_iter().map(Target::Comic));
+    let mut found = Vec::new();
+    for target in targets {
+        if still_missing(pool, target).await? {
+            found.push((target, name(pool, target).await?));
+        }
+    }
+    Ok(found)
+}
+
+/// How a wanted book or comic is named in notes: "Title by Author", "(audiobook)" after an
+/// audiobook's.
+pub async fn name(pool: &SqlitePool, target: Target) -> anyhow::Result<String> {
+    Ok(match target {
+        Target::Book(id) => {
+            let (kind, title, author): (String, String, String) =
+                sqlx::query_as("SELECT kind, title, author FROM wanted_books WHERE id = ?")
+                    .bind(id)
+                    .fetch_one(pool)
+                    .await?;
+            let audio = if kind == "audiobook" {
+                " (audiobook)"
+            } else {
+                ""
+            };
+            format!("{title} by {author}{audio}")
+        }
+        Target::Comic(id) => {
+            sqlx::query_scalar("SELECT title FROM wanted_comics WHERE id = ?")
+                .bind(id)
+                .fetch_one(pool)
+                .await?
+        }
+    })
+}
+
+/// Whether a wanted book or comic is monitored and missing with nothing on its way (a held
+/// download is on its way until an admin chooses): a book no library of its kind has, by its
+/// author and title or an ISBN it's wanted by; a comic with a wanted volume no comics library
+/// has, or, while how many volumes its series has isn't known, one none of whose wanted
+/// volumes a library has.
+pub async fn still_missing(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> {
+    let missing: bool = match target {
+        Target::Book(id) => {
+            sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM wanted_books w WHERE w.id = ? AND w.monitored = 1
+                 AND NOT EXISTS (SELECT 1 FROM book_works k
+                     JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
+                     JOIN libraries l ON l.id = e.library_id
+                         AND l.kind = iif(w.kind = 'book', 'books', 'audiobooks')
+                     WHERE k.key = w.key OR e.isbn IN
+                         (SELECT isbn FROM wanted_book_isbns WHERE wanted_book_id = w.id)))",
+            )
+            .bind(id)
+            .fetch_one(pool)
+            .await?
+        }
+        Target::Comic(id) => {
+            let monitored: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM wanted_comics WHERE id = ? AND monitored = 1)",
+            )
+            .bind(id)
+            .fetch_one(pool)
+            .await?;
+            match book_release::comic_with_count(pool, id).await? {
+                Some((wanted, count)) if monitored => comic_missing(&wanted, count),
+                _ => false,
+            }
+        }
+    };
+    Ok(missing && !taken(pool, target).await?)
+}
+
+/// Whether a comic has a wanted volume no comics library has; while how many volumes it has
+/// isn't known, whether no library has any volume it wants.
+fn comic_missing(wanted: &Wanted, count: Option<i64>) -> bool {
+    match book_release::missing_volumes(wanted, count) {
+        Some(volumes) => !volumes.is_empty(),
+        None => {
+            let (from, listed) = match &wanted.wants {
+                book_release::Wants::From(from, listed) => (*from, listed.as_slice()),
+                _ => (0.0, &[][..]),
+            };
+            !wanted.have.iter().any(|v| *v >= from)
+                || listed.iter().any(|v| !wanted.have.contains(v))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

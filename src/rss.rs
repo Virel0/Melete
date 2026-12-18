@@ -15,6 +15,8 @@
 //! indexer is also asked for its newest music releases, which are checked against the albums
 //! as album searches' results are, and the best accepted one is grabbed for an album with
 //! nothing on disk and nothing downloading. Album upgrades come later.
+//!
+//! So are wanted books, audiobooks and comics ([`books`]).
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -32,6 +34,7 @@ use crate::search::{self, IndexerOutcome, Target, Title, Wanted};
 use crate::torznab;
 
 mod asking;
+mod books;
 mod deciding;
 mod episodes;
 mod grabbing;
@@ -40,6 +43,7 @@ mod packs;
 mod view;
 
 use asking::*;
+use books::*;
 use deciding::*;
 pub use grabbing::*;
 use matching::*;
@@ -106,11 +110,19 @@ pub async fn sync(
         return Ok(None);
     }
     let albums = album_search::monitored(pool).await?;
-    let outcomes = ask_indexers(client, &indexers, !albums.is_empty()).await?;
+    let books = wanted_books(pool).await?;
+    let outcomes = ask_indexers(
+        client,
+        &indexers,
+        !albums.is_empty(),
+        &book_categories(&books),
+    )
+    .await?;
     let fresh = fresh_releases(pool, &outcomes).await?;
     let candidates = wanted_candidates(pool).await?;
     let groups = group_by_title(pool, &candidates, &fresh).await?;
     let album_groups = group_by_album(&albums, &fresh);
+    let book_groups = group_by_book(&books, &fresh);
 
     let now = unix_now();
     let summary: Vec<&IndexerOutcome> = outcomes.iter().map(|(o, _)| o).collect();
@@ -125,10 +137,12 @@ pub async fn sync(
     )
     .await?;
     let stored_albums = decide_albums(pool, &albums, &album_groups, sync_id, &summary).await?;
-    let grabbed = match pipeline {
-        Some(pipeline) => grab_all(pool, pipeline, &candidates, &stored, &stored_albums).await?,
-        None => Vec::new(),
-    };
+    let stored_books = decide_books(pool, &books, &book_groups, sync_id, &summary).await?;
+    let mut grabbed = Vec::new();
+    if let Some(pipeline) = pipeline {
+        grabbed = grab_all(pool, pipeline, &candidates, &stored, &stored_albums).await?;
+        grab_books(pool, pipeline, &stored_books, &mut grabbed).await?;
+    }
     finish_record(pool, sync_id, &grabbed, &fresh, now).await?;
     get(pool, sync_id).await
 }

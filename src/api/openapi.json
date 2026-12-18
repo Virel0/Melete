@@ -4555,7 +4555,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Run an RSS sync now",
-        "description": "Every 15 minutes Melete asks each turned-on indexer for its newest movie and TV releases. Releases not seen before that name a monitored wanted title are decided on as a search's are (stored as searches of this sync), and refused when they fit more than one wanted title, when the indexer gives an id that isn't the title's, or when the season or episode isn't monitored. With downloads on, the best accepted release for a title is grabbed when nothing is on disk where it goes and nothing is downloading for it, or when it's an upgrade of exactly the files there (see a download's replaces) and nothing for the title is on the way or waiting to be settled. Running one now waits for one in progress.",
+        "description": "Every 15 minutes Melete asks each turned-on indexer for its newest movie and TV releases. Releases not seen before that name a monitored wanted title are decided on as a search's are (stored as searches of this sync), and refused when they fit more than one wanted title, when the indexer gives an id that isn't the title's, or when the season or episode isn't monitored. With downloads on, the best accepted release for a title is grabbed when nothing is on disk where it goes and nothing is downloading for it, or when it's an upgrade of exactly the files there (see a download's replaces) and nothing for the title is on the way or waiting to be settled. When wanted books, audiobooks or comics are monitored, each indexer is also asked for its newest releases in the categories of the kinds wanted (ebooks 7000 and 7020, comics 7030, audiobooks 3030); a release listed in a kind's categories that names a wanted book of that kind (its author and title) or comic (its series) is decided on with the book release rules, refused when it names more than one, and the best accepted one is grabbed for a book no library has, or a comic, with nothing on its way. A comic that follows new volumes has its MangaUpdates page read first, once a week at most, when MangaUpdates is on. Running one now waits for one in progress.",
         "responses": {
           "200": {
             "description": "OK",
@@ -4676,7 +4676,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Search for everything missing in an area",
-        "description": "Starts a run in the background and answers at once; follow it at /api/v1/missing-searches/{id}. movies: every monitored wanted movie that isn't in a library or on its way. series: every monitored season (specials aside) of a monitored wanted series that is still missing episodes with nothing on its way; a season whose episodes TMDB hasn't listed counts only while none of it is on disk. albums: every monitored wanted album of a monitored artist that isn't on disk or downloading. Each is searched for as its own search is (indexers, and Soulseek for albums) and, when downloads are on, the best accepted result is grabbed, as an RSS sync does; each is checked again just before its turn, since a sync may have grabbed it meanwhile. One search at a time, the next starting no sooner than 15 seconds after the last one ended (one refused before asking anyone, for want of a profile, isn't waited for), so each indexer is asked at most once every 15 seconds by a run; when an indexer answers that it has reached its limit (HTTP 429, or a Torznab limit error), the run stops there. One run at a time per area; a run a restart cut off is marked failed.",
+        "description": "Starts a run in the background and answers at once; follow it at /api/v1/missing-searches/{id}. movies: every monitored wanted movie that isn't in a library or on its way. series: every monitored season (specials aside) of a monitored wanted series that is still missing episodes with nothing on its way; a season whose episodes TMDB hasn't listed counts only while none of it is on disk. albums: every monitored wanted album of a monitored artist that isn't on disk or downloading. books: every monitored wanted book or audiobook no library of its kind has, and every monitored wanted comic with a wanted volume no comics library has (while how many volumes its series has isn't known, one no comics library has any wanted volume of), with nothing on its way or held; a comic that follows new volumes has its MangaUpdates page read first, once a week at most, when MangaUpdates is on. Each is searched for as its own search is (indexers, and Soulseek for albums, ebooks and audiobooks) and, when downloads are on, the best accepted result is grabbed, as an RSS sync does; each is checked again just before its turn, since a sync may have grabbed it meanwhile. One search at a time, the next starting no sooner than 15 seconds after the last one ended (one refused before asking anyone, for want of a profile, isn't waited for), so each indexer is asked at most once every 15 seconds by a run; when an indexer answers that it has reached its limit (HTTP 429, or a Torznab limit error), the run stops there. One run at a time per area; a run a restart cut off is marked failed.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewMissingSearch"}}}
@@ -4702,7 +4702,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Search for upgrades of everything below its cutoff in an area",
-        "description": "Starts a run in the background and answers at once; follow and stop it at /api/v1/missing-searches/{id}, as a run for what's missing. movies: every monitored wanted movie whose file is below its profile's cutoff (as `cutoff_unmet` on /api/v1/manage/movies says) with nothing on its way. series: every monitored episode of a monitored wanted series, anime too, whose file is below the cutoff, each searched for on its own so every result is judged against exactly the file it would replace. Each is checked again just before its turn: still monitored, still below its cutoff as its own search judges it, and nothing on its way. Results are decided on as any search's are, so only a release better than the file is accepted, and the best is grabbed as an RSS sync grabs, when downloads are on. Paced as a run for what's missing, and an area's one run at a time is shared by both kinds. Music isn't upgraded: albums are refused.",
+        "description": "Starts a run in the background and answers at once; follow and stop it at /api/v1/missing-searches/{id}, as a run for what's missing. movies: every monitored wanted movie whose file is below its profile's cutoff (as `cutoff_unmet` on /api/v1/manage/movies says) with nothing on its way. series: every monitored episode of a monitored wanted series, anime too, whose file is below the cutoff, each searched for on its own so every result is judged against exactly the file it would replace. Each is checked again just before its turn: still monitored, still below its cutoff as its own search judges it, and nothing on its way. Results are decided on as any search's are, so only a release better than the file is accepted, and the best is grabbed as an RSS sync grabs, when downloads are on. Paced as a run for what's missing, and an area's one run at a time is shared by both kinds. Music and books aren't upgraded: albums and books are refused.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewCutoffSearch"}}}
@@ -19946,6 +19946,8 @@
           "wanted_movie_id",
           "wanted_series_id",
           "wanted_album_id",
+          "wanted_book_id",
+          "wanted_comic_id",
           "season",
           "episode",
           "releases",
@@ -19956,6 +19958,8 @@
           "wanted_movie_id": {"type": ["integer", "null"]},
           "wanted_series_id": {"type": ["integer", "null"]},
           "wanted_album_id": {"type": ["integer", "null"]},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "The wanted book or audiobook it was for."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "The wanted comic it was for."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"], "description": "Null for a season pack."},
           "releases": {"type": "integer"},
@@ -26207,7 +26211,7 @@
         "type": "object",
         "required": ["area"],
         "properties": {
-          "area": {"type": "string", "enum": ["movies", "series", "albums"], "description": "What to search for."}
+          "area": {"type": "string", "enum": ["movies", "series", "albums", "books"], "description": "What to search for."}
         },
         "additionalProperties": false
       },
@@ -26261,7 +26265,7 @@
         ],
         "properties": {
           "id": {"type": "integer"},
-          "area": {"type": "string", "enum": ["movies", "series", "albums"]},
+          "area": {"type": "string", "enum": ["movies", "series", "albums", "books"]},
           "goal": {
             "enum": ["missing", "cutoff_unmet"],
             "description": "What the run searches for: what's missing (POST /api/v1/missing-searches), or upgrades of what's below its cutoff (POST /api/v1/cutoff-searches)."

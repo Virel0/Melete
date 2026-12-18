@@ -5,6 +5,7 @@
 import { confirmInline, group, when } from "/web/forms.js";
 import { api, h, metaRow } from "/web/lib.js";
 import { volumesSaid } from "/web/book-volumes.js";
+import { searchMissing } from "/web/wanted-missing.js";
 
 const COLOURS = { colour: "in colour", black_and_white: "black and white" };
 
@@ -31,8 +32,11 @@ const goesTo = (libraries, id) => {
   return library ? `goes to ${library.name}` : "no library";
 };
 
+// "Search all missing" for books, audiobooks and comics together: one run for all three.
+const searchAll = (ctx, runs) => group("Search all missing", searchMissing(ctx, "books", runs.find((r) => r.area === "books") ?? null));
+
 export async function wantedBooks(ctx) {
-  const [books, libraries] = await Promise.all([api("/wanted/books"), api("/libraries")]);
+  const [books, libraries, runs] = await Promise.all([api("/wanted/books"), api("/libraries"), api("/missing-searches")]);
   if (!ctx.current()) return [];
   const rows = books.map((b) =>
     wantedRow(ctx, {
@@ -49,9 +53,10 @@ export async function wantedBooks(ctx) {
   return [
     group(
       "Wanted books",
-      h("p", { class: "note" }, "Books and audiobooks from approved requests. Searching for them comes later."),
+      h("p", { class: "note" }, "Books and audiobooks from approved requests. RSS syncs look out for them, and Search all missing searches for them with comics."),
       rows.length ? h("ul", { class: "rows" }, rows) : h("p", { class: "status" }, "Nothing wanted. Approved book and audiobook requests show up here."),
     ),
+    books.length ? searchAll(ctx, runs) : null,
   ];
 }
 
@@ -62,7 +67,7 @@ function comicHas(c) {
 }
 
 export async function wantedComics(ctx) {
-  const [comics, libraries] = await Promise.all([api("/wanted/comics"), api("/libraries")]);
+  const [comics, libraries, runs] = await Promise.all([api("/wanted/comics"), api("/libraries"), api("/missing-searches")]);
   if (!ctx.current()) return [];
   const rows = comics.map((c) =>
     wantedRow(ctx, {
@@ -86,9 +91,10 @@ export async function wantedComics(ctx) {
   return [
     group(
       "Wanted comics",
-      h("p", { class: "note" }, "Comic and manga series from approved requests. Searching for them comes later."),
+      h("p", { class: "note" }, "Comic and manga series from approved requests. RSS syncs look out for their volumes, and Search all missing searches for them with books."),
       rows.length ? h("ul", { class: "rows" }, rows) : h("p", { class: "status" }, "Nothing wanted. Approved comic and manga requests show up here."),
       comics.some((c) => c.mu_series_id !== null) ? h("p", { class: "note" }, "Volumes out: series data from MangaUpdates (mangaupdates.com).") : null,
     ),
+    comics.length ? searchAll(ctx, runs) : null,
   ];
 }

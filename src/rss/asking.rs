@@ -5,25 +5,34 @@ use super::*;
 /// What each indexer answered, in the indexers' order, with the releases it sent.
 pub(super) type Outcomes = Vec<(IndexerOutcome, Vec<torznab::Item>)>;
 
-/// Asks every indexer at once for its newest movie and TV releases, and in a request of its
-/// own its newest music when albums are wanted, so video doesn't crowd music out.
+/// Asks every indexer at once for its newest movie and TV releases, in a request of its own
+/// its newest music when albums are wanted, so video doesn't crowd music out, and in another
+/// its newest in the `books` categories (those of the kinds of book wanted).
 pub(super) async fn ask_indexers(
     client: &torznab::Client,
     indexers: &[search::IndexerRow],
     albums_wanted: bool,
+    books: &[i64],
 ) -> anyhow::Result<Outcomes> {
     let mut tasks = tokio::task::JoinSet::new();
     for (position, indexer) in indexers.iter().enumerate() {
         let (video, music) = categories(indexer, albums_wanted);
-        let none = if albums_wanted {
-            "it has no movie, TV or music categories"
-        } else {
-            "it has no movie or TV categories"
+        let book_categories: Vec<String> = indexer
+            .categories
+            .iter()
+            .filter(|c| books.contains(c))
+            .map(i64::to_string)
+            .collect();
+        let none = match (albums_wanted, books.is_empty()) {
+            (true, true) => "it has no movie, TV or music categories",
+            (false, true) => "it has no movie or TV categories",
+            (true, false) => "it has no movie, TV, music or book categories",
+            (false, false) => "it has no movie, TV or book categories",
         };
         let client = client.through(indexer.proxy);
         let (url, api_key, kind) = (indexer.url.clone(), indexer.api_key.clone(), indexer.kind);
         tasks.spawn(async move {
-            if video.is_empty() && music.is_empty() {
+            if video.is_empty() && music.is_empty() && book_categories.is_empty() {
                 return (position, Err(none.to_owned()));
             }
             let endpoint = torznab::Endpoint {
@@ -32,7 +41,7 @@ pub(super) async fn ask_indexers(
             };
             (
                 position,
-                newest(&client, kind, &endpoint, [video, music]).await,
+                newest(&client, kind, &endpoint, [video, music, book_categories]).await,
             )
         });
     }
@@ -82,7 +91,7 @@ async fn newest(
     client: &torznab::Client,
     kind: torznab::Kind,
     endpoint: &torznab::Endpoint<'_>,
-    lists: [Vec<String>; 2],
+    lists: [Vec<String>; 3],
 ) -> Result<(Vec<torznab::Item>, Option<String>), String> {
     let (mut items, mut errors) = (Vec::new(), Vec::new());
     for categories in lists.into_iter().filter(|c| !c.is_empty()) {

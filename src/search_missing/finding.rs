@@ -25,6 +25,11 @@ pub(super) enum Item {
         id: i64,
         title: String,
     },
+    /// A wanted book, audiobook or comic.
+    Book {
+        target: book_search::Target,
+        title: String,
+    },
 }
 
 impl Item {
@@ -35,12 +40,15 @@ impl Item {
             | Item::Season { id, .. }
             | Item::Episode { id, .. }
             | Item::Album { id, .. } => id,
+            Item::Book { target, .. } => target.id(),
         }
     }
 
     pub(super) fn name(&self) -> String {
         match self {
-            Item::Movie { title, .. } | Item::Album { title, .. } => title.clone(),
+            Item::Movie { title, .. } | Item::Album { title, .. } | Item::Book { title, .. } => {
+                title.clone()
+            }
             Item::Season { title, season, .. } => format!("{title}, season {season}"),
             Item::Episode {
                 title,
@@ -70,7 +78,7 @@ impl Item {
                 season,
                 episode: Some(episode),
             }),
-            Item::Album { .. } => None,
+            Item::Album { .. } | Item::Book { .. } => None,
         }
     }
 }
@@ -109,8 +117,8 @@ async fn in_library(
             "SELECT w.id FROM wanted_series w
              WHERE coalesce((SELECT s.library_id FROM series s WHERE s.id = w.series_id), w.library_id) = ?"
         }
-        // Music isn't swept by library.
-        Area::Albums => return Ok(Default::default()),
+        // Music and books aren't swept by library.
+        Area::Albums | Area::Books => return Ok(Default::default()),
     };
     Ok(sqlx::query_scalar(query)
         .bind(library)
@@ -184,6 +192,16 @@ pub(super) async fn missing(pool: &SqlitePool, area: Area) -> anyhow::Result<Vec
                 }
             }
         }
+        Area::Books => {
+            let client = book_search::mangaupdates_client(pool).await?;
+            book_search::follow_new_volumes(pool, client.as_deref()).await?;
+            items.extend(
+                book_search::missing(pool)
+                    .await?
+                    .into_iter()
+                    .map(|(target, title)| Item::Book { target, title }),
+            );
+        }
     }
     Ok(items)
 }
@@ -218,6 +236,7 @@ pub(super) async fn still_missing(pool: &SqlitePool, item: &Item) -> anyhow::Res
             .await?;
             monitored && !album_search::taken(pool, *id).await?
         }
+        Item::Book { target, .. } => book_search::still_missing(pool, *target).await?,
         // One episode of a season no pack was found for.
         Item::Episode {
             id,

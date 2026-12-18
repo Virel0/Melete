@@ -1,4 +1,4 @@
-// "Search all missing" for wanted movies, series and albums: starting a run, following it while
+// "Search all missing" for wanted movies, series, albums and books: starting a run, following it while
 // it runs, and stopping it.
 
 import { when } from "/web/forms.js";
@@ -9,6 +9,7 @@ const MISSING = {
   movies: { what: "every monitored movie that isn't in a library or on its way", noun: "movies" },
   series: { what: "every monitored season still missing episodes, with nothing on its way", noun: "seasons" },
   albums: { what: "every monitored album of a monitored artist that isn't on disk or downloading", noun: "albums" },
+  books: { what: "every monitored book, audiobook and comic series still missing, with nothing on its way", noun: "books" },
 };
 
 // "Message" as a sentence: a capital first, a full stop last.

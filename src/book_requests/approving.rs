@@ -259,8 +259,9 @@ async fn want(
     let mut tx = crate::db::write(pool).await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO wanted_comics (title, key, manga, colour, language, library_id, monitored,
-             wants, from_volume, from_order, follow_new, added_at, mu_series_id)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?) RETURNING id",
+             wants, from_volume, from_order, follow_new, added_at, mu_series_id, volumes_known)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?,
+             (SELECT volumes FROM mangaupdates_series WHERE id = ?12)) RETURNING id",
     )
     .bind(&asked.title)
     .bind(fold(&asked.title))
