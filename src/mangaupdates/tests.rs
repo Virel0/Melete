@@ -37,6 +37,17 @@ async fn a_series_page_gives_its_volumes_whether_its_complete_and_its_coloured_e
     assert!(client.details(7).await.is_err());
 }
 
+#[tokio::test]
+async fn a_coloured_edition_listed_only_as_a_spin_off_is_found() {
+    let (client, _) = testing::start().await;
+    let details = client.details(5).await.unwrap();
+    assert_eq!(
+        details.coloured,
+        Some((6, "Maken-ki! - Full Color".into())),
+        "a coloured prequel isn't the series' coloured edition"
+    );
+}
+
 #[test]
 fn a_status_says_how_many_volumes() {
     assert_eq!(volumes("41 Volumes (Ongoing)"), Some(41));

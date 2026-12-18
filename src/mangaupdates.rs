@@ -177,14 +177,19 @@ impl Client {
             series.series_id == id,
             "MangaUpdates answered for another series"
         );
-        let coloured = series.related_series.into_iter().find_map(|r| {
-            let name = r.related_series_name.trim();
-            (r.relation_type == "Alternate Version"
-                && r.related_series_id > 0
-                && fits(name)
-                && crate::books::colour::says_coloured(name))
-            .then(|| (r.related_series_id, name.to_owned()))
-        });
+        // A coloured edition is listed as an alternate version, or (as MangaUpdates mostly
+        // lists one) as a spin-off of the series; an alternate version comes first.
+        let coloured_as = |kind: &str| {
+            series.related_series.iter().find_map(|r| {
+                let name = r.related_series_name.trim();
+                (r.relation_type == kind
+                    && r.related_series_id > 0
+                    && fits(name)
+                    && crate::books::colour::says_coloured(name))
+                .then(|| (r.related_series_id, name.to_owned()))
+            })
+        };
+        let coloured = coloured_as("Alternate Version").or_else(|| coloured_as("Spin-Off"));
         Ok(Details {
             id,
             title: series.title.trim().to_owned(),
