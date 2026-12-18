@@ -84,6 +84,17 @@ pub fn grey_of(pixels: &RgbImage, width: usize, height: usize) -> Vec<u8> {
         .collect()
 }
 
+/// The image at exactly `side` by `side`, each pixel the average of the area it covers.
+pub async fn rgb(image: &[u8], side: usize) -> anyhow::Result<Vec<[u8; 3]>> {
+    with_pixels(image, move |pixels| {
+        Ok(area(&pixels, side, side)
+            .into_iter()
+            .map(|pixel| pixel.map(to_byte))
+            .collect())
+    })
+    .await
+}
+
 /// The image as a JPEG at most `width` pixels wide (never wider than it is), its shape kept and
 /// its height even.
 pub async fn jpeg(image: &[u8], width: u32) -> anyhow::Result<Vec<u8>> {

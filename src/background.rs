@@ -241,13 +241,9 @@ pub(crate) async fn read_lyrics(pool: sqlx::SqlitePool) {
 }
 
 /// Works out album covers' colours for the apps, woken after each scan.
-pub(crate) async fn colour_covers(
-    pool: sqlx::SqlitePool,
-    ffmpeg: std::path::PathBuf,
-    covers: std::path::PathBuf,
-) {
+pub(crate) async fn colour_covers(pool: sqlx::SqlitePool, covers: std::path::PathBuf) {
     jobs::repeat_task("cover-colours", jobs::EVERY, &jobs::COVERS, || async {
-        match cover_colours::measure_pending(&pool, &ffmpeg, &covers).await {
+        match cover_colours::measure_pending(&pool, &covers).await {
             Ok(report) if report == cover_colours::Report::default() => {}
             Ok(report) => tracing::info!(
                 measured = report.measured,
