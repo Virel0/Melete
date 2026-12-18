@@ -3,7 +3,8 @@
 //! its engine as its own route does: the local AI first wherever it answers, OpenRouter only
 //! when an admin handed the feature to it or the local AI can't answer, and neither when
 //! neither can. A feature is said to be on only when it will answer: the local AI's when its
-//! settings ask for it and its models' files are ready, OpenRouter's when its key is set.
+//! settings ask for it and its models' files are ready, OpenRouter's when its key is set. Each
+//! also says whether a device may keep its models and answer it there (`device`).
 //! Nothing outside the server is asked.
 
 use std::path::Path;
@@ -65,6 +66,9 @@ pub(super) struct Facts {
     pub translation: Vec<(&'static str, Vec<&'static str>)>,
     /// The local AI makes subtitles from speech.
     pub speech: bool,
+    /// The features a device may keep the models for and answer itself, by key
+    /// (`crate::local_ai::on_device`).
+    pub device: Vec<&'static str>,
 }
 
 /// The engine of each feature, by its key in the answer, in a fixed order.
@@ -109,6 +113,7 @@ pub(super) fn answer(facts: &Facts) -> Value {
         let mut feature = json!({
             "available": engine.is_some(),
             "engine": engine.map(Engine::name),
+            "device": facts.device.contains(key),
         });
         if *key == "subtitle_translation" {
             let pairs: Vec<Value> = facts
@@ -156,6 +161,11 @@ pub(super) async fn facts(state: &AiState) -> sqlx::Result<Facts> {
             Vec::new()
         },
         speech: local && speech_ready(pool, models).await?,
+        device: crate::local_ai::on_device::offered(pool, (&state.local, &state.mixer), models)
+            .await?
+            .iter()
+            .map(|o| o.feature)
+            .collect(),
     })
 }
 
