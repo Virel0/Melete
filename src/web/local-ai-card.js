@@ -1,4 +1,4 @@
-// The local AI's state, under its settings on Features: whether this build can run models, each
+// The local AI's state, under its settings on the AI page: whether this build can run models, each
 // model's files in the models folder and what's wrong with any that isn't ready, and how far the
 // library's titles have their vectors. An admin places the files by hand, or, with downloading
 // turned on, downloads them here from Helicon's release; only the exact files listed (by size and

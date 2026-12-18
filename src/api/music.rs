@@ -66,8 +66,6 @@ pub(super) struct MusicState {
     /// Where pictures pulled from tags and the Cover Art Archive's covers are kept, and covers
     /// made at the sizes apps ask for.
     covers: PathBuf,
-    /// Makes those sizes.
-    ffmpeg: PathBuf,
     pub(super) coverart: Option<Arc<coverart::Client>>,
     /// Commons, for artists' portraits; there only with MusicBrainz on.
     wikimedia: Option<Arc<crate::wikimedia::Client>>,
@@ -80,17 +78,15 @@ pub(super) struct MusicState {
 pub fn routes(
     pool: SqlitePool,
     covers: PathBuf,
-    ffmpeg: PathBuf,
     coverart: Option<Arc<coverart::Client>>,
 ) -> Router {
-    routes_with(pool, covers, ffmpeg, coverart, None)
+    routes_with(pool, covers, coverart, None)
 }
 
 /// [`routes`], with Commons for artists' portraits (`wikimedia`; without it, none is fetched).
 pub fn routes_with(
     pool: SqlitePool,
     covers: PathBuf,
-    ffmpeg: PathBuf,
     coverart: Option<Arc<coverart::Client>>,
     wikimedia: Option<Arc<crate::wikimedia::Client>>,
 ) -> Router {
@@ -118,7 +114,6 @@ pub fn routes_with(
         .with_state(MusicState {
             pool,
             covers,
-            ffmpeg,
             coverart,
             wikimedia,
         })
