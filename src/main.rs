@@ -201,6 +201,7 @@ async fn main() -> anyhow::Result<()> {
 
     warn_without_users(&pool).await?;
     let libraries = library::sync_config(&pool, &config.libraries).await?;
+    background::number_episodes(&pool).await;
     library::sync_categories(&pool, &config.libraries, &config.library_categories).await?;
     if libraries.is_empty() {
         tracing::warn!("no libraries configured; set MELETE_LIBRARY_<NAME>=<kind>:<path>");
