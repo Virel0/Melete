@@ -1426,6 +1426,7 @@ async fn soulseek_marks_musicbrainzs_albums_its_users_share() {
     let (status, body) = send(&without, "POST", uri, &admin, Some(only_words)).await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 }
+mod books;
 mod playlist_imports;
 mod portraits;
 mod search_covers;

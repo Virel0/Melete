@@ -6,6 +6,16 @@
 import { field } from "/web/forms.js";
 import { h } from "/web/lib.js";
 
+// "Model", "Host, User and Folders": labels joined as a sentence lists them.
+const listed = new Intl.ListFormat("en", { type: "conjunction" });
+
+// What removing a secret takes with it, in words, when anything: the settings of its service
+// that can't be kept without it (`clears`), by their labels.
+export function clearedWith(service, f) {
+  const labels = (f.clears ?? []).map((name) => service.fields.find((o) => o.name === name)?.label ?? name);
+  return labels.length ? `Removing it clears ${listed.format(labels)} too, which can't be kept without it.` : null;
+}
+
 // Why a setting given in .env can't be changed here: its variable, and the way back.
 const locked = (f) => ["Locked by ", h("code", {}, f.name), " in .env. Remove that line and restart Melete to change it here."];
 
@@ -40,7 +50,9 @@ export function input(service, f) {
     const removeId = `${id}-remove`;
     const remove = h("input", { type: "checkbox", id: removeId });
     if (f.set && f.from === "settings") {
-      made.box.append(h("div", { class: "check" }, remove, h("label", { for: removeId }, "Remove it")));
+      const taken = clearedWith(service, f);
+      if (taken) remove.setAttribute("aria-describedby", `${removeId}-hint`);
+      made.box.append(h("div", { class: "check" }, remove, h("label", { for: removeId }, "Remove it")), taken ? h("p", { class: "note", id: `${removeId}-hint` }, taken) : null);
     }
     return {
       ...made,

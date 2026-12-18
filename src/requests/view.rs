@@ -11,10 +11,11 @@ pub struct RequestView {
     pub user_id: i64,
     /// Their username.
     pub username: String,
-    /// "movie", "series", "artist", "album" or "song".
+    /// "movie", "series", "artist", "album" or "song"; "book", "audiobook" or "comic" only where
+    /// they're asked for ([`Filter::kinds`]).
     pub kind: String,
-    /// The Manage service it belongs to: "movies", "series", "anime" or "music" (see
-    /// [`SERVICE`]).
+    /// The Manage service it belongs to: "movies", "series", "anime" or "music", and "books",
+    /// "audiobooks", "comics" or "manga" for books (see [`SERVICE`]).
     pub service: String,
     /// A movie's or series' TMDB id.
     pub tmdb_id: Option<i64>,
@@ -54,6 +55,10 @@ pub struct RequestView {
     /// Whether this answer started its search: an approval (or an admin's request, approved at
     /// once) that isn't told to wait; false everywhere else.
     pub search_started: bool,
+    /// What only a book, audiobook or comic request has, left out of every other request's
+    /// answer so it reads as it always has.
+    #[serde(flatten)]
+    pub book: Option<crate::book_requests::BookAsked>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -78,6 +83,8 @@ pub(super) struct Row {
     pub(super) decided_at: Option<i64>,
     pub(super) decided_by: Option<String>,
     pub(super) wanted_id: Option<i64>,
+    #[sqlx(flatten)]
+    pub(super) book: crate::book_requests::BookRow,
 }
 
 /// The Manage service a request `r` belongs to, as SQL: a movie to Movies and music to Music;
@@ -89,6 +96,8 @@ pub const SERVICE: &str = "CASE r.kind WHEN 'movie' THEN 'movies'
             (SELECT t.service FROM title_event_titles t
              WHERE t.kind = 'series' AND t.wanted_id = r.wanted_series_id),
             CASE WHEN r.anime = 1 THEN 'anime' ELSE 'series' END)
+        WHEN 'book' THEN 'books' WHEN 'audiobook' THEN 'audiobooks'
+        WHEN 'comic' THEN iif(r.manga = 1, 'manga', 'comics')
         ELSE 'music' END";
 
 /// Every request with the service it belongs to, as `r`.
@@ -103,7 +112,8 @@ pub(super) fn columns() -> String {
             r.mb_artist_id, r.mb_release_group_id, r.mb_recording_id, r.title, r.year, r.artist,
             r.poster, r.state, r.reason, r.created_at, r.decided_at, d.username AS decided_by,
             coalesce(r.wanted_movie_id, r.wanted_series_id, r.wanted_artist_id, r.wanted_album_id,
-                     r.wanted_song_id) AS wanted_id
+                     r.wanted_song_id, r.wanted_book_id, r.wanted_comic_id) AS wanted_id,
+            r.author, r.isbn, r.language, r.volumes, r.from_volume, r.follow, r.manga, r.colour
          FROM {} JOIN users u ON u.id = r.user_id LEFT JOIN users d ON d.id = r.decided_by",
         requests_with_service()
     )
@@ -131,6 +141,7 @@ pub(super) async fn view(pool: &SqlitePool, row: Row) -> anyhow::Result<RequestV
         "movie" | "series" => row.poster.map(|p| format!("/api/v1/artwork/w342{p}")),
         _ => row.poster,
     };
+    let book = row.book.asked(&row.kind)?;
     Ok(RequestView {
         id: row.id,
         user_id: row.user_id,
@@ -155,6 +166,7 @@ pub(super) async fn view(pool: &SqlitePool, row: Row) -> anyhow::Result<RequestV
         progress,
         seasons,
         search_started: false,
+        book,
     })
 }
 
@@ -180,10 +192,45 @@ pub struct Filter<'a> {
     pub state: Option<&'a str>,
     /// movies, series, anime or music, as [`SERVICE`] places a request.
     pub service: Option<&'a str>,
+    /// The kinds given; None for [`KINDS_BEFORE_BOOKS`], so apps that knew only those never
+    /// meet a book request.
+    pub kinds: Option<&'a [&'a str]>,
+}
+
+/// The kinds of request there were before books: what a list gives unless asked for others.
+pub const KINDS_BEFORE_BOOKS: [&str; 5] = ["movie", "series", "artist", "album", "song"];
+
+/// Every kind of request, in the order they're named.
+pub const ALL_KINDS: [&str; 8] = [
+    "movie",
+    "series",
+    "artist",
+    "album",
+    "song",
+    "book",
+    "audiobook",
+    "comic",
+];
+
+/// `kinds` as a list asks for them ("book,audiobook"), or why it can't be read.
+pub fn parse_kinds(kinds: &str) -> Result<Vec<&'static str>, String> {
+    let mut parsed = Vec::new();
+    for kind in kinds.split(',').map(str::trim).filter(|k| !k.is_empty()) {
+        match ALL_KINDS.iter().find(|k| **k == kind) {
+            Some(known) if !parsed.contains(known) => parsed.push(*known),
+            Some(_) => {}
+            None => return Err(format!("kinds lists {}", ALL_KINDS.join(", "))),
+        }
+    }
+    if parsed.is_empty() {
+        return Err("kinds names one kind at least".into());
+    }
+    Ok(parsed)
 }
 
 /// A user's own requests, or everyone's for an admin who asks; newest first. `state` narrows
 /// it to requested, approved or declined.
+#[cfg(test)]
 pub async fn list(
     pool: &SqlitePool,
     user_id: Option<i64>,
@@ -195,6 +242,7 @@ pub async fn list(
         user_id,
         state,
         service: None,
+        kinds: None,
     };
     list_by(pool, filter, limit, offset).await
 }
@@ -207,7 +255,9 @@ pub async fn list_by(
     offset: i64,
 ) -> anyhow::Result<(i64, Vec<RequestView>)> {
     let filter_sql = "WHERE (?1 IS NULL OR r.user_id = ?1) AND (?2 IS NULL OR r.state = ?2)
-                        AND (?3 IS NULL OR r.service = ?3)";
+                        AND (?3 IS NULL OR r.service = ?3)
+                        AND r.kind IN (SELECT value FROM json_each(?6))";
+    let kinds = serde_json::to_string(filter.kinds.unwrap_or(&KINDS_BEFORE_BOOKS))?;
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM {} {filter_sql}",
         requests_with_service()
@@ -215,6 +265,9 @@ pub async fn list_by(
     .bind(filter.user_id)
     .bind(filter.state)
     .bind(filter.service)
+    .bind(None::<i64>)
+    .bind(None::<i64>)
+    .bind(&kinds)
     .fetch_one(pool)
     .await?;
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -226,6 +279,7 @@ pub async fn list_by(
     .bind(filter.service)
     .bind(limit)
     .bind(offset)
+    .bind(&kinds)
     .fetch_all(pool)
     .await?;
     let mut views = Vec::with_capacity(rows.len());

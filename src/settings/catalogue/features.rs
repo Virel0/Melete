@@ -105,7 +105,7 @@ pub(super) const LOCAL_AI: Service = Service {
         field(
             crate::local_ai::search::SEARCH_SETTING,
             "Search by description",
-            "Who finds titles from a description. Local AI: the titles nearest it here, once their vectors are made, with nothing sent anywhere. OpenRouter: the model there suggests titles, as under AI features.",
+            "Who finds titles from a description. Local AI: the titles nearest it here, once their vectors are made, with nothing sent anywhere. OpenRouter: the model there suggests titles, as set under OpenRouter.",
             Input::Choice {
                 options: crate::local_ai::search::SEARCH_CHOICES,
             },
@@ -113,7 +113,7 @@ pub(super) const LOCAL_AI: Service = Service {
         field(
             crate::local_ai::taste::PICKS_SETTING,
             "Featured for you and titles like one",
-            "Who picks them. Local AI: worked out here from each person's finished and favourite titles and the titles' vectors, with nothing sent anywhere. OpenRouter: the model there picks them, as under AI features, while AI picks are on.",
+            "Who picks them. Local AI: worked out here from each person's finished and favourite titles and the titles' vectors, with nothing sent anywhere. OpenRouter: the model there picks them, as set under OpenRouter, while AI picks are on.",
             Input::Choice {
                 options: crate::local_ai::search::SEARCH_CHOICES,
             },
@@ -141,7 +141,7 @@ pub(super) const LOCAL_AI: Service = Service {
         field(
             crate::local_ai::mix::MIX_SETTING,
             "Mixes from a mood",
-            "Who turns a mood into a mix's rules. Local AI: the mix-rules model reads here which of the library's genres fit, and any song length or part of the listening history asked for, with years, and a song length said in so many words, taken from the words; nothing is sent anywhere. It finds no names of artists or albums, and misreads some descriptions. OpenRouter: the model there writes the rules, as under AI features.",
+            "Who turns a mood into a mix's rules. Local AI: the mix-rules model reads here which of the library's genres fit, and any song length or part of the listening history asked for, with years, and a song length said in so many words, taken from the words; nothing is sent anywhere. It finds no names of artists or albums, and misreads some descriptions. OpenRouter: the model there writes the rules, as set under OpenRouter.",
             Input::Choice {
                 options: crate::local_ai::search::SEARCH_CHOICES,
             },
