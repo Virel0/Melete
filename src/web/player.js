@@ -23,6 +23,7 @@ import { icon } from "/web/music-controls.js";
 import { blocked, mediaFailure, stateButton, stateCard } from "/web/player-state.js";
 import { startReports } from "/web/player-progress.js";
 import { retrier } from "/web/party-intent.js";
+import { playedAs } from "/web/file-choice.js";
 
 
 // ---------- The page ----------
@@ -36,7 +37,7 @@ export async function playerPage(fileId, params, ctx) {
   const episodeNumber = Number(params.get("episode"));
   show("Play", loading("the video"));
 
-  const { info, play, subtitles, title, season, extras } = await fetchPlaying(fileId, movieId, seriesId, seasonNumber);
+  const { info, play, subtitles, title, season, extras } = await fetchPlaying(fileId, movieId, seriesId, seasonNumber, playedAs(params));
   // The recap, intro, credits and preview found in the episode, if any; each gets a Skip.
   const segments = play.segments;
   if (!ctx.current()) return;
@@ -184,7 +185,9 @@ function playerPanels(s, subtitlesBox, search, party) {
 }
 
 // The file, how to play it, its subtitles, and the movie or series and season it belongs to.
-async function fetchPlaying(fileId, movieId, seriesId, seasonNumber) {
+// Playing it says what it's played as (`asked`), so the server refuses a file that isn't that
+// title's or episode's any more.
+async function fetchPlaying(fileId, movieId, seriesId, seasonNumber, asked) {
   const subtitlesOrNone = api(`/files/${fileId}/subtitles`).catch((err) => {
     if (err instanceof SignedOut) throw err;
     return [];
@@ -192,7 +195,7 @@ async function fetchPlaying(fileId, movieId, seriesId, seasonNumber) {
   const owner = movieId ? `/movies/${movieId}` : seriesId ? `/series/${seriesId}` : null;
   const [info, play, subtitles, title, season, extras] = await Promise.all([
     api(`/files/${fileId}`),
-    api(`/files/${fileId}/play`, { method: "POST" }),
+    api(`/files/${fileId}/play${asked}`, { method: "POST" }),
     subtitlesOrNone,
     movieId ? api(`/movies/${movieId}`) : seriesId ? api(`/series/${seriesId}`) : null,
     seriesId && seasonNumber !== null ? api(`/series/${seriesId}/seasons/${seasonNumber}`) : null,

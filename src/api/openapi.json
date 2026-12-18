@@ -2447,12 +2447,41 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Get a stream URL for a file, and where to resume",
+        "description": "Plays the file asked for, so a player can offer each of a movie's or an episode's files and play the one chosen. Saying what the file is played as (`movie`, `series`, or `series` with `season` and `episode`, as in a movie's or a season's files) makes the server refuse one that isn't, with a 409: say it when the file was picked from such a list, so a list drawn before the file was counted as another episode never plays it as this one. Extras are never checked.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
             "description": "File id from a movie or episode's files, or an extra's id.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "movie",
+            "in": "query",
+            "required": false,
+            "description": "The movie the file is played as: it must be one of its files.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "series",
+            "in": "query",
+            "required": false,
+            "description": "The series the file is played as: alone, it must be one of the series' files; with `season` and `episode`, one of that episode's (one numbered as it, alone or with others, whose name gives no other episode's title).",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `episode`: the episode's season in the order the series follows.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "episode",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `season`: the episode's number in its season.",
             "schema": {"type": "integer"}
           }
         ],
@@ -2466,6 +2495,10 @@
           "404": {
             "description": "No such file",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "The file isn't one of the files of the movie, series or episode it was asked to be played as. Ask for the title's or season's files again.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotItsFile"}}}
           },
           "503": {
             "description": "The file's library isn't responding; the message says so (\"the movies library isn't responding\"), for a player to show",
@@ -4928,7 +4961,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "full",
         "summary": "Ask for a book, an audiobook or a comic series",
-        "description": "A book or an audiobook by its title and author, a comic or manga by its series: all of it, from a volume on (`from_volume`), or some volumes (`volumes`). It's in the language asked for, else the requester's own (for an audiobook the first they listen in, else the first they read subtitles in; for the rest the other way round), else any. A manga has a colour: the one asked for, else the requester's own preference, else the admins' default for manga, else either. What's in a library the requester may see already is refused (409): a book's or audiobook's work by its author and title, a comic when every volume listed is there. It's kept with the other requests and approved, declined and withdrawn on their routes, and joins the wanted lists where the book request defaults say: at once for an admin, a user whose requests are let through, or something wanted already (a comic wanted already gets the volumes asked for added; nothing wanted stops being wanted). An admin may choose `library_id`, `monitored` and `search_now`; anyone else choosing is refused. Lists and streams give book requests only to a client that names their kinds (`kinds`).",
+        "description": "A book or an audiobook by its title and author, a comic or manga by its series: all of it, from a volume on (`from_volume`), or some volumes (`volumes`). It's in the language asked for, else the requester's own (for an audiobook the first they listen in, else the first they read subtitles in; for the rest the other way round), else any. A manga has a colour: the one asked for, else the requester's own (GET /api/v1/me/reading), else the admins' default for manga, else either. What's in a library the requester may see already is refused (409): a book's or audiobook's work by its author and title, a comic when every volume listed is there. It's kept with the other requests and approved, declined and withdrawn on their routes, and joins the wanted lists (GET /api/v1/wanted/books, /wanted/comics) where the book request defaults say (GET /api/v1/requests/settings/books): at once for an admin, a user whose requests are let through, or something wanted already (a comic wanted already gets the volumes asked for added; nothing wanted stops being wanted). An admin may choose `library_id`, `monitored` and `search_now`; anyone else choosing is refused. Lists and streams give book requests only to a client that names their kinds (`kinds`).",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {
@@ -5391,6 +5424,65 @@
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/requests/settings/books": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Where approved book requests go",
+        "description": "One for each kind (books, audiobooks, comics, manga), set or not. Unset, a request goes to the only library of its kind; manga goes to the only comics library of the manga category, else where comics go. Manga's `colour` is the colour asked for when the requester has no preference of their own; unset, either.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["defaults"],
+              "properties": {"defaults": {"type": "array", "items": {"$ref": "#/components/schemas/BookRequestDefaults"}}},
+              "additionalProperties": false
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/requests/settings/books/{kind}": {
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Set where approved book requests of a kind go",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "books, audiobooks, comics or manga.",
+            "schema": {"type": "string", "enum": ["books", "audiobooks", "comics", "manga"]}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookRequestDefaults"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookRequestDefaults"}}}
+          },
+          "400": {
+            "description": "A library of another kind, or a colour for anything but manga",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such kind",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
@@ -11952,6 +12044,94 @@
         }
       }
     },
+    "/api/v1/wanted/books": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Wanted books and audiobooks",
+        "description": "By author, then title; each says whether a library of its kind has it.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/WantedBook"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/wanted/books/{id}": {
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Stop wanting a book",
+        "description": "A request that led to it can be asked for again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted book id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "204": {"description": "Removed"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/comics": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Wanted comic and manga series",
+        "description": "By title; each with the volumes listed and those a comics library has.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/WantedComic"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/wanted/comics/{id}": {
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Stop wanting a comic",
+        "description": "A request that led to it can be asked for again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted comic id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "204": {"description": "Removed"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/songs/{id}": {
       "delete": {
         "tags": ["Admin"],
@@ -14969,6 +15149,41 @@
         }
       }
     },
+    "/api/v1/me/reading": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your reading preferences",
+        "description": "Kept per user, so every app asks for books the same way for them: the colour manga is asked for in when a request doesn't say.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPreferences"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      },
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Set your reading preferences",
+        "description": "`manga_colour` null, or left out, goes by the admins' default for manga.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPreferences"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPreferences"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/playback": {
       "get": {
         "tags": ["Accounts"],
@@ -15973,6 +16188,16 @@
           "current_password": {"type": "string"},
           "new_password": {"type": "string", "minLength": 8, "maxLength": 1024}
         }
+      },
+      "NotItsFile": {
+        "type": "object",
+        "required": ["error", "reason"],
+        "properties": {
+          "error": {"type": "string"},
+          "reason": {"const": "not_its_file"}
+        },
+        "additionalProperties": false,
+        "description": "A file played as a movie, series or episode it isn't one of the files of."
       },
       "Refusal": {
         "type": "object",
@@ -19794,6 +20019,53 @@
           "follow": {"type": ["boolean", "null"], "description": "Whether a comic's later volumes are wanted as they come out; null for a book."},
           "manga": {"type": ["boolean", "null"], "description": "Whether a comic is a manga; null for a book."},
           "colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "A manga's: coloured, black-and-white, or whichever is best."}
+        },
+        "additionalProperties": false
+      },
+      "BookRequestDefaults": {
+        "type": "object",
+        "required": ["kind", "library_id", "colour"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["books", "audiobooks", "comics", "manga"], "description": "Only in answers; the path names it when saving."},
+          "library_id": {"type": ["integer", "null"]},
+          "colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "Manga only: null for the others."}
+        },
+        "additionalProperties": false
+      },
+      "WantedBook": {
+        "type": "object",
+        "required": ["id", "kind", "title", "author", "isbn", "language", "library_id", "monitored", "added_at", "in_library"],
+        "properties": {
+          "id": {"type": "integer"},
+          "kind": {"type": "string", "enum": ["book", "audiobook"]},
+          "title": {"type": "string"},
+          "author": {"type": "string"},
+          "isbn": {"type": ["string", "null"]},
+          "language": {"type": ["string", "null"], "description": "Null for any."},
+          "library_id": {"type": ["integer", "null"]},
+          "monitored": {"type": "boolean"},
+          "added_at": {"type": "integer", "description": "Unix seconds."},
+          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work."}
+        },
+        "additionalProperties": false
+      },
+      "WantedComic": {
+        "type": "object",
+        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "in_library"],
+        "properties": {
+          "id": {"type": "integer"},
+          "title": {"type": "string", "description": "The series."},
+          "manga": {"type": "boolean"},
+          "colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "A manga's."},
+          "language": {"type": ["string", "null"], "description": "Null for any."},
+          "library_id": {"type": ["integer", "null"]},
+          "monitored": {"type": "boolean"},
+          "wants": {"type": "string", "enum": ["all", "from", "listed"], "description": "All of it, its volumes from `from_volume` on, or only those listed; those listed are wanted whichever it is."},
+          "from_volume": {"type": ["string", "null"]},
+          "volumes": {"type": "array", "items": {"type": "string"}, "description": "Volumes asked for one by one, in order."},
+          "follow_new": {"type": "boolean", "description": "Whether volumes that come out later are wanted."},
+          "added_at": {"type": "integer", "description": "Unix seconds."},
+          "in_library": {"type": "array", "items": {"type": "string"}, "description": "The series' volumes a comics library has, in order."}
         },
         "additionalProperties": false
       },
@@ -26122,6 +26394,14 @@
             "enum": ["off", "manual", "automatic"],
             "description": "off: nothing about recaps is shown or done. manual (default): a Skip recap button shows while a recap plays. automatic: the player skips a recap by itself as it starts, once a play; going back into it plays it, with its button. In a watch party nothing is skipped by itself, and the button moves everyone. One skip, not two: when a recap ends within a few seconds of the intro's start, manual offers one Skip recap and intro button (to the intro's end), and automatic, with `auto_skip` on too, jumps from the recap's start to the intro's end in one go; an intro new to the user (`new`) is still left alone, so the jump stops at its start."
           }
+        },
+        "additionalProperties": false
+      },
+      "ReadingPreferences": {
+        "type": "object",
+        "required": ["manga_colour"],
+        "properties": {
+          "manga_colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "The colour manga is asked for in when a request doesn't say; null for the admins' default."}
         },
         "additionalProperties": false
       },

@@ -116,6 +116,11 @@ pub fn routes_with(
             put(set_defaults),
         )
         .route("/api/v1/requests/settings/users/{id}", put(set_user))
+        .route("/api/v1/requests/settings/books", get(book_settings))
+        .route(
+            "/api/v1/requests/settings/books/{kind}",
+            put(set_book_defaults),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_admin));
     users.merge(admins).with_state(state)
 }

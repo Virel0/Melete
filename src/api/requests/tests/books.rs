@@ -228,3 +228,110 @@ async fn a_book_request_is_asked_for_on_its_own_route_and_approved_into_the_want
         )
     );
 }
+
+#[tokio::test]
+async fn admins_set_where_book_requests_go_and_people_their_manga_colour() {
+    let pool = db::open_in_memory().await;
+    let (admin, alice) = (
+        token(&pool, "admin", true).await,
+        token(&pool, "alice", false).await,
+    );
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind, path) VALUES
+             (1, 'books', 'books', '/b'), (2, 'audio', 'audiobooks', '/a'),
+             (3, 'comics', 'comics', '/c'), (4, 'more books', 'books', '/b2');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = routes(pool.clone(), None, Sources::default())
+        .merge(crate::api::reading::routes(pool.clone()))
+        .merge(crate::api::wanted_books::routes(pool.clone()));
+    let spec: Value = serde_json::from_str(include_str!("../../openapi.json")).unwrap();
+    let set = |kind: &str, body: Value| {
+        let (app, admin) = (app.clone(), admin.clone());
+        let uri = format!("/api/v1/requests/settings/books/{kind}");
+        async move { send(&app, "PUT", &uri, &admin, Some(body)).await.0 }
+    };
+    assert_eq!(
+        set("books", json!({"library_id": 2})).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        set("books", json!({"colour": "colour"})).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        set("manga", json!({"colour": "sepia"})).await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(set("poems", json!({})).await, StatusCode::NOT_FOUND);
+    assert_eq!(set("books", json!({"library_id": 4})).await, StatusCode::OK);
+    assert_eq!(
+        set("manga", json!({"library_id": 3, "colour": "colour"})).await,
+        StatusCode::OK
+    );
+    let (status, _) = send(&app, "GET", "/api/v1/requests/settings/books", &alice, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (_, settings) = send(&app, "GET", "/api/v1/requests/settings/books", &admin, None).await;
+    assert_eq!(
+        fields(&settings["defaults"][0]),
+        documented(&spec, "BookRequestDefaults")
+    );
+    assert_eq!(
+        settings["defaults"][0],
+        json!({"kind": "books", "library_id": 4, "colour": null})
+    );
+    assert_eq!(
+        settings["defaults"][3],
+        json!({"kind": "manga", "library_id": 3, "colour": "colour"})
+    );
+    let (_, old) = send(&app, "GET", "/api/v1/requests/settings", &admin, None).await;
+    assert_eq!(
+        old["defaults"].as_array().unwrap().len(),
+        4,
+        "the others' as they were"
+    );
+
+    // Alice's own colour goes before the admins'.
+    let ask = |title: &str| {
+        let (app, alice) = (app.clone(), alice.clone());
+        let body = json!({"kind": "comic", "title": title, "manga": true});
+        async move {
+            send(&app, "POST", "/api/v1/requests/books", &alice, Some(body))
+                .await
+                .1
+        }
+    };
+    assert_eq!(ask("Berserk").await["colour"], "colour");
+    let (_, mine) = send(&app, "GET", "/api/v1/me/reading", &alice, None).await;
+    assert_eq!(mine, json!({"manga_colour": null}));
+    let reading = |colour: &str| {
+        let (app, alice) = (app.clone(), alice.clone());
+        let body = json!({"manga_colour": colour});
+        async move { send(&app, "PUT", "/api/v1/me/reading", &alice, Some(body)).await }
+    };
+    assert_eq!(reading("sepia").await.0, StatusCode::BAD_REQUEST);
+    let (_, mine) = reading("black_and_white").await;
+    assert_eq!(mine, json!({"manga_colour": "black_and_white"}));
+    assert_eq!(fields(&mine), documented(&spec, "ReadingPreferences"));
+    assert_eq!(ask("Vagabond").await["colour"], "black_and_white");
+
+    // An admin's book goes where books go, and shows on the wanted list.
+    let body = json!({"kind": "book", "title": "Piranesi", "author": "Susanna Clarke"});
+    let (status, _) = send(&app, "POST", "/api/v1/requests/books", &admin, Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (_, wanted) = send(&app, "GET", "/api/v1/wanted/books", &admin, None).await;
+    assert_eq!(fields(&wanted[0]), documented(&spec, "WantedBook"));
+    assert_eq!(
+        (
+            &wanted[0]["title"],
+            &wanted[0]["library_id"],
+            &wanted[0]["in_library"]
+        ),
+        (&json!("Piranesi"), &json!(4), &json!(false))
+    );
+    let uri = format!("/api/v1/wanted/books/{}", wanted[0]["id"]);
+    let (status, _) = send(&app, "DELETE", &uri, &admin, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
