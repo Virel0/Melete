@@ -125,8 +125,8 @@ pub fn part(path: &str) -> Part {
         "music" | "playlists" | "smart-playlists" => Part::Music,
         // Whether AI is on: a flag, read by music and video apps alike.
         "ai" if api == "ai" => Part::Account,
-        // Music filters and mixes by description.
-        "ai" if api.starts_with("ai/music/") => Part::Music,
+        // Music filters and mixes by description, and the models devices keep for them.
+        "ai" if api.starts_with("ai/music/") || api.starts_with("ai/device") => Part::Music,
         // Finding movies and series by describing them.
         "ai" => Part::Video,
         "requests"

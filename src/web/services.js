@@ -97,8 +97,9 @@ function blocked(inputs, saving, test, why) {
 // the server folded under them; its own page draws it, and Indexers → Soulseek shows slskd's. A
 // feature that only works with another service (`needed`) is drawn under that one's, a heading
 // lower, and is blocked while that one is off; `features` are the ones drawn under this one.
-// `heading` is the heading's level, and `note` a paragraph to put above the settings.
-export function serviceSection(ctx, s, { needed = null, features = [], heading = needed ? "h4" : "h3", note = null } = {}) {
+// `heading` is the heading's level, `note` a paragraph to put above the settings, and `actions`
+// what to put under them.
+export function serviceSection(ctx, s, { needed = null, features = [], heading = needed ? "h4" : "h3", note = null, actions = null } = {}) {
   const inputs = s.fields.map((f) => [f.name, input(s, f)]);
   const tested = h("p", { class: "form-result", role: "status" });
   const test = h("button", { type: "button", class: "quiet" }, "Test connection");
@@ -177,6 +178,7 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
     s.turn_on && turnOnSteps(s),
     saving,
     s.testable && tested,
+    actions,
     extra,
     features.length
       ? [
@@ -188,8 +190,11 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
 }
 
 // Where a service lives when it isn't here: slskd is Soulseek's, under Indexers; Deluge and
-// the download server are System's Downloading.
+// the download server are System's Downloading; the local AI and OpenRouter are on the AI page,
+// together.
 const ELSEWHERE = {
+  local_ai: { href: "#/admin/system/ai", name: "AI" },
+  openrouter: { href: "#/admin/system/ai", name: "AI" },
   slskd: { href: "#/admin/indexers/soulseek", name: "Indexers, Soulseek" },
   downloads: { href: "#/admin/system/downloading", name: "System, Downloading" },
   seedbox: { href: "#/admin/system/downloading", name: "System, Downloading" },

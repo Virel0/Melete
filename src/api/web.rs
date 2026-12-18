@@ -38,7 +38,7 @@ const MORE_STYLES: [(&str, &str); 9] = [
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 215] = [
+const MODULES: [(&str, &str); 217] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -108,6 +108,7 @@ const MODULES: [(&str, &str); 215] = [
         include_str!("../web/title-episodes.js"),
     ),
     ("title-more.js", include_str!("../web/title-more.js")),
+    ("file-choice.js", include_str!("../web/file-choice.js")),
     ("title-trailer.js", include_str!("../web/title-trailer.js")),
     ("title-order.js", include_str!("../web/title-order.js")),
     ("title-filler.js", include_str!("../web/title-filler.js")),
@@ -352,6 +353,7 @@ const MODULES: [(&str, &str); 215] = [
         include_str!("../web/certificate-card.js"),
     ),
     ("local-ai-card.js", include_str!("../web/local-ai-card.js")),
+    ("ai-settings.js", include_str!("../web/ai-settings.js")),
     ("diagnostics.js", include_str!("../web/diagnostics.js")),
     ("admin.js", include_str!("../web/admin.js")),
     ("manage.js", include_str!("../web/manage.js")),
@@ -2103,6 +2105,33 @@ mod tests {
         assert!(
             services.contains("s.fields.some((f) => !f.input.toggle && !f.input.choice && f.set)")
         );
+    }
+
+    /// The AI page: what each feature uses now and what leaves the server for it, then the
+    /// local AI, then OpenRouter with its own Turn off; Features and Outside services link
+    /// there, and the palette finds it.
+    #[test]
+    fn the_ai_page_puts_the_local_ai_and_openrouter_together() {
+        let page = module("ai-settings.js");
+        assert!(page.contains(r#"const [all, { features }] = await Promise.all([api("/settings/services"), api("/admin/local-ai")]);"#));
+        assert!(page.contains(r#"group("What each feature uses", featureTable(features))"#));
+        assert!(page.contains(r#"h("th", { scope: "col" }, "What leaves the server")"#));
+        let local = page
+            .find(r#"serviceSection(ctx, local, { heading: "h2" })"#)
+            .unwrap();
+        let outside = page.find("serviceSection(ctx, openrouter,").unwrap();
+        assert!(local < outside, "the local AI comes first");
+        assert!(page.contains("actions: onOff(ctx, openrouter)"));
+        assert!(page.contains(r#"const turningOn = !s.on && key?.set && toggle.value === "off";"#));
+        assert!(page.contains(r#"const value = turningOn ? toggle.input.toggle.on : "off";"#));
+        assert!(page.contains("body: { values: { [toggle.name]: value } }"));
+        assert!(page.contains("`${turningOn ? \"Turn on\" : \"Turn off\"} ${s.name}`"));
+        let services = module("services.js");
+        assert!(services.contains(r##"local_ai: { href: "#/admin/system/ai", name: "AI" }"##));
+        assert!(services.contains(r##"openrouter: { href: "#/admin/system/ai", name: "AI" }"##));
+        assert!(module("manage-services.js").contains(r#"{ key: "ai", name: "AI" }"#));
+        assert!(module("admin.js").contains("ai: aiPage,"));
+        assert!(module("palette.js").contains(r##"href: "#/admin/system/ai""##));
     }
 
     #[test]

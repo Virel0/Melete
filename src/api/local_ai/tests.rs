@@ -284,3 +284,84 @@ async fn an_admin_downloads_a_models_files_from_the_release() {
         ]
     );
 }
+
+/// Admins see which engine answers each AI feature; OpenRouter as its settings set it up, with
+/// what it's sent; others are refused.
+#[tokio::test]
+async fn admins_see_which_engine_answers_each_ai_feature() {
+    let pool = db::open_in_memory().await;
+    let dir = tempfile::tempdir().unwrap();
+    let app = routes(pool.clone(), dir.path().to_path_buf());
+    let get = |token: String| {
+        let app = app.clone();
+        async move {
+            let response = app
+                .oneshot(
+                    Request::get("/api/v1/admin/local-ai")
+                        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            let status = response.status();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            (
+                status,
+                serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null),
+            )
+        }
+    };
+    let admin = token(&pool, "alice", true).await;
+    let (status, body) = get(admin.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    let engines = |body: &Value| -> Vec<(String, String)> {
+        body["features"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| {
+                (
+                    f["key"].as_str().unwrap().to_owned(),
+                    f["engine"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    assert!(engines(&body).iter().all(|(_, e)| e == "off"), "{body}");
+    let features = &body["features"];
+    assert_eq!(
+        features[0]["name"],
+        "Finding movies and series by description"
+    );
+
+    let none = |_: &str| None;
+    let values = [("MELETE_OPENROUTER_KEY".to_owned(), Some("k".to_owned()))];
+    crate::settings::save(&pool, "openrouter", &values.into_iter().collect(), &none)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, body) = get(admin.clone()).await;
+    let features = &body["features"];
+    assert_eq!(features[0]["engine"], "openrouter");
+    assert!(
+        features[0]["sends"]
+            .as_str()
+            .unwrap()
+            .contains("OpenRouter")
+    );
+    assert_eq!(features[3]["key"], "picks");
+    assert_eq!(features[3]["engine"], "off", "AI picks are off");
+
+    // Turned off, with the key kept: off in the table too.
+    let values = [("MELETE_OPENROUTER".to_owned(), Some("off".to_owned()))];
+    crate::settings::save(&pool, "openrouter", &values.into_iter().collect(), &none)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, body) = get(admin.clone()).await;
+    assert!(engines(&body).iter().all(|(_, e)| e == "off"), "{body}");
+
+    let (status, _) = get(token(&pool, "bob", false).await).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
