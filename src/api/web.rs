@@ -741,6 +741,17 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_held_book_download_is_imported_anyway_or_called_the_wrong_book() {
+        let downloads = module("wanted-downloads.js");
+        assert!(downloads.contains("if (d.held) {"));
+        assert!(downloads.contains(r#"["Import anyway", "import-anyway","#));
+        assert!(downloads.contains(r#"["Wrong book", "wrong-book","#));
+        assert!(
+            downloads.contains("await api(`/downloads/${d.id}/${path}`, { method: \"POST\" });")
+        );
+    }
+
     /// The appearance chosen in Your account is set before anything is drawn: theme.js is a
     /// plain script ahead of the styles, so it runs before the first paint, and the light palette
     /// follows what it sets rather than a media query it would have to fight.

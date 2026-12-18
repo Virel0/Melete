@@ -16,6 +16,7 @@ use crate::downloads::{self, Download, NotRemoved, NotRetried, Pipeline, Refused
 use crate::seedbox::TestReport;
 use crate::upgrades::{self, Deletion, Emptied, Emptying, NotRestored, Trashed};
 
+mod held;
 mod season;
 mod whole_series;
 
@@ -48,6 +49,11 @@ pub fn routes(
         .route("/api/v1/downloads", get(list))
         .route("/api/v1/downloads/{id}", delete(remove))
         .route("/api/v1/downloads/{id}/retry", post(retry))
+        .route(
+            "/api/v1/downloads/{id}/import-anyway",
+            post(held::import_anyway),
+        )
+        .route("/api/v1/downloads/{id}/wrong-book", post(held::wrong_book))
         .route("/api/v1/downloads/clear-failed", post(clear_failed))
         .route("/api/v1/seedbox/test", post(test_seedbox))
         .route("/api/v1/trash", get(trash).delete(empty_trash))
@@ -872,5 +878,84 @@ mod tests {
             serde_json::json!({ "host_key": server.fingerprint, "folder": "/Completed", "entries": 0,
                                 "completed": [{ "deluge_path": "/home/user/Completed", "sftp_path": "/Completed", "found": true }] })
         );
+    }
+
+    /// A download held because its files said it's another book: Dune wanted, and download 1
+    /// of it held.
+    async fn held_download(pool: &SqlitePool) {
+        sqlx::raw_sql(
+            "INSERT INTO wanted_books (id, kind, title, author, key, monitored, added_at)
+                 VALUES (4, 'book', 'Dune', 'Frank Herbert', 'name:dune', 1, 0);
+             INSERT INTO downloads (id, infohash, title, wanted_book_id, decision, state, added_at,
+                 updated_at, attempts, held)
+             VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Frank Herbert - Dune EPUB', 4,
+                 '{}', 'completed', 0, 0, 3, 'it says it''s \"Children of Dune\" by Frank Herbert');
+             INSERT INTO downloads (id, infohash, title, decision, state, added_at, updated_at)
+             VALUES (2, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'Some.Movie', '{}', 'completed',
+                 0, 0);",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn import_anyway_lets_a_held_book_come_home_unchecked() {
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        held_download(&pool).await;
+        let app = routes(pool.clone(), None, None);
+        let (status, body) = send(&app, "GET", "/api/v1/downloads", &token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body[0]["held"],
+            "it says it's \"Children of Dune\" by Frank Herbert"
+        );
+        let (status, body) = send(&app, "POST", "/api/v1/downloads/1/import-anyway", &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["held"], Value::Null);
+        assert_eq!(body["state"], "completed");
+        let row: (bool, i64) =
+            sqlx::query_as("SELECT import_anyway, attempts FROM downloads WHERE id = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(row, (true, 0));
+
+        // Nothing to choose once it isn't held, or for one never held, or none at all.
+        for (uri, want) in [
+            ("/api/v1/downloads/1/import-anyway", StatusCode::CONFLICT),
+            ("/api/v1/downloads/2/import-anyway", StatusCode::CONFLICT),
+            ("/api/v1/downloads/2/wrong-book", StatusCode::CONFLICT),
+            ("/api/v1/downloads/9/wrong-book", StatusCode::NOT_FOUND),
+        ] {
+            let (status, body) = send(&app, "POST", uri, &token).await;
+            assert_eq!(status, want, "{uri}: {body}");
+        }
+        let two: (String, i64) =
+            sqlx::query_as("SELECT state, import_anyway FROM downloads WHERE id = 2")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(two, ("completed".to_owned(), 0));
+    }
+
+    #[tokio::test]
+    async fn wrong_book_blocklists_and_fails_a_held_book() {
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        held_download(&pool).await;
+        let app = routes(pool.clone(), None, None);
+        let (status, body) = send(&app, "POST", "/api/v1/downloads/1/wrong-book", &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "failed");
+        assert_eq!(body["held"], Value::Null);
+        let listed: Vec<String> = sqlx::query_scalar("SELECT title FROM blocklist")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(listed, ["Frank Herbert - Dune EPUB"]);
+        let (status, _) = send(&app, "POST", "/api/v1/downloads/1/wrong-book", &token).await;
+        assert_eq!(status, StatusCode::CONFLICT, "chosen once only");
     }
 }

@@ -33,6 +33,7 @@ use crate::seedbox::{Connection, Seedbox};
 pub const CHECKING: &str = "checking it's the right title by its running time";
 
 mod again;
+mod books;
 mod cleanup;
 mod copies;
 mod copy;
@@ -48,6 +49,7 @@ mod tracking;
 mod verify;
 
 pub use again::*;
+pub(crate) use books::{hold, wanted_book};
 use cleanup::*;
 pub use copy::*;
 pub(crate) use destination::*;
@@ -185,11 +187,11 @@ pub async fn work_with(
 
 async fn next_due(pool: &SqlitePool) -> anyhow::Result<Option<i64>> {
     Ok(sqlx::query_scalar(
-        // A Soulseek download is brought home from slskd's folder, not the seedbox; a book's or
-        // a comic's waits on the download server until it's checked and imported as one.
+        // A Soulseek download is brought home from slskd's folder, not the seedbox; a comic's
+        // waits on the download server until comics are imported, and a held one for an admin.
         "SELECT id FROM downloads
          WHERE state = 'completed' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-           AND source = 'torrent' AND wanted_book_id IS NULL AND wanted_comic_id IS NULL
+           AND source = 'torrent' AND wanted_comic_id IS NULL AND held IS NULL
          ORDER BY completed_at, id LIMIT 1",
     )
     .bind(unix_now())
@@ -259,12 +261,16 @@ pub async fn transfer(
     let row: Option<Row> = sqlx::query_as(
         "SELECT title, wanted_movie_id, wanted_series_id, season, episode, wanted_album_id,
                 save_path, files, attempts, episodes
-         FROM downloads WHERE id = ? AND state = 'completed'",
+         FROM downloads WHERE id = ? AND state = 'completed' AND held IS NULL",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
     let Some(row) = row else { return Ok(None) };
+    if let Some(book) = books::for_book(pool, id).await? {
+        books::transfer(pool, seedbox, id, &row, book).await?;
+        return Ok(None);
+    }
     let plan = match plan(pool, seedbox, &row).await? {
         Ok(plan) => plan,
         Err(stop) => {
