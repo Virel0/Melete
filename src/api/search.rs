@@ -39,6 +39,8 @@ pub fn routes(
         .route("/api/v1/wanted/series/{id}/search", post(search_series))
         .route("/api/v1/wanted/albums/{id}/search", post(search_album))
         .route("/api/v1/wanted/songs/{id}/search", post(search_song))
+        .route("/api/v1/wanted/books/{id}/search", post(search_book))
+        .route("/api/v1/wanted/comics/{id}/search", post(search_comic))
         .route("/api/v1/searches/{id}", get(one))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(SearchState { pool, tmdb, slskd })
@@ -78,6 +80,34 @@ async fn search_album(
     let searched =
         crate::album_search::search(&state.pool, &client, state.slskd.as_deref(), id).await?;
     view(&state.pool, searched).await
+}
+
+/// Searches every indexer's categories for its kind for a wanted book or audiobook.
+async fn search_book(
+    State(state): State<SearchState>,
+    Path(id): Path<i64>,
+) -> Result<Json<SearchView>, ApiError> {
+    let client = torznab::Client::new()?;
+    let target = crate::book_search::Target::Book(id);
+    view(
+        &state.pool,
+        crate::book_search::search(&state.pool, &client, target).await?,
+    )
+    .await
+}
+
+/// Searches every indexer's comics category for a wanted comic series.
+async fn search_comic(
+    State(state): State<SearchState>,
+    Path(id): Path<i64>,
+) -> Result<Json<SearchView>, ApiError> {
+    let client = torznab::Client::new()?;
+    let target = crate::book_search::Target::Comic(id);
+    view(
+        &state.pool,
+        crate::book_search::search(&state.pool, &client, target).await?,
+    )
+    .await
 }
 
 /// Searches Soulseek for a wanted song; songs are found only there.

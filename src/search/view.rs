@@ -17,6 +17,10 @@ pub struct SearchView {
     pub wanted_album_id: Option<i64>,
     /// The wanted song it was for; null for other kinds.
     pub wanted_song_id: Option<i64>,
+    /// The wanted book or audiobook it was for; null for other kinds.
+    pub wanted_book_id: Option<i64>,
+    /// The wanted comic series it was for; null for other kinds.
+    pub wanted_comic_id: Option<i64>,
     /// The season searched, for a series.
     pub season: Option<i64>,
     /// The episode searched; null for a whole season.
@@ -74,6 +78,8 @@ pub(super) struct SearchRow {
     pub(super) wanted_series_id: Option<i64>,
     pub(super) wanted_album_id: Option<i64>,
     pub(super) wanted_song_id: Option<i64>,
+    pub(super) wanted_book_id: Option<i64>,
+    pub(super) wanted_comic_id: Option<i64>,
     pub(super) season: Option<i64>,
     pub(super) episode: Option<i64>,
     pub(super) profile_id: Option<i64>,
@@ -103,7 +109,8 @@ pub(super) struct DecisionRow {
 pub async fn get(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<SearchView>> {
     let row: Option<SearchRow> = sqlx::query_as(
         "SELECT id, rss_sync_id, wanted_movie_id, wanted_series_id, wanted_album_id,
-                wanted_song_id, season, episode, profile_id, music_profile_id, searched_at,
+                wanted_song_id, wanted_book_id, wanted_comic_id, season, episode, profile_id,
+                music_profile_id, searched_at,
                 indexers, soulseek
          FROM searches WHERE id = ?",
     )
@@ -146,6 +153,8 @@ pub async fn get(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<SearchView
         wanted_series_id: row.wanted_series_id,
         wanted_album_id: row.wanted_album_id,
         wanted_song_id: row.wanted_song_id,
+        wanted_book_id: row.wanted_book_id,
+        wanted_comic_id: row.wanted_comic_id,
         season: row.season,
         episode: row.episode,
         profile_id: row.profile_id,

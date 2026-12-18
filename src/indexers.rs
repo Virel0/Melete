@@ -327,7 +327,9 @@ pub const PRESETS: [Preset; 4] = [
         name: "The Pirate Bay",
         kind: "apibay",
         url: "https://apibay.org",
-        categories: &[2000, 2040, 2045, 3000, 3040, 5000, 5040, 5045],
+        categories: &[
+            2000, 2040, 2045, 3000, 3030, 3040, 5000, 5040, 5045, 7020, 7030,
+        ],
         // It finds a film by its IMDb id; shows and albums only by name.
         movie_params: &["q", "imdbid"],
         tv_params: &["q"],
@@ -337,7 +339,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Nyaa",
         kind: "nyaa",
         url: "https://nyaa.si",
-        categories: &[2000, 5070],
+        categories: &[2000, 5070, 7030],
         movie_params: &[],
         tv_params: &["q"],
     },

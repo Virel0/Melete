@@ -263,13 +263,7 @@ impl Client {
                 let mut items = Vec::new();
                 match query {
                     Some(q) => {
-                        // Its music (100) when music is what's asked for, else its video.
-                        let audio = !wanted.is_empty() && wanted.iter().all(|w| w / 1000 == 3);
-                        let (category, known) = if audio {
-                            ("100", &APIBAY_AUDIO_CATEGORIES[..])
-                        } else {
-                            ("200", &APIBAY_CATEGORIES[..])
-                        };
+                        let (category, known) = apibay_categories(&wanted);
                         let json = self
                             .fetch(&format!("{base}/q.php"), &[("q", &q), ("cat", category)])
                             .await?;
@@ -307,8 +301,17 @@ impl Client {
                 // Without its season and episode, which fansubs write as "- 05"; a series' number
                 // from the first episode stays.
                 let films = wanted.iter().any(|w| w / 1000 == 2);
-                let title = param("q").map(|q| nyaa_words(q, films).to_owned());
-                let mut query = vec![("page", "rss"), ("c", "1_2"), ("f", "0")];
+                // Manga in its English-translated Literature, when comics are all that's asked for.
+                let manga = !wanted.is_empty() && wanted.iter().all(|w| *w == 7030);
+                let title = param("q").map(|q| {
+                    if manga {
+                        q.to_owned()
+                    } else {
+                        nyaa_words(q, films).to_owned()
+                    }
+                });
+                let category = if manga { "3_1" } else { "1_2" };
+                let mut query = vec![("page", "rss"), ("c", category), ("f", "0")];
                 if let Some(title) = title.as_deref() {
                     query.push(("q", title));
                 }
@@ -316,9 +319,9 @@ impl Client {
                     .fetch(endpoint.url.trim_end_matches('/'), &query)
                     .await?;
                 let mut items = parse_items(&xml)?;
-                // English-translated anime: series, and its films.
+                // English-translated anime (series, and its films), or manga.
                 for item in &mut items {
-                    item.categories = vec![5070, 2000];
+                    item.categories = if manga { vec![7030] } else { vec![5070, 2000] };
                 }
                 Ok(items)
             }

@@ -11,6 +11,8 @@ pub(super) struct ReleaseRow {
     pub(super) wanted_movie_id: Option<i64>,
     pub(super) wanted_series_id: Option<i64>,
     pub(super) wanted_album_id: Option<i64>,
+    pub(super) wanted_book_id: Option<i64>,
+    pub(super) wanted_comic_id: Option<i64>,
     pub(super) season: Option<i64>,
     pub(super) episode: Option<i64>,
     pub(super) from_soulseek: bool,
@@ -146,8 +148,8 @@ async fn grabbable(
 ) -> anyhow::Result<Result<ReleaseRow, Refused>> {
     let row: Option<ReleaseRow> = sqlx::query_as(
         "SELECT d.title, d.download_url, d.accepted, d.decision, s.wanted_movie_id,
-                s.wanted_series_id, s.wanted_album_id, s.season, s.episode,
-                d.soulseek IS NOT NULL AS from_soulseek,
+                s.wanted_series_id, s.wanted_album_id, s.wanted_book_id, s.wanted_comic_id,
+                s.season, s.episode, d.soulseek IS NOT NULL AS from_soulseek,
                 (SELECT i.proxy FROM indexers i WHERE i.id = d.indexer_id) AS through_proxy,
                 (SELECT i.id FROM indexers i WHERE i.id = d.indexer_id) AS indexer_id
          FROM release_decisions d JOIN searches s ON s.id = d.search_id
@@ -308,9 +310,9 @@ async fn insert_download(
     let now = unix_now();
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO downloads (infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
-             season, episode, decision, state, message, added_at, updated_at, replaces, added_here,
-             episodes, seasons, labelled, indexer_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             wanted_book_id, wanted_comic_id, season, episode, decision, state, message, added_at,
+             updated_at, replaces, added_here, episodes, seasons, labelled, indexer_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT (infohash) DO NOTHING
          RETURNING id",
     )
@@ -319,6 +321,8 @@ async fn insert_download(
     .bind(row.wanted_movie_id)
     .bind(row.wanted_series_id)
     .bind(row.wanted_album_id)
+    .bind(row.wanted_book_id)
+    .bind(row.wanted_comic_id)
     .bind(row.season)
     .bind(row.episode)
     .bind(&row.decision)
