@@ -102,6 +102,8 @@ pub enum Service {
     Deezer,
     /// Apple's iTunes search and its image server, for album covers Deezer doesn't have.
     Itunes,
+    /// Open Library, for finding books to request.
+    OpenLibrary,
     /// ListenBrainz, for For You.
     ListenBrainz,
     /// LRCLIB, for lyrics.
@@ -132,13 +134,14 @@ pub enum Service {
 
 impl Service {
     /// Every service, in the order the settings show them.
-    pub const ALL: [Service; 20] = [
+    pub const ALL: [Service; 21] = [
         Service::Tmdb,
         Service::MusicBrainz,
         Service::CoverArt,
         Service::Wikimedia,
         Service::Deezer,
         Service::Itunes,
+        Service::OpenLibrary,
         Service::ListenBrainz,
         Service::Lyrics,
         Service::OpenSubtitles,
@@ -164,6 +167,7 @@ impl Service {
             Service::Wikimedia => "MELETE_PROXY_WIKIMEDIA",
             Service::Deezer => "MELETE_PROXY_DEEZER",
             Service::Itunes => "MELETE_PROXY_ITUNES",
+            Service::OpenLibrary => "MELETE_PROXY_OPEN_LIBRARY",
             Service::ListenBrainz => "MELETE_PROXY_LISTENBRAINZ",
             Service::Lyrics => "MELETE_PROXY_LYRICS",
             Service::OpenSubtitles => "MELETE_PROXY_OPENSUBTITLES",

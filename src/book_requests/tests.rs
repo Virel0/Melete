@@ -497,3 +497,111 @@ async fn a_mangas_colour_is_the_requesters_then_the_admins_then_either() {
     assert_eq!(tintin.service, "comics");
     assert_eq!(colour(tintin), None);
 }
+
+/// A work found on Open Library: what's kept of it, as `open_library::keep` keeps it.
+async fn found(pool: &SqlitePool, id: &str, title: &str, author: &str, isbns: &[&str]) {
+    let work = crate::open_library::Work {
+        id: id.into(),
+        title: title.into(),
+        author: author.into(),
+        year: None,
+        isbns: isbns.iter().map(|i| (*i).into()).collect(),
+    };
+    crate::open_library::keep(pool, &[work], unix_now())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_book_found_on_open_library_takes_its_title_author_and_isbns_from_there() {
+    let r = rig().await;
+    let access = Access::everything();
+    let by_work = |id: &str| NewBookRequest {
+        ol_work_id: Some(id.into()),
+        ..book("whatever the client said", "someone else")
+    };
+    // Only a work a search found, only for a book or audiobook, only a work id.
+    let refused = |r: Result<RequestView, Refused>| match r {
+        Err(Refused::Invalid(why)) => why,
+        other => panic!("{other:?}"),
+    };
+    let unknown = create(&r.pool, &r.alice, &access, by_work("OL1W")).await;
+    assert!(refused(unknown.unwrap()).contains("no work a search found"));
+    let not_a_work = create(&r.pool, &r.alice, &access, by_work("OL1M")).await;
+    assert!(refused(not_a_work.unwrap()).contains("an Open Library work id"));
+    let a_comic = NewBookRequest {
+        ol_work_id: Some("OL1W".into()),
+        ..comic("Frieren")
+    };
+    let a_comic = create(&r.pool, &r.alice, &access, a_comic).await;
+    assert!(refused(a_comic.unwrap()).contains("for a book or audiobook"));
+
+    found(
+        &r.pool,
+        "OL7W",
+        "Piranesi",
+        "Susanna Clarke",
+        &["9781526622426"],
+    )
+    .await;
+    // An edition with one of its ISBNs is in the library, whatever its file calls it.
+    on_disk(
+        &r.pool,
+        1,
+        "name:sclarke\u{1f}piranesi special edition",
+        None,
+    )
+    .await;
+    sqlx::query("UPDATE book_editions SET isbn = '9781526622426'")
+        .execute(&r.pool)
+        .await
+        .unwrap();
+    let there = create(&r.pool, &r.alice, &access, by_work("OL7W")).await;
+    assert_eq!(
+        there.unwrap(),
+        Err(Refused::Conflict(
+            "the book is in the library already".into()
+        ))
+    );
+    sqlx::query("UPDATE book_editions SET isbn = NULL")
+        .execute(&r.pool)
+        .await
+        .unwrap();
+
+    let asked = create(&r.pool, &r.alice, &access, by_work("OL7W"))
+        .await
+        .unwrap()
+        .unwrap();
+    let book = asked.book.as_ref().unwrap();
+    assert_eq!(
+        (
+            asked.title.as_str(),
+            book.author.as_deref(),
+            book.ol_work_id.as_deref()
+        ),
+        ("Piranesi", Some("Susanna Clarke"), Some("OL7W"))
+    );
+    // Approved, the wanted book keeps the work and its ISBNs, with the one asked for by.
+    sqlx::query("UPDATE requests SET isbn = '9780000000002' WHERE id = ?")
+        .bind(asked.id)
+        .execute(&r.pool)
+        .await
+        .unwrap();
+    approve_request(&r.pool, asked.id, Some(r.admin.id), &Choice::default())
+        .await
+        .unwrap()
+        .unwrap();
+    let wanted: (String, String) = sqlx::query_as("SELECT key, ol_work_id FROM wanted_books")
+        .fetch_one(&r.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        wanted,
+        (book_key("Susanna Clarke", "Piranesi"), "OL7W".into())
+    );
+    let isbns: Vec<String> = sqlx::query_scalar("SELECT isbn FROM wanted_book_isbns ORDER BY isbn")
+        .fetch_all(&r.pool)
+        .await
+        .unwrap();
+    assert_eq!(isbns, ["9780000000002", "9781526622426"]);
+}

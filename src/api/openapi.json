@@ -4961,7 +4961,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "full",
         "summary": "Ask for a book, an audiobook or a comic series",
-        "description": "A book or an audiobook by its title and author, a comic or manga by its series: all of it, from a volume on (`from_volume`), or some volumes (`volumes`). It's in the language asked for, else the requester's own (for an audiobook the first they listen in, else the first they read subtitles in; for the rest the other way round), else any. A manga has a colour: the one asked for, else the requester's own (GET /api/v1/me/reading), else the admins' default for manga, else either. What's in a library the requester may see already is refused (409): a book's or audiobook's work by its author and title, a comic when every volume listed is there. It's kept with the other requests and approved, declined and withdrawn on their routes, and joins the wanted lists (GET /api/v1/wanted/books, /wanted/comics) where the book request defaults say (GET /api/v1/requests/settings/books): at once for an admin, a user whose requests are let through, or something wanted already (a comic wanted already gets the volumes asked for added; nothing wanted stops being wanted). An admin may choose `library_id`, `monitored` and `search_now`; anyone else choosing is refused. Lists and streams give book requests only to a client that names their kinds (`kinds`).",
+        "description": "A book or an audiobook by its title and author, a comic or manga by its series: all of it, from a volume on (`from_volume`), or some volumes (`volumes`). It's in the language asked for, else the requester's own (for an audiobook the first they listen in, else the first they read subtitles in; for the rest the other way round), else any. A manga has a colour: the one asked for, else the requester's own (GET /api/v1/me/reading), else the admins' default for manga, else either. What's in a library the requester may see already is refused (409): a book's or audiobook's work by its author and title or an edition's ISBN (its own, or its Open Library work's editions'), a comic when every volume listed is there. It's kept with the other requests and approved, declined and withdrawn on their routes, and joins the wanted lists (GET /api/v1/wanted/books, /wanted/comics) where the book request defaults say (GET /api/v1/requests/settings/books): at once for an admin, a user whose requests are let through, or something wanted already (a comic wanted already gets the volumes asked for added; nothing wanted stops being wanted). An admin may choose `library_id`, `monitored` and `search_now`; anyone else choosing is refused. Lists and streams give book requests only to a client that names their kinds (`kinds`).",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {
@@ -4972,6 +4972,7 @@
                 "title": {"type": "string", "minLength": 1, "maxLength": 300, "description": "The book's title, or the comic's series."},
                 "author": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Needed for a book or audiobook; not for a comic."},
                 "isbn": {"type": "string", "description": "ISBN-10 or ISBN-13, for a book or audiobook."},
+                "ol_work_id": {"type": "string", "pattern": "^OL[0-9]{1,10}W$", "description": "Open Library's work id, for a book or audiobook found by GET /api/v1/requests/search/books lately. Its title, first author and editions' ISBNs are taken from what Open Library said: `title` and `author` are still sent, but not used. A work no search found lately is refused (400)."},
                 "language": {"type": "string", "description": "A language code (\"en\", \"fra\", \"pt-BR\"); left out for the requester's own."},
                 "volumes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500, "description": "A comic's volumes, as numbers (\"1\", \"10.5\"); left out for all of it."},
                 "from_volume": {"type": "string", "description": "A comic's volumes from this one on, instead of `volumes`."},
@@ -5025,6 +5026,27 @@
             }
           },
           "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/requests/search/books": {
+      "get": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Find a book or audiobook to ask for on Open Library",
+        "description": "Works on Open Library whose title matches `q`, by `author` when given, as Open Library ranks them (20 at most), each marked in a library of its kind you may see (by its author and title, or an edition's ISBN), wanted already, or asked for by you already. Only `q` and `author` leave the server, to openlibrary.org, which sees the server's address; one request a second at most. Each work found is kept, so a request can name it by `ol_work_id` (POST /api/v1/requests/books); works no request names are forgotten 30 days after a search last listed them. A route of its own, so apps that search only for films and music never meet a book. Needs Open Library on (`MELETE_OPEN_LIBRARY`): off, it's refused (409) and nothing is asked.",
+        "parameters": [
+          {"name": "kind", "in": "query", "required": true, "schema": {"type": "string", "enum": ["book", "audiobook"]}},
+          {"name": "q", "in": "query", "required": true, "description": "The title.", "schema": {"type": "string", "minLength": 1, "maxLength": 300}},
+          {"name": "author", "in": "query", "required": false, "description": "Narrows the search to an author.", "schema": {"type": "string", "minLength": 1, "maxLength": 300}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookCandidate"}}}}},
+          "400": {"description": "A kind other than book or audiobook, or `q` or `author` empty or too long", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"description": "Open Library is off", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "502": {"description": "Open Library failed or couldn't be reached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -20004,6 +20026,7 @@
           "search_started",
           "author",
           "isbn",
+          "ol_work_id",
           "language",
           "volumes",
           "from_volume",
@@ -20059,6 +20082,7 @@
           },
           "author": {"type": ["string", "null"], "description": "A book's or audiobook's; null for a comic."},
           "isbn": {"type": ["string", "null"], "description": "ISBN-13, when it was asked for by one."},
+          "ol_work_id": {"type": ["string", "null"], "description": "Open Library's work, for a book or audiobook found by a search (GET /api/v1/requests/search/books)."},
           "language": {"type": ["string", "null"], "description": "The language asked for (\"en\", \"pt-BR\"); null for any."},
           "volumes": {"type": ["array", "null"], "items": {"type": "string"}, "description": "A comic's volumes asked for one by one, in order; null for all of it or from a volume on."},
           "from_volume": {"type": ["string", "null"], "description": "A comic's volumes from this one on."},
@@ -20078,20 +20102,37 @@
         },
         "additionalProperties": false
       },
+      "BookCandidate": {
+        "description": "A work found on Open Library, as the user is shown it.",
+        "type": "object",
+        "required": ["kind", "title", "author", "year", "ol_work_id", "in_library", "wanted", "requested"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["book", "audiobook"], "description": "The kind searched for."},
+          "title": {"type": "string"},
+          "author": {"type": "string", "description": "Its first author."},
+          "year": {"type": ["integer", "null"], "description": "The year it first came out, when known."},
+          "ol_work_id": {"type": "string", "description": "Open Library's work id, to ask for it by."},
+          "in_library": {"type": "boolean", "description": "In a library of its kind you may see, by its author and title or an edition's ISBN."},
+          "wanted": {"type": "boolean", "description": "On the wanted list as a book of its kind already."},
+          "requested": {"type": "boolean", "description": "Asked for by you already, and not declined."}
+        },
+        "additionalProperties": false
+      },
       "WantedBook": {
         "type": "object",
-        "required": ["id", "kind", "title", "author", "isbn", "language", "library_id", "monitored", "added_at", "in_library"],
+        "required": ["id", "kind", "title", "author", "isbn", "ol_work_id", "language", "library_id", "monitored", "added_at", "in_library"],
         "properties": {
           "id": {"type": "integer"},
           "kind": {"type": "string", "enum": ["book", "audiobook"]},
           "title": {"type": "string"},
           "author": {"type": "string"},
           "isbn": {"type": ["string", "null"]},
+          "ol_work_id": {"type": ["string", "null"], "description": "Open Library's work, when it was asked for by one."},
           "language": {"type": ["string", "null"], "description": "Null for any."},
           "library_id": {"type": ["integer", "null"]},
           "monitored": {"type": "boolean"},
           "added_at": {"type": "integer", "description": "Unix seconds."},
-          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work."}
+          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work, by its author and title or an ISBN it's wanted by (its own, or its Open Library work's editions')."}
         },
         "additionalProperties": false
       },
@@ -24622,6 +24663,7 @@
               "tmdb",
               "musicbrainz",
               "album_covers",
+              "open_library",
               "lyrics",
               "translation",
               "romanisation",

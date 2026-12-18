@@ -8,7 +8,12 @@
 //! to a client that asks for them by kind, so apps that know only films and music never meet one.
 //!
 //! What's in a library the requester may see already is refused, found by the same work key a
-//! scan gives it (its author and title folded, or a comic's series and volume).
+//! scan gives it (its author and title folded, or a comic's series and volume), or for a book
+//! found on Open Library by any of its editions' ISBNs.
+//!
+//! A book or audiobook found by a search on Open Library is asked for by its work id: its title,
+//! first author and editions' ISBNs are taken from what Open Library said, not from the client,
+//! and the ISBNs are kept with the wanted book for checking a download against.
 
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -24,6 +29,7 @@ mod approving;
 mod in_library;
 
 pub use approving::*;
+pub(crate) use in_library::work_in_library;
 use in_library::*;
 
 /// The kinds asked for here.
@@ -50,6 +56,8 @@ pub struct NewBookRequest {
     pub author: Option<String>,
     /// An ISBN (10 or 13 digits), kept as ISBN-13.
     pub isbn: Option<String>,
+    /// Open Library's id for the work, from a search ([`crate::open_library`]).
+    pub ol_work_id: Option<String>,
     /// A language code; left out for the requester's own.
     pub language: Option<String>,
     /// A comic's volumes asked for, as numbers ("1", "10.5"); left out for all of it.
@@ -88,6 +96,7 @@ impl NewBookRequest {
 pub struct BookAsked {
     pub author: Option<String>,
     pub isbn: Option<String>,
+    pub ol_work_id: Option<String>,
     pub language: Option<String>,
     /// A comic's volumes listed, null for all of them or from one on.
     pub volumes: Option<Vec<String>>,
@@ -102,6 +111,7 @@ pub struct BookAsked {
 pub struct BookRow {
     author: Option<String>,
     isbn: Option<String>,
+    ol_work_id: Option<String>,
     language: Option<String>,
     volumes: Option<String>,
     from_volume: Option<String>,
@@ -123,6 +133,7 @@ impl BookRow {
         Ok(Some(BookAsked {
             author: self.author,
             isbn: self.isbn,
+            ol_work_id: self.ol_work_id,
             language: self.language,
             volumes,
             from_volume: self.from_volume,
@@ -140,6 +151,9 @@ pub(crate) struct Asked {
     pub(crate) title: String,
     pub(crate) author: Option<String>,
     pub(crate) isbn: Option<String>,
+    /// The Open Library work it names, and that work's editions' ISBNs.
+    pub(crate) ol_work_id: Option<String>,
+    pub(crate) isbns: Vec<String>,
     pub(crate) language: Option<String>,
     pub(crate) volumes: Option<Vec<Number>>,
     pub(crate) from_volume: Option<Number>,
@@ -183,6 +197,13 @@ fn check(new: &NewBookRequest) -> Result<Asked, String> {
         Some(isbn) => Some(naming::isbn13(isbn).ok_or("isbn isn't a valid ISBN")?),
         None => None,
     };
+    match &new.ol_work_id {
+        Some(_) if comic => return Err("ol_work_id is for a book or audiobook".into()),
+        Some(id) if !crate::open_library::is_work_id(id) => {
+            return Err("ol_work_id is an Open Library work id, such as OL45804W".into());
+        }
+        _ => {}
+    }
     let language = match &new.language {
         Some(code) => Some(
             crate::languages::Language::parse(code)
@@ -231,6 +252,8 @@ fn check(new: &NewBookRequest) -> Result<Asked, String> {
         title,
         author,
         isbn,
+        ol_work_id: new.ol_work_id.clone(),
+        isbns: Vec::new(),
         language,
         follow: comic.then(|| new.follow.unwrap_or(volumes.is_none())),
         volumes,
@@ -290,6 +313,14 @@ pub async fn create(
         Ok(asked) => asked,
         Err(why) => return Ok(Err(Refused::Invalid(why))),
     };
+    if let Some(id) = &asked.ol_work_id {
+        let Some(work) = crate::open_library::kept(pool, id).await? else {
+            return Ok(Err(Refused::Invalid(
+                "ol_work_id names no work a search found lately; search for it again".into(),
+            )));
+        };
+        (asked.title, asked.author, asked.isbns) = (work.title, Some(work.author), work.isbns);
+    }
     if asked.language.is_none() {
         asked.language = own_language(pool, user.id, asked.kind).await?;
     }
@@ -340,9 +371,9 @@ async fn record(
         .map(|v| serde_json::to_string(&v.iter().map(|n| &n.text).collect::<Vec<_>>()))
         .transpose()?;
     let id: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO requests (user_id, kind, title, author, isbn, language, volumes, from_volume,
-             follow, manga, colour, state, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?)
+        "INSERT INTO requests (user_id, kind, title, author, isbn, ol_work_id, language, volumes,
+             from_volume, follow, manga, colour, state, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'requested', ?)
          ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(user.id)
@@ -350,6 +381,7 @@ async fn record(
     .bind(&asked.title)
     .bind(&asked.author)
     .bind(&asked.isbn)
+    .bind(&asked.ol_work_id)
     .bind(&asked.language)
     .bind(volumes)
     .bind(asked.from_volume.as_ref().map(|n| &n.text))
