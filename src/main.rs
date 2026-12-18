@@ -10,6 +10,7 @@ mod access;
 mod acme;
 mod admin_health;
 mod ai;
+mod ai_engines;
 mod ai_picks;
 mod album_fix;
 mod album_search;
@@ -126,6 +127,7 @@ mod soulseek_downloads;
 mod soulseek_import;
 mod sound;
 mod stems;
+mod still_image;
 mod styled_subtitles;
 mod subtitles;
 mod sweep;
@@ -204,6 +206,7 @@ async fn main() -> anyhow::Result<()> {
 
     warn_without_users(&pool).await?;
     let libraries = library::sync_config(&pool, &config.libraries).await?;
+    background::number_episodes(&pool).await;
     library::sync_categories(&pool, &config.libraries, &config.library_categories).await?;
     if libraries.is_empty() {
         tracing::warn!("no libraries configured; set MELETE_LIBRARY_<NAME>=<kind>:<path>");
@@ -440,7 +443,6 @@ fn spawn_background_jobs(
     ));
     tokio::spawn(background::colour_covers(
         pool.clone(),
-        config.ffmpeg.clone(),
         config.data_dir.join("artwork").join("music"),
     ));
     tokio::spawn(background::housekeeping(

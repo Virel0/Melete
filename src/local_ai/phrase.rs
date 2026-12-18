@@ -1,5 +1,5 @@
 //! What a description asks of titles besides their subject, read with plain rules in English and
-//! French: the years ("90s", "after 2010", "entre 1995 et 2000"), a running time ("under two
+//! French: the years ("90s", "the nineties", "after 2010", "entre 1995 et 2000"), a running time ("under two
 //! hours", "moins de 90 minutes"), genres as the library names them ("comedies") and people
 //! credited in the library ("with Bill Murray"). Local search keeps only the titles that fit,
 //! and ranks those by the description as a whole.
@@ -71,6 +71,43 @@ static DECADE: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
+// A decade in words: "the nineties", "les années quatre-vingt-dix". Not "twenties", which is as
+// often someone's age as the 1920s.
+static SPELLED: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"\b(?P<en>forties|fifties|sixties|seventies|eighties|nineties|noughties)\b|\bann[ée]es\s+(?P<fr>quarante|cinquante|soixante[- ]dix|soixante|quatre[- ]vingts?[- ]dix|quatre[- ]vingts?)\b",
+    )
+});
+
+/// The first year of a decade read by [`SPELLED`].
+fn spelled(c: &regex::Captures) -> Option<i64> {
+    if let Some(en) = c.name("en") {
+        return Some(match en.as_str() {
+            "forties" => 1940,
+            "fifties" => 1950,
+            "sixties" => 1960,
+            "seventies" => 1970,
+            "eighties" => 1980,
+            "nineties" => 1990,
+            _ => 2000,
+        });
+    }
+    let fr: String = c
+        .name("fr")?
+        .as_str()
+        .chars()
+        .filter(char::is_ascii_alphabetic)
+        .collect();
+    Some(match fr.as_str() {
+        "quarante" => 1940,
+        "cinquante" => 1950,
+        "soixante" => 1960,
+        "soixantedix" => 1970,
+        "quatrevingtdix" | "quatrevingtsdix" => 1990,
+        _ => 1980,
+    })
+}
+
 /// The first year of a decade read by [`DECADE`]. A short one from 00 to 20 is this century's
 /// ("20s" is the 2020s; the 1920s are asked for in full), the rest the last's.
 fn decade(c: &regex::Captures) -> Option<i64> {
@@ -105,6 +142,7 @@ pub fn years(phrase: &str) -> (Option<i64>, Option<i64>) {
     let decades: Vec<i64> = DECADE
         .captures_iter(&text)
         .filter_map(|c| decade(&c))
+        .chain(SPELLED.captures_iter(&text).filter_map(|c| spelled(&c)))
         .collect();
     match (decades.iter().min(), decades.iter().max()) {
         (Some(first), Some(last)) => (Some(*first), Some(last + 9)),
@@ -198,6 +236,9 @@ fn forms(genre: &str) -> Vec<String> {
         "action and adventure" => &["action", "adventure", "adventures"],
         "war and politics" => &["war"],
         "documentaire" => &["documentaires"],
+        "hip hop" => &["rap", "hiphop"],
+        "electronic" => &["electro", "electronique"],
+        "classical" => &["classique"],
         _ => &[],
     };
     forms.extend(others.iter().map(|o| (*o).to_owned()));

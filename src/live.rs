@@ -645,4 +645,102 @@ mod tests {
             "the code still waits for approval"
         );
     }
+
+    /// Asks the live API for `uri` as the holder of `token`: the status and the body.
+    async fn ask(
+        live: &Arc<Live>,
+        method: &str,
+        uri: &str,
+        token: &str,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, serde_json::Value) {
+        let request = HttpRequest::builder()
+            .method(method)
+            .uri(uri)
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
+            .unwrap();
+        let response = live.service().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    /// OpenRouter with a key alone is on, as before it had a switch; turned off, the API is
+    /// built without it, so nothing is sent, with the key kept; turned on again, it's back
+    /// without the key entered again.
+    #[tokio::test]
+    async fn openrouter_turned_off_keeps_its_key_and_sends_nothing() {
+        let pool = db::open_in_memory().await;
+        sqlx::query("UPDATE settings SET value = 'off' WHERE name = 'MELETE_MUSICBRAINZ'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let none = |_: &str| None;
+        let save = |pairs: &[(&str, &str)]| {
+            let values: std::collections::HashMap<String, Option<String>> = pairs
+                .iter()
+                .map(|(k, v)| ((*k).to_owned(), Some((*v).to_owned())))
+                .collect();
+            let pool = pool.clone();
+            async move {
+                crate::settings::save(&pool, "openrouter", &values, &none)
+                    .await
+                    .unwrap()
+                    .unwrap();
+            }
+        };
+        save(&[("MELETE_OPENROUTER_KEY", "a-key")]).await;
+        let user = crate::auth::testing::user(&pool, "alice", false).await;
+        let token = crate::auth::issue_token(&pool, user.id, crate::auth::TokenKind::Session, "t")
+            .await
+            .unwrap()
+            .1;
+        let config = crate::settings::load(&pool).await.unwrap();
+        let scratch = tempfile::tempdir().unwrap();
+        let live = Live::start(
+            Fixed {
+                pool: pool.clone(),
+                data_dir: scratch.path().to_owned(),
+                ffprobe: "ffprobe".into(),
+                ffmpeg: "ffmpeg".into(),
+                transcoder: transcode::Transcoder::new(
+                    "ffmpeg".into(),
+                    transcode::Hardware::Software,
+                    scratch.path().join("transcode"),
+                    1,
+                ),
+                ways_in: Arc::new(WaysIn::default()),
+                tmdb: watch::channel(None).0,
+                stems_dir: None,
+            },
+            &config,
+        )
+        .unwrap();
+        let (status, about) = ask(&live, "GET", "/api/v1/ai", &token, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(about["enabled"], true, "a key alone is on");
+
+        save(&[("MELETE_OPENROUTER", "off")]).await;
+        live.rebuild().await.unwrap();
+        let (_, about) = ask(&live, "GET", "/api/v1/ai", &token, None).await;
+        assert_eq!(about["enabled"], false);
+        let search = serde_json::json!({"kind": "movies", "query": "a heist on a train"});
+        let (status, said) = ask(&live, "POST", "/api/v1/ai/search", &token, Some(search)).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{said}");
+        assert!(
+            said["error"].as_str().unwrap().contains("aren't set up"),
+            "{said}"
+        );
+        let kept = crate::settings::stored(&pool).await.unwrap();
+        assert_eq!(kept["MELETE_OPENROUTER_KEY"], "a-key", "the key is kept");
+
+        save(&[("MELETE_OPENROUTER", "on")]).await;
+        live.rebuild().await.unwrap();
+        let (_, about) = ask(&live, "GET", "/api/v1/ai", &token, None).await;
+        assert_eq!(about["enabled"], true, "on again, with the key it kept");
+    }
 }
