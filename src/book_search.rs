@@ -275,7 +275,9 @@ pub async fn best_first(
     pool: &SqlitePool,
     search_id: i64,
 ) -> anyhow::Result<Vec<(i64, String, Option<String>)>> {
-    let rows: Vec<(i64, String, String, Option<i64>, Option<String>)> = sqlx::query_as(
+    /// A result's id, title, decision, seeders, and Soulseek user.
+    type Row = (i64, String, String, Option<i64>, Option<String>);
+    let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, title, decision, seeders, json_extract(soulseek, '$.username')
          FROM release_decisions
          WHERE search_id = ? AND accepted = 1
