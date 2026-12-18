@@ -74,6 +74,7 @@ export async function wantedComics(ctx) {
           c.wants === "from" && c.volumes.length ? `and ${volumesSaid({ volumes: c.volumes }).toLowerCase()}` : null,
           c.follow_new ? "New volumes too" : null,
           comicHas(c),
+          c.mu_volumes !== null ? `${c.mu_volumes} ${c.mu_volumes === 1 ? "volume" : "volumes"} out${c.mu_complete ? ", complete" : ""}` : null,
         ]),
         h("p", { class: "note" }, `${[COLOURS[c.colour] ?? null, c.language ? `in ${c.language}` : "any language", goesTo(libraries, c.library_id), `added ${when(c.added_at)}`].filter(Boolean).join(", ")}.`),
       ],
@@ -87,6 +88,7 @@ export async function wantedComics(ctx) {
       "Wanted comics",
       h("p", { class: "note" }, "Comic and manga series from approved requests. Searching for them comes later."),
       rows.length ? h("ul", { class: "rows" }, rows) : h("p", { class: "status" }, "Nothing wanted. Approved comic and manga requests show up here."),
+      comics.some((c) => c.mu_series_id !== null) ? h("p", { class: "note" }, "Volumes out: series data from MangaUpdates (mangaupdates.com).") : null,
     ),
   ];
 }

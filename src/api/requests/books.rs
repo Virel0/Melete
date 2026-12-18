@@ -12,6 +12,14 @@ pub(super) async fn create_book(
     Extension(current): Extension<CurrentUser>,
     Json(new): Json<NewBookRequest>,
 ) -> Result<(StatusCode, Json<RequestView>), ApiError> {
+    // A series found on MangaUpdates: its page read first (once a week at most), for its
+    // volume count, whether it's complete, and its coloured edition.
+    if let Some(id) = new.mu_series_id
+        && let Some(client) = crate::mangaupdates::shared()
+        && crate::settings::mangaupdates(&state.pool).await?
+    {
+        crate::mangaupdates::refresh(&state.pool, &client, id, crate::db::unix_now()).await?;
+    }
     let view = book_requests::create(&state.pool, &current.user, &current.access, new)
         .await?
         .map_err(refused)?;

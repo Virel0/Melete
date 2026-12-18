@@ -104,6 +104,8 @@ pub enum Service {
     Itunes,
     /// Open Library, for finding books to request.
     OpenLibrary,
+    /// MangaUpdates, for finding manga to request.
+    MangaUpdates,
     /// ListenBrainz, for For You.
     ListenBrainz,
     /// LRCLIB, for lyrics.
@@ -134,7 +136,7 @@ pub enum Service {
 
 impl Service {
     /// Every service, in the order the settings show them.
-    pub const ALL: [Service; 21] = [
+    pub const ALL: [Service; 22] = [
         Service::Tmdb,
         Service::MusicBrainz,
         Service::CoverArt,
@@ -142,6 +144,7 @@ impl Service {
         Service::Deezer,
         Service::Itunes,
         Service::OpenLibrary,
+        Service::MangaUpdates,
         Service::ListenBrainz,
         Service::Lyrics,
         Service::OpenSubtitles,
@@ -168,6 +171,7 @@ impl Service {
             Service::Deezer => "MELETE_PROXY_DEEZER",
             Service::Itunes => "MELETE_PROXY_ITUNES",
             Service::OpenLibrary => "MELETE_PROXY_OPEN_LIBRARY",
+            Service::MangaUpdates => "MELETE_PROXY_MANGAUPDATES",
             Service::ListenBrainz => "MELETE_PROXY_LISTENBRAINZ",
             Service::Lyrics => "MELETE_PROXY_LYRICS",
             Service::OpenSubtitles => "MELETE_PROXY_OPENSUBTITLES",

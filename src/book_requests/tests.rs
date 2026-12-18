@@ -605,3 +605,158 @@ async fn a_book_found_on_open_library_takes_its_title_author_and_isbns_from_ther
         .unwrap();
     assert_eq!(isbns, ["9780000000002", "9781526622426"]);
 }
+
+#[tokio::test]
+async fn a_series_found_on_mangaupdates_is_asked_for_as_found_and_in_colour_as_its_coloured_edition()
+ {
+    let r = rig().await;
+    let access = Access::everything();
+    let by_series = |id: i64| NewBookRequest {
+        mu_series_id: Some(id),
+        ..comic("whatever the client said")
+    };
+    let unknown = create(&r.pool, &r.alice, &access, by_series(1))
+        .await
+        .unwrap();
+    assert!(
+        matches!(unknown, Err(Refused::Invalid(why)) if why.contains("no series a search found"))
+    );
+    let a_book = NewBookRequest {
+        mu_series_id: Some(1),
+        ..book("Berserk", "Kentaro Miura")
+    };
+    let a_book = create(&r.pool, &r.alice, &access, a_book).await.unwrap();
+    assert!(matches!(a_book, Err(Refused::Invalid(why)) if why.contains("for a comic")));
+
+    let found = |id, title: &str, kind: &str| crate::mangaupdates::Found {
+        id,
+        title: title.into(),
+        kind: Some(kind.into()),
+        year: None,
+    };
+    crate::mangaupdates::keep_found(
+        &r.pool,
+        &[
+            found(1, "Berserk", "Manga"),
+            found(3, "Short One", "Manhwa"),
+            found(5, "Saga", "OEL"),
+        ],
+        unix_now(),
+    )
+    .await
+    .unwrap();
+    let details =
+        |id, title: &str, complete, coloured: Option<(i64, &str)>| crate::mangaupdates::Details {
+            id,
+            title: title.into(),
+            volumes: Some(2),
+            complete,
+            coloured: coloured.map(|(i, t)| (i, t.into())),
+        };
+    for d in [
+        details(1, "Berserk", false, Some((2, "Berserk (Colored)"))),
+        details(3, "Short One", true, None),
+    ] {
+        crate::mangaupdates::keep_details(&r.pool, &d, unix_now())
+            .await
+            .unwrap();
+    }
+
+    // In colour: the coloured edition; a manga by its kind; new volumes followed.
+    sqlx::query("INSERT INTO user_reading (user_id, manga_colour) VALUES (?, 'colour')")
+        .bind(r.alice.id)
+        .execute(&r.pool)
+        .await
+        .unwrap();
+    let asked = create(&r.pool, &r.alice, &access, by_series(1))
+        .await
+        .unwrap()
+        .unwrap();
+    let book = asked.book.as_ref().unwrap();
+    assert_eq!(
+        (
+            asked.title.as_str(),
+            book.mu_series_id,
+            book.manga,
+            book.colour.as_deref(),
+            book.follow
+        ),
+        (
+            "Berserk (Colored)",
+            Some(2),
+            Some(true),
+            Some("colour"),
+            Some(true)
+        )
+    );
+    // In black and white: the series itself. A manhwa is a manga too; a complete series has no
+    // new volumes to follow.
+    let bw = NewBookRequest {
+        colour: Some("black_and_white".into()),
+        ..by_series(1)
+    };
+    let asked = create(&r.pool, &r.admin, &access, bw)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (asked.title.as_str(), asked.book.unwrap().mu_series_id),
+        ("Berserk", Some(1))
+    );
+    let short = create(&r.pool, &r.admin, &access, by_series(3))
+        .await
+        .unwrap()
+        .unwrap();
+    let book = short.book.unwrap();
+    assert_eq!(
+        (book.manga, book.follow, book.colour.as_deref()),
+        (Some(true), Some(false), Some("either"))
+    );
+    // Not a manga by its kind, so no colour; it says what it asks, and it's kept when approved.
+    let saga = create(
+        &r.pool,
+        &r.admin,
+        &access,
+        NewBookRequest {
+            library_id: Some(3),
+            ..by_series(5)
+        },
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        (saga.book.as_ref().unwrap().manga, saga.state.as_str()),
+        (Some(false), "approved")
+    );
+    let kept: Option<i64> =
+        sqlx::query_scalar("SELECT mu_series_id FROM wanted_comics WHERE key = 'saga'")
+            .fetch_one(&r.pool)
+            .await
+            .unwrap();
+    assert_eq!(kept, Some(5));
+}
+
+#[tokio::test]
+async fn a_colour_for_a_series_mangaupdates_says_isnt_manga_is_refused() {
+    let r = rig().await;
+    let saga = crate::mangaupdates::Found {
+        id: 5,
+        title: "Saga".into(),
+        kind: Some("OEL".into()),
+        year: None,
+    };
+    crate::mangaupdates::keep_found(&r.pool, &[saga], unix_now())
+        .await
+        .unwrap();
+    let asked = NewBookRequest {
+        mu_series_id: Some(5),
+        colour: Some("colour".into()),
+        ..comic("Saga")
+    };
+    let refused = create(&r.pool, &r.alice, &Access::everything(), asked).await;
+    assert_eq!(
+        refused.unwrap().unwrap_err(),
+        Refused::Invalid("colour is for a manga".into())
+    );
+}

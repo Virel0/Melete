@@ -89,6 +89,12 @@ pub(super) const PROXY: Service = Service {
             ON,
         ),
         field(
+            Via::MangaUpdates.setting(),
+            "MangaUpdates through the proxy",
+            "Finding manga to request, from api.mangaupdates.com.",
+            ON,
+        ),
+        field(
             Via::ListenBrainz.setting(),
             "ListenBrainz through the proxy",
             "For You, from labs.api.listenbrainz.org and api.listenbrainz.org.",

@@ -36,6 +36,7 @@ mod local_ai;
 mod local_artwork;
 mod make_room;
 mod manage;
+mod manga_search;
 mod matching;
 mod media;
 mod missing_searches;

@@ -102,6 +102,10 @@ pub(super) fn title_routes(
             pool.clone(),
             crate::open_library::shared(),
         ))
+        .merge(manga_search::routes(
+            pool.clone(),
+            crate::mangaupdates::shared(),
+        ))
 }
 
 /// What a signed-in user keeps and does: progress, languages, favourites, playlists, events,

@@ -184,6 +184,7 @@ pub const SERVICES: &[Service] = &[
     musicbrainz::MUSICBRAINZ,
     musicbrainz::ALBUM_COVERS,
     books::OPEN_LIBRARY,
+    books::MANGAUPDATES,
     Service {
         key: "lyrics",
         name: "Lyrics (LRCLIB)",

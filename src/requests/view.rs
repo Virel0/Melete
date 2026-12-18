@@ -113,8 +113,8 @@ pub(super) fn columns() -> String {
             r.poster, r.state, r.reason, r.created_at, r.decided_at, d.username AS decided_by,
             coalesce(r.wanted_movie_id, r.wanted_series_id, r.wanted_artist_id, r.wanted_album_id,
                      r.wanted_song_id, r.wanted_book_id, r.wanted_comic_id) AS wanted_id,
-            r.author, r.isbn, r.ol_work_id, r.language, r.volumes, r.from_volume, r.follow,
-            r.manga, r.colour
+            r.author, r.isbn, r.ol_work_id, r.mu_series_id, r.language, r.volumes, r.from_volume,
+            r.follow, r.manga, r.colour
          FROM {} JOIN users u ON u.id = r.user_id LEFT JOIN users d ON d.id = r.decided_by",
         requests_with_service()
     )

@@ -6,6 +6,7 @@
 
 pub mod archive;
 pub mod blocks;
+pub mod colour;
 pub mod comicinfo;
 pub mod contents;
 pub mod epub;
