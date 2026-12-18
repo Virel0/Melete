@@ -111,7 +111,6 @@ pub fn features(facts: &Facts) -> Vec<Feature> {
         sends,
         note,
     };
-    let none = Here::default();
     let mut picks = pick(
         facts.picks,
         facts.openrouter && facts.ai_picks,
@@ -133,7 +132,8 @@ pub fn features(facts: &Facts) -> Vec<Feature> {
         feature(
             "music_search",
             "Finding music by description",
-            pick(none, facts.openrouter, WORDS_AND_GENRES),
+            // Read by the mix-rules head, so it goes where mixes go.
+            pick(facts.mixes, facts.openrouter, WORDS_AND_GENRES),
         ),
         feature(
             "mixes",
@@ -257,7 +257,7 @@ mod tests {
             engines(&facts),
             [
                 ("search", Engine::Local),
-                ("music_search", Engine::Openrouter),
+                ("music_search", Engine::Local),
                 ("mixes", Engine::Local),
                 ("picks", Engine::Local),
                 ("sound", Engine::Local),
