@@ -30,6 +30,10 @@ pub struct SyncSearch {
     pub wanted_series_id: Option<i64>,
     /// The wanted album it was for; null for other kinds.
     pub wanted_album_id: Option<i64>,
+    /// The wanted book or audiobook it was for; null for other kinds.
+    pub wanted_book_id: Option<i64>,
+    /// The wanted comic it was for; null for other kinds.
+    pub wanted_comic_id: Option<i64>,
     /// The season the releases named, for a series.
     pub season: Option<i64>,
     /// The episode the releases named; null for a whole season.
@@ -53,7 +57,7 @@ pub async fn get(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<SyncView>>
     };
     let searches: Vec<SyncSearch> = sqlx::query_as(
         "SELECT s.id AS search_id, s.wanted_movie_id, s.wanted_series_id, s.wanted_album_id,
-                s.season, s.episode,
+                s.wanted_book_id, s.wanted_comic_id, s.season, s.episode,
                 count(d.id) AS releases, coalesce(sum(d.accepted), 0) AS accepted
          FROM searches s LEFT JOIN release_decisions d ON d.search_id = s.id
          WHERE s.rss_sync_id = ? GROUP BY s.id ORDER BY s.id",

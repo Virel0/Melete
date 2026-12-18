@@ -17,6 +17,9 @@ use crate::rss::Grabbed;
 use crate::search::{IndexerOutcome, IndexerRow, Refused, enabled_indexers};
 use crate::{slskd, soulseek, soulseek_downloads, torznab};
 
+mod missing;
+pub use missing::*;
+
 /// Searches are kept this long, as other searches are.
 const KEEP_SECONDS: i64 = 30 * 24 * 3600;
 
@@ -41,7 +44,8 @@ impl Target {
         }
     }
 
-    fn id(self) -> i64 {
+    /// The wanted book's or comic's row id.
+    pub fn id(self) -> i64 {
         match self {
             Target::Book(id) | Target::Comic(id) => id,
         }
@@ -111,6 +115,18 @@ pub async fn search(
     slskd: Option<&slskd::Client>,
     target: Target,
 ) -> anyhow::Result<Result<i64, Refused>> {
+    search_skipping(pool, client, slskd, target, &[]).await
+}
+
+/// [`search`], leaving out the indexers in `skipped`, as a run for what's missing does once
+/// they've reached their limit.
+pub async fn search_skipping(
+    pool: &SqlitePool,
+    client: &torznab::Client,
+    slskd: Option<&slskd::Client>,
+    target: Target,
+    skipped: &[i64],
+) -> anyhow::Result<Result<i64, Refused>> {
     let wanted = match target {
         Target::Book(id) => book_release::wanted_book(pool, id).await?,
         Target::Comic(id) => book_release::wanted_comic(pool, id).await?,
@@ -119,7 +135,8 @@ pub async fn search(
         return Ok(Err(Refused::NotWanted));
     };
     let slskd = slskd.filter(|_| matches!(target, Target::Book(_)));
-    let indexers = enabled_indexers(pool).await?;
+    let mut indexers = enabled_indexers(pool).await?;
+    indexers.retain(|i| !skipped.contains(&i.id));
     if indexers.is_empty() && slskd.is_none() {
         return Ok(Err(Refused::NoIndexers));
     }
@@ -206,6 +223,17 @@ pub async fn store(
     decided: &[(i64, &torznab::Item, Decision)],
     soulseek: Option<&Found>,
 ) -> anyhow::Result<i64> {
+    store_for(pool, (target, None), summary, decided, soulseek).await
+}
+
+/// [`store`], as a search of RSS sync `rss_sync_id` when one is given.
+pub(crate) async fn store_for(
+    pool: &SqlitePool,
+    (target, rss_sync_id): (Target, Option<i64>),
+    summary: &[&IndexerOutcome],
+    decided: &[(i64, &torznab::Item, Decision)],
+    soulseek: Option<&Found>,
+) -> anyhow::Result<i64> {
     let now = unix_now();
     let mut tx = crate::db::write(pool).await?;
     sqlx::query("DELETE FROM searches WHERE searched_at < ?")
@@ -213,8 +241,8 @@ pub async fn store(
         .execute(&mut *tx)
         .await?;
     let search_id: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO searches ({}, searched_at, indexers, soulseek) VALUES (?, ?, ?, ?)
-         RETURNING id",
+        "INSERT INTO searches ({}, searched_at, indexers, soulseek, rss_sync_id)
+         VALUES (?, ?, ?, ?, ?) RETURNING id",
         target.column()
     )))
     .bind(target.id())
@@ -225,6 +253,7 @@ pub async fn store(
             .map(|f| serde_json::to_string(&f.outcome))
             .transpose()?,
     )
+    .bind(rss_sync_id)
     .fetch_one(&mut *tx)
     .await?;
     let sealing = crate::secrets::sealing(&mut *tx).await?;

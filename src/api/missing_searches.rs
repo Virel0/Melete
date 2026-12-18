@@ -40,7 +40,7 @@ struct Start {
     area: String,
 }
 
-const AREAS: &str = "area is movies, series or albums";
+const AREAS: &str = "area is movies, series, albums or books";
 
 /// Starts a run for what's missing in an area.
 async fn missing(
@@ -65,6 +65,12 @@ async fn below_cutoff(
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
                 "music isn't upgraded, so no album is below a cutoff",
+            ));
+        }
+        Some(Area::Books) => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "books aren't upgraded, so none is below a cutoff",
             ));
         }
         Some(area) => area,
@@ -309,5 +315,37 @@ mod tests {
         }
         let (_, latest) = send(&app, "GET", "/api/v1/missing-searches", &admin, None).await;
         assert_eq!(latest[0]["goal"], "cutoff_unmet");
+    }
+
+    #[tokio::test]
+    async fn books_have_a_run_for_whats_missing_and_none_for_upgrades() {
+        let pool = db::open_in_memory().await;
+        let user = crate::auth::testing::user(&pool, "admin", true).await;
+        let (_, admin) = auth::issue_token(&pool, user.id, TokenKind::Session, "t")
+            .await
+            .unwrap();
+        let sources = Sources {
+            tmdb: None,
+            slskd: None,
+            pipeline: None,
+            pace: Duration::ZERO,
+        };
+        let app = routes(pool, sources);
+        let body = Some(json!({ "area": "books" }));
+        let (status, body_said) = send(
+            &app,
+            "POST",
+            "/api/v1/cutoff-searches",
+            &admin,
+            body.clone(),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body_said}");
+        let (status, run) = send(&app, "POST", "/api/v1/missing-searches", &admin, body).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{run}");
+        assert_eq!(
+            (&run["area"], &run["goal"]),
+            (&json!("books"), &json!("missing"))
+        );
     }
 }

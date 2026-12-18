@@ -100,7 +100,7 @@ pub(super) async fn run(
         pipeline: sources.pipeline.clone(),
     };
     let grabbing = match area {
-        Area::Albums => music.pipeline.is_some() || music.slskd.is_some(),
+        Area::Albums | Area::Books => music.pipeline.is_some() || music.slskd.is_some(),
         _ => sources.pipeline.is_some(),
     };
     let mut counts = Counts::default();
@@ -232,6 +232,14 @@ async fn search_item(
             album_search::search_skipping(pool, client, music.slskd.as_deref(), *id, skipped)
                 .await?
         }
+        (Item::Book { target, .. }, _) => {
+            // Soulseek is asked for ebooks and audiobooks only.
+            let slskd = music
+                .slskd
+                .as_deref()
+                .filter(|_| matches!(target, book_search::Target::Book(_)));
+            book_search::search_skipping(pool, client, slskd, *target, skipped).await?
+        }
         (_, Some(target)) => {
             search::search_skipping(pool, client, sources.tmdb.as_deref(), target, skipped).await?
         }
@@ -254,6 +262,9 @@ async fn grab_item(
     match (item, item.target(), &sources.pipeline) {
         (Item::Album { .. }, ..) if grabbing => {
             artist_search::grab_best(pool, music, search_id, &mut grabbed).await?;
+        }
+        (Item::Book { .. }, ..) if grabbing => {
+            book_search::grab_best(pool, music, search_id, &mut grabbed).await?;
         }
         (_, Some(target), Some(pipeline)) => {
             said = crate::rss::grab_for(pool, pipeline, target, search_id, &mut grabbed).await?;

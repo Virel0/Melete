@@ -752,6 +752,18 @@ mod tests {
         );
     }
 
+    /// Wanted books and comics share one "Search all missing" run, shown on both pages.
+    #[test]
+    fn books_and_comics_are_searched_for_together_from_either_page() {
+        let wanted = module("wanted-books.js");
+        assert!(wanted.contains(
+            r#"searchMissing(ctx, "books", runs.find((r) => r.area === "books") ?? null)"#
+        ));
+        assert!(wanted.contains("books.length ? searchAll(ctx, runs) : null,"));
+        assert!(wanted.contains("comics.length ? searchAll(ctx, runs) : null,"));
+        assert!(module("wanted-missing.js").contains(r#"noun: "books" }"#));
+    }
+
     /// The appearance chosen in Your account is set before anything is drawn: theme.js is a
     /// plain script ahead of the styles, so it runs before the first paint, and the light palette
     /// follows what it sets rather than a media query it would have to fight.

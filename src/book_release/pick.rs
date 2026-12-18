@@ -228,6 +228,16 @@ pub(crate) fn wanted_volumes(wanted: &Wanted, first: &Number, last: &Number) -> 
         .collect()
 }
 
+/// Whether release `name` names `wanted`: a book's author and title, or a comic's series, as
+/// [`decide`] reads them; what an RSS release is checked against before it's decided on.
+pub fn names(name: &str, wanted: &Wanted) -> bool {
+    match (wanted.kind.as_str(), wanted.author.as_deref()) {
+        ("comic", _) => not_the_series(name, &wanted.title).is_none(),
+        (_, Some(author)) => not_the_book(name, &wanted.title, author).is_none(),
+        (_, None) => false,
+    }
+}
+
 /// Decides on release `name` for `wanted` under `rules`.
 pub fn decide(name: &str, wanted: &Wanted, rules: &Rules) -> Decision {
     let release: BookRelease = parse(name);
