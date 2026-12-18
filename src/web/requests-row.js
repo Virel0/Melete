@@ -9,17 +9,26 @@ import { art } from "/web/cards.js";
 import { ago } from "/web/manage-parts.js";
 import { seesAllMusic } from "/web/music-access.js";
 import { playlistPicker } from "/web/music-playlist-pick.js";
+import { volumesSaid } from "/web/book-volumes.js";
 
 export const KINDS = { movie: "Movie", series: "Series", artist: "Artist", album: "Album", song: "Song" };
 const STATES = { requested: "Waiting for an admin", approved: "Approved", declined: "Declined" };
+// Books, audiobooks and comics are asked for on their own form, not searched for.
+const BOOK_KINDS = { book: "Book", audiobook: "Audiobook", comic: "Comic" };
+const COLOURS = { colour: "In colour", black_and_white: "Black and white" };
 
-// What it is, in a few words: its year, who it's by, which season.
+// What it is, in a few words: its year, who it's by, which season; a comic's volumes, and a
+// manga's colour.
 export function facts(r) {
   return metaRow([
-    KINDS[r.kind],
+    r.manga ? "Manga" : (KINDS[r.kind] ?? BOOK_KINDS[r.kind]),
     r.year ? String(r.year) : null,
     r.artist ? `by ${r.artist}` : null,
+    r.author ? `by ${r.author}` : null,
     r.kind === "series" ? (r.season === null || r.season === undefined ? "Whole series" : seasonName(r.season)) : null,
+    r.kind === "comic" ? volumesSaid(r) : null,
+    r.kind === "comic" && r.follow ? "New volumes too" : null,
+    COLOURS[r.colour] ?? null,
   ]);
 }
 
@@ -27,7 +36,7 @@ export function facts(r) {
 // class `pictured`); an empty frame when there's none, so the words line up.
 export function picture(r) {
   const frame = art(r.poster);
-  if (r.kind !== "movie" && r.kind !== "series") frame.classList.add("square");
+  if (r.kind !== "movie" && r.kind !== "series" && !BOOK_KINDS[r.kind]) frame.classList.add("square");
   return frame;
 }
 

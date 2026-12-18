@@ -1,13 +1,13 @@
-// Requests and Settings in Manage's Movies, Series, Anime and Music: To decide and Where they
-// go narrowed to the service; and, shown here and changed where they're shared, the indexers
-// with what the service asks them for, the downloading path, and how files are handled.
+// Requests and Settings in Manage's Movies, Series, Anime, Music and Books: To decide and Where
+// they go narrowed to the service; and, shown here and changed where they're shared, the
+// indexers with what the service asks them for, the downloading path, and how files are handled.
 
 import { group, when } from "/web/forms.js";
 import { api, h, plural } from "/web/lib.js";
 import { stateLabel } from "/web/page-parts.js";
 import { decide, settings as whereTheyGo } from "/web/requests.js";
 
-const REQUESTS = { movies: "movies", series: "series", anime: "anime", music: "music" };
+const REQUESTS = { movies: "movies", series: "series", anime: "anime", music: "music", books: "books" };
 
 export const toDecideFor = (ctx) => decide({ ...ctx, requestsService: REQUESTS[ctx.service.key] });
 export const whereTheyGoFor = (ctx) => whereTheyGo({ ...ctx, requestsService: REQUESTS[ctx.service.key] });
