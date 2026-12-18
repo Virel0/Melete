@@ -21,7 +21,7 @@ use crate::books::naming::{self, Number};
 use crate::books::{Direction, Role, archive::Archive, contents, epub};
 use crate::search_keys::fold;
 
-mod audio;
+pub(crate) mod audio;
 mod comics;
 mod save;
 pub(crate) use audio::{AUDIOBOOK_EXTENSIONS, set_ffprobe};

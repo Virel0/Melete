@@ -13650,6 +13650,40 @@
         ]
       }
     },
+    "/api/v1/downloads/{id}/import-anyway": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Import a held book download anyway",
+        "description": "For a book download held because its files didn't fit the wanted book: it's handed back to the transfer and brought home without that check (state `completed`).",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "Handed back to the transfer", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such download", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "It isn't held", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/downloads/{id}/wrong-book": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Say a held book download is the wrong book",
+        "description": "For a book download held because its files didn't fit the wanted book: its release is blocklisted, it's marked failed, and the book is searched for again, its best result grabbed when downloads are on.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "Blocklisted and failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such download", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "It isn't held", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/downloads/{id}/retry": {
       "post": {
         "tags": ["Admin"],
@@ -19703,7 +19737,7 @@
           "replaces",
           "import_position",
           "copied",
-          "superseded_by"
+          "superseded_by", "held"
         ],
         "properties": {
           "id": {"type": "integer"},
@@ -19752,6 +19786,7 @@
             "anyOf": [{"$ref": "#/components/schemas/Copying"}, {"type": "null"}],
             "description": "While it's being copied home (transferring, before an album's tagging): how far that has got, updated at most once a second. Null otherwise."
           },
+          "held": {"type": ["string", "null"], "description": "A book download held for an admin, and why: its files didn't fit the wanted book (another title, author or language) or said nothing about themselves. Nothing of it is in the library; it waits on the download server for `POST /api/v1/downloads/{id}/import-anyway` or `POST /api/v1/downloads/{id}/wrong-book`. Null otherwise."},
           "superseded_by": {
             "type": ["integer", "null"],
             "description": "A failed download whose wanted item another download brought into the library since it was grabbed (the same movie, album or song, or every episode of the season it was for), whichever was grabbed first: that download's id. It's no longer a failure to act on: admin health doesn't count it and the progress list leaves it out, though it stays failed here until it's removed or failed ones are cleared. Null otherwise, including a failed upgrade of something that was already in the library."

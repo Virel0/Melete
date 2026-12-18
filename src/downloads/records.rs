@@ -51,6 +51,9 @@ pub struct Download {
     /// A failed download whose wanted item another download brought into the library since it
     /// was grabbed: that download's id. It no longer counts as a failure. None otherwise.
     pub superseded_by: Option<i64>,
+    /// A book download held for an admin, and why: its files didn't fit the wanted book, or
+    /// said nothing about themselves. None otherwise.
+    pub held: Option<String>,
 }
 
 /// A download as stored: `replaces` is JSON.
@@ -79,6 +82,7 @@ pub(super) struct DownloadRow {
     pub(super) copy_total: Option<i64>,
     pub(super) copy_rate: Option<i64>,
     pub(super) superseded_by: Option<i64>,
+    pub(super) held: Option<String>,
 }
 
 impl From<DownloadRow> for Download {
@@ -111,6 +115,7 @@ impl From<DownloadRow> for Download {
             import_position: r.import_position,
             copied,
             superseded_by: r.superseded_by,
+            held: r.held,
         }
     }
 }
@@ -120,7 +125,7 @@ pub(super) fn download_columns() -> String {
     format!(
         "SELECT id, source, infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
         wanted_song_id, season, episode, state, progress, size, message, added_at, completed_at, destination,
-        copied, copy_total, copy_rate,
+        copied, copy_total, copy_rate, held,
         (SELECT json_group_array(json_extract(value, '$.rel_path')) FROM json_each(replaces))
             AS replaces,
         {} AS superseded_by,

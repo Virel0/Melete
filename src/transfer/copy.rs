@@ -10,9 +10,9 @@ use crate::library::health;
 
 /// How long a copy may go without copying anything before it counts as stalled and starts
 /// again where it stopped.
-const STALLED_AFTER: Duration = Duration::from_secs(10 * 60);
+pub(super) const STALLED_AFTER: Duration = Duration::from_secs(10 * 60);
 /// How often a copy going on is looked at.
-const WATCH_EVERY: Duration = Duration::from_secs(30);
+pub(super) const WATCH_EVERY: Duration = Duration::from_secs(30);
 /// How long one write to a part file may take before its library counts as not responding.
 const WRITE_LIMIT: Duration = Duration::from_secs(60);
 /// How long making sure a copied file reached the disk may take.
@@ -71,7 +71,7 @@ pub(super) async fn copy_all(
 }
 
 /// Copies each file of the plan under its part name, telling `tracker` how far it has got.
-async fn copy_files(
+pub(super) async fn copy_files(
     pool: &SqlitePool,
     connection: &Connection,
     plan: &Plan,
@@ -125,7 +125,7 @@ pub(super) async fn watch(
 }
 
 /// Puts each copied file in place, recording each as soon as it is.
-async fn place_all(
+pub(super) async fn place_all(
     pool: &SqlitePool,
     id: i64,
     staged: Vec<Staged>,
@@ -156,7 +156,7 @@ async fn place_all(
 }
 
 /// Updates the download's message.
-async fn say(pool: &SqlitePool, id: i64, message: &str) -> Result<(), Stop> {
+pub(super) async fn say(pool: &SqlitePool, id: i64, message: &str) -> Result<(), Stop> {
     sqlx::query("UPDATE downloads SET message = ?, updated_at = ? WHERE id = ?")
         .bind(message)
         .bind(unix_now())

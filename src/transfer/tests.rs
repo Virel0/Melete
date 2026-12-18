@@ -1013,6 +1013,7 @@ async fn copying_home_counts_from_a_resumed_part_file_up_to_the_total() {
     assert!(log.iter().all(|(_, total)| *total == 3_000_000));
 }
 
+mod books;
 mod extras;
 mod holding;
 mod verifying;
@@ -1147,21 +1148,21 @@ async fn a_copy_with_no_progress_is_stalled_and_one_into_a_library_gone_quiet_wa
 }
 
 #[tokio::test]
-async fn a_book_or_comic_download_waits_for_its_own_import() {
+async fn a_comic_download_waits_for_its_own_import() {
     let pool = crate::db::open_in_memory().await;
     sqlx::raw_sql(
-        "INSERT INTO wanted_books (id, kind, title, author, key, monitored, added_at)
-             VALUES (4, 'book', 'Dune', 'Frank Herbert', 'name:dune', 1, 0);
-         INSERT INTO downloads (infohash, title, wanted_book_id, decision, state, added_at,
+        "INSERT INTO wanted_comics (id, title, key, manga, monitored, wants, follow_new, added_at)
+             VALUES (4, 'Saga', 'saga', 0, 1, 'all', 1, 0);
+         INSERT INTO downloads (infohash, title, wanted_comic_id, decision, state, added_at,
              updated_at)
-         VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Frank Herbert - Dune EPUB', 4, '{}',
+         VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Saga v01 CBZ', 4, '{}',
              'completed', 0, 0);",
     )
     .execute(&pool)
     .await
     .unwrap();
     assert_eq!(next_due(&pool).await.unwrap(), None);
-    sqlx::query("UPDATE downloads SET wanted_book_id = NULL")
+    sqlx::query("UPDATE downloads SET wanted_comic_id = NULL")
         .execute(&pool)
         .await
         .unwrap();
