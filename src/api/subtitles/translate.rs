@@ -1,7 +1,9 @@
 //! Asking for one of a file's text subtitles translated into another language by the local
 //! AI, for anyone who may play the file, once an admin has turned translation on. The
 //! translation is made in the background and then listed with the file's subtitles as
-//! machine-made; asking again says where it stands.
+//! machine-made; asking again says where it stands. A file's translations can be read as they
+//! stand without asking (`translations`), and the event stream tells whoever asked how theirs
+//! stand (`event`).
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -83,6 +85,7 @@ pub(super) async fn translate(
         vtt: &vtt,
     };
     let standing = translating::ask(&state.pool, &state.cache, &ask).await?;
+    translating::standing::follow(&state.pool, current.user.id, ask.version, &into).await?;
     let (state, error) = match standing {
         Standing::Waiting => {
             crate::jobs::MACHINE_TRANSLATIONS.notify_one();
@@ -100,4 +103,48 @@ pub(super) async fn translate(
         "state": state,
         "error": error,
     })))
+}
+
+/// File `id`'s translations for the file as it is now, as they stand, without asking for any.
+pub(super) async fn translations(
+    State(state): State<SubtitleState>,
+    Extension(current): Extension<CurrentUser>,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<translating::standing::Translation>>, ApiError> {
+    require_playable(&state.pool, &current.access, id).await?;
+    let version: Option<(i64, i64)> =
+        sqlx::query_as("SELECT size, modified_at FROM media_files WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&state.pool)
+            .await?;
+    let Some((size, modified)) = version else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such file"));
+    };
+    Ok(Json(
+        translating::standing::of_file(&state.pool, (id, size, modified)).await?,
+    ))
+}
+
+/// The `translations` event for `user`: the translations they asked for, of files `access` lets
+/// them see, that are waiting or settled at `since` (when the stream opened) or after. None
+/// until there's one, then sent as it changes, `[]` once there are none (`shown` remembers).
+///
+/// # Errors
+///
+/// When the database can't be read.
+pub(crate) async fn event(
+    pool: &sqlx::SqlitePool,
+    (user, access): (i64, &crate::access::Access),
+    since: i64,
+    shown: &std::sync::atomic::AtomicBool,
+) -> anyhow::Result<Option<String>> {
+    use std::sync::atomic::Ordering;
+    let followed = translating::standing::followed(pool, user, access, since).await?;
+    if !followed.is_empty() {
+        shown.store(true, Ordering::Relaxed);
+    }
+    Ok(match shown.load(Ordering::Relaxed) {
+        true => Some(serde_json::to_string(&followed)?),
+        false => None,
+    })
 }

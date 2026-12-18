@@ -4,16 +4,25 @@ import { field, form, group } from "/web/forms.js";
 import { SignedOut, api, h } from "/web/lib.js";
 import { importRow } from "/web/requests-imports.js";
 import { requestRow } from "/web/requests-row.js";
+import { ALL_KINDS } from "/web/book-asking.js";
+import { bookDefaults } from "/web/book-defaults.js";
 
 // ---------- To decide (admins) ----------
 
 // Which libraries a kind of request may go to.
-const LIBRARY_KIND = { movie: "movies", series: "shows", artist: "music", album: "music", song: "music" };
+const LIBRARY_KIND = { movie: "movies", series: "shows", artist: "music", album: "music", song: "music", book: "books", audiobook: "audiobooks", comic: "comics" };
+// Books, audiobooks and comics have no quality profile.
+const BOOK_KINDS = "book,audiobook,comic";
 
-// `ctx.requestsService` (movies, series, anime or music), when given, narrows both pages to
-// that Manage service's requests and defaults.
+// `ctx.requestsService` (movies, series, anime, music or books), when given, narrows both pages
+// to that Manage service's requests and defaults; Books' are every book, audiobook and comic.
 export async function decide(ctx) {
-  const only = ctx.requestsService ? `&service=${ctx.requestsService}` : "";
+  const only =
+    ctx.requestsService === "books"
+      ? `&kinds=${BOOK_KINDS}`
+      : ctx.requestsService
+        ? `&service=${ctx.requestsService}`
+        : `&kinds=${ALL_KINDS}`;
   const [page, declined, libraries, profiles, musicProfiles, set] = await Promise.all([
     api(`/requests?all=true&state=requested&limit=200${only}`),
     api(`/requests?all=true&state=declined&limit=50${only}`),
@@ -28,6 +37,7 @@ export async function decide(ctx) {
     const actions = row.querySelector(".row-actions");
     const said = h("span", { class: "note", role: "status" });
     const music = LIBRARY_KIND[r.kind] === "music";
+    const book = BOOK_KINDS.split(",").includes(r.kind);
     const library = h(
       "select",
       { id: `approve-library-${r.id}`, class: "compact" },
@@ -37,7 +47,7 @@ export async function decide(ctx) {
     const choices = music ? musicProfiles : profiles.filter((p) => p.service === r.service);
     // With several profiles and none set for its kind, approving asks for one: without it,
     // nothing would be grabbed. With one, that one is used.
-    const mustChoose = !music && choices.length > 1 && !set.defaults.find((d) => d.kind === r.service)?.profile_id;
+    const mustChoose = !music && !book && choices.length > 1 && !set.defaults.find((d) => d.kind === r.service)?.profile_id;
     const profile = h(
       "select",
       { id: `approve-profile-${r.id}`, class: "compact" },
@@ -53,12 +63,12 @@ export async function decide(ctx) {
       }
       const body = {};
       if (library.value) body.library_id = Number(library.value);
-      if (profile.value) body[music ? "music_profile_id" : "profile_id"] = Number(profile.value);
+      if (profile.value && !book) body[music ? "music_profile_id" : "profile_id"] = Number(profile.value);
       approve.disabled = true;
       said.textContent = "Approving…";
       try {
         await api(`/requests/${r.id}/approve`, { method: "POST", body });
-        ctx.reload(`Approved ${r.title}; it's being looked for.`);
+        ctx.reload(book ? `Approved ${r.title}; it's wanted now.` : `Approved ${r.title}; it's being looked for.`);
       } catch (err) {
         if (err instanceof SignedOut) return ctx.signedOut();
         said.textContent = err.message;
@@ -73,7 +83,7 @@ export async function decide(ctx) {
       "details",
       {},
       h("summary", {}, "Choose where it goes"),
-      h("div", { class: "search-row" }, h("label", { for: library.id }, "Library"), library, h("label", { for: profile.id }, "Profile"), profile),
+      h("div", { class: "search-row" }, h("label", { for: library.id }, "Library"), library, book ? null : [h("label", { for: profile.id }, "Profile"), profile]),
     );
     actions.append(approve, decline, said);
     // Under the request's words, beside its poster.
@@ -249,12 +259,23 @@ export async function settings(ctx) {
     );
   });
 
+  const books = !ctx.requestsService || ctx.requestsService === "books" ? await bookDefaults(libraries, browsed) : [];
+  if (!ctx.current()) return [];
   return [
-    group(
-      "Where approved requests go",
-      h("p", { class: "note" }, "Used when an admin approves without choosing, and for requests that go straight through. Anime series go where series do unless set here."),
-      ...forms,
-    ),
+    forms.length
+      ? group(
+          "Where approved requests go",
+          h("p", { class: "note" }, "Used when an admin approves without choosing, and for requests that go straight through. Anime series go where series do unless set here."),
+          ...forms,
+        )
+      : null,
+    books.length
+      ? group(
+          "Where approved book requests go",
+          h("p", { class: "note" }, "Used the same way. Manga not set here goes to the one comics library for manga, else where comics go."),
+          ...books,
+        )
+      : null,
     group("Whose requests go straight through", h("ul", { class: "rows" }, users)),
   ];
 }

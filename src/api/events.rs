@@ -21,6 +21,10 @@
 //! - `watch_party`: the watch parties the device is in, as `GET /api/v1/watch-parties` lists
 //!   them, each time one changes; sent once the device is in one, and as `[]` once it's in none
 //!   again.
+//! - `translations`: the subtitle translations the user asked for that are waiting, with how far
+//!   each has got, and once more each settled (`made` or `failed`) since the stream opened, as
+//!   `GET /api/v1/files/{id}/subtitles/translations` gives them; sent once there's one, and as
+//!   `[]` once there are none.
 //! - `ai_device_changed`: `{"version"}`, which changes whenever what a device may keep for
 //!   answering AI features itself does (`GET /api/v1/ai/device`): the models, the feature being
 //!   turned off, or what the user may see; sent once devices may keep models, and on after it's
@@ -156,6 +160,23 @@ pub async fn library_for(
     Ok(serde_json::Value::Object(body))
 }
 
+/// `ai_device_changed`, with music, once devices may keep the local AI's models in `models`
+/// (`crate::local_ai::on_device`); `kept` says it was sent, so it goes on after they no longer
+/// may.
+async fn device_models(
+    music: bool,
+    pool: &SqlitePool,
+    access: &Access,
+    models: &std::path::Path,
+    kept: &std::sync::atomic::AtomicBool,
+) -> anyhow::Result<Option<(&'static str, String)>> {
+    if !music {
+        return Ok(None);
+    }
+    let changed = crate::local_ai::on_device::event(pool, &access.key(), models, kept).await?;
+    Ok(changed.map(|version| ("ai_device_changed", version)))
+}
+
 /// The scans running now in libraries the user may see, once one has run since the stream
 /// opened (`scanned`), so a stream opened with none running sends nothing; `[]` after.
 async fn scans(
@@ -206,6 +227,8 @@ async fn events(
     let listened = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let watched = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let scanned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let translated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let opened = crate::db::unix_now();
     let kept_models = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // A watch party's changes are sent at once: a play set a moment ahead must reach every
     // device before it starts.
@@ -216,6 +239,7 @@ async fn events(
         let listened = listened.clone();
         let watched = watched.clone();
         let scanned = scanned.clone();
+        let translated = translated.clone();
         let (kept_models, models) = (kept_models.clone(), models.clone());
         let request_kinds = request_kinds.clone();
         async move {
@@ -243,13 +267,7 @@ async fn events(
             if music && let Some(pins) = super::music_pins::event(&pool, user).await? {
                 kinds.push(("pins", pins));
             }
-            if music
-                && let Some(changed) =
-                    crate::local_ai::on_device::event(&pool, &access.key(), &models, &kept_models)
-                        .await?
-            {
-                kinds.push(("ai_device_changed", changed));
-            }
+            kinds.extend(device_models(music, &pool, &access, &models, &kept_models).await?);
             if shared_music
                 && let Some(people) = super::music_household::snapshot(&pool, user).await?
             {
@@ -264,6 +282,13 @@ async fn events(
                 if listened.load(Ordering::Relaxed) {
                     kinds.push(("listening", serde_json::to_string(&sessions)?));
                 }
+            }
+            if video
+                && let Some(translations) =
+                    super::subtitles::translate::event(&pool, (user, &access), opened, &translated)
+                        .await?
+            {
+                kinds.push(("translations", translations));
             }
             if video {
                 let parties = crate::watch_party::for_device(&pool, token).await?;

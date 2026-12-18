@@ -9,6 +9,7 @@ import { confirmInline, field, form, group, secret, when } from "/web/forms.js";
 import { languagesGroup } from "/web/languages.js";
 import { listeningGroup } from "/web/music-settings.js";
 import { playbackGroup } from "/web/playback-prefs.js";
+import { readingGroup } from "/web/reading-prefs.js";
 import { pictureGroup } from "/web/profile-picture.js";
 import { reportGroup } from "/web/player-report.js";
 import { SignedOut, announce, api, h, oidcOutcome } from "/web/lib.js";
@@ -16,7 +17,7 @@ import { devicesGroup } from "/web/tunnel-devices.js";
 import { signInChanges, twoFactorGroup } from "/web/two-factor.js";
 
 export async function account(ctx) {
-  const [tokens, twoFactor, provider, link, languages, playback, picture, health, devices] = await Promise.all([
+  const [tokens, twoFactor, provider, link, languages, playback, picture, health, devices, reading] = await Promise.all([
     api("/auth/tokens"),
     api("/me/two-factor"),
     api("/auth/oidc"),
@@ -26,6 +27,7 @@ export async function account(ctx) {
     pictureGroup(),
     api("/health"),
     devicesGroup(ctx),
+    readingGroup(),
   ]);
   if (!ctx.current()) return [];
 
@@ -43,6 +45,7 @@ export async function account(ctx) {
     languages,
     playback,
     listeningGroup(),
+    reading,
     appearanceGroup(),
     reportGroup(ctx),
     searchMemoryGroup(),
