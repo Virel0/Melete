@@ -438,7 +438,6 @@ fn spawn_background_jobs(
     ));
     tokio::spawn(background::colour_covers(
         pool.clone(),
-        config.ffmpeg.clone(),
         config.data_dir.join("artwork").join("music"),
     ));
     tokio::spawn(background::housekeeping(

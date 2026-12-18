@@ -144,6 +144,35 @@ async fn grey_pixels_are_ffmpegs_within_a_level() {
     }
 }
 
+/// A cover's colour pixels come out as they did through ffmpeg: within a level on average.
+#[tokio::test]
+async fn colour_pixels_are_ffmpegs_within_a_level() {
+    let dir = tempfile::tempdir().unwrap();
+    let boxed = dir.path().join("box.png");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("color=c=0x102040:s=120x120,format=rgb24")
+        .args(["-vf", "drawbox=x=30:y=30:w=60:h=60:color=0xf0c040:t=fill"])
+        .args(["-frames:v", "1"])
+        .arg(&boxed)
+        .status()
+        .expect("ffmpeg runs");
+    assert!(status.success());
+    let detailed = dir.path().join("m.png");
+    mandelbrot(&detailed, "1000x1000");
+    let photo_like = dir.path().join("m.jpg");
+    mandelbrot(&photo_like, "1000x1000");
+    for path in [boxed, detailed, photo_like] {
+        let ours: Vec<u8> = rgb(&std::fs::read(&path).unwrap(), 48)
+            .await
+            .unwrap()
+            .concat();
+        let theirs = ffmpeg(&path, "scale=48:48:flags=area", "rgb24");
+        let difference = mean_difference(&ours, &theirs);
+        assert!(difference <= 1.0, "{path:?}: {difference}");
+    }
+}
+
 /// Artwork comes out at the size ffmpeg made it, at least as close to the picture as ffmpeg's
 /// JPEG was (`-q:v 3`, within half a dB), in no more than two and a half times its bytes.
 /// ffmpeg's halved the colour's resolution (4:2:0) and this keeps it (4:4:4), so on a picture of
