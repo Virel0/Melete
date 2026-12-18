@@ -1686,11 +1686,11 @@
     },
     "/api/v1/ai/device": {
       "get": {
-        "tags": ["System"],
+        "tags": ["Music"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "What a device may keep to answer AI features itself",
-        "description": "While an admin lets devices keep models (MELETE_LOCAL_AI_ON_DEVICE, off by default), the features a device may answer itself when it can't reach the server, the models each needs, and each model's files with their size and SHA-256 and where to fetch them (GET /api/v1/ai/device/files/{name}). Offered only while the local AI answers the feature on this server with its models' files present and checked: mixes from a mood and music by a sentence, both with the text encoder and the mix-rules model (about 225 MB); else `features` and `models` are empty. No library data goes with them (`packs` is empty). Check each file by size and SHA-256 after it's downloaded and before each load, against these values. `version` changes whenever any of this does, as the event stream's `ai_device_changed` says; look again then, when the app starts, and at most once a day. Nothing outside the server is asked. Off, it's 403, so an app tells a server that refuses from one too old to have the route (404), and deletes what it kept.",
+        "description": "While an admin lets devices keep models (MELETE_LOCAL_AI_ON_DEVICE, off by default), the features a device may answer itself when it can't reach the server, the models each needs, and each model's files with their size and SHA-256 and where to fetch them (GET /api/v1/ai/device/files/{name}). Offered only while the local AI answers the feature on this server with its models' files present and checked: mixes from a mood and music by a sentence, both with the text encoder and the mix-rules model (about 225 MB); else `features` and `models` are empty. No library data goes with them (`packs` is empty). Check each file by size and SHA-256 after it's downloaded and before each load, against these values. `version` changes whenever any of this does, as the event stream's `ai_device_changed` says; look again then, when the app starts, and at most once a day. Nothing outside the server is asked. Off, it's 403, so an app tells a server that refuses from one too old to have the route (404), and deletes what it kept. Open through ways in that open music, as the features it serves are music's.",
         "responses": {
           "200": {
             "description": "OK",
@@ -1706,11 +1706,11 @@
     },
     "/api/v1/ai/device/files/{name}": {
       "get": {
-        "tags": ["System"],
+        "tags": ["Music"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "One model file for a device to keep",
-        "description": "One of the files GET /api/v1/ai/device lists now, from the models folder, sent only while it's the catalogue's file, checked by size and SHA-256 (the check is kept against the file's size and time, and done again when either changes). Byte ranges, so a download resumes: `Range` stands while `If-Range` names the `ETag`, which is the file's SHA-256 in quotes and never changes for a name; any other `If-Range` gets the whole file. `Cache-Control: private`. Each person may download two files at once. Off, it's 403; a name that isn't one of the files offered now, or a file that isn't the catalogue's, is 404.",
+        "description": "One of the files GET /api/v1/ai/device lists now, from the models folder, sent only while it's the catalogue's file, checked by size and SHA-256 (the check is kept against the file's size and time, and done again when either changes). Byte ranges, so a download resumes: `Range` stands while `If-Range` names the `ETag`, which is the file's SHA-256 in quotes and never changes for a name; any other `If-Range` gets the whole file. `Cache-Control: private`. Each person may download two files at once. Off, it's 403; a name that isn't one of the files offered now, or a file that isn't the catalogue's, is 404. Open through ways in that open music, as the features it serves are music's.",
         "parameters": [
           {"name": "name", "in": "path", "required": true, "description": "A file's `name` from GET /api/v1/ai/device.", "schema": {"type": "string"}}
         ],
