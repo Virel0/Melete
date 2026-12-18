@@ -118,7 +118,7 @@ async fn read_inside(root: &Path, rel_path: &str) -> Option<Vec<u8>> {
 /// finds it (the middle when it can't), then as a JPEG at most `width` pixels wide. An image
 /// already of that shape loses nothing.
 async fn fit(ffmpeg: &Path, image: &[u8], shape: f64, width: u32) -> anyhow::Result<Vec<u8>> {
-    let (x, y) = crate::backdrop_focus::of_image(ffmpeg, image)
+    let (x, y) = crate::backdrop_focus::of_image(image)
         .await
         .unwrap_or((0.5, 0.5));
     let crop = crop_filter(shape, x, y);
@@ -139,14 +139,9 @@ fn crop_filter(shape: f64, x: f64, y: f64) -> String {
     )
 }
 
-/// The image as a JPEG at most `width` pixels wide, its proportions kept.
-pub(super) async fn resize(ffmpeg: &Path, image: &[u8], width: u32) -> anyhow::Result<Vec<u8>> {
-    to_jpeg(
-        ffmpeg,
-        image,
-        &format!("scale='min({width},iw)':-2:flags=lanczos"),
-    )
-    .await
+/// The image as a JPEG at most `width` pixels wide, its proportions kept, made in-process.
+pub(super) async fn resize(image: &[u8], width: u32) -> anyhow::Result<Vec<u8>> {
+    crate::still_image::jpeg(image, width).await
 }
 
 /// The image through ffmpeg's `filter`, as a JPEG.

@@ -4,7 +4,7 @@
 //! The textless backdrop and logo are picked from TMDB's images when a title's artwork is
 //! first asked for, and again after 30 days. A backdrop's focus is worked out once, the first
 //! time it's asked for: the image is then put in the artwork cache, as showing it would
-//! and read through ffmpeg. Movie and series details carry the same, by
+//! and read by Melete itself. Movie and series details carry the same, by
 //! [`extras`].
 
 use std::path::PathBuf;
@@ -290,7 +290,7 @@ async fn focus(state: &ArtworkState, path: Option<&str>) -> Result<Value, ApiErr
             Err(err) => return Err(err.into()),
         }
     };
-    match crate::backdrop_focus::of_image(&state.ffmpeg, &bytes).await {
+    match crate::backdrop_focus::of_image(&bytes).await {
         Ok((x, y)) => {
             sqlx::query("INSERT OR REPLACE INTO artwork_focus (file, x, y) VALUES (?, ?, ?)")
                 .bind(path)
