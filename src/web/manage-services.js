@@ -1,5 +1,5 @@
 // Manage's services, in the order the header's switcher lists them: Movies, Series, Anime,
-// Music, Indexers and System. Each has its pages in groups, the way its sidebar lists them
+// Music, Books, Indexers and System. Each has its pages in groups, the way its sidebar lists them
 // (Library first, then Activity, Wanted, Requests and Settings), and the admin health areas
 // whose findings it shows in words. admin.js draws the pages; this file only says what they are
 // and where they are, so the header and the sidebar can list them without loading them.
@@ -86,6 +86,16 @@ export const SERVICES = [
           { key: "files", name: "How files are handled" },
         ],
       },
+    ],
+  },
+  {
+    // Books, audiobooks and comics: what's wanted and their requests, until they're searched for.
+    key: "books",
+    name: "Books",
+    health: [],
+    groups: [
+      { name: "Wanted", items: [{ key: "wanted", name: "Wanted books" }, { key: "comics", name: "Wanted comics" }] },
+      { name: "Requests", items: [{ key: "decide", name: "To decide" }, { key: "defaults", name: "Where they go" }] },
     ],
   },
   {

@@ -38,7 +38,7 @@ const MORE_STYLES: [(&str, &str); 9] = [
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 210] = [
+const MODULES: [(&str, &str); 215] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -319,6 +319,9 @@ const MODULES: [(&str, &str); 210] = [
     ),
     ("wanted-music.js", include_str!("../web/wanted-music.js")),
     ("wanted-songs.js", include_str!("../web/wanted-songs.js")),
+    ("wanted-books.js", include_str!("../web/wanted-books.js")),
+    ("book-volumes.js", include_str!("../web/book-volumes.js")),
+    ("reading-prefs.js", include_str!("../web/reading-prefs.js")),
     ("progress.js", include_str!("../web/progress.js")),
     ("requests.js", include_str!("../web/requests.js")),
     ("requests-row.js", include_str!("../web/requests-row.js")),
@@ -334,6 +337,8 @@ const MODULES: [(&str, &str); 210] = [
         "requests-admin.js",
         include_str!("../web/requests-admin.js"),
     ),
+    ("book-asking.js", include_str!("../web/book-asking.js")),
+    ("book-defaults.js", include_str!("../web/book-defaults.js")),
     ("search.js", include_str!("../web/search.js")),
     ("trending.js", include_str!("../web/trending.js")),
     ("services.js", include_str!("../web/services.js")),
@@ -674,6 +679,39 @@ mod tests {
             .unwrap()
             .1;
         assert!(css.contains(".rows > li.pictured"));
+    }
+
+    /// The web UI lists and follows book, audiobook and comic requests by naming every kind
+    /// (apps that don't name them never get them), asks for them on their own route, and
+    /// Manage has a Books service with the wanted lists, To decide and Where they go.
+    #[test]
+    fn book_requests_are_asked_for_listed_and_managed() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let asking = module("book-asking.js");
+        assert!(asking.contains(
+            r#"export const ALL_KINDS = "movie,series,artist,album,song,book,audiobook,comic";"#
+        ));
+        assert!(asking.contains(r#"api("/requests/books", { method: "POST", body })"#));
+        let requests = module("requests.js");
+        assert!(requests.contains("/requests?limit=50&kinds=${ALL_KINDS}"));
+        assert!(requests.contains("/api/v1/requests/events?kinds=${ALL_KINDS}"));
+        assert!(requests.contains("bookAsking(ctx),"));
+        let admin = module("requests-admin.js");
+        assert!(admin.contains(": `&kinds=${ALL_KINDS}`;"));
+        assert!(admin.contains("await bookDefaults(libraries, browsed)"));
+        assert!(module("book-defaults.js").contains("/requests/settings/books/${kind}"));
+        assert!(module("manage-services.js").contains(r#"key: "books","#));
+        assert!(
+            module("admin.js").contains(
+                "books: { wanted: wantedBooks, comics: wantedComics, decide: toDecideFor"
+            )
+        );
+        let wanted = module("wanted-books.js");
+        assert!(
+            wanted.contains("/wanted/books/${b.id}") && wanted.contains("/wanted/comics/${c.id}")
+        );
+        assert!(module("account.js").contains("readingGroup(),"));
+        assert!(module("reading-prefs.js").contains(r#"api("/me/reading", { method: "PUT""#));
     }
 
     /// The appearance chosen in Your account is set before anything is drawn: theme.js is a

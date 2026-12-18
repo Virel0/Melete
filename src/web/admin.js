@@ -1,6 +1,6 @@
 // Manage: one place for running Melete, split into services the way the apps it replaces
-// were split: Movies, Series, Anime, Music, Indexers and System (manage-services.js lists them
-// and their pages). Each service has the same kind of pages in the same order (its first page,
+// were split: Movies, Series, Anime, Music, Books, Indexers and System (manage-services.js lists
+// them and their pages). Each service has the same kind of pages in the same order (its first page,
 // then what's happening, what's wanted, and its settings), so learning one teaches the rest.
 // The header lists the services with what needs attention in each, and the sidebar a service's
 // pages (shell.js). This file draws the pages.
@@ -23,6 +23,7 @@ import { profiles } from "/web/sources-profiles.js";
 import { rss } from "/web/wanted-rss.js";
 import { blocklist, trash } from "/web/wanted-set-aside.js";
 import { wantedSongs } from "/web/wanted-songs.js";
+import { wantedBooks, wantedComics } from "/web/wanted-books.js";
 import { musicFollowing, musicProfiles } from "/web/admin-music.js";
 import { addPage, needsMatch } from "/web/manage-add.js";
 import { historyFor, queueFor, replacedFor, takenOffFor } from "/web/manage-activity.js";
@@ -66,6 +67,7 @@ const PAGES = {
   series: VIDEO_PAGES,
   anime: VIDEO_PAGES,
   music: { ...SERVICE_PAGES, following: musicFollowing, songs: wantedSongs, profiles: musicProfiles, imports },
+  books: { wanted: wantedBooks, comics: wantedComics, decide: toDecideFor, defaults: whereTheyGoFor },
   indexers: {
     list: indexerList,
     add: indexerAdd,
