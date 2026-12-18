@@ -5,19 +5,17 @@
 //! the first two text colours are the cover's most common colours that read on that background
 //! (4.5:1 and 3:1, WCAG's contrast for text and for large text), else white or black; the other
 //! two are those softened toward the background. Also the cover's palette: its few main colours,
-//! for a gradient behind it where it's shown on a screen of another shape. Covers are read with ffmpeg, which Melete
-//! already runs, scaled to 48 by 48. Only covers already on the server are read: a folder's, a
-//! track's tags', a Cover Art Archive one fetched already, or one found by name. Nothing is
-//! fetched for this.
+//! for a gradient behind it where it's shown on a screen of another shape. Covers are read by
+//! Melete itself ([`crate::still_image`]), scaled to 48 by 48. Only covers already on the server
+//! are read: a folder's, a track's tags', a Cover Art Archive one fetched already, or one found
+//! by name. Nothing is fetched for this.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
-use tokio::io::AsyncWriteExt;
 
 /// The size a cover is read at: enough for its colours, small enough to be quick.
 const SIDE: usize = 48;
@@ -188,57 +186,9 @@ fn palette(all: &[(usize, Rgb)], total: usize) -> Vec<String> {
     picked.into_iter().map(hex).collect()
 }
 
-/// A cover's pixels at `SIDE` by `SIDE`, through ffmpeg.
-async fn pixels(ffmpeg: &Path, image: &[u8]) -> anyhow::Result<Vec<[u8; 3]>> {
-    let mut child = tokio::process::Command::new(ffmpeg)
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            "pipe:0",
-        ])
-        .args([
-            "-frames:v",
-            "1",
-            "-vf",
-            &format!("scale={SIDE}:{SIDE}:flags=area"),
-        ])
-        .args(["-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("no stdin"))?;
-    let bytes = image.to_vec();
-    let writer = tokio::spawn(async move {
-        // ffmpeg may stop reading once it has a frame; that's no error.
-        let _ = stdin.write_all(&bytes).await;
-    });
-    let out = tokio::time::timeout(std::time::Duration::from_secs(30), child.wait_with_output())
-        .await??;
-    let _ = writer.await;
-    if !out.status.success() {
-        anyhow::bail!(
-            "ffmpeg couldn't read the cover: {}",
-            String::from_utf8_lossy(&out.stderr)
-                .trim()
-                .chars()
-                .take(200)
-                .collect::<String>()
-        );
-    }
-    anyhow::ensure!(
-        out.stdout.len() == SIDE * SIDE * 3,
-        "ffmpeg gave {} bytes",
-        out.stdout.len()
-    );
-    Ok(out.stdout.as_chunks::<3>().0.to_vec())
+/// A cover's pixels at `SIDE` by `SIDE`, each the average of the area it covers.
+async fn pixels(image: &[u8]) -> anyhow::Result<Vec<[u8; 3]>> {
+    crate::still_image::rgb(image, SIDE).await
 }
 
 /// An album's cover as it's on the server now: what it is (to know when it changes) and its bytes.
@@ -333,18 +283,14 @@ async fn within(root: &str, rel_path: &str) -> anyhow::Result<PathBuf> {
 pub struct Report {
     /// Albums whose colours were worked out and saved.
     pub measured: usize,
-    /// Albums whose cover gave no colours or couldn't be read by ffmpeg; tried again when the cover
+    /// Albums whose cover gave no colours or couldn't be read; tried again when the cover
     /// changes.
     pub failed: usize,
 }
 
 /// Works out the colours of every album whose cover is new or changed since; quick enough to
 /// run after each scan.
-pub async fn measure_pending(
-    pool: &SqlitePool,
-    ffmpeg: &Path,
-    covers: &Path,
-) -> anyhow::Result<Report> {
+pub async fn measure_pending(pool: &SqlitePool, covers: &Path) -> anyhow::Result<Report> {
     // Colours worked out before palettes were are worked out again.
     let albums: Vec<(i64, Option<String>, bool)> = sqlx::query_as(
         "SELECT a.id, c.source,
@@ -379,7 +325,7 @@ pub async fn measure_pending(
         if measured.as_deref() == Some(source.as_str()) && current_kind {
             continue;
         }
-        let (colours, error) = match pixels(ffmpeg, &bytes).await.map(|p| from_pixels(&p, SIDE)) {
+        let (colours, error) = match pixels(&bytes).await.map(|p| from_pixels(&p, SIDE)) {
             Ok(Some(colours)) => (Some(serde_json::to_string(&colours)?), None),
             Ok(None) => (None, Some("no colours in it".to_owned())),
             Err(err) => (None, Some(format!("{err:#}"))),
@@ -631,9 +577,8 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        let ffmpeg = Path::new("ffmpeg");
 
-        let report = measure_pending(&pool, ffmpeg, covers.path()).await.unwrap();
+        let report = measure_pending(&pool, covers.path()).await.unwrap();
         assert_eq!(
             report,
             Report {
@@ -662,7 +607,7 @@ mod tests {
 
         // Nothing changed: nothing measured again.
         assert_eq!(
-            measure_pending(&pool, ffmpeg, covers.path()).await.unwrap(),
+            measure_pending(&pool, covers.path()).await.unwrap(),
             Report::default()
         );
 
@@ -675,7 +620,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(
-            measure_pending(&pool, ffmpeg, covers.path()).await.unwrap(),
+            measure_pending(&pool, covers.path()).await.unwrap(),
             Report {
                 measured: 1,
                 failed: 0
@@ -686,7 +631,7 @@ mod tests {
             ["#102040", "#f0c040"]
         );
         assert_eq!(
-            measure_pending(&pool, ffmpeg, covers.path()).await.unwrap(),
+            measure_pending(&pool, covers.path()).await.unwrap(),
             Report::default()
         );
 
@@ -699,7 +644,7 @@ mod tests {
             b"not a picture",
         )
         .unwrap();
-        let report = measure_pending(&pool, ffmpeg, covers.path()).await.unwrap();
+        let report = measure_pending(&pool, covers.path()).await.unwrap();
         assert_eq!(
             report,
             Report {
@@ -712,10 +657,11 @@ mod tests {
             "#400010"
         );
         let (none, error) = colours_of(&pool, 3).await.unwrap();
-        assert!(none.is_none() && error.unwrap().contains("ffmpeg"));
+        let error = error.unwrap();
+        assert!(none.is_none() && !error.is_empty() && error.contains("couldn't read the image"));
         // And tried again only when it changes.
         assert_eq!(
-            measure_pending(&pool, ffmpeg, covers.path()).await.unwrap(),
+            measure_pending(&pool, covers.path()).await.unwrap(),
             Report::default()
         );
 
@@ -726,7 +672,7 @@ mod tests {
                 .join("rg-5b11f4ce-a62d-471e-81fc-a69a8278c7da.img"),
         )
         .unwrap();
-        measure_pending(&pool, ffmpeg, covers.path()).await.unwrap();
+        measure_pending(&pool, covers.path()).await.unwrap();
         assert_eq!(colours_of(&pool, 3).await, None);
     }
 

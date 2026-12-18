@@ -1,15 +1,10 @@
 //! Where a backdrop's subject is, so apps crop around it rather than by guesswork.
 //!
 //! A rule, not a model: the subject of a film still is where its detail is, and the rest
-//! (sky, a blurred background, a dark room) is smooth. The image is read through ffmpeg in grey
-//! at 64 by 36, so no image library is added; each pixel's edge strength (Sobel) above the
-//! image's average weighs it, and the focus is the weighted centre. A flat image has its
-//! centre as its focus.
-
-use std::path::Path;
-use std::process::Stdio;
-
-use tokio::io::AsyncWriteExt;
+//! (sky, a blurred background, a dark room) is smooth. The image is read in grey at 64 by 36
+//! (each pixel the average of the area it covers, by [`crate::still_image`], not ffmpeg); each
+//! pixel's edge strength (Sobel) above the image's average weighs it, and the focus is the
+//! weighted centre. A flat image has its centre as its focus.
 
 const WIDTH: usize = 64;
 const HEIGHT: usize = 36;
@@ -52,61 +47,25 @@ pub fn focus(gray: &[u8], width: usize, height: usize) -> (f64, f64) {
     )
 }
 
-/// The focus of an image file's bytes (JPEG or PNG), through ffmpeg.
-pub async fn of_image(ffmpeg: &Path, image: &[u8]) -> anyhow::Result<(f64, f64)> {
-    let mut child = tokio::process::Command::new(ffmpeg)
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            "pipe:0",
-        ])
-        .args([
-            "-frames:v",
-            "1",
-            "-vf",
-            &format!("scale={WIDTH}:{HEIGHT}:flags=area"),
-        ])
-        .args(["-f", "rawvideo", "-pix_fmt", "gray", "pipe:1"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()?;
-    let mut stdin = child
-        .stdin
-        .take()
-        .ok_or_else(|| anyhow::anyhow!("no stdin"))?;
-    let bytes = image.to_vec();
-    let writer = tokio::spawn(async move {
-        // ffmpeg may stop reading once it has a frame; that's no error.
-        let _ = stdin.write_all(&bytes).await;
-    });
-    let out = tokio::time::timeout(std::time::Duration::from_secs(30), child.wait_with_output())
-        .await??;
-    let _ = writer.await;
-    if !out.status.success() {
-        anyhow::bail!(
-            "ffmpeg couldn't read the backdrop: {}",
-            String::from_utf8_lossy(&out.stderr)
-                .trim()
-                .chars()
-                .take(200)
-                .collect::<String>()
-        );
-    }
-    anyhow::ensure!(
-        out.stdout.len() == WIDTH * HEIGHT,
-        "ffmpeg gave {} bytes",
-        out.stdout.len()
-    );
-    Ok(focus(&out.stdout, WIDTH, HEIGHT))
+/// The focus of an image file's bytes (JPEG, PNG, WebP or GIF); an error when it can't be read.
+pub async fn of_image(image: &[u8]) -> anyhow::Result<(f64, f64)> {
+    let grey = crate::still_image::grey(image, WIDTH, HEIGHT).await?;
+    Ok(focus(&grey, WIDTH, HEIGHT))
+}
+
+/// [`of_image`], of pixels already decoded.
+pub fn of_pixels(pixels: &image::RgbImage) -> (f64, f64) {
+    focus(
+        &crate::still_image::grey_of(pixels, WIDTH, HEIGHT),
+        WIDTH,
+        HEIGHT,
+    )
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use std::path::Path;
+
     use super::*;
 
     #[test]
@@ -145,14 +104,10 @@ pub(crate) mod tests {
         let path = dir.path().join("b.jpg");
         backdrop(&path, 50, 450);
         let bytes = std::fs::read(&path).unwrap();
-        let (x, y) = of_image(Path::new("ffmpeg"), &bytes).await.unwrap();
+        let (x, y) = of_image(&bytes).await.unwrap();
         // The pattern's centre is at (150, 550) of 1280 by 720.
         assert!((0.05..0.2).contains(&x), "{x}");
         assert!((0.65..0.85).contains(&y), "{y}");
-        assert!(
-            of_image(Path::new("ffmpeg"), b"not an image")
-                .await
-                .is_err()
-        );
+        assert!(of_image(b"not an image").await.is_err());
     }
 }

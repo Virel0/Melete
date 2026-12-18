@@ -21,6 +21,10 @@
 //! - `watch_party`: the watch parties the device is in, as `GET /api/v1/watch-parties` lists
 //!   them, each time one changes; sent once the device is in one, and as `[]` once it's in none
 //!   again.
+//! - `translations`: the subtitle translations the user asked for that are waiting, with how far
+//!   each has got, and once more each settled (`made` or `failed`) since the stream opened, as
+//!   `GET /api/v1/files/{id}/subtitles/translations` gives them; sent once there's one, and as
+//!   `[]` once there are none.
 //!
 //! Only what the way in opens is sent: no `sync` without music, and so on. The
 //! stream ends when its session signs out and after 10 minutes; clients reconnect, and work
@@ -196,6 +200,8 @@ async fn events(
     let listened = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let watched = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let scanned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let translated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let opened = crate::db::unix_now();
     // A watch party's changes are sent at once: a play set a moment ahead must reach every
     // device before it starts.
     let wake = video.then(crate::watch_party::changes);
@@ -205,6 +211,7 @@ async fn events(
         let listened = listened.clone();
         let watched = watched.clone();
         let scanned = scanned.clone();
+        let translated = translated.clone();
         let request_kinds = request_kinds.clone();
         async move {
             let mut kinds = Vec::new();
@@ -245,6 +252,13 @@ async fn events(
                 if listened.load(Ordering::Relaxed) {
                     kinds.push(("listening", serde_json::to_string(&sessions)?));
                 }
+            }
+            if video
+                && let Some(translations) =
+                    super::subtitles::translate::event(&pool, (user, &access), opened, &translated)
+                        .await?
+            {
+                kinds.push(("translations", translations));
             }
             if video {
                 let parties = crate::watch_party::for_device(&pool, token).await?;
