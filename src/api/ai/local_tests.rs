@@ -233,3 +233,49 @@ async fn how_long_a_description_takes_here_is_noted() {
         .unwrap();
     assert_eq!(search.items, 1);
 }
+
+/// Each feature says which engine answers it: search and picks here, the rest off, with no
+/// OpenRouter and no other model's files.
+#[tokio::test]
+async fn the_features_the_local_ai_answers_say_so() {
+    let s = setup().await;
+    let (status, about) = ask(&s.app, &s.token, "GET", "/api/v1/ai", Value::Null).await;
+    assert_eq!(status, StatusCode::OK);
+    let features = &about["features"];
+    for key in ["search", "picks"] {
+        assert_eq!(
+            features[key],
+            json!({ "available": true, "engine": "local" }),
+            "{key}"
+        );
+    }
+    for key in ["music_search", "mixes", "sound_search", "speech_subtitles"] {
+        assert_eq!(
+            features[key],
+            json!({ "available": false, "engine": null }),
+            "{key}"
+        );
+    }
+
+    // Picks handed to OpenRouter, which isn't set up: off, not the local AI's.
+    sqlx::query("INSERT INTO settings (name, value, updated_at) VALUES (?, 'openrouter', 0)")
+        .bind(crate::local_ai::taste::PICKS_SETTING)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    let (_, about) = ask(&s.app, &s.token, "GET", "/api/v1/ai", Value::Null).await;
+    assert_eq!(about["features"]["picks"]["available"], false);
+
+    // The encoder gone, with no vectors from Melete's own to pick from: search and picks are
+    // off, rather than said to be on and never answering.
+    sqlx::query("DELETE FROM settings WHERE name = ?")
+        .bind(crate::local_ai::taste::PICKS_SETTING)
+        .execute(&s.pool)
+        .await
+        .unwrap();
+    std::fs::remove_file(s.dir.path().join(s.model.files[1].name)).unwrap();
+    let (_, about) = ask(&s.app, &s.token, "GET", "/api/v1/ai", Value::Null).await;
+    assert_eq!(about["enabled"], false);
+    assert_eq!(about["features"]["search"]["available"], false);
+    assert_eq!(about["features"]["picks"]["available"], false);
+}
