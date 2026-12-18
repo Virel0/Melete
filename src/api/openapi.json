@@ -5528,6 +5528,49 @@
         }
       }
     },
+    "/api/v1/requests/settings/book-releases": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "The rules for book, audiobook and comic releases",
+        "description": "The formats each kind takes, best first, and whether a manga wanted in colour may be taken in black and white when no coloured release is found. The defaults hold until saved.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseRules"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Set the rules for book, audiobook and comic releases",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseRules"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseRules"}}}
+          },
+          "400": {
+            "description": "A ranking lists a format its kind can't have (MOBI and AZW3 never), one twice, or none",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {
+            "description": "Not the rules' shape",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/requests/settings/defaults/{kind}": {
       "put": {
         "tags": ["Admin"],
@@ -12147,6 +12190,41 @@
         }
       }
     },
+    "/api/v1/wanted/books/{id}/release": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "How a release name fares against a wanted book",
+        "description": "Reads the name and checks it against the wanted book under the book release rules, saying why it would not be taken.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}},
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "A release name, 1-500 characters.",
+            "schema": {"type": "string", "minLength": 1, "maxLength": 500}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseDecision"}}}
+          },
+          "400": {
+            "description": "Missing or too long",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/comics/{id}": {
       "delete": {
         "tags": ["Admin"],
@@ -12165,6 +12243,41 @@
         ],
         "responses": {
           "204": {"description": "Removed"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/comics/{id}/release": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "How a release name fares against a wanted comic",
+        "description": "Reads the name and checks it against the wanted comic under the book release rules, saying why it would not be taken.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}},
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "A release name, 1-500 characters.",
+            "schema": {"type": "string", "minLength": 1, "maxLength": 500}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseDecision"}}}
+          },
+          "400": {
+            "description": "Missing or too long",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "404": {
@@ -20111,6 +20224,33 @@
           "follow": {"type": ["boolean", "null"], "description": "Whether a comic's later volumes are wanted as they come out; null for a book."},
           "manga": {"type": ["boolean", "null"], "description": "Whether a comic is a manga; null for a book."},
           "colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "A manga's: coloured, black-and-white, or whichever is best."}
+        },
+        "additionalProperties": false
+      },
+      "BookReleaseRules": {
+        "description": "The rules for book, audiobook and comic releases.",
+        "type": "object",
+        "required": ["books", "audiobooks", "comics", "colour_fallback"],
+        "properties": {
+          "books": {"type": "array", "items": {"type": "string", "enum": ["EPUB", "PDF"]}, "minItems": 1, "uniqueItems": true, "description": "Ebook formats taken, best first."},
+          "audiobooks": {"type": "array", "items": {"type": "string", "enum": ["M4B", "MP3", "M4A", "FLAC"]}, "minItems": 1, "uniqueItems": true, "description": "Audiobook formats taken, best first. A name that says no format is taken below them; its files are checked when it's imported."},
+          "comics": {"type": "array", "items": {"type": "string", "enum": ["CBZ", "CBR", "CB7", "PDF"]}, "minItems": 1, "uniqueItems": true, "description": "Comic formats taken, best first. A name that says no format is taken below them, as for audiobooks."},
+          "colour_fallback": {"type": "boolean", "description": "Whether a manga wanted in colour may be taken in black and white when no coloured release is found; it then ranks below every coloured one."}
+        },
+        "additionalProperties": false
+      },
+      "BookReleaseDecision": {
+        "description": "How a release name fares against a wanted book or comic.",
+        "type": "object",
+        "required": ["accepted", "format", "rank", "coloured", "volumes", "reasons", "fallback"],
+        "properties": {
+          "accepted": {"type": "boolean", "description": "Whether it would be taken."},
+          "format": {"type": ["string", "null"], "enum": ["EPUB", "PDF", "MOBI", "AZW3", "CBZ", "CBR", "CB7", "M4B", "MP3", "M4A", "FLAC", null], "description": "The format its name says; null when it says none, or more than one."},
+          "rank": {"type": ["integer", "null"], "description": "Its format's place in the ranking, higher being better; 0 for an audiobook or comic whose name says no format; null for a format not taken."},
+          "coloured": {"type": "boolean", "description": "Whether its name says it's coloured."},
+          "volumes": {"type": "array", "items": {"type": "string"}, "description": "A comic's wanted volumes it has that no library has yet."},
+          "reasons": {"type": "array", "items": {"type": "string"}, "description": "Why it wouldn't be taken; empty when it would."},
+          "fallback": {"type": "boolean", "description": "Taken only because black and white is allowed for a manga wanted in colour."}
         },
         "additionalProperties": false
       },
