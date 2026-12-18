@@ -657,7 +657,8 @@ mod tests {
             "#400010"
         );
         let (none, error) = colours_of(&pool, 3).await.unwrap();
-        assert!(none.is_none() && error.unwrap().contains("ffmpeg"));
+        let error = error.unwrap();
+        assert!(none.is_none() && !error.is_empty() && error.contains("couldn't read the image"));
         // And tried again only when it changes.
         assert_eq!(
             measure_pending(&pool, covers.path()).await.unwrap(),
