@@ -59,6 +59,34 @@ pub struct Field {
     pub hint: &'static str,
     /// How it's entered.
     pub input: Input,
+    /// For a secret, the settings of its service that can't be kept without it, by name.
+    /// Removing it clears them too when they're set and the rest wouldn't hold together with
+    /// them, so a service can be turned off by removing its key alone.
+    #[serde(skip)]
+    pub needing_it: &'static [&'static str],
+    /// The value it takes when it's set nowhere, when that isn't empty or off: a switch that's
+    /// on by default.
+    #[serde(skip)]
+    pub default: Option<&'static str>,
+}
+
+impl Field {
+    /// This setting, with `names` cleared with it when it's removed and they can't be kept
+    /// without it.
+    pub(super) const fn needed_by(self, names: &'static [&'static str]) -> Field {
+        Field {
+            needing_it: names,
+            ..self
+        }
+    }
+
+    /// This setting, taking `value` when it's set nowhere.
+    pub(super) const fn defaulting_to(self, value: &'static str) -> Field {
+        Field {
+            default: Some(value),
+            ..self
+        }
+    }
 }
 
 /// The group a service is listed in, by what it's for, as the web UI names it. The order here
@@ -127,6 +155,8 @@ pub(super) const fn field(
         label,
         hint,
         input,
+        needing_it: &[],
+        default: None,
     }
 }
 
@@ -230,7 +260,8 @@ pub const SERVICES: &[Service] = &[
                 "API key",
                 "One of the keys in slskd's web.authentication.api_keys, with the ReadWrite role and no more.",
                 Input::Secret,
-            ),
+            )
+            .needed_by(&["MELETE_SLSKD_URL"]),
             field(
                 "MELETE_SLSKD_DOWNLOADS",
                 "Its downloads folder, as Melete sees it",
@@ -255,7 +286,12 @@ pub const SERVICES: &[Service] = &[
                 Input::Number,
             ),
             field("MELETE_SEEDBOX_USER", "User", "", Input::Text),
-            field("MELETE_SEEDBOX_PASSWORD", "Password", "", Input::Secret),
+            field("MELETE_SEEDBOX_PASSWORD", "Password", "", Input::Secret).needed_by(&[
+                "MELETE_SEEDBOX_HOST",
+                "MELETE_SEEDBOX_USER",
+                "MELETE_SEEDBOX_HOST_KEY",
+                "MELETE_SEEDBOX_PATHS",
+            ]),
             field(
                 "MELETE_SEEDBOX_HOST_KEY",
                 "Host key",
@@ -318,7 +354,12 @@ pub const SERVICES: &[Service] = &[
                 "Client secret",
                 "",
                 Input::Secret,
-            ),
+            )
+            .needed_by(&[
+                "MELETE_OIDC_ISSUER",
+                "MELETE_OIDC_CLIENT_ID",
+                "MELETE_OIDC_REDIRECT_URL",
+            ]),
             field(
                 "MELETE_OIDC_REDIRECT_URL",
                 "Callback address",
@@ -380,7 +421,11 @@ pub const SERVICES: &[Service] = &[
                 "API key",
                 "The key of an app registered at opensubtitles.com (Consumers).",
                 Input::Secret,
-            ),
+            )
+            .needed_by(&[
+                "MELETE_OPENSUBTITLES_USERNAME",
+                "MELETE_OPENSUBTITLES_PASSWORD",
+            ]),
             field(
                 "MELETE_OPENSUBTITLES_USERNAME",
                 "Username",
@@ -392,7 +437,8 @@ pub const SERVICES: &[Service] = &[
                 "Password",
                 "",
                 Input::Secret,
-            ),
+            )
+            .needed_by(&["MELETE_OPENSUBTITLES_USERNAME"]),
             field(
                 "MELETE_OPENSUBTITLES_IMPORTS",
                 "Fetch for new imports missing",

@@ -109,12 +109,7 @@ async fn fixture(coverart: Option<Arc<coverart::Client>>) -> Fixture {
         .await
         .unwrap();
     let covers = tempfile::tempdir().unwrap();
-    let app = routes(
-        pool.clone(),
-        covers.path().join("music"),
-        "ffmpeg".into(),
-        coverart,
-    );
+    let app = routes(pool.clone(), covers.path().join("music"), coverart);
     Fixture {
         app,
         pool,

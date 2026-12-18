@@ -27,7 +27,8 @@ pub(super) const DELUGE: Service = Service {
             "Web UI password",
             "",
             Input::Secret,
-        ),
+        )
+        .needed_by(&["MELETE_DOWNLOADS"]),
         field(
             crate::downloads::FOLDER_SETTING,
             "Melete's folder",

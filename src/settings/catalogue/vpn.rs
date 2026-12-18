@@ -21,6 +21,7 @@ pub(super) const VPN: Service = Service {
             "Melete's key",
             "The API key of the melete role in Gluetun's roles file (gluetun-roles.example.toml shows it).",
             Input::Secret,
-        ),
+        )
+        .needed_by(&["MELETE_VPN_URL"]),
     ],
 };

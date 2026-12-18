@@ -3,7 +3,8 @@
 //! far the library's titles are embedded, and how downloads of the models' files stand.
 //! `POST /api/v1/admin/local-ai/models/{id}/download` and `POST /api/v1/admin/local-ai/download`
 //! start downloading one model's files, or those the features turned on need, from Helicon's
-//! release, with downloading turned on.
+//! release, with downloading turned on. The first also says which engine answers each AI
+//! feature now, the local AI or OpenRouter, and what leaves the server for it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -60,6 +61,9 @@ struct LocalAiState {
 
 #[derive(Serialize)]
 struct LocalAi {
+    /// Each AI feature, the engine it uses now and what leaves the server for it: OpenRouter as
+    /// the settings set it up, the local AI with the models in the folder.
+    features: Vec<crate::ai_engines::Feature>,
     built: bool,
     on: bool,
     threads: usize,
@@ -130,7 +134,13 @@ async fn local_ai(State(state): State<LocalAiState>) -> Result<Json<LocalAi>, Ap
     for view in &mut models {
         view.timings = timings::of(&state.pool, view.model.id).await?;
     }
+    let openrouter = crate::settings::load(&state.pool)
+        .await?
+        .openrouter
+        .is_some();
+    let facts = crate::ai_engines::facts(&state.pool, &state.folder, openrouter).await?;
     Ok(Json(LocalAi {
+        features: crate::ai_engines::features(&facts),
         built: crate::local_ai::BUILT,
         on: crate::local_ai::on(&state.pool).await?,
         threads: crate::local_ai::threads(&state.pool).await?,

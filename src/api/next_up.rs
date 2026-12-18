@@ -95,8 +95,14 @@ async fn next_up(
     ))
 }
 
+/// Times the next episodes are asked for again, passing over files whose names give another
+/// episode's title; any still found after that are left out.
+const PASSES: usize = 4;
+
 /// Up to `limit` next episodes for `user_id`, as `/me/next-up` lists them, of what `access`
-/// sees, leaving out what `excluded` names and the filler they skip.
+/// sees, leaving out what `excluded` names and the filler they skip. A file whose name gives
+/// another episode's title than the one it's numbered as is never the one picked
+/// ([`crate::library::recognise::misnumbered`]): the episode's next file is, if it has one.
 pub(super) async fn rows(
     pool: &SqlitePool,
     user_id: i64,
@@ -104,8 +110,32 @@ pub(super) async fn rows(
     excluded: &Exclusions,
     limit: i64,
 ) -> sqlx::Result<Vec<NextRow>> {
-    let skipped = serde_json::to_string(&super::filler_skip::skipped_files(pool, user_id).await?)
-        .expect("a list of numbers is JSON");
+    let mut skipped = super::filler_skip::skipped_files(pool, user_id).await?;
+    for pass in 1.. {
+        let rows = rows_skipping(pool, (user_id, access), excluded, limit, &skipped).await?;
+        let ids: Vec<i64> = rows.iter().map(|r| r.file_id).collect();
+        let wrong =
+            crate::library::recognise::misnumbered(&mut *pool.acquire().await?, &ids).await?;
+        if wrong.is_empty() || pass == PASSES {
+            return Ok(rows
+                .into_iter()
+                .filter(|r| !wrong.contains(&r.file_id))
+                .collect());
+        }
+        skipped.extend(wrong);
+    }
+    unreachable!("the passes end")
+}
+
+/// [`rows`], passing over the files `skipped` names.
+async fn rows_skipping(
+    pool: &SqlitePool,
+    (user_id, access): (i64, &crate::access::Access),
+    excluded: &Exclusions,
+    limit: i64,
+    skipped: &[i64],
+) -> sqlx::Result<Vec<NextRow>> {
+    let skipped = serde_json::to_string(skipped).expect("a list of numbers is JSON");
     // Episode numbers stay far below the multiplier, so season * it + episode orders episodes.
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH furthest AS (
@@ -269,6 +299,41 @@ mod tests {
             .iter()
             .map(|i| i["file_id"].as_i64().unwrap())
             .collect()
+    }
+
+    /// A file numbered as the next episode whose name gives another episode's title is never
+    /// the one next up, nor listed to continue: the episode's other file is, else the next.
+    #[tokio::test]
+    async fn a_file_titled_as_another_episode_is_never_next_up() {
+        let f = fixture().await;
+        sqlx::raw_sql(
+            "INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id, name) VALUES
+                 (10, 1, 4, 104, 'Four Rivers Crossing'), (10, 1, 7, 107, 'Seven Bridges Burning');
+             INSERT INTO media_files (id, library_id, rel_path, size, modified_at, series_id,
+                 season, episode, first_seen_generation, seen_generation) VALUES
+                 (10, 1, 'Show/Show_-_S01E04_-_Seven_Bridges_Burning.mkv', 1, 1, 1, 1, 4, 1, 1);",
+        )
+        .execute(&f.pool)
+        .await
+        .unwrap();
+        watched(&f, 1, 0.0, 10).await;
+        watched(&f, 2, 0.0, 11).await;
+        // E04's only file is the 7th by its title: E05 is next.
+        assert_eq!(files(&get(&f, "/api/v1/me/next-up").await.1), [3]);
+        // With a file of E04's own, that one.
+        sqlx::raw_sql(
+            "INSERT INTO media_files (id, library_id, rel_path, size, modified_at, series_id,
+                 season, episode, first_seen_generation, seen_generation) VALUES
+                 (11, 1, 'Show/Show - S01E04 - Four Rivers Crossing.mkv', 1, 1, 1, 1, 4, 1, 1);",
+        )
+        .execute(&f.pool)
+        .await
+        .unwrap();
+        assert_eq!(files(&get(&f, "/api/v1/me/next-up").await.1), [11]);
+        // Started, it isn't offered to carry on as E04 either.
+        watched(&f, 10, 42.0, 12).await;
+        watched(&f, 6, 42.0, 13).await;
+        assert_eq!(files(&get(&f, "/api/v1/me/continue").await.1), [6]);
     }
 
     #[tokio::test]

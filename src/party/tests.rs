@@ -292,3 +292,30 @@ fn a_name_with_something_to_show_keeps_its_invisible_joiners() {
     assert!(clean_name("Movie night \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}").is_ok());
     assert!(clean_name("\u{200B}Us\u{200B}").is_ok());
 }
+
+/// A file numbered as the party's next episode whose name gives another episode's title isn't
+/// what it watches next: the episode's own file is.
+#[tokio::test]
+async fn next_up_passes_over_a_file_titled_as_another_episode() {
+    let (pool, alice, _) = setup().await;
+    sqlx::raw_sql(
+        "INSERT INTO tmdb_series (tmdb_id, name, fetched_at) VALUES (10, 'Show', 0);
+         UPDATE series SET match_tmdb_id = 10;
+         INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id, name) VALUES
+             (10, 1, 2, 102, 'Two Roads Diverge'), (10, 1, 5, 105, 'Five Lanterns Lit');
+         UPDATE media_files SET rel_path = 'Show/Show - S01E02 - Five Lanterns Lit.mkv'
+             WHERE id = 2;
+         INSERT INTO media_files (id, library_id, rel_path, size, modified_at, series_id,
+             season, episode, first_seen_generation, seen_generation) VALUES
+             (5, 1, 'Show/Show - S01E02 - Two Roads Diverge.mkv', 1, 0, 1, 1, 2, 1, 1);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let party = create(&pool, alice, "Us").await.unwrap().unwrap();
+    progress(&pool, party, 1, 0.0, true, 10).await;
+    let next = history::up_next(&pool, party, &Access::everything(), 10)
+        .await
+        .unwrap();
+    assert_eq!(picks(&next), vec![(5, "next")]);
+}

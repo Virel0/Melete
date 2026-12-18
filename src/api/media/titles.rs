@@ -247,6 +247,30 @@ async fn episode_order(pool: &SqlitePool, tmdb_id: Option<i64>) -> sqlx::Result<
     }))
 }
 
+/// The files (id, and the episode they're numbered as) whose names give the title of another
+/// episode than the one they're numbered as: never offered to play as that one, even before the
+/// next numbering run places them where their titles say ([`crate::library::absolute`]).
+async fn of_other_episodes(
+    pool: &SqlitePool,
+    tmdb_id: Option<i64>,
+    episodes: &[EpisodeRow],
+    files: &[EpisodeFileRow],
+) -> sqlx::Result<BTreeSet<(i64, i64)>> {
+    let Some(show) = tmdb_id else {
+        return Ok(BTreeSet::new());
+    };
+    let titles = crate::library::recognise::titles(&mut *pool.acquire().await?, show).await?;
+    let ids: BTreeMap<i64, i64> = episodes.iter().map(|e| (e.episode, e.tmdb_id)).collect();
+    Ok(files
+        .iter()
+        .filter(|row| row.episode_end.is_none())
+        .filter_map(|row| {
+            let told = crate::library::recognise::told_by_title(&titles, &row.file.rel_path)?;
+            (ids.get(&row.episode) != Some(&told)).then_some((row.file.id, row.episode))
+        })
+        .collect())
+}
+
 pub(super) fn episode_range(first: i64, last: Option<i64>) -> std::ops::RangeInclusive<i64> {
     first..=last.unwrap_or(first).min(first + MAX_EPISODES_PER_FILE - 1)
 }
@@ -312,6 +336,7 @@ pub(super) async fn season(
         Some(tmdb_id) => crate::filler::marks(&state.pool, tmdb_id).await?,
         None => Default::default(),
     };
+    let elsewhere = of_other_episodes(&state.pool, tmdb_id, &episodes, &files).await?;
 
     let mut out: BTreeMap<i64, Value> = episodes
         .into_iter()
@@ -331,6 +356,9 @@ pub(super) async fn season(
         .collect();
     for row in &files {
         for n in episode_range(row.episode, row.episode_end) {
+            if elsewhere.contains(&(row.file.id, n)) {
+                continue;
+            }
             let entry = out.entry(n).or_insert_with(|| {
                 json!({
                     "episode": n,

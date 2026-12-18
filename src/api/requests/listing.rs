@@ -172,6 +172,8 @@ pub(super) struct ListQuery {
     pub(super) all: bool,
     /// movies, series, anime or music.
     pub(super) service: Option<String>,
+    /// The kinds to list, comma-separated; left out for the kinds there were before books.
+    pub(super) kinds: Option<String>,
     pub(super) limit: Option<i64>,
     pub(super) offset: Option<i64>,
 }
@@ -209,36 +211,68 @@ pub(super) async fn list(
             "service is movies, series, anime or music",
         ));
     }
+    let kinds = kinds_asked(query.kinds.as_deref())?;
     let limit = query.limit.unwrap_or(50).clamp(1, 200);
     let offset = query.offset.unwrap_or(0).max(0);
     let filter = requests::Filter {
         user_id: (!query.all).then_some(current.user.id),
         state: query.state.as_deref(),
         service: query.service.as_deref(),
+        kinds: kinds.as_deref(),
     };
     let (total, items) = requests::list_by(&state.pool, filter, limit, offset).await?;
     Ok(Json(Page { total, items }))
 }
 
+/// The kinds a `kinds` parameter asks for: None, for the kinds there were before books, when
+/// it's left out.
+pub(crate) fn kinds_asked(kinds: Option<&str>) -> Result<Option<Vec<&'static str>>, ApiError> {
+    kinds
+        .map(requests::parse_kinds)
+        .transpose()
+        .map_err(|why| ApiError::new(StatusCode::BAD_REQUEST, why))
+}
+
 /// How many of a user's newest requests the stream follows.
 pub(super) const FOLLOWED: i64 = 50;
 
-/// The user's own newest requests as `requests` events, sent again whenever one of them
-/// changes: its state, or how it's getting on.
+#[derive(Deserialize)]
+pub(super) struct EventsQuery {
+    /// As [`ListQuery::kinds`].
+    pub(super) kinds: Option<String>,
+}
+
+/// The user's own newest requests (of the kinds asked for) as `requests` events, sent again
+/// whenever one of them changes: its state, or how it's getting on.
 pub(super) async fn events(
     State(state): State<RequestState>,
     Extension(current): Extension<CurrentUser>,
-) -> Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>> {
+    Query(query): Query<EventsQuery>,
+) -> Result<Sse<impl Stream<Item = Result<Event, std::convert::Infallible>>>, ApiError> {
     let user = current.user.id;
-    super::super::progress::stream(
+    let kinds = kinds_asked(query.kinds.as_deref())?;
+    Ok(super::super::progress::stream(
         state.pool,
         &current,
         false,
         "requests",
-        move |pool| async move {
-            Ok(requests::list(&pool, Some(user), None, FOLLOWED, 0)
-                .await?
-                .1)
+        move |pool| {
+            let kinds = kinds.clone();
+            async move { newest(&pool, user, kinds.as_deref()).await }
         },
-    )
+    ))
+}
+
+/// A user's [`FOLLOWED`] newest requests of `kinds` (None for those before books).
+pub(crate) async fn newest(
+    pool: &SqlitePool,
+    user: i64,
+    kinds: Option<&[&str]>,
+) -> anyhow::Result<Vec<RequestView>> {
+    let filter = requests::Filter {
+        user_id: Some(user),
+        kinds,
+        ..requests::Filter::default()
+    };
+    Ok(requests::list_by(pool, filter, FOLLOWED, 0).await?.1)
 }
