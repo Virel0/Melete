@@ -121,6 +121,7 @@ mod soulseek_downloads;
 mod soulseek_import;
 mod sound;
 mod stems;
+mod still_image;
 mod styled_subtitles;
 mod subtitles;
 mod sweep;

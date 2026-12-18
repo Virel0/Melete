@@ -72,8 +72,6 @@ pub(super) fn image(bytes: Vec<u8>) -> Result<Response, ApiError> {
 /// The sizes a cover can be asked for at, in pixels wide (what apps draw rows, grids, players
 /// and page headers at), each with the name its files are kept under.
 const COVER_SIZES: [(u32, &str); 4] = [(160, "160"), (400, "400"), (600, "600"), (800, "800")];
-/// Covers being made at a size at once: a grid opening asks for many.
-static RESIZING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
 
 #[derive(Deserialize)]
 pub(super) struct CoverQuery {
@@ -155,22 +153,15 @@ pub(super) async fn sized(
         Found::File { path, .. } => tokio::fs::read(&path).await.map_err(|_| no_cover())?,
         Found::Bytes { bytes, .. } => bytes,
     };
-    let jpeg = resized(state, &bytes, width).await?;
+    let jpeg = resized(&bytes, width).await?;
     keep(&dir, &cached, &jpeg).await;
     image(jpeg)
 }
 
-/// A cover as a JPEG `width` pixels wide at most (never larger than it is), a few at a time.
-pub(super) async fn resized(
-    state: &MusicState,
-    bytes: &[u8],
-    width: u32,
-) -> Result<Vec<u8>, ApiError> {
-    let _turn = RESIZING
-        .acquire()
-        .await
-        .map_err(|err| anyhow::anyhow!(err))?;
-    crate::api::local_artwork::resize(&state.ffmpeg, bytes, width)
+/// A cover as a JPEG `width` pixels wide at most (never larger than it is), a few at a time (as
+/// [`crate::still_image`] takes them).
+pub(super) async fn resized(bytes: &[u8], width: u32) -> Result<Vec<u8>, ApiError> {
+    crate::api::local_artwork::resize(bytes, width)
         .await
         .map_err(|err| {
             tracing::warn!(

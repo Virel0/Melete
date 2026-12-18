@@ -1,8 +1,8 @@
 //! A title's own poster and backdrop, from its folder in the library: served under artwork
 //! names that say nothing about the path (`local-<hash>.jpg`), cropped to the shape of its kind
-//! (2:3 for a poster, 16:9 for a backdrop) around the picture's subject and resized once by
-//! ffmpeg to the size asked for, and cached beside TMDB's images. Only images a present title's row names
-//! are read, and only from inside its library.
+//! (2:3 for a poster, 16:9 for a backdrop) around the picture's subject and resized once, by
+//! Melete itself, to the size asked for, and cached beside TMDB's images. Only images a present
+//! title's row names are read, and only from inside its library.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -26,7 +26,6 @@ pub(super) fn is_local(file: &str) -> bool {
 pub(super) async fn image(
     pool: &SqlitePool,
     artwork_dir: &Path,
-    ffmpeg: &Path,
     size: &str,
     file: &str,
 ) -> Result<Option<Vec<u8>>, ApiError> {
@@ -65,7 +64,7 @@ pub(super) async fn image(
         return Ok(None);
     };
     let shape = if poster { 2.0 / 3.0 } else { 16.0 / 9.0 };
-    match fit(ffmpeg, &bytes, shape, width).await {
+    match fit(&bytes, shape, width).await {
         Ok(jpeg) => {
             if let Err(err) = save_atomically(&cached, &jpeg).await {
                 tracing::warn!(error = format!("{err:#}"), "could not cache artwork");
@@ -115,38 +114,50 @@ async fn read_inside(root: &Path, rel_path: &str) -> Option<Vec<u8>> {
 }
 
 /// The image cropped to `shape` (width over height) around its subject, as the backdrop focus
-/// finds it (the middle when it can't), then as a JPEG at most `width` pixels wide. An image
-/// already of that shape loses nothing.
-async fn fit(ffmpeg: &Path, image: &[u8], shape: f64, width: u32) -> anyhow::Result<Vec<u8>> {
-    let (x, y) = crate::backdrop_focus::of_image(ffmpeg, image)
-        .await
-        .unwrap_or((0.5, 0.5));
-    let crop = crop_filter(shape, x, y);
-    to_jpeg(
-        ffmpeg,
-        image,
-        &format!("{crop},scale='min({width},iw)':-2:flags=lanczos"),
-    )
+/// finds it, then as a JPEG at most `width` pixels wide, made in-process from one decoding. An
+/// image already of that shape loses nothing.
+async fn fit(image: &[u8], shape: f64, width: u32) -> anyhow::Result<Vec<u8>> {
+    crate::still_image::with_pixels(image, move |pixels| {
+        let (x, y) = crate::backdrop_focus::of_pixels(&pixels);
+        let (left, top, crop_width, crop_height) =
+            crop(pixels.width(), pixels.height(), shape, x, y);
+        let cropped =
+            image::imageops::crop_imm(&pixels, left, top, crop_width, crop_height).to_image();
+        crate::still_image::as_jpeg(&cropped, width)
+    })
     .await
 }
 
-/// ffmpeg's crop to `shape`, as large as fits, centred on `x`, `y` (0 to 1) as far as the edges
-/// allow.
-fn crop_filter(shape: f64, x: f64, y: f64) -> String {
-    format!(
-        "crop=w='min(iw,ih*{shape:.6})':h='min(ih,iw/{shape:.6})':\
-         x='max(0,min(iw-ow,{x:.4}*iw-ow/2))':y='max(0,min(ih-oh,{y:.4}*ih-oh/2))'"
+/// The crop to `shape` of an image `width` by `height`: as large as fits, centred on `x`, `y` (0
+/// to 1) as far as the edges allow, as left, top, width and height, rounded to whole pixels as
+/// ffmpeg's `crop` rounds them (to the nearest, a half to even).
+fn crop(width: u32, height: u32, shape: f64, x: f64, y: f64) -> (u32, u32, u32, u32) {
+    let (w, h) = (f64::from(width), f64::from(height));
+    // The place is worked out from the size before it's rounded, as ffmpeg does.
+    let (exact_width, exact_height) = (w.min(h * shape), h.min(w / shape));
+    let crop_width = exact_width.round_ties_even().clamp(1.0, w);
+    let crop_height = exact_height.round_ties_even().clamp(1.0, h);
+    let left = (x * w - exact_width / 2.0)
+        .min(w - exact_width)
+        .max(0.0)
+        .round_ties_even()
+        .min(w - crop_width);
+    let top = (y * h - exact_height / 2.0)
+        .min(h - exact_height)
+        .max(0.0)
+        .round_ties_even()
+        .min(h - crop_height);
+    (
+        left as u32,
+        top as u32,
+        crop_width as u32,
+        crop_height as u32,
     )
 }
 
-/// The image as a JPEG at most `width` pixels wide, its proportions kept.
-pub(super) async fn resize(ffmpeg: &Path, image: &[u8], width: u32) -> anyhow::Result<Vec<u8>> {
-    to_jpeg(
-        ffmpeg,
-        image,
-        &format!("scale='min({width},iw)':-2:flags=lanczos"),
-    )
-    .await
+/// The image as a JPEG at most `width` pixels wide, its proportions kept, made in-process.
+pub(super) async fn resize(image: &[u8], width: u32) -> anyhow::Result<Vec<u8>> {
+    crate::still_image::jpeg(image, width).await
 }
 
 /// The image through ffmpeg's `filter`, as a JPEG.
@@ -259,13 +270,7 @@ mod tests {
                 .unwrap();
         // Nothing is fetched from TMDB here; an address that answers nothing makes sure.
         let images = crate::tmdb::Images::with_base("http://127.0.0.1:9".into()).unwrap();
-        let state = ArtworkState::new(
-            pool.clone(),
-            None,
-            images.clone(),
-            artwork.path().into(),
-            "ffmpeg".into(),
-        );
+        let state = ArtworkState::new(pool.clone(), None, images.clone(), artwork.path().into());
         let app =
             super::super::media::routes_with(pool.clone(), artwork.path().into(), images, state);
         let get = |uri: &str| {
@@ -375,7 +380,7 @@ mod tests {
                 file.to_owned(),
             );
             async move {
-                let made = image(&pool, &artwork, Path::new("ffmpeg"), &size, &file).await;
+                let made = image(&pool, &artwork, &size, &file).await;
                 made.ok().flatten().expect("made")
             }
         };
@@ -383,6 +388,65 @@ mod tests {
         assert_eq!(jpeg_size(&poster), Some((500, 750)), "2:3");
         let backdrop = made("w1280", "local-22222222222222222222222222222222.jpg").await;
         assert_eq!(jpeg_size(&backdrop), Some((1280, 720)), "16:9");
+    }
+
+    /// ffmpeg's crop to `shape`, as large as fits, centred on `x`, `y` (0 to 1) as far as the
+    /// edges allow: how artwork was cropped before, the reference [`crop`] is checked against.
+    fn crop_filter(shape: f64, x: f64, y: f64) -> String {
+        format!(
+            "crop=w='min(iw,ih*{shape:.6})':h='min(ih,iw/{shape:.6})':\
+             x='max(0,min(iw-ow,{x:.4}*iw-ow/2))':y='max(0,min(ih-oh,{y:.4}*ih-oh/2))'"
+        )
+    }
+
+    /// The crop made here is ffmpeg's, pixel for pixel: the same size, at the same place.
+    #[test]
+    fn the_crop_is_ffmpegs() {
+        let dir = tempfile::tempdir().unwrap();
+        for size in ["1000x1000", "4000x1000", "777x1001"] {
+            let path = dir.path().join(format!("{size}.png"));
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+                .arg(format!("testsrc2=s={size}"))
+                .args(["-frames:v", "1"])
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            let pixels = crate::still_image::decode(&std::fs::read(&path).unwrap())
+                .unwrap()
+                .into_rgb8();
+            for shape in [2.0 / 3.0, 16.0 / 9.0] {
+                for (x, y) in [(0.5, 0.5), (0.25, 0.5), (0.0, 1.0), (0.917, 0.123)] {
+                    let out = std::process::Command::new("ffmpeg")
+                        .args(["-loglevel", "error", "-i"])
+                        .arg(&path)
+                        .args(["-vf", &crop_filter(shape, x, y)])
+                        .args([
+                            "-frames:v",
+                            "1",
+                            "-f",
+                            "image2pipe",
+                            "-c:v",
+                            "png",
+                            "pipe:1",
+                        ])
+                        .output()
+                        .unwrap();
+                    assert!(out.status.success());
+                    let theirs = crate::still_image::decode(&out.stdout).unwrap().into_rgb8();
+                    let (left, top, width, height) =
+                        crop(pixels.width(), pixels.height(), shape, x, y);
+                    let ours = image::imageops::crop_imm(&pixels, left, top, width, height);
+                    assert!(
+                        ours.to_image() == theirs,
+                        "{size} to {shape} at {x}, {y}: {:?} against {:?}",
+                        (left, top, width, height),
+                        theirs.dimensions()
+                    );
+                }
+            }
+        }
     }
 
     #[test]
