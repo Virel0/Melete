@@ -14,7 +14,8 @@
 //! those vectors, and mixes from a mood ([`mix`]) from the mix-rules head. Videos with no
 //! subtitles can be given some made from their speech ([`subtitles`]), music can be found by
 //! how it sounds ([`sound`]), and a subtitle can be translated when someone asks
-//! ([`translating`]).
+//! ([`translating`]). With an admin's leave, the apps may keep the models mixes and music by a
+//! sentence need on a device ([`on_device`]).
 
 use std::path::{Path, PathBuf};
 
@@ -29,6 +30,7 @@ pub mod files;
 )]
 pub mod mix;
 pub mod music_search;
+pub mod on_device;
 pub mod phrase;
 pub mod search;
 #[cfg_attr(

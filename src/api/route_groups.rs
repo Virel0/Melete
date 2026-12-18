@@ -128,7 +128,7 @@ pub(super) fn account_routes(
         .merge(access::routes(pool.clone()))
         .merge(playlists::routes(pool.clone()))
         .merge(avatars::routes(pool.clone()))
-        .merge(events::routes(pool.clone()))
+        .merge(events::routes_with(pool.clone(), models.clone()))
         .merge(listen::routes_with(pool.clone(), kept.join_codes.clone()))
         .merge(parties::routes(pool.clone()))
         .merge(watch_parties::routes_with(
