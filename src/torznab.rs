@@ -263,13 +263,7 @@ impl Client {
                 let mut items = Vec::new();
                 match query {
                     Some(q) => {
-                        // Its music (100) when music is what's asked for, else its video.
-                        let audio = !wanted.is_empty() && wanted.iter().all(|w| w / 1000 == 3);
-                        let (category, known) = if audio {
-                            ("100", &APIBAY_AUDIO_CATEGORIES[..])
-                        } else {
-                            ("200", &APIBAY_CATEGORIES[..])
-                        };
+                        let (category, known) = apibay_categories(&wanted);
                         let json = self
                             .fetch(&format!("{base}/q.php"), &[("q", &q), ("cat", category)])
                             .await?;
@@ -307,8 +301,17 @@ impl Client {
                 // Without its season and episode, which fansubs write as "- 05"; a series' number
                 // from the first episode stays.
                 let films = wanted.iter().any(|w| w / 1000 == 2);
-                let title = param("q").map(|q| nyaa_words(q, films).to_owned());
-                let mut query = vec![("page", "rss"), ("c", "1_2"), ("f", "0")];
+                // Manga in its English-translated Literature, when comics are all that's asked for.
+                let manga = !wanted.is_empty() && wanted.iter().all(|w| *w == 7030);
+                let title = param("q").map(|q| {
+                    if manga {
+                        q.to_owned()
+                    } else {
+                        nyaa_words(q, films).to_owned()
+                    }
+                });
+                let category = if manga { "3_1" } else { "1_2" };
+                let mut query = vec![("page", "rss"), ("c", category), ("f", "0")];
                 if let Some(title) = title.as_deref() {
                     query.push(("q", title));
                 }
@@ -316,9 +319,9 @@ impl Client {
                     .fetch(endpoint.url.trim_end_matches('/'), &query)
                     .await?;
                 let mut items = parse_items(&xml)?;
-                // English-translated anime: series, and its films.
+                // English-translated anime (series, and its films), or manga.
                 for item in &mut items {
-                    item.categories = vec![5070, 2000];
+                    item.categories = if manga { vec![7030] } else { vec![5070, 2000] };
                 }
                 Ok(items)
             }
@@ -1043,6 +1046,61 @@ mod tests {
                 && asked.contains("c=1_2")
                 && asked.contains("q=Frieren")
                 && !asked.contains("S01E05"),
+            "{asked}"
+        );
+    }
+
+    #[tokio::test]
+    async fn books_comics_and_audiobooks_are_searched_in_their_own_categories() {
+        assert_eq!(apibay_categories(&[7000, 7020]).0, "600");
+        assert_eq!(apibay_categories(&[7030]).1, [(601, 7020), (602, 7030)]);
+        assert_eq!(apibay_categories(&[3030]), ("100", &[(102, 3030)][..]));
+        assert_eq!(apibay_categories(&[3000, 3040]).0, "100");
+        assert_eq!(
+            apibay_categories(&[3000, 3030]).1,
+            [(101, 3000), (104, 3040)]
+        );
+        assert_eq!(apibay_categories(&[7020, 2000]).0, "200");
+        assert_eq!(apibay_categories(&[]).0, "200");
+
+        let (url, log) = trackers().await;
+        let client = Client::new().unwrap();
+        let endpoint = Endpoint {
+            url: &url,
+            api_key: "",
+        };
+        client
+            .search_as(
+                Kind::Apibay,
+                &endpoint,
+                &[
+                    ("t", "search"),
+                    ("cat", "7000,7020"),
+                    ("q", "Frank Herbert Dune"),
+                ],
+            )
+            .await
+            .unwrap();
+        assert!(
+            log.lock().unwrap()[0].ends_with("&cat=600"),
+            "{:?}",
+            log.lock().unwrap()
+        );
+        // Manga in Nyaa's English-translated Literature, its words as asked.
+        log.lock().unwrap().clear();
+        let manga = client
+            .search_as(
+                Kind::Nyaa,
+                &endpoint,
+                &[("t", "search"), ("cat", "7030"), ("q", "Berserk 2022")],
+            )
+            .await
+            .unwrap();
+        assert!(manga.iter().all(|item| item.categories == [7030]));
+        assert!(!manga.is_empty());
+        let asked = log.lock().unwrap()[0].clone();
+        assert!(
+            asked.contains("c=3_1") && asked.contains("q=Berserk+2022"),
             "{asked}"
         );
     }

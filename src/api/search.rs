@@ -39,6 +39,8 @@ pub fn routes(
         .route("/api/v1/wanted/series/{id}/search", post(search_series))
         .route("/api/v1/wanted/albums/{id}/search", post(search_album))
         .route("/api/v1/wanted/songs/{id}/search", post(search_song))
+        .route("/api/v1/wanted/books/{id}/search", post(search_book))
+        .route("/api/v1/wanted/comics/{id}/search", post(search_comic))
         .route("/api/v1/searches/{id}", get(one))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(SearchState { pool, tmdb, slskd })
@@ -78,6 +80,34 @@ async fn search_album(
     let searched =
         crate::album_search::search(&state.pool, &client, state.slskd.as_deref(), id).await?;
     view(&state.pool, searched).await
+}
+
+/// Searches every indexer's categories for its kind for a wanted book or audiobook.
+async fn search_book(
+    State(state): State<SearchState>,
+    Path(id): Path<i64>,
+) -> Result<Json<SearchView>, ApiError> {
+    let client = torznab::Client::new()?;
+    let target = crate::book_search::Target::Book(id);
+    view(
+        &state.pool,
+        crate::book_search::search(&state.pool, &client, target).await?,
+    )
+    .await
+}
+
+/// Searches every indexer's comics category for a wanted comic series.
+async fn search_comic(
+    State(state): State<SearchState>,
+    Path(id): Path<i64>,
+) -> Result<Json<SearchView>, ApiError> {
+    let client = torznab::Client::new()?;
+    let target = crate::book_search::Target::Comic(id);
+    view(
+        &state.pool,
+        crate::book_search::search(&state.pool, &client, target).await?,
+    )
+    .await
 }
 
 /// Searches Soulseek for a wanted song; songs are found only there.
@@ -214,6 +244,79 @@ mod tests {
                 .unwrap();
             let response = app.clone().oneshot(request).await.unwrap();
             assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{group:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_wanted_book_or_comic_is_searched_for_on_its_kinds_indexers() {
+        let pool = db::open_in_memory().await;
+        let user = crate::auth::testing::user(&pool, "admin", true).await;
+        let token = auth::issue_token(&pool, user.id, TokenKind::Session, "t")
+            .await
+            .unwrap()
+            .1;
+        let post = |uri: &str| {
+            Request::builder()
+                .method("POST")
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap()
+        };
+        let app = routes(pool.clone(), None, None);
+        let response = app
+            .clone()
+            .oneshot(post("/api/v1/wanted/books/4/search"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "no such book");
+        sqlx::raw_sql(
+            "INSERT INTO wanted_books (id, kind, title, author, key, monitored, added_at)
+                 VALUES (4, 'book', 'Dune', 'Frank Herbert', 'name:dune', 1, 0);
+             INSERT INTO wanted_comics (id, title, key, manga, monitored, wants, follow_new,
+                 added_at)
+                 VALUES (5, 'Saga', 'saga', 0, 1, 'all', 1, 0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let response = app
+            .clone()
+            .oneshot(post("/api/v1/wanted/comics/5/search"))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::CONFLICT, "no indexers");
+        // A films-only indexer isn't asked: it's listed with why.
+        sqlx::query(
+            "INSERT INTO indexers (name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, source_id, added_at)
+             VALUES ('Films', 'http://127.0.0.1:9/api', 'k', 1, '[2000]', '[]', '[]', 'prowlarr',
+                 1, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (uri, field, id, why) in [
+            (
+                "/api/v1/wanted/books/4/search",
+                "wanted_book_id",
+                4,
+                "it has no ebook categories",
+            ),
+            (
+                "/api/v1/wanted/comics/5/search",
+                "wanted_comic_id",
+                5,
+                "it has no comics categories",
+            ),
+        ] {
+            let response = app.clone().oneshot(post(uri)).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body[field], id, "{body}");
+            assert_eq!(body["indexers"][0]["error"], why, "{body}");
+            assert_eq!(body["indexers"][0]["results"], 0);
         }
     }
 }

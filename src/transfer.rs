@@ -185,10 +185,11 @@ pub async fn work_with(
 
 async fn next_due(pool: &SqlitePool) -> anyhow::Result<Option<i64>> {
     Ok(sqlx::query_scalar(
-        // A Soulseek download is brought home from slskd's folder, not the seedbox.
+        // A Soulseek download is brought home from slskd's folder, not the seedbox; a book's or
+        // a comic's waits on the download server until it's checked and imported as one.
         "SELECT id FROM downloads
          WHERE state = 'completed' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
-           AND source = 'torrent'
+           AND source = 'torrent' AND wanted_book_id IS NULL AND wanted_comic_id IS NULL
          ORDER BY completed_at, id LIMIT 1",
     )
     .bind(unix_now())

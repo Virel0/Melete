@@ -12190,6 +12190,35 @@
         }
       }
     },
+    "/api/v1/wanted/books/{id}/search": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Search the indexers for a wanted book",
+        "description": "A plain search (author and title) in each turned-on indexer's ebook categories (7000, 7020), or for an audiobook its audiobook category (3030). Each result is decided on with the book release rules, as `GET /api/v1/wanted/books/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Wanted book id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Search"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "No indexer is turned on",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/books/{id}/release": {
       "get": {
         "tags": ["Admin"],
@@ -12247,6 +12276,35 @@
           "403": {"$ref": "#/components/responses/Forbidden"},
           "404": {
             "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/comics/{id}/search": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Search the indexers for a wanted comic",
+        "description": "A plain search (the series, without words saying it's coloured) in each turned-on indexer's comics category (7030). Each result is decided on with the book release rules, as `GET /api/v1/wanted/comics/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Wanted comic id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Search"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "No indexer is turned on",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -19508,6 +19566,8 @@
           "wanted_series_id",
           "wanted_album_id",
           "wanted_song_id",
+          "wanted_book_id",
+          "wanted_comic_id",
           "season",
           "episode",
           "profile_id",
@@ -19527,6 +19587,8 @@
           "wanted_series_id": {"type": ["integer", "null"]},
           "wanted_album_id": {"type": ["integer", "null"]},
           "wanted_song_id": {"type": ["integer", "null"]},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "A wanted book's or audiobook's search, decided with the book release rules."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "A wanted comic series' search, decided with the book release rules."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"]},
           "profile_id": {
