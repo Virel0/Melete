@@ -45,7 +45,7 @@ pub(super) async fn release_group_cover(
     let Some((width, path)) = sized else {
         return image(bytes);
     };
-    let jpeg = resized(&state, &bytes, width).await?;
+    let jpeg = resized(&bytes, width).await?;
     keep_remembered(&state.pool, &group, &dir, &path, &jpeg).await?;
     image(jpeg)
 }

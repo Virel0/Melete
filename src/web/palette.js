@@ -46,6 +46,7 @@ const ADMIN = [
   { name: "Tasks", href: "#/admin/system/tasks", kind: "Manage", words: "background jobs run now scan schedule" },
   { name: "Backups", href: "#/admin/system/backups", kind: "Manage", words: "database copies restore" },
   { name: "Features", href: "#/admin/system/features", kind: "Manage", words: "library scans schedule intros credits skip seek-bar previews trickplay offline copies auto dj make room" },
+  { name: "AI", href: "#/admin/system/ai", kind: "Manage", words: "local ai openrouter models search by description mixes mood picks featured for you sound subtitles speech translation" },
   { name: "Downloading", href: "#/admin/system/downloading", kind: "Manage", words: "deluge download server seedbox sftp torrents" },
   { name: "Movies: library", href: "#/admin/movies/library", kind: "Manage", words: "radarr posters table missing downloading cutoff monitored" },
   { name: "Series: library", href: "#/admin/series/library", kind: "Manage", words: "sonarr shows posters table missing episodes" },

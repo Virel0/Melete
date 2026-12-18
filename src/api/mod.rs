@@ -245,14 +245,13 @@ pub fn server_with(
         tmdb.clone(),
         images.clone(),
         artwork_dir.clone(),
-        ffmpeg.clone(),
     );
     let subtitle_cache = data_dir.join("subtitles");
     // One limiter for every password check, so guesses add up wherever they're made.
     let limiter = kept.limiter.clone();
     let router = app_kept(pool.clone(), kept);
     let archives = (coverart, wikimedia.clone());
-    let router = music_routes(router, &pool, &artwork_dir, &ffmpeg, archives, converter);
+    let router = music_routes(router, &pool, &artwork_dir, archives, converter);
     let router =
         lyrics_matching_and_aoide(router, &pool, data_dir, lyrics, translator, &musicbrainz);
     let router = router.merge(watch_home::routes_with_ai(

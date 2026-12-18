@@ -29,6 +29,7 @@ use crate::local_ai::search::Searcher;
 use crate::local_ai::sound::search::SoundSearcher;
 use crate::search::comparable;
 
+mod features;
 #[cfg(all(test, feature = "local-ai"))]
 mod local_ai_mix_tests;
 #[cfg(all(test, feature = "local-ai"))]
@@ -111,19 +112,11 @@ pub fn routes_with(
         })
 }
 
-/// Whether the apps should offer AI features: OpenRouter is set up, or the local AI answers
-/// search by description or mixes from a mood. And whether music can be found by its sound.
+/// Whether the apps should offer AI features (`enabled`: finding by description, music by a
+/// sentence or mixes can be asked for), whether music can be found by its sound, and for each
+/// AI feature whether it can be asked for now and which engine answers it.
 async fn about(State(state): State<AiState>) -> Result<Json<Value>, ApiError> {
-    let enabled = state.client.is_some()
-        || state.local.answers(&state.pool, &state.models).await?
-        || state
-            .mixer
-            .answers(&state.local, &state.pool, &state.models)
-            .await?;
-    let sound_search = state.sound.answers(&state.pool, &state.models).await?;
-    Ok(Json(
-        json!({ "enabled": enabled, "sound_search": sound_search }),
-    ))
+    Ok(Json(features::answer(&features::facts(&state).await?)))
 }
 
 #[derive(Deserialize)]

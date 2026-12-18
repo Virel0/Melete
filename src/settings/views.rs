@@ -25,7 +25,7 @@ pub struct FieldView {
     pub hint: &'static str,
     /// How it's entered.
     pub input: Input,
-    /// Its value; never a secret's.
+    /// Its value, or its default when it's set nowhere and has one; never a secret's.
     pub value: Option<String>,
     /// Whether it has a value, from either place; the only word on a secret.
     pub set: bool,
@@ -254,7 +254,9 @@ pub fn views(
                         hint: f.hint,
                         input: f.input,
                         set: value.is_some(),
-                        value: value.filter(|_| f.input != Input::Secret),
+                        value: value
+                            .or_else(|| f.default.map(str::to_owned))
+                            .filter(|_| f.input != Input::Secret),
                         from,
                         clears,
                     }
