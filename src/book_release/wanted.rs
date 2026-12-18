@@ -99,7 +99,7 @@ fn volumes_wanted(
 ) -> Wants {
     let numbers = |first: i64, last: i64| (first..=last).map(|v| v as f64);
     match (from, follow, known) {
-        (Some(from), true, _) if from == 0.0 => Wants::All,
+        (Some(0.0), true, _) => Wants::All,
         (Some(from), true, _) => Wants::From(from, listed),
         (None, true, Some(known)) => {
             listed.extend(numbers(known + 1, count.unwrap_or(known)));
@@ -114,7 +114,7 @@ fn volumes_wanted(
             listed.extend(numbers((from.ceil() as i64).max(1), known));
             Wants::Listed(listed)
         }
-        (Some(from), false, None) if from == 0.0 => Wants::All,
+        (Some(0.0), false, None) => Wants::All,
         (Some(from), false, None) => Wants::From(from, listed),
     }
 }
