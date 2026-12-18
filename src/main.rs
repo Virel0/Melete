@@ -82,6 +82,7 @@ mod musicbrainz;
 mod named_covers;
 mod offline;
 mod oidc;
+mod open_library;
 mod opensubtitles;
 mod own_service;
 mod party;

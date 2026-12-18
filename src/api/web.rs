@@ -716,6 +716,19 @@ mod tests {
         assert!(module("reading-prefs.js").contains(r#"api("/me/reading", { method: "PUT""#));
     }
 
+    /// A book or audiobook can be found on Open Library from the ask form and asked for as
+    /// the work found, by its id.
+    #[test]
+    fn books_are_found_on_open_library_and_asked_for_by_their_work() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let asking = module("book-asking.js");
+        assert!(asking.contains("api(`/requests/search/books?${params}`)"));
+        assert!(asking.contains(
+            "const body = { kind, title: w.title, author: w.author, ol_work_id: w.ol_work_id };"
+        ));
+        assert!(asking.contains("Found on Open Library (openlibrary.org)."));
+    }
+
     /// The appearance chosen in Your account is set before anything is drawn: theme.js is a
     /// plain script ahead of the styles, so it runs before the first paint, and the light palette
     /// follows what it sets rather than a media query it would have to fight.

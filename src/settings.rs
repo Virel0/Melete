@@ -93,6 +93,11 @@ pub async fn covers_by_name(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_COVERS_BY_NAME").await?.as_deref() == Some("on"))
 }
 
+/// Whether books to request are found on Open Library (`MELETE_OPEN_LIBRARY`); off by default.
+pub async fn open_library(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(value(pool, "MELETE_OPEN_LIBRARY").await?.as_deref() == Some("on"))
+}
+
 /// Whether search memory is on (`MELETE_SEARCH_MEMORY`): what each person opens and plays
 /// after a search by description moves it up in their next same search. On unless set to
 /// `off`.
