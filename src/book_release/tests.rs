@@ -145,6 +145,32 @@ fn a_book_is_taken_only_by_its_author_and_its_own_title() {
 }
 
 #[test]
+fn a_title_inside_another_books_title_isnt_the_book() {
+    let rules = Rules::default();
+    let dune = book("book", "Dune", "Frank Herbert");
+    for name in [
+        "Frank Herbert - Children of Dune EPUB",
+        "Frank Herbert - The Road to Dune EPUB",
+        "Frank Herbert - Heretics of Dune epub",
+    ] {
+        assert_eq!(
+            decide(name, &dune, &rules).reasons,
+            ["it doesn't name the book (Dune) on its own"],
+            "{name}"
+        );
+    }
+    for name in [
+        "Frank Herbert - Dune Chronicles 01 - Dune EPUB",
+        "[ebook] Dune - Frank Herbert epub",
+        "Herbert Frank Dune epub",
+    ] {
+        assert!(decide(name, &dune, &rules).accepted, "{name}");
+    }
+    let children = book("book", "Children of Dune", "Frank Herbert");
+    assert!(decide("Frank Herbert - Children of Dune EPUB", &children, &rules).accepted);
+}
+
+#[test]
 fn a_comic_is_taken_for_wanted_volumes_the_library_lacks_and_never_as_chapters() {
     let rules = Rules::default();
     let all = comic("Berserk", Wants::All, &[1.0, 2.0], None);

@@ -128,7 +128,9 @@ fn find(words: &[&str], phrase: &[&str], from: usize) -> Option<usize> {
 }
 
 /// Why `name` isn't the book `title` by `author`, or None when it is: every word of the
-/// author's name, and the title followed by nothing that makes it another book.
+/// author's name, and the title with nothing around it that makes it another book: before it
+/// only the start, the author, a series number or a word such as "ebook" ("Children of Dune"
+/// isn't Dune), and after it nothing that goes on with another title ("Dune Messiah").
 fn not_the_book(name: &str, title: &str, author: &str) -> Option<String> {
     let name = comparable(name);
     let words: Vec<&str> = name.split(' ').collect();
@@ -138,8 +140,18 @@ fn not_the_book(name: &str, title: &str, author: &str) -> Option<String> {
     }
     let title_c = comparable(title);
     let title_words: Vec<&str> = title_c.split(' ').collect();
+    let neutral = |word: &str| {
+        after_title(word)
+            || author_c.split(' ').any(|a| a == word)
+            || word.bytes().all(|b| b.is_ascii_digit())
+    };
     let mut from = 0;
     while let Some(end) = find(&words, &title_words, from) {
+        let start = end - title_words.len();
+        if start.checked_sub(1).is_some_and(|i| !neutral(words[i])) {
+            from = start + 1;
+            continue;
+        }
         match words.get(end) {
             None => return None,
             Some(next) if after_title(next) || author_c.split(' ').any(|a| a == *next) => {
