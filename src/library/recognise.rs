@@ -16,7 +16,8 @@
 //! order when the order leaves that one out, never the episode its numbers would make it
 //! ([`by_its_title`], [`told_by_title`]).
 
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -276,6 +277,45 @@ pub(crate) fn told_by_title(titles: &Titles, rel_path: &str) -> Option<i64> {
     let (named, _) = super::absolute::named(rel_path);
     named.filter(|n| n.episode_end.is_none())?;
     by_title(titles, super::scan::stem(rel_path))
+}
+
+/// Of `files` (ids), those numbered as an episode whose names give another episode's title
+/// ([`told_by_title`]): never picked to play as that episode (next up, continue watching), even
+/// before the next numbering run places them where their titles say.
+pub(crate) async fn misnumbered(
+    conn: &mut SqliteConnection,
+    files: &[i64],
+) -> sqlx::Result<HashSet<i64>> {
+    let ids = serde_json::to_string(files).expect("a list of numbers is JSON");
+    let rows: Vec<(i64, String, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT f.id, f.rel_path, s.match_tmdb_id,
+             (SELECT e.tmdb_id FROM episodes_in_order e
+              WHERE e.series_tmdb_id = s.match_tmdb_id AND e.season = f.season
+                AND e.episode = f.episode)
+         FROM json_each(?) j
+         JOIN media_files f ON f.id = j.value
+         JOIN series s ON s.id = f.series_id
+         WHERE f.season IS NOT NULL AND f.episode_end IS NULL AND s.match_tmdb_id IS NOT NULL",
+    )
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut shows: HashMap<i64, Titles> = HashMap::new();
+    let mut out = HashSet::new();
+    for (id, rel_path, show, episode) in rows {
+        // Most names give no title: no titles to read for them.
+        if !gives_title(super::scan::stem(&rel_path)) {
+            continue;
+        }
+        let titles = match shows.entry(show) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(titles(&mut *conn, show).await?),
+        };
+        if told_by_title(titles, &rel_path).is_some_and(|told| Some(told) != episode) {
+            out.insert(id);
+        }
+    }
+    Ok(out)
 }
 
 /// Where the one episode a file's name (`stem`, giving `named`) gives the title of is in the
