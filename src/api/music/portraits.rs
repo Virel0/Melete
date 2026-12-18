@@ -121,7 +121,7 @@ async fn commons(
     let Some((width, path)) = sized else {
         return image(bytes);
     };
-    let jpeg = resized(state, &bytes, width).await?;
+    let jpeg = resized(&bytes, width).await?;
     let _held = crate::picture_listings::KEEPING.lock().await;
     if crate::artist_portraits::remembered(&state.pool, artist).await? {
         keep(path.parent().unwrap_or(&state.covers), &path, &jpeg).await;
