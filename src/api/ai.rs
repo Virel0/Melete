@@ -5,6 +5,8 @@
 //! words typed go to OpenRouter; the model answers with titles it knows, and Melete looks for
 //! those in the library itself, so nothing about the library leaves the server. Music by
 //! description is in `music`, and music by how it sounds, from the local AI alone, in `sound`.
+//! What the apps may keep on a device to answer mixes and music by a sentence there is in
+//! `device`.
 
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
@@ -29,6 +31,10 @@ use crate::local_ai::search::Searcher;
 use crate::local_ai::sound::search::SoundSearcher;
 use crate::search::comparable;
 
+mod device;
+mod features;
+#[cfg(all(test, feature = "local-ai"))]
+mod local_ai_device_tests;
 #[cfg(all(test, feature = "local-ai"))]
 mod local_ai_mix_tests;
 #[cfg(all(test, feature = "local-ai"))]
@@ -58,6 +64,8 @@ struct AiState {
     mixer: Arc<Mixer>,
     sound: Arc<SoundSearcher>,
     models: Arc<PathBuf>,
+    /// The model files each person is downloading to a device now.
+    downloads: Arc<device::Downloads>,
 }
 
 /// What the local AI keeps between requests: the encoders searches hold, and the mix-rules
@@ -97,6 +105,8 @@ pub fn routes_with(
         .route("/api/v1/ai/music/search", post(music::search))
         .route("/api/v1/ai/music/mix", post(music::mix))
         .route("/api/v1/ai/music/sound-search", post(sound::search))
+        .route("/api/v1/ai/device", get(device::about))
+        .route("/api/v1/ai/device/files/{name}", get(device::file))
         .route("/api/v1/ai/search/{id}/opened", post(memory::opened))
         .route("/api/v1/me/search-memory", delete(memory::forget))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
@@ -108,22 +118,15 @@ pub fn routes_with(
             mixer: local.mixer,
             sound: local.sound,
             models: Arc::new(models),
+            downloads: Arc::default(),
         })
 }
 
-/// Whether the apps should offer AI features: OpenRouter is set up, or the local AI answers
-/// search by description or mixes from a mood. And whether music can be found by its sound.
+/// Whether the apps should offer AI features (`enabled`: finding by description, music by a
+/// sentence or mixes can be asked for), whether music can be found by its sound, and for each
+/// AI feature whether it can be asked for now and which engine answers it.
 async fn about(State(state): State<AiState>) -> Result<Json<Value>, ApiError> {
-    let enabled = state.client.is_some()
-        || state.local.answers(&state.pool, &state.models).await?
-        || state
-            .mixer
-            .answers(&state.local, &state.pool, &state.models)
-            .await?;
-    let sound_search = state.sound.answers(&state.pool, &state.models).await?;
-    Ok(Json(
-        json!({ "enabled": enabled, "sound_search": sound_search }),
-    ))
+    Ok(Json(features::answer(&features::facts(&state).await?)))
 }
 
 #[derive(Deserialize)]

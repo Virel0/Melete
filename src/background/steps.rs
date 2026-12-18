@@ -83,6 +83,13 @@ pub(super) async fn link_and_number(pool: &sqlx::SqlitePool) {
     }
     // With shows matched and their episode lists in, anime numbered from the first episode
     // can be given seasons.
+    number_episodes(pool).await;
+}
+
+/// Numbers episode files through the orders their shows follow ([`library::absolute::number`]):
+/// after each scan, and once as the server starts, so what an earlier version numbered otherwise
+/// is set right before anything is served.
+pub(crate) async fn number_episodes(pool: &sqlx::SqlitePool) {
     match library::absolute::number(pool).await {
         Ok(numbered) if numbered > 0 => {
             tracing::info!(numbered, "numbered episodes from TMDB's lists")

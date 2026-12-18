@@ -78,6 +78,24 @@ pub async fn check(pool: &SqlitePool, key: &str, config: &Config) -> anyhow::Res
     Ok(checked)
 }
 
+/// OpenRouter takes the key, asking nothing of a model; turned off, nothing is tried.
+async fn openrouter(pool: &SqlitePool, config: &Config) -> anyhow::Result<Checked> {
+    Ok(match &config.openrouter {
+        None if crate::settings::value(pool, "MELETE_OPENROUTER")
+            .await?
+            .as_deref()
+            == Some("off") =>
+        {
+            wrong("OpenRouter is turned off, so nothing is tried. Turn it on to test it.")
+        }
+        None => wrong("There's no key to test yet."),
+        Some(settings) => match crate::ai::Client::new(settings)?.check().await {
+            Ok(()) => ok("OpenRouter took the key. Nothing was sent to a model."),
+            Err(failure) => wrong(format!("{failure}.")),
+        },
+    })
+}
+
 async fn check_alone(pool: &SqlitePool, key: &str, config: &Config) -> anyhow::Result<Checked> {
     Ok(match key {
         "tmdb" => match &config.tmdb_token {
@@ -136,13 +154,7 @@ async fn check_alone(pool: &SqlitePool, key: &str, config: &Config) -> anyhow::R
                 Err(err) => wrong(format!("{err:#}")),
             },
         },
-        "openrouter" => match &config.openrouter {
-            None => wrong("There's no key to test yet."),
-            Some(settings) => match crate::ai::Client::new(settings)?.check().await {
-                Ok(()) => ok("OpenRouter took the key. Nothing was sent to a model."),
-                Err(failure) => wrong(format!("{failure}.")),
-            },
-        },
+        "openrouter" => openrouter(pool, config).await?,
         "opensubtitles" => match &config.opensubtitles {
             None => wrong("There's no API key to test yet."),
             Some(settings) => match crate::opensubtitles::Client::new(settings)?.check().await {
@@ -532,6 +544,25 @@ mod tests {
         assert_eq!(
             said("openrouter", &config(&[])).await,
             wrong("There's no key to test yet.")
+        );
+    }
+
+    #[tokio::test]
+    async fn openrouter_turned_off_tries_nothing_and_says_so() {
+        let pool = db::open_in_memory().await;
+        sqlx::query(
+            "INSERT INTO settings (name, value, updated_at) VALUES ('MELETE_OPENROUTER', 'off', 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let off = config(&[
+            ("MELETE_OPENROUTER_KEY", "k".to_owned()),
+            ("MELETE_OPENROUTER", "off".to_owned()),
+        ]);
+        assert_eq!(
+            check(&pool, "openrouter", &off).await.unwrap(),
+            wrong("OpenRouter is turned off, so nothing is tried. Turn it on to test it.")
         );
     }
 

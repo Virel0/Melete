@@ -14,7 +14,6 @@ pub(super) fn music_routes(
     router: Router,
     pool: &SqlitePool,
     artwork_dir: &std::path::Path,
-    ffmpeg: &std::path::Path,
     (coverart, wikimedia): (
         Option<Arc<crate::coverart::Client>>,
         Option<Arc<crate::wikimedia::Client>>,
@@ -35,7 +34,6 @@ pub(super) fn music_routes(
         .merge(music::routes_with(
             pool.clone(),
             artwork_dir.join("music"),
-            ffmpeg.to_path_buf(),
             coverart,
             wikimedia,
         ))
@@ -131,7 +129,7 @@ pub(super) fn account_routes(
         .merge(access::routes(pool.clone()))
         .merge(playlists::routes(pool.clone()))
         .merge(avatars::routes(pool.clone()))
-        .merge(events::routes(pool.clone()))
+        .merge(events::routes_with(pool.clone(), models.clone()))
         .merge(listen::routes_with(pool.clone(), kept.join_codes.clone()))
         .merge(parties::routes(pool.clone()))
         .merge(watch_parties::routes_with(

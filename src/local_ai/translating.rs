@@ -18,6 +18,7 @@ use super::catalogue::{Model, TRANSLATORS};
 
 #[cfg(feature = "local-ai")]
 pub mod model;
+pub mod standing;
 
 #[cfg(test)]
 mod tests;
@@ -158,7 +159,8 @@ pub async fn ask(pool: &SqlitePool, subtitles: &Path, ask: &Ask<'_>) -> anyhow::
          ON CONFLICT (file_id, size, modified_at, language) DO UPDATE SET
              source_track = excluded.source_track, source_language = excluded.source_language,
              model = excluded.model, state = 'waiting', cues = 0, error = NULL,
-             asked_at = excluded.asked_at, made_at = NULL",
+             asked_at = excluded.asked_at, made_at = NULL, lines_done = NULL,
+             lines_total = NULL",
     )
     .bind(id)
     .bind(size)
@@ -388,6 +390,8 @@ async fn translate<T: Translates, B: Fn() -> bool>(
     };
     let lines = lines_of(&vtt);
     let mut done = Vec::with_capacity(lines.len());
+    let mut read = 0;
+    standing::progress(pool, job.version, &job.language, (read, lines.len())).await?;
     for batch in lines.chunks(BATCH) {
         while busy() {
             tokio::time::sleep(WAIT).await;
@@ -395,6 +399,7 @@ async fn translate<T: Translates, B: Fn() -> bool>(
         if !on(pool).await? {
             return Ok(None);
         }
+        read += batch.len();
         let (translator, batch) = (translator.clone(), batch.to_vec());
         let translated = tokio::task::spawn_blocking(move || {
             batch
@@ -413,6 +418,7 @@ async fn translate<T: Translates, B: Fn() -> bool>(
             Ok(lines) => done.extend(lines.into_iter().filter(|l| !l.text.is_empty())),
             Err(err) => return Ok(Some(Err(format!("the model failed: {err:#}")))),
         }
+        standing::progress(pool, job.version, &job.language, (read, lines.len())).await?;
     }
     if done.is_empty() {
         return Ok(Some(Err(
