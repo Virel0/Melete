@@ -1,4 +1,4 @@
-use super::testing::{ENCRYPTED, pdf, pdf_of, renderer};
+use super::testing::{ENCRYPTED, pdf, pdf_of, pdf_with_info, renderer};
 use super::*;
 
 #[test]
@@ -117,4 +117,23 @@ fn an_encrypted_pdf_is_never_read_whatever_its_password() {
     ] {
         assert!(!encrypted(plain), "{}", String::from_utf8_lossy(plain));
     }
+}
+
+#[test]
+fn a_pdfs_title_and_author_are_read_in_a_process_of_its_own() {
+    // The title in UTF-16 after its byte order mark, the author as plain bytes.
+    let dune = pdf_with_info(
+        "/Title <FEFF00440075006E0065003A00200041002004E3> /Author (Frank   Herbert)",
+    );
+    assert_eq!(
+        info(&renderer(), dune).unwrap(),
+        (
+            Some("Dune: A \u{4e3}".to_owned()),
+            Some("Frank Herbert".to_owned())
+        )
+    );
+    assert_eq!(info(&renderer(), pdf(&[(600, 800)])).unwrap(), (None, None));
+    assert!(info(&renderer(), b"%PDF-1.7 and nothing else".to_vec()).is_err());
+    assert_eq!(pdf_text(b"\xFE\xFF\x00D\x00u\x00n\x00e"), "Dune");
+    assert_eq!(pdf_text(b" Caf\xE9\n  au lait "), "Caf\u{e9} au lait");
 }

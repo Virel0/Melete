@@ -49,7 +49,6 @@ mod tracking;
 mod verify;
 
 pub use again::*;
-pub(crate) use books::{hold, wanted_book};
 use cleanup::*;
 pub use copy::*;
 pub(crate) use destination::*;

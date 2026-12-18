@@ -9,8 +9,6 @@ use super::*;
 
 mod fits;
 
-pub(crate) use fits::*;
-
 /// The wanted book a download is for, with where it goes.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub(crate) struct WantedBook {

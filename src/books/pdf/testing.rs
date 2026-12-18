@@ -13,6 +13,16 @@ pub(crate) fn pdf(pages: &[(u32, u32)]) -> Vec<u8> {
 
 /// A PDF with one page per `(width, height)` in points, each drawn by `content`.
 pub(crate) fn pdf_of(pages: &[(u32, u32)], content: &str) -> Vec<u8> {
+    pdf_with(pages, content, None)
+}
+
+/// A one-page PDF whose document information dictionary is `info`, such as
+/// `/Title (Dune) /Author (Frank Herbert)`.
+pub(crate) fn pdf_with_info(info: &str) -> Vec<u8> {
+    pdf_with(&[(600, 800)], "0 0 0 rg 0 0 10 10 re f", Some(info))
+}
+
+fn pdf_with(pages: &[(u32, u32)], content: &str, info: Option<&str>) -> Vec<u8> {
     let mut objects: Vec<String> = vec!["<< /Type /Catalog /Pages 2 0 R >>".into(), String::new()];
     let mut kids = Vec::new();
     for (width, height) in pages {
@@ -32,6 +42,10 @@ pub(crate) fn pdf_of(pages: &[(u32, u32)], content: &str) -> Vec<u8> {
         kids.join(" "),
         pages.len()
     );
+    let info = info.map(|info| {
+        objects.push(format!("<< {info} >>"));
+        format!(" /Info {} 0 R", objects.len())
+    });
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();
     for (i, object) in objects.iter().enumerate() {
@@ -47,8 +61,9 @@ pub(crate) fn pdf_of(pages: &[(u32, u32)], content: &str) -> Vec<u8> {
     }
     out.extend_from_slice(
         format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            objects.len() + 1
+            "trailer\n<< /Size {} /Root 1 0 R{} >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1,
+            info.unwrap_or_default()
         )
         .as_bytes(),
     );

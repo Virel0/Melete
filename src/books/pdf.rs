@@ -364,8 +364,10 @@ fn pdf_text(bytes: &[u8]) -> String {
     let text = match bytes {
         [0xFE, 0xFF, rest @ ..] => String::from_utf16_lossy(
             &rest
-                .chunks_exact(2)
-                .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_be_bytes(*c))
                 .collect::<Vec<_>>(),
         ),
         _ => bytes.iter().map(|b| char::from(*b)).collect(),

@@ -1,3 +1,4 @@
+use super::fits::{Says, why_not};
 use super::*;
 
 fn files(paths: &[&str]) -> Vec<TorrentFile> {
