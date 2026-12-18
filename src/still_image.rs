@@ -27,7 +27,7 @@ pub const MAX_BYTES: u64 = 256 << 20;
 const AT_ONCE: usize = 2;
 /// JPEG quality (1 to 100), with the colour at full resolution (4:4:4, all this encoder makes):
 /// on photos within about a dB of ffmpeg's `-q:v 3` (4:2:0), as artwork was made before, at 1.2
-/// to 1.5 times its bytes.
+/// to 1.6 times its bytes.
 const QUALITY: u8 = 86;
 
 static TURNS: Semaphore = Semaphore::const_new(AT_ONCE);

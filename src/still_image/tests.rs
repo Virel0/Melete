@@ -149,7 +149,7 @@ async fn grey_pixels_are_ffmpegs_within_a_level() {
 /// ffmpeg's halved the colour's resolution (4:2:0) and this keeps it (4:4:4), so on a picture of
 /// strong colours like this one ffmpeg's loses much more (about 28 to 30 dB against 37 to 40)
 /// and is about half the size; on photos the two are about as close to the picture, this one
-/// 1.2 to 1.5 times the bytes.
+/// 1.2 to 1.6 times the bytes.
 #[tokio::test]
 async fn jpegs_are_ffmpegs_size_and_quality() {
     let dir = tempfile::tempdir().unwrap();
