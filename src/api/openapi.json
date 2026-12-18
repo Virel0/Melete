@@ -1673,8 +1673,8 @@
         "tags": ["System"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
-        "summary": "Whether AI features are on",
-        "description": "On once an admin sets an OpenRouter key, or turns on the local AI with search by description or mixes from a mood answered by it and its models' files in place (MELETE_LOCAL_AI, MELETE_AI_SEARCH, MELETE_AI_MIX_BY); apps show their AI features only then. With only the local AI, music search still needs OpenRouter, and so does search by description or mixes when the other is the one answered here. `sound_search` says, apart from `enabled`, whether music can be found by how it sounds (`POST /api/v1/ai/music/sound-search`, local AI only). Open through every way in, as it says only whether AI is on: a music app on a way in without video can read it.",
+        "summary": "Which AI features are on, and which engine answers each",
+        "description": "`features` says, for each AI feature, whether it can be asked for now (`available`) and which engine answers it (`engine`): `local`, the local AI on this server, with nothing sent anywhere, or `openrouter`, outside it. Where both can answer, the local AI does: OpenRouter answers a feature only when an admin handed it to OpenRouter (MELETE_AI_SEARCH, MELETE_AI_MIX_BY, MELETE_AI_PICKS_BY set to openrouter) or the local AI can't answer it (off, not in this build, or its models' files not in place) and OpenRouter is set up. A feature is `available` only when it will answer: the local AI's when its settings ask for it and its models' files are ready, OpenRouter's when its key is set (and, for picks, AI picks are on). Picks asked of the local AI with no titles' vectors to pick from and no text encoder to make them aren't available, and don't go to OpenRouter. `enabled` keeps its meaning: true when finding movies and series by description, music by a sentence or mixes from a mood can be asked for; apps show those only then. `sound_search` is `features.sound_search.available`, kept for apps that read it. Read from the settings and the models folder; nothing outside the server is asked. Open through every way in, as it says only what is on: a music app on a way in without video can read it.",
         "responses": {
           "200": {
             "description": "OK",
@@ -2392,12 +2392,41 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Get a stream URL for a file, and where to resume",
+        "description": "Plays the file asked for, so a player can offer each of a movie's or an episode's files and play the one chosen. Saying what the file is played as (`movie`, `series`, or `series` with `season` and `episode`, as in a movie's or a season's files) makes the server refuse one that isn't, with a 409: say it when the file was picked from such a list, so a list drawn before the file was counted as another episode never plays it as this one. Extras are never checked.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
             "description": "File id from a movie or episode's files, or an extra's id.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "movie",
+            "in": "query",
+            "required": false,
+            "description": "The movie the file is played as: it must be one of its files.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "series",
+            "in": "query",
+            "required": false,
+            "description": "The series the file is played as: alone, it must be one of the series' files; with `season` and `episode`, one of that episode's (one numbered as it, alone or with others, whose name gives no other episode's title).",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `episode`: the episode's season in the order the series follows.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "episode",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `season`: the episode's number in its season.",
             "schema": {"type": "integer"}
           }
         ],
@@ -2411,6 +2440,10 @@
           "404": {
             "description": "No such file",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "The file isn't one of the files of the movie, series or episode it was asked to be played as. Ask for the title's or season's files again.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotItsFile"}}}
           },
           "503": {
             "description": "The file's library isn't responding; the message says so (\"the movies library isn't responding\"), for a player to show",
@@ -16101,6 +16134,16 @@
           "new_password": {"type": "string", "minLength": 8, "maxLength": 1024}
         }
       },
+      "NotItsFile": {
+        "type": "object",
+        "required": ["error", "reason"],
+        "properties": {
+          "error": {"type": "string"},
+          "reason": {"const": "not_its_file"}
+        },
+        "additionalProperties": false,
+        "description": "A file played as a movie, series or episode it isn't one of the files of."
+      },
       "Refusal": {
         "type": "object",
         "required": ["error", "reason"],
@@ -16525,12 +16568,62 @@
       },
       "AiAbout": {
         "type": "object",
-        "required": ["enabled", "sound_search"],
+        "required": ["enabled", "sound_search", "features"],
         "properties": {
-          "enabled": {"type": "boolean"},
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether finding movies and series by description, music by a sentence or mixes from a mood can be asked for: any of `features.search`, `features.music_search` and `features.mixes` available."
+          },
           "sound_search": {
             "type": "boolean",
-            "description": "Whether `POST /api/v1/ai/music/sound-search` answers: the local AI and search by sound on, and the description encoder's files in place. Independent of `enabled`."
+            "description": "Whether `POST /api/v1/ai/music/sound-search` answers: the local AI and search by sound on, and the description encoder's files in place. Independent of `enabled`; the same as `features.sound_search.available`."
+          },
+          "features": {"$ref": "#/components/schemas/AiFeatures"}
+        },
+        "additionalProperties": false
+      },
+      "AiFeatures": {
+        "type": "object",
+        "required": ["search", "music_search", "mixes", "picks", "sound_search", "subtitle_translation", "speech_subtitles"],
+        "properties": {
+          "search": {"$ref": "#/components/schemas/AiFeatureState", "description": "Finding movies and series by description: `POST /api/v1/ai/search`."},
+          "music_search": {"$ref": "#/components/schemas/AiFeatureState", "description": "Music by a sentence: `POST /api/v1/ai/music/search`."},
+          "mixes": {"$ref": "#/components/schemas/AiFeatureState", "description": "Mixes from a mood: `POST /api/v1/ai/music/mix`."},
+          "picks": {"$ref": "#/components/schemas/AiFeatureState", "description": "\"Featured for you\" and titles like one, in the home rows and a title's page."},
+          "sound_search": {"$ref": "#/components/schemas/AiFeatureState", "description": "Music by how it sounds: `POST /api/v1/ai/music/sound-search`; the local AI only."},
+          "subtitle_translation": {"$ref": "#/components/schemas/AiTranslationState"},
+          "speech_subtitles": {"$ref": "#/components/schemas/AiFeatureState", "description": "Subtitles made from the speech of videos with none, in the background; listed with a file's subtitles as machine-made. The local AI only; nothing to ask for."}
+        },
+        "additionalProperties": false
+      },
+      "AiFeatureState": {
+        "type": "object",
+        "required": ["available", "engine"],
+        "properties": {
+          "available": {"type": "boolean", "description": "Whether it can be asked for now, and will answer."},
+          "engine": {"type": ["string", "null"], "enum": ["local", "openrouter", null], "description": "Who answers it: the local AI on this server (`local`), with nothing sent anywhere, or OpenRouter (`openrouter`); null when it isn't available."}
+        },
+        "additionalProperties": false
+      },
+      "AiTranslationState": {
+        "type": "object",
+        "description": "Translating a file's text subtitles when asked: `POST /api/v1/files/{id}/subtitles/translate`. The local AI only; available while translation is on (MELETE_LOCAL_AI_TRANSLATION) and the files of at least one pair's model are in place.",
+        "required": ["available", "engine", "pairs"],
+        "properties": {
+          "available": {"type": "boolean"},
+          "engine": {"type": ["string", "null"], "enum": ["local", null]},
+          "pairs": {
+            "type": "array",
+            "description": "What it can translate now, by the language read (two-letter codes, as a subtitle's `language`), in alphabetical order; empty when it isn't available.",
+            "items": {
+              "type": "object",
+              "required": ["from", "to"],
+              "properties": {
+                "from": {"type": "string", "description": "The language read, e.g. fr."},
+                "to": {"type": "array", "items": {"type": "string"}, "description": "The languages it writes from it, e.g. [\"en\"]."}
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false
@@ -24233,6 +24326,18 @@
         },
         "additionalProperties": false
       },
+      "AiFeature": {
+        "type": "object",
+        "required": ["key", "name", "engine", "sends", "note"],
+        "properties": {
+          "key": {"type": "string", "enum": ["search", "music_search", "mixes", "picks", "sound", "subtitles", "translation"]},
+          "name": {"type": "string", "description": "What an admin calls it, e.g. \"Finding movies and series by description\"."},
+          "engine": {"type": "string", "enum": ["local", "openrouter", "off"], "description": "The engine it uses now: the local AI on this server, OpenRouter outside it, or neither."},
+          "sends": {"type": "string", "description": "What leaves the server for it now, in a sentence."},
+          "note": {"type": ["string", "null"], "description": "Why it isn't on the local AI its settings ask for (a build without it, or model files not ready), or what would turn it on; null when there's nothing to say."}
+        },
+        "additionalProperties": false
+      },
       "OutsideServiceField": {
         "type": "object",
         "required": ["name", "label", "hint", "input", "value", "set", "from", "clears"],
@@ -24282,7 +24387,7 @@
               }
             ]
           },
-          "value": {"type": ["string", "null"], "description": "Its value; always null for a secret."},
+          "value": {"type": ["string", "null"], "description": "Its value, or its default when it's set nowhere and has one (OpenRouter's switch, MELETE_OPENROUTER, is on by default); always null for a secret."},
           "set": {"type": "boolean", "description": "Whether it has a value, a secret's included."},
           "from": {
             "type": "string",
@@ -24871,8 +24976,13 @@
       },
       "LocalAi": {
         "type": "object",
-        "required": ["built", "on", "threads", "models", "titles", "download"],
+        "required": ["built", "on", "threads", "models", "titles", "download", "features"],
         "properties": {
+          "features": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/AiFeature"},
+            "description": "Each AI feature in a fixed order (finding movies and series by description, finding music by description, mixes from a mood, Featured for you and titles like one, finding music by its sound, subtitles from speech, translating subtitles), the engine it uses now and what leaves the server for it, for the AI page. The local AI answers a feature when its settings ask for it and, in a build with the local AI, its models' files are ready; otherwise OpenRouter answers the features it can when it's set up and not turned off (MELETE_OPENROUTER=off; picks only with MELETE_AI_PICKS on); otherwise the feature is off."
+          },
           "built": {"type": "boolean", "description": "Whether this build can run models (built with the local AI)."},
           "on": {"type": "boolean", "description": "Whether an admin turned the local AI on (MELETE_LOCAL_AI)."},
           "threads": {"type": "integer", "minimum": 1, "description": "How many cores the models may use at once."},
