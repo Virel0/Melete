@@ -47,9 +47,6 @@ use super::auth::{AppState, CurrentUser, require_user};
 use crate::access::Access;
 use crate::ways_in::{Opens, Part};
 
-/// How many of a user's newest requests are followed.
-const REQUESTS: i64 = 50;
-
 /// The event stream, for everyone signed in.
 pub fn routes(pool: SqlitePool) -> Router {
     let auth = AppState {
@@ -66,6 +63,9 @@ pub fn routes(pool: SqlitePool) -> Router {
 struct EventsQuery {
     /// The Aoide device id the app syncs as, so its own pushes aren't announced to it.
     device: Option<String>,
+    /// The kinds of request `requests` follows, as `GET /api/v1/requests` takes `kinds`; left
+    /// out for the kinds there were before books.
+    request_kinds: Option<String>,
 }
 
 /// The newest sync-log change `user_id` would pull, leaving out what `device` pushed.
@@ -183,6 +183,7 @@ async fn events(
             "device is at most 256 characters",
         ));
     }
+    let request_kinds = super::requests::kinds_asked(query.request_kinds.as_deref())?;
     let opens = opens.map_or(Opens(None), |Extension(o)| o);
     let (music, video, requests) = (
         opens.has(Part::Music),
@@ -211,6 +212,7 @@ async fn events(
         let watched = watched.clone();
         let scanned = scanned.clone();
         let translated = translated.clone();
+        let request_kinds = request_kinds.clone();
         async move {
             let mut kinds = Vec::new();
             if shared_music {
@@ -218,8 +220,7 @@ async fn events(
                 kinds.push(("sync", json!({ "cursor": cursor }).to_string()));
             }
             if requests {
-                let (_, items) =
-                    crate::requests::list(&pool, Some(user), None, REQUESTS, 0).await?;
+                let items = super::requests::newest(&pool, user, request_kinds.as_deref()).await?;
                 kinds.push(("requests", serde_json::to_string(&items)?));
             }
             if music || video {
@@ -567,6 +568,46 @@ mod tests {
         assert!(!music[1].contains("movies"));
         let (none, _) = open(&app, &token, "/api/v1/events", Some(Opens(Some(vec![])))).await;
         assert!(none.is_empty());
+    }
+
+    #[tokio::test]
+    async fn book_requests_are_sent_only_to_a_device_that_asks_for_them() {
+        let pool = crate::db::open_in_memory().await;
+        let (alice, token) = user(&pool, "alice").await;
+        sqlx::query(
+            "INSERT INTO requests (user_id, kind, tmdb_id, title, author, state, created_at)
+             VALUES (?1, 'movie', 603, 'The Matrix', NULL, 'requested', 0),
+                    (?1, 'book', NULL, 'Piranesi', 'Susanna Clarke', 'requested', 1)",
+        )
+        .bind(alice)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let app = routes(pool.clone());
+        let sent = |events: Vec<String>| -> Vec<String> {
+            let requests = events.iter().find(|e| kind(e) == "requests").unwrap();
+            let data = requests
+                .lines()
+                .nth(1)
+                .unwrap()
+                .trim_start_matches("data: ");
+            let items: Vec<serde_json::Value> = serde_json::from_str(data).unwrap();
+            items
+                .iter()
+                .map(|r| r["kind"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let (old, _) = open(&app, &token, "/api/v1/events", None).await;
+        assert_eq!(sent(old), ["movie"]);
+        let uri = "/api/v1/events?request_kinds=book,movie";
+        let (asked, _) = open(&app, &token, uri, None).await;
+        assert_eq!(sent(asked), ["book", "movie"]);
+        let request = Request::get("/api/v1/events?request_kinds=poem")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let status = app.clone().oneshot(request).await.unwrap().status();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

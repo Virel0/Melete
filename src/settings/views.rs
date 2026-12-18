@@ -25,12 +25,15 @@ pub struct FieldView {
     pub hint: &'static str,
     /// How it's entered.
     pub input: Input,
-    /// Its value; never a secret's.
+    /// Its value, or its default when it's set nowhere and has one; never a secret's.
     pub value: Option<String>,
     /// Whether it has a value, from either place; the only word on a secret.
     pub set: bool,
     /// Where its value comes from.
     pub from: From,
+    /// For a secret saved here, the settings of its service that removing it clears too, as
+    /// things stand: those that can't be kept without it. Empty for any other setting.
+    pub clears: Vec<&'static str>,
 }
 
 /// One outside service as it's set up now, for the web UI.
@@ -207,7 +210,7 @@ pub(super) fn on(config: &Config, key: &str) -> bool {
 pub fn views(
     config: &Config,
     stored: &HashMap<String, String>,
-    env: &dyn Fn(&str) -> Option<String>,
+    env: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> Vec<ServiceView> {
     let mut services: Vec<&Service> = SERVICES.iter().collect();
     services.sort_by_key(|s| s.group);
@@ -237,14 +240,24 @@ pub fn views(
                         (None, Some(v)) => (Some(v.clone()), From::Settings),
                         (None, None) => (None, From::Default),
                     };
+                    let clears = if from == From::Settings && !f.needing_it.is_empty() {
+                        let mut without = stored.clone();
+                        without.remove(f.name);
+                        super::saving::needing(service, &[f.name], &without, env)
+                    } else {
+                        Vec::new()
+                    };
                     FieldView {
                         name: f.name,
                         label: f.label,
                         hint: f.hint,
                         input: f.input,
                         set: value.is_some(),
-                        value: value.filter(|_| f.input != Input::Secret),
+                        value: value
+                            .or_else(|| f.default.map(str::to_owned))
+                            .filter(|_| f.input != Input::Secret),
                         from,
+                        clears,
                     }
                 })
                 .collect(),

@@ -45,7 +45,9 @@ pub(super) const CERTIFICATES: Service = Service {
             "deSEC token",
             "From deSEC's Token management. Recommended: a token scoped by a policy to the _acme-challenge TXT record under the domain alone, so it can change nothing else.",
             Input::Secret,
-        ),
+        )
+        // By the DNS challenge; TLS-ALPN needs no token, so the domain stays then.
+        .needed_by(&["MELETE_ACME_DOMAIN"]),
         field(
             "MELETE_ACME_DNS_WAIT",
             "Wait after deSEC answers",

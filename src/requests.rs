@@ -3,7 +3,8 @@
 //! an admin and for users whose requests are let through; something already wanted is
 //! approved at once and linked, so its requester can follow it. Approving puts the title where
 //! the request defaults say (or where the approver chooses), with Melete's own quality profile.
-//! Music is looked up on MusicBrainz and approved in `music_requests`.
+//! Music is looked up on MusicBrainz and approved in `music_requests`; books, audiobooks and
+//! comics are asked for and approved in `book_requests`.
 
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -220,7 +221,7 @@ async fn record(
 
 /// How an approved request stood before it was asked for again: when it was decided, by whom,
 /// and when it was first asked for.
-struct Was {
+pub(crate) struct Was {
     decided_at: Option<i64>,
     decided_by: Option<i64>,
     created_at: i64,
@@ -229,10 +230,10 @@ struct Was {
 /// Asks again for what an approved request became once that's off the wanted list (taken off,
 /// so the request no longer leads anywhere): the request goes back to waiting, to be approved
 /// as a new one would be. How it stood, or None when it's still open and followed.
-async fn reopen_unfollowed(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Was>> {
+pub(crate) async fn reopen_unfollowed(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Was>> {
     const UNFOLLOWED: &str = "id = ? AND state = 'approved'
         AND coalesce(wanted_movie_id, wanted_series_id, wanted_artist_id, wanted_album_id,
-                     wanted_song_id) IS NULL";
+                     wanted_song_id, wanted_book_id, wanted_comic_id) IS NULL";
     let mut tx = crate::db::write(pool).await?;
     let was: Option<(Option<i64>, Option<i64>, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(
         format!("SELECT decided_at, decided_by, created_at FROM requests WHERE {UNFOLLOWED}"),
@@ -262,7 +263,11 @@ async fn reopen_unfollowed(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<
 
 /// Undoes a request an admin's own choice couldn't place: a new one is dropped, one asked for
 /// again goes back to how it stood.
-async fn restore_or_drop(pool: &SqlitePool, id: i64, was: Option<Was>) -> anyhow::Result<()> {
+pub(crate) async fn restore_or_drop(
+    pool: &SqlitePool,
+    id: i64,
+    was: Option<Was>,
+) -> anyhow::Result<()> {
     let Some(was) = was else {
         sqlx::query("DELETE FROM requests WHERE id = ? AND state = 'requested'")
             .bind(id)
