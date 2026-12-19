@@ -215,6 +215,8 @@ pub(super) async fn place_staged(
             .execute(pool)
             .await
             .map_err(db)?;
+        // And which file it is, so "Wrong book" moves it only while it's still that file.
+        transfer::record_placed(pool, id, &target).await?;
     }
     Ok(())
 }
