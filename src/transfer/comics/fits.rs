@@ -15,7 +15,7 @@ use crate::books::naming;
 
 /// Why the volume `number` copied to `path` (named `name` in the library; `rel` is where it
 /// was in the release) isn't the wanted one, or None when it is.
-pub(super) async fn misfit(
+pub(crate) async fn misfit(
     wanted: &Wanted,
     number: f64,
     path: &Path,

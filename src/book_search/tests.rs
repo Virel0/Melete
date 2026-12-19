@@ -372,13 +372,100 @@ async fn an_ebook_is_searched_for_on_soulseek_too_and_the_best_grabbed_from_eith
     );
     assert!(taken(&pool, Target::Book(4)).await.unwrap());
 
-    // A comic isn't asked for on Soulseek; with no indexers there's nowhere to search.
+    // A comic is asked for on Soulseek too, by its series without its colour words.
     let (slskd, seen) = crate::slskd::testing::start(serde_json::json!([]), 1).await;
+    let id = search(&pool, &client, Some(&slskd), Target::Comic(7))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(seen.lock().unwrap().texts, ["Berserk"]);
+    let view = crate::search::get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(view.soulseek.as_ref().map(|o| o.results), Some(0));
+}
+
+/// A fake slskd sharing `files` (path, size) as alice.
+async fn alice_shares(files: &[(&str, i64)]) -> crate::slskd::Client {
+    let files: Vec<serde_json::Value> = files
+        .iter()
+        .map(|(path, size)| serde_json::json!({ "filename": path, "size": size }))
+        .collect();
+    let answer = serde_json::json!([{
+        "username": "alice", "hasFreeUploadSlot": true, "queueLength": 0, "uploadSpeed": 100,
+        "files": files,
+    }]);
+    crate::slskd::testing::start(answer, 1).await.0
+}
+
+#[tokio::test]
+async fn a_comics_soulseek_folder_is_grabbed_whole_and_a_later_volume_of_it_on_its_own() {
+    let pool = crate::db::open_in_memory().await;
+    want(&pool).await;
+    let client = torznab::Client::new().unwrap();
+    let slskd = alice_shares(&[
+        ("@@m\\Berserk (Colored)\\Berserk (Colored) v01.cbz", 100),
+        ("@@m\\Berserk (Colored)\\Berserk (Colored) v02.cbz", 100),
+        ("@@m\\Berserk (Colored)\\Berserk v03.cbz", 100),
+    ])
+    .await;
+    let id = search(&pool, &client, Some(&slskd), Target::Comic(7))
+        .await
+        .unwrap()
+        .unwrap();
+    let best: Vec<String> = best_first(&pool, id)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(_, title, _)| title)
+        .collect();
     assert_eq!(
-        search(&pool, &client, Some(&slskd), Target::Comic(7))
-            .await
-            .unwrap(),
-        Err(Refused::NoIndexers)
+        best,
+        [
+            "Berserk (Colored) (volumes 1, 2, 3)",
+            "Berserk (Colored) v01.cbz",
+            "Berserk (Colored) v02.cbz",
+            "Berserk (Colored) - Berserk v03.cbz"
+        ],
+        "the folder of its volumes first; a file is coloured by its folder's name too"
     );
-    assert!(seen.lock().unwrap().texts.is_empty());
+    let sources = Sources {
+        slskd: Some(Arc::new(slskd)),
+        pipeline: None,
+    };
+    let mut grabbed = Vec::new();
+    grab_best(&pool, &sources, id, &mut grabbed).await.unwrap();
+    let first = grabbed[0].download_id.expect("grabbed through slskd");
+    let files: (Option<i64>, i64) = sqlx::query_as(
+        "SELECT wanted_comic_id, json_array_length(soulseek, '$.parts[0].files')
+         FROM downloads WHERE id = ?",
+    )
+    .bind(first)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(files, (Some(7), 3));
+    assert!(taken(&pool, Target::Comic(7)).await.unwrap());
+
+    // Once those are home, a later volume from the same folder is a download of its own.
+    sqlx::query("UPDATE downloads SET state = 'imported' WHERE id = ?")
+        .bind(first)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let slskd = alice_shares(&[("@@m\\Berserk (Colored)\\Berserk (Colored) v04.cbz", 100)]).await;
+    let id = search(&pool, &client, Some(&slskd), Target::Comic(7))
+        .await
+        .unwrap()
+        .unwrap();
+    let sources = Sources {
+        slskd: Some(Arc::new(slskd)),
+        pipeline: None,
+    };
+    let mut grabbed = Vec::new();
+    grab_best(&pool, &sources, id, &mut grabbed).await.unwrap();
+    assert_eq!(grabbed.len(), 1);
+    assert!(
+        grabbed[0].download_id.is_some(),
+        "not refused as the folder's earlier download: {:?}",
+        grabbed[0].refused
+    );
 }
