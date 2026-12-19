@@ -22,6 +22,7 @@ use crate::soulseek_downloads::Stored;
 use crate::transfer::{self, Plan, Planned, Stop};
 
 mod books;
+mod formats;
 mod planning;
 
 use planning::*;
@@ -124,13 +125,21 @@ pub async fn import(
     if let Some(book) = books::for_book(pool, id).await? {
         return books::import(pool, downloads, id, &row, book).await;
     }
-    let plan = match plan(pool, downloads, id, &row).await? {
+    let mut plan = match plan(pool, downloads, id, &row).await? {
         Ok(plan) => plan,
         Err(stop) => return transfer::finish(pool, id, row.attempts, Err(stop)).await,
     };
     if let Some(waiting) = transfer::waiting_for(&plan.root) {
         return transfer::finish(pool, id, row.attempts, Err(waiting)).await;
     }
+    // What each track really is, before anything is placed.
+    let renamed = match fixes {
+        Some(fixes) => match formats::check(pool, &fixes.tools.ffprobe, id, &mut plan).await? {
+            Ok(renamed) => renamed,
+            Err(stop) => return transfer::finish(pool, id, row.attempts, Err(stop)).await,
+        },
+        None => Vec::new(),
+    };
     let claimed = sqlx::query(
         "UPDATE downloads SET state = 'transferring', message = 'copying from slskd''s folder',
              updated_at = ?
@@ -165,6 +174,10 @@ pub async fn import(
         Err(stop) => Err(stop),
     };
     let imported = outcome.is_ok();
+    let outcome = outcome.map(|note| match renamed.as_slice() {
+        [] => note,
+        renamed => format!("{note}; {}", renamed.join("; ")),
+    });
     transfer::finish(
         pool,
         id,
@@ -878,5 +891,153 @@ mod tests {
             Some(6),
             "the first in line is the next taken"
         );
+    }
+
+    /// Bytes of a clip ffmpeg makes with `args` (codec, rate, format), whatever it's named.
+    fn made(args: &[&str]) -> Vec<u8> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clip");
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi"])
+            .args(["-i", "sine=f=440:d=4", "-ac", "2"])
+            .args(args)
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(status.success(), "ffmpeg made {args:?}");
+        std::fs::read(path).unwrap()
+    }
+
+    fn flac() -> Vec<u8> {
+        made(&["-c:a", "flac", "-f", "flac"])
+    }
+
+    fn mp3(rate: &str) -> Vec<u8> {
+        made(&["-c:a", "libmp3lame", "-b:a", rate, "-f", "mp3"])
+    }
+
+    impl Rig {
+        /// Imports with ffmpeg and ffprobe at hand, for an album its result was taken at FLAC
+        /// for, under the lossless profile (MP3-320 and lossless allowed).
+        async fn import_checked(&self) {
+            let profile = crate::music_profiles::lossless(&self.pool).await.unwrap();
+            sqlx::query(
+                "UPDATE wanted_artists SET profile_id = ? WHERE id = 1;
+                 UPDATE downloads SET decision = '{\"quality\":\"FLAC\"}' WHERE id = 4;",
+            )
+            .bind(profile)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+            let fixes = Fixes {
+                tools: crate::sound::Tools {
+                    ffmpeg: "ffmpeg".into(),
+                    ffprobe: "ffprobe".into(),
+                },
+                coverart: None,
+                lyrics: None,
+            };
+            import(&self.pool, self.downloads.path(), Some(&fixes), 4)
+                .await
+                .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_track_named_for_another_format_is_imported_as_what_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let ogg = crate::library::tags::testing::clip(dir.path(), "ogg", "flac", "ogg");
+        let (flac, ogg) = (flac(), std::fs::read(ogg).unwrap());
+        let r = rig(&[(
+            "",
+            &[
+                ("01 Airbag.flac", flac.as_slice()),
+                ("02 Paranoid Android.flac", ogg.as_slice()),
+            ],
+        )])
+        .await;
+        r.import_checked().await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "imported", "{message:?}");
+        let message = message.unwrap();
+        assert!(
+            message.ends_with(
+                "02 Paranoid Android.flac imported as 02 Paranoid Android.oga (it's Ogg FLAC, not FLAC)"
+            ),
+            "{message}"
+        );
+        assert_eq!(
+            tree(&r.album()),
+            ["01 Airbag.flac", "02 Paranoid Android.oga"]
+        );
+        assert_eq!(
+            std::fs::read(r.album().join("02 Paranoid Android.oga")).unwrap(),
+            ogg,
+            "as it came"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_album_of_mp3s_named_flac_is_imported_as_mp3s_the_profile_allows() {
+        let track = mp3("320k");
+        let r = rig(&[("", &[("01 Airbag.flac", track.as_slice())])]).await;
+        r.import_checked().await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "imported", "{message:?}");
+        assert!(
+            message
+                .unwrap()
+                .ends_with("01 Airbag.flac imported as 01 Airbag.mp3 (it's MP3, not FLAC)")
+        );
+        assert_eq!(tree(&r.album()), ["01 Airbag.mp3"]);
+    }
+
+    #[tokio::test]
+    async fn a_track_that_really_is_a_quality_not_wanted_makes_the_download_unsuitable() {
+        let (flac, low, high) = (flac(), mp3("128k"), mp3("320k"));
+        // Not a quality the profile takes.
+        let r = rig(&[(
+            "",
+            &[
+                ("01 Airbag.flac", flac.as_slice()),
+                ("02 Paranoid Android.flac", low.as_slice()),
+            ],
+        )])
+        .await;
+        r.import_checked().await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "failed");
+        assert_eq!(
+            message.as_deref(),
+            Some(
+                "not put in the library: 02 Paranoid Android.flac is MP3-128 (it's MP3, not FLAC): MP3-128 isn't in the profile; the release is blocklisted"
+            )
+        );
+        assert!(!r.album().exists(), "nothing placed");
+        assert!(
+            crate::blocklist::blocks(&r.pool, "Radiohead - OK Computer (1997)", None)
+                .await
+                .unwrap()
+        );
+
+        // A quality the profile takes, but not the rest of the album's.
+        let r = rig(&[(
+            "",
+            &[
+                ("01 Airbag.flac", flac.as_slice()),
+                ("02 Paranoid Android.flac", high.as_slice()),
+            ],
+        )])
+        .await;
+        r.import_checked().await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "failed");
+        assert_eq!(
+            message.as_deref(),
+            Some(
+                "not put in the library: its tracks aren't all the same format: 02 Paranoid Android.flac is MP3-320 (it's MP3, not FLAC); the release is blocklisted"
+            )
+        );
+        assert!(!r.album().exists(), "nothing placed");
     }
 }

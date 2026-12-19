@@ -33,6 +33,7 @@ mod tagging;
 use cover_and_lyrics::*;
 use measuring::*;
 pub use songs::*;
+pub(crate) use tagging::mismatch;
 use tagging::*;
 
 /// ReplayGain 2.0's reference loudness.
