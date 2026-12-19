@@ -11,10 +11,6 @@ use super::*;
 
 /// Who a request on a reading route is for, set by [`require_reader`].
 #[derive(Clone)]
-#[expect(
-    dead_code,
-    reason = "read by the progress sync and catalogue routes that follow"
-)]
 pub struct Reader {
     /// Whose key or token it came with.
     pub user: User,

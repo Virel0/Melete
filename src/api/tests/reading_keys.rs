@@ -75,6 +75,6 @@ async fn a_reading_key_reaches_no_other_route() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    // Its route, and HEAD on it, each both ways.
-    assert_eq!(reached, 4);
+    // Its three routes, and HEAD on the two that GET, each both ways.
+    assert_eq!(reached, 10);
 }
