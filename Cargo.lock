@@ -4383,9 +4383,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
 
 [[package]]
+name = "helicon-answers"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Helicon?rev=e78f60d2ebdcb0c63f3731ae94fb73f4e11b2081#e78f60d2ebdcb0c63f3731ae94fb73f4e11b2081"
+dependencies = [
+ "helicon-models",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "helicon-models"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Helicon?rev=af65a7fb3691ba3567de5cf62aec9d2e6ebab262#af65a7fb3691ba3567de5cf62aec9d2e6ebab262"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Helicon?rev=e78f60d2ebdcb0c63f3731ae94fb73f4e11b2081#e78f60d2ebdcb0c63f3731ae94fb73f4e11b2081"
 dependencies = [
  "burn",
  "burn-store",
@@ -5665,6 +5676,7 @@ dependencies = [
  "getrandom 0.4.3",
  "gotatun",
  "hayro",
+ "helicon-answers",
  "helicon-models",
  "hmac 0.13.0",
  "http",
