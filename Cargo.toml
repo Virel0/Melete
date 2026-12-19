@@ -63,7 +63,9 @@ lettre = { version = "=0.11.26", default-features = false, features = ["smtp-tra
 # A tunnel invite's WireGuard config as a QR code, drawn as SVG on the server for the page; no
 # image library, no dependencies of its own.
 qrcode = { version = "=0.15.0", default-features = false, features = ["svg"] }
-russh = { version = "=0.66.1", default-features = false, features = ["aws-lc-rs"] }
+# 0.66 put its algorithms behind features: these keep the set 0.65 had without its defaults
+# (post-quantum key exchange included), still without RSA, DSA and 3DES.
+russh = { version = "=0.66.1", default-features = false, features = ["aws-lc-rs", "cipher-aes-cbc", "cipher-aes-ctr", "cipher-aes-gcm", "kex-dh", "kex-ecdh", "kex-mlkem", "kex-mlkem-nistp", "key-ecdsa", "key-encryption", "hash-sha1"] }
 russh-sftp = "=3.0.1"
 rustls = { version = "=0.23.48", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std"] }
 rustls-platform-verifier = "=0.7.1"
