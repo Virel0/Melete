@@ -303,6 +303,8 @@ new ones found and downloaded.
   chapters later; following authors and novel series later; a language per request; MOBI and
   AZW3 never grabbed; a manga's colour (coloured, black-and-white or either) per request, the
   requester's preference by default.
+- "Wrong book" on a held comic download moves the volumes it already placed to the library's
+  trash, each only while it's still the very file placed; volumes the library had stay.
 
 ## To decide
 

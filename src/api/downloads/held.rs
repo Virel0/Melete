@@ -1,6 +1,8 @@
 //! An admin's choice for a book or comic download held because its files didn't fit what's
 //! wanted: "Import anyway" brings it home unchecked; "Wrong book" blocklists it, fails it and
-//! searches for the book or comic again, grabbing the best result when downloads are on.
+//! searches for the book or comic again, grabbing the best result when downloads are on. A
+//! comic's volumes it had placed already go to the library's trash, each only while it's still
+//! the file placed ([`crate::upgrades::set_aside_placed`]).
 
 use super::*;
 use crate::book_search::Target;
@@ -52,11 +54,17 @@ pub(super) async fn wrong_book(
 ) -> Result<Json<Download>, ApiError> {
     let book = held_book(&state.pool, id).await?;
     crate::blocklist::add(&state.pool, crate::blocklist::From::Download(id)).await?;
+    let mut message = "an admin said it's the wrong book; the release is blocklisted".to_owned();
+    // A comic's volumes that fitted were placed already: those still as placed go to the trash.
+    if matches!(book, Some(Target::Comic(_))) {
+        let set_aside = crate::upgrades::set_aside_placed(&state.pool, id).await?;
+        message.push_str(&volumes_said(&set_aside));
+    }
     sqlx::query(
-        "UPDATE downloads SET held = NULL, state = 'failed',
-             message = 'an admin said it''s the wrong book; the release is blocklisted', updated_at = ?
+        "UPDATE downloads SET held = NULL, state = 'failed', message = ?, updated_at = ?
          WHERE id = ? AND held IS NOT NULL",
     )
+    .bind(message)
     .bind(crate::db::unix_now())
     .bind(id)
     .execute(&state.pool)
@@ -74,6 +82,23 @@ pub(super) async fn wrong_book(
         });
     }
     shown(&state.pool, id).await
+}
+
+/// What became of the volumes a comic download had placed, as its message goes on.
+fn volumes_said(set_aside: &crate::upgrades::VolumesSetAside) -> String {
+    let mut said = String::new();
+    match set_aside.trashed.len() {
+        0 => {}
+        1 => said.push_str("; the volume it placed is in the library's trash"),
+        n => said.push_str(&format!(
+            "; the {n} volumes it placed are in the library's trash"
+        )),
+    }
+    if !set_aside.left.is_empty() {
+        said.push_str("; left in place: ");
+        said.push_str(&set_aside.left.join("; "));
+    }
+    said
 }
 
 /// Searches for the wanted book or comic again, on Soulseek too for a book when slskd is set
