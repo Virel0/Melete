@@ -237,6 +237,45 @@ async fn a_manga_in_colour_takes_the_coloured_release_with_the_most_wanted_volum
 }
 
 #[tokio::test]
+async fn a_followed_comics_new_volume_is_taken_in_the_search_that_first_shows_it() {
+    let pool = crate::db::open_in_memory().await;
+    want(&pool).await;
+    // Volume 1 asked for, and new ones; MangaUpdates isn't asked.
+    sqlx::raw_sql(
+        "UPDATE wanted_comics SET wants = 'listed' WHERE id = 7;
+         INSERT INTO wanted_comic_volumes (comic_id, number, number_order) VALUES (7, '1', 1);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let client = torznab::Client::new().unwrap();
+    let (base, _) = indexer(&["Berserk (Colored) v40 cbz"]).await;
+    add_indexers(&pool, &base, &[("Comics", "[7030]")]).await;
+    let id = search(&pool, &client, None, Target::Comic(7))
+        .await
+        .unwrap()
+        .unwrap();
+    let view = crate::search::get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(
+        titles(&view),
+        [("Berserk (Colored) v40 cbz", false)],
+        "out when it was asked for, so not new"
+    );
+    let (base, _) = indexer(&["Berserk (Colored) v41 cbz"]).await;
+    sqlx::query("UPDATE indexers SET url = ?")
+        .bind(format!("{base}/0/api"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    let id = search(&pool, &client, None, Target::Comic(7))
+        .await
+        .unwrap()
+        .unwrap();
+    let view = crate::search::get(&pool, id).await.unwrap().unwrap();
+    assert_eq!(titles(&view), [("Berserk (Colored) v41 cbz", true)]);
+}
+
+#[tokio::test]
 async fn a_download_is_for_one_wanted_title_and_a_books_counts_as_on_its_way() {
     let pool = crate::db::open_in_memory().await;
     want(&pool).await;

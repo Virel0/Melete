@@ -20417,7 +20417,7 @@
       },
       "WantedComic": {
         "type": "object",
-        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "in_library"],
+        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "volumes_seen", "in_library"],
         "properties": {
           "id": {"type": "integer"},
           "title": {"type": "string", "description": "The series."},
@@ -20429,11 +20429,12 @@
           "wants": {"type": "string", "enum": ["all", "from", "listed"], "description": "All of it, its volumes from `from_volume` on, or only those listed; those listed are wanted whichever it is."},
           "from_volume": {"type": ["string", "null"]},
           "volumes": {"type": "array", "items": {"type": "string"}, "description": "Volumes asked for one by one, in order."},
-          "follow_new": {"type": "boolean", "description": "Whether volumes that come out later are wanted."},
+          "follow_new": {"type": "boolean", "description": "Whether volumes that come out later are wanted: as MangaUpdates lists them, else as release names show them (`volumes_seen`)."},
           "added_at": {"type": "integer", "description": "Unix seconds."},
           "mu_series_id": {"type": ["integer", "null"], "description": "MangaUpdates' series, when it was asked for by one."},
           "mu_volumes": {"type": ["integer", "null"], "description": "How many volumes MangaUpdates says it has, once its page was read."},
           "mu_complete": {"type": ["boolean", "null"], "description": "Whether MangaUpdates says it's complete, once its page was read."},
+          "volumes_seen": {"type": ["integer", "null"], "minimum": 0, "description": "The last whole volume that release names found for it (searches and RSS syncs) have shown, counted only from names that are the series' exactly before their volume (colour words left out) and in the language wanted; null until one is. While MangaUpdates gives no count, it stands for how many volumes the series has: what's missing, and which volumes are new for a comic that follows new volumes and wants only some (the first one seen is taken as the count when it was asked for)."},
           "in_library": {"type": "array", "items": {"type": "string"}, "description": "The series' volumes a comics library has, in order."}
         },
         "additionalProperties": false
