@@ -106,13 +106,79 @@ pub fn read(path: &Path) -> Result<Tags, String> {
     Ok(tags)
 }
 
-fn open(path: &Path) -> Result<lofty::file::TaggedFile, String> {
+/// Opens a file with the tag reader, as what its content says it is. The reader tells a file
+/// by its first bytes and, when they don't say, by searching for what looks like an MPEG or AAC
+/// frame, which Ogg FLAC (a container it doesn't know) can pass: it's then "opened" as MPEG or
+/// AAC, read as nonsense, and a tag written to it would be of the wrong kind. So a kind only
+/// that search found counts only when the file's name says the same and its first bytes aren't
+/// another container's; otherwise the file is left to ffprobe, which knows what it is.
+pub(crate) fn open(path: &Path) -> Result<lofty::file::TaggedFile, String> {
     let probe = Probe::open(path)
         .map_err(|err| err.to_string())?
         .options(ParseOptions::new())
         .guess_file_type()
         .map_err(|err| err.to_string())?;
+    if let Some(found) = probe.file_type()
+        && !vouched_for(path, found).map_err(|err| err.to_string())?
+    {
+        return Err(format!(
+            "the tag reader would only be guessing it's {}",
+            kind(found)
+        ));
+    }
     probe.read().map_err(|err| err.to_string())
+}
+
+/// First bytes of other containers, which the tag reader can still take for MPEG or AAC.
+const CONTAINERS: &[&[u8]] = &[
+    b"OggS",
+    b"RIFF",
+    b"FORM",
+    b"fLaC",
+    b"wvpk",
+    b"MAC ",
+    b"MPCK",
+    &[0x1a, 0x45, 0xdf, 0xa3],
+];
+
+/// Whether the file backs up the kind the tag reader found: its first bytes (after an ID3v2
+/// tag) say it, or they say nothing and its name does.
+fn vouched_for(path: &Path, found: FileType) -> std::io::Result<bool> {
+    let start = first_bytes(path)?;
+    if FileType::from_buffer(&start) == Some(found) {
+        return Ok(true);
+    }
+    let other =
+        CONTAINERS.iter().any(|magic| start.starts_with(magic)) || start.get(4..8) == Some(b"ftyp");
+    Ok(!other && FileType::from_path(path) == Some(found))
+}
+
+/// The first 36 bytes of a file's audio, after an ID3v2 tag in front of it, as the tag reader
+/// looks at them.
+fn first_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path)?;
+    let mut start = Vec::with_capacity(36);
+    (&mut file).take(36).read_to_end(&mut start)?;
+    if start.len() >= 10 && start.starts_with(b"ID3") {
+        // The tag's size, seven bits a byte, after its 10-byte header.
+        let size = start[6..10]
+            .iter()
+            .fold(0u64, |size, byte| size << 7 | u64::from(byte & 0x7f));
+        file.seek(SeekFrom::Start(10 + size))?;
+        start.clear();
+        file.take(36).read_to_end(&mut start)?;
+    }
+    Ok(start)
+}
+
+/// A kind of file as people know it.
+fn kind(file_type: FileType) -> String {
+    match file_type {
+        FileType::Mpeg => "MP3".into(),
+        FileType::Aac => "AAC".into(),
+        other => format!("{other:?}"),
+    }
 }
 
 /// The picture in a file's tags to show as its album's cover: the front cover, else the first
@@ -306,4 +372,105 @@ fn codec(file_type: FileType, bit_depth: Option<u8>) -> Option<&'static str> {
         FileType::Mpc => "musepack",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::path::{Path, PathBuf};
+
+    use lofty::file::FileType;
+    use lofty::prelude::*;
+
+    /// What the tag reader on its own, guessing, opens a file as; none when it can't.
+    pub(crate) fn guessed(path: &Path) -> Option<FileType> {
+        let probe = lofty::probe::Probe::open(path)
+            .ok()?
+            .guess_file_type()
+            .ok()?;
+        probe.read().ok().map(|file| file.file_type())
+    }
+
+    /// FLAC in an Ogg container at `dir/name`, made with ffmpeg, that the tag reader on its own
+    /// "opens" as MPEG or AAC: it finds what looks like a frame in it. Whether it does depends
+    /// on the bytes, so a few bit-exact clips are tried.
+    pub(crate) fn ogg_flac_read_on_a_guess(dir: &Path, name: &str) -> PathBuf {
+        let path = dir.join(name);
+        for rate in ["44100", "48000", "96000"] {
+            for seconds in ["5", "4", "3"] {
+                let made = std::process::Command::new("ffmpeg")
+                    .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+                    .arg(format!("sine=f=440:d={seconds}:r={rate}"))
+                    .args(["-ac", "2", "-c:a", "flac", "-compression_level", "12"])
+                    .args(["-fflags", "+bitexact", "-f", "ogg"])
+                    .arg(&path)
+                    .status()
+                    .unwrap();
+                assert!(made.success(), "ffmpeg made {name}");
+                if matches!(guessed(&path), Some(FileType::Aac | FileType::Mpeg)) {
+                    return path;
+                }
+            }
+        }
+        panic!("the tag reader opened none of the Ogg FLAC clips as MPEG or AAC");
+    }
+
+    /// A clip ffmpeg makes at `dir/name` with `codec` in `format` (`-f`), named as given whatever
+    /// it is.
+    pub(crate) fn clip(dir: &Path, name: &str, codec: &str, format: &str) -> PathBuf {
+        let path = dir.join(name);
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-loglevel", "error", "-y", "-f", "lavfi"])
+            .args(["-i", "sine=f=440:d=5", "-af", "volume=0.5"])
+            .args(["-c:a", codec, "-f", format])
+            .arg(&path)
+            .status()
+            .unwrap();
+        assert!(made.success(), "ffmpeg made {name}");
+        path
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::*;
+    use super::*;
+
+    #[test]
+    fn a_kind_the_tag_reader_only_guesses_at_isnt_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let ogg = ogg_flac_read_on_a_guess(dir.path(), "16. Song.flac");
+        let err = read(&ogg).unwrap_err();
+        assert!(err.contains("would only be guessing it's"), "{err}");
+        assert!(picture(&ogg).is_err());
+        assert!(lyrics(&ogg).is_err());
+        // Named as what the reader guesses, it's still Ogg.
+        let named_mp3 = dir.path().join("16. Song.mp3");
+        std::fs::copy(&ogg, &named_mp3).unwrap();
+        if guessed(&named_mp3) == Some(FileType::Mpeg) {
+            assert!(read(&named_mp3).is_err());
+        }
+        let named_aac = dir.path().join("16. Song.aac");
+        std::fs::copy(&ogg, &named_aac).unwrap();
+        if guessed(&named_aac) == Some(FileType::Aac) {
+            assert!(read(&named_aac).is_err());
+        }
+    }
+
+    #[test]
+    fn a_file_is_read_as_what_its_content_says() {
+        let dir = tempfile::tempdir().unwrap();
+        // An MP3 under a FLAC name says what it is in its first bytes.
+        let mp3 = clip(dir.path(), "01.flac", "libmp3lame", "mp3");
+        assert_eq!(read(&mp3).unwrap().codec, Some("mp3"));
+        let flac = clip(dir.path(), "02.flac", "flac", "flac");
+        assert_eq!(read(&flac).unwrap().codec, Some("flac"));
+        let mp3 = clip(dir.path(), "03.mp3", "libmp3lame", "mp3");
+        assert_eq!(read(&mp3).unwrap().codec, Some("mp3"));
+        let opus = clip(dir.path(), "04.opus", "libopus", "ogg");
+        assert_eq!(read(&opus).unwrap().codec, Some("opus"));
+        // Nothing to go by but its name: read as that, as before.
+        let raw = dir.path().join("05.flac");
+        std::fs::write(&raw, b"not audio").unwrap();
+        assert!(!read(&raw).unwrap_err().contains("guessing"));
+    }
 }
