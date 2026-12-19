@@ -336,11 +336,7 @@ async fn fetch_book(
     target: book_search::Target,
     fetched: &mut Fetched,
 ) -> anyhow::Result<()> {
-    // Soulseek is asked for ebooks and audiobooks only.
-    let slskd = sources
-        .slskd
-        .clone()
-        .filter(|_| matches!(target, book_search::Target::Book(_)));
+    let slskd = sources.slskd.clone();
     if sources.pipeline.is_none() && slskd.is_none() {
         fetched
             .notes

@@ -141,15 +141,41 @@ async fn copy_checked(
     plan: &Plan,
     check: Option<&WantedBook>,
 ) -> Result<(), BookStop> {
+    let (staged, placed) = stage_all(pool, id, plan).await?;
+    if let Some(wanted) = check {
+        let checked: Vec<(PathBuf, String)> = staged
+            .iter()
+            .map(|(p, _, n)| (p.clone(), n.clone()))
+            .collect();
+        if !checked.is_empty()
+            && let Some(why) = transfer::misfit(wanted, &checked).await
+        {
+            return Err(BookStop::Held(why));
+        }
+    }
+    place_staged(pool, id, staged, placed).await?;
+    Ok(())
+}
+
+/// A file copied under its part name: the part file, where it goes, and its name there.
+pub(super) type Staged = (PathBuf, PathBuf, String);
+
+/// Copies every file of the plan under its part name, leaving out those this download has
+/// placed already; returns them with what it has placed.
+pub(super) async fn stage_all(
+    pool: &SqlitePool,
+    id: i64,
+    plan: &Plan,
+) -> Result<(Vec<Staged>, Vec<String>), Stop> {
     let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
     let placed: String = sqlx::query_scalar("SELECT placed FROM downloads WHERE id = ?")
         .bind(id)
         .fetch_one(pool)
         .await
         .map_err(db)?;
-    let mut placed: Vec<String> = serde_json::from_str(&placed).unwrap_or_default();
+    let placed: Vec<String> = serde_json::from_str(&placed).unwrap_or_default();
     transfer::make_dirs(pool, id, &plan.dir).await?;
-    let mut staged: Vec<(PathBuf, PathBuf, String)> = Vec::new();
+    let mut staged: Vec<Staged> = Vec::new();
     for file in &plan.files {
         let target = plan.dir.join(&file.name);
         let partial = transfer::partial_path(&plan.dir, &file.name, id)?;
@@ -168,17 +194,17 @@ async fn copy_checked(
             staged.push((partial, target, file.name.clone()));
         }
     }
-    if let Some(wanted) = check {
-        let checked: Vec<(PathBuf, String)> = staged
-            .iter()
-            .map(|(p, _, n)| (p.clone(), n.clone()))
-            .collect();
-        if !checked.is_empty()
-            && let Some(why) = transfer::misfit(wanted, &checked).await
-        {
-            return Err(BookStop::Held(why));
-        }
-    }
+    Ok((staged, placed))
+}
+
+/// Puts each staged file in place, recording it as placed at once.
+pub(super) async fn place_staged(
+    pool: &SqlitePool,
+    id: i64,
+    staged: Vec<Staged>,
+    mut placed: Vec<String>,
+) -> Result<(), Stop> {
+    let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
     for (partial, target, _) in staged {
         let at = target.clone();
         transfer::blocking(move || transfer::place(&partial, &at)).await?;
