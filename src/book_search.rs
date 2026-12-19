@@ -1,6 +1,6 @@
 //! Searching indexers for a wanted book, audiobook or comic: every turned-on indexer's
 //! categories for its kind at once (ebooks 7000 and 7020, comics 7030, audiobooks 3030), and
-//! Soulseek too for an ebook or audiobook when slskd is set up ([`crate::book_soulseek`]), each
+//! Soulseek too when slskd is set up ([`crate::book_soulseek`]), each
 //! result decided on with the book release rules (see [`crate::book_release`]). Every result is
 //! kept with its reasons, as other searches' are, and the best accepted one can be grabbed,
 //! whichever source it's from: in the colour wanted first, then the most wanted volumes, then
@@ -106,9 +106,8 @@ pub async fn taken(pool: &SqlitePool, target: Target) -> sqlx::Result<bool> {
     .await
 }
 
-/// Searches every turned-on indexer, and Soulseek for an ebook or audiobook when `slskd` is
-/// given, for a wanted book or comic and stores what they found, decided on; returns the
-/// search's id.
+/// Searches every turned-on indexer, and Soulseek when `slskd` is given, for a wanted book or
+/// comic and stores what they found, decided on; returns the search's id.
 pub async fn search(
     pool: &SqlitePool,
     client: &torznab::Client,
@@ -134,17 +133,20 @@ pub async fn search_skipping(
     let Some(wanted) = wanted else {
         return Ok(Err(Refused::NotWanted));
     };
-    let slskd = slskd.filter(|_| matches!(target, Target::Book(_)));
     let mut indexers = enabled_indexers(pool).await?;
     indexers.retain(|i| !skipped.contains(&i.id));
     if indexers.is_empty() && slskd.is_none() {
         return Ok(Err(Refused::NoIndexers));
     }
     let rules = book_release::rules(pool).await?;
+    // A book by its author and title; a comic by its series, without its colour words.
     let asking_soulseek = async {
         let client = slskd?;
-        let author = wanted.author.as_deref().unwrap_or_default();
-        Some(soulseek::search_loosely(client, author, &wanted.title).await)
+        let (author, title) = match wanted.author.as_deref() {
+            Some(author) => (author, wanted.title.clone()),
+            None => ("", query(&wanted)),
+        };
+        Some(soulseek::search_loosely(client, author, &title).await)
     };
     let (outcomes, answered) =
         tokio::join!(ask_indexers(client, &indexers, &wanted), asking_soulseek);
