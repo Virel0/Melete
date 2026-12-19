@@ -12624,6 +12624,53 @@
         }
       }
     },
+    "/api/v1/settings/services/{key}/new-values": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Make the keys and logins for what runs beside Melete",
+        "description": "New random values for a service that runs beside Melete, to copy by hand: for `slskd`, Melete's API key for slskd and a login for slskd's web page (the Soulseek account is left empty, to fill in); for `vpn`, Gluetun's proxy password, slskd's and Melete's keys for Gluetun's control server, and Gluetun's roles file with both keys in it. Made from the OS's randomness each time, kept nowhere and never logged. Melete writes neither slskd's nor Gluetun's files itself: the admin puts `env_text` in `.env`, each of `files` beside it, and `settings` in Melete's own Settings.",
+        "parameters": [
+          {"name": "key", "in": "path", "required": true, "schema": {"type": "string", "enum": ["slskd", "vpn"]}, "description": "The service."}
+        ],
+        "responses": {
+          "200": {
+            "description": "The new values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["env", "env_text", "settings", "files"],
+                  "properties": {
+                    "env": {"type": "array", "items": {"$ref": "#/components/schemas/NewValue"}, "description": "Lines for .env, in order."},
+                    "env_text": {"type": "string", "description": "The same lines as they're pasted, NAME=value, one a line."},
+                    "settings": {"type": "array", "items": {"$ref": "#/components/schemas/NewValue"}, "description": "Values for Melete's own Settings."},
+                    "files": {
+                      "type": "array",
+                      "description": "Files to make beside .env.",
+                      "items": {
+                        "type": "object",
+                        "required": ["name", "text"],
+                        "properties": {
+                          "name": {"type": "string", "description": "What it's called, as .env points to it."},
+                          "text": {"type": "string", "description": "What it holds."}
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Nothing to make for that service", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/settings/keys": {
       "post": {
         "tags": ["Admin"],
@@ -24931,6 +24978,16 @@
           "not_before": {"type": "integer", "description": "When it became valid."},
           "not_after": {"type": "integer", "description": "When it runs out."},
           "from_this_ca": {"type": "boolean", "description": "Whether it came from the server now set: false after switching from staging, until the new one comes."}
+        },
+        "additionalProperties": false
+      },
+      "NewValue": {
+        "type": "object",
+        "required": ["name", "value", "note"],
+        "properties": {
+          "name": {"type": "string", "description": "The environment variable or setting it's for."},
+          "value": {"type": "string", "description": "The value; empty when it's the admin's own to fill in, such as a Soulseek account."},
+          "note": {"type": "string", "description": "Where it goes, or what to put in."}
         },
         "additionalProperties": false
       },
