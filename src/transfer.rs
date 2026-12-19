@@ -54,6 +54,10 @@ pub(crate) use books::{
     BookStop, WantedBook, destination as book_destination, hold, misfit, pick, wanted_book,
 };
 pub(crate) use cleanup::{clean_up, make_dirs};
+pub(crate) use comics::{
+    WantedComic, decided_volumes, destination as comic_destination, misfit as comic_misfit,
+    volumes as comic_volumes, wanted_comic,
+};
 pub use copy::*;
 pub(crate) use destination::*;
 pub(crate) use extras::*;

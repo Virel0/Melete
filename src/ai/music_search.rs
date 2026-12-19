@@ -7,58 +7,9 @@
 //! what a model does well. The library's genre names go with the phrase for that reason: left
 //! to itself a model invents "Chill" and "Workout", which match nothing.
 
-use serde::Serialize;
-
 use super::*;
 
-/// The order a listener asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Ordering {
-    /// A to Z by name, unless they asked for something else.
-    #[default]
-    ByName,
-    MostPlayed,
-    NewestFirst,
-    Random,
-    RecentlyPlayed,
-}
-
-impl Ordering {
-    const ALL: [Ordering; 5] = [
-        Self::ByName,
-        Self::MostPlayed,
-        Self::NewestFirst,
-        Self::Random,
-        Self::RecentlyPlayed,
-    ];
-
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::ByName => "by_name",
-            Self::MostPlayed => "most_played",
-            Self::NewestFirst => "newest_first",
-            Self::Random => "random",
-            Self::RecentlyPlayed => "recently_played",
-        }
-    }
-}
-
-/// What a phrase becomes: filters the music API understands.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
-pub struct MusicFilters {
-    /// Words to match names against, when the phrase named a song, album or artist.
-    pub search_term: Option<String>,
-    /// Genres the library has, as it spells them, each once; never the model's invention.
-    pub genres: Vec<String>,
-    /// The earliest release year, inclusive; never after `to_year`.
-    pub from_year: Option<i64>,
-    /// The latest release year, inclusive.
-    pub to_year: Option<i64>,
-    /// Only what the listener likes.
-    pub liked_only: bool,
-    pub ordering: Ordering,
-}
+use helicon_answers::music_search::{MusicFilters, Ordering};
 
 impl Client {
     /// `phrase` as filters over a library with `genres`.

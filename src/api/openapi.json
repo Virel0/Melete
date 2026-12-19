@@ -4676,7 +4676,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Search for everything missing in an area",
-        "description": "Starts a run in the background and answers at once; follow it at /api/v1/missing-searches/{id}. movies: every monitored wanted movie that isn't in a library or on its way. series: every monitored season (specials aside) of a monitored wanted series that is still missing episodes with nothing on its way; a season whose episodes TMDB hasn't listed counts only while none of it is on disk. albums: every monitored wanted album of a monitored artist that isn't on disk or downloading. books: every monitored wanted book or audiobook no library of its kind has, and every monitored wanted comic with a wanted volume no comics library has (while how many volumes its series has isn't known, one no comics library has any wanted volume of), with nothing on its way or held; a comic that follows new volumes has its MangaUpdates page read first, once a week at most, when MangaUpdates is on. Each is searched for as its own search is (indexers, and Soulseek for albums, ebooks and audiobooks) and, when downloads are on, the best accepted result is grabbed, as an RSS sync does; each is checked again just before its turn, since a sync may have grabbed it meanwhile. One search at a time, the next starting no sooner than 15 seconds after the last one ended (one refused before asking anyone, for want of a profile, isn't waited for), so each indexer is asked at most once every 15 seconds by a run; when an indexer answers that it has reached its limit (HTTP 429, or a Torznab limit error), the run stops there. One run at a time per area; a run a restart cut off is marked failed.",
+        "description": "Starts a run in the background and answers at once; follow it at /api/v1/missing-searches/{id}. movies: every monitored wanted movie that isn't in a library or on its way. series: every monitored season (specials aside) of a monitored wanted series that is still missing episodes with nothing on its way; a season whose episodes TMDB hasn't listed counts only while none of it is on disk. albums: every monitored wanted album of a monitored artist that isn't on disk or downloading. books: every monitored wanted book or audiobook no library of its kind has, and every monitored wanted comic with a wanted volume no comics library has (while how many volumes its series has isn't known, one no comics library has any wanted volume of), with nothing on its way or held; a comic that follows new volumes has its MangaUpdates page read first, once a week at most, when MangaUpdates is on. Each is searched for as its own search is (indexers, and Soulseek for albums, ebooks, audiobooks and comics) and, when downloads are on, the best accepted result is grabbed, as an RSS sync does; each is checked again just before its turn, since a sync may have grabbed it meanwhile. One search at a time, the next starting no sooner than 15 seconds after the last one ended (one refused before asking anyone, for want of a profile, isn't waited for), so each indexer is asked at most once every 15 seconds by a run; when an indexer answers that it has reached its limit (HTTP 429, or a Torznab limit error), the run stops there. One run at a time per area; a run a restart cut off is marked failed.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewMissingSearch"}}}
@@ -12286,8 +12286,8 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Search the indexers for a wanted comic",
-        "description": "A plain search (the series, without words saying it's coloured) in each turned-on indexer's comics category (7030). Each result is decided on with the book release rules, as `GET /api/v1/wanted/comics/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
+        "summary": "Search the indexers and Soulseek for a wanted comic",
+        "description": "A plain search (the series, without words saying it's coloured) in each turned-on indexer's comics category (7030), and on Soulseek with the same words when slskd is set up. On Soulseek each comic file (CBZ, CBR, CB7, PDF) is a result, checked by its own name and then with up to two folders above it; a user's folder with two or more files accepted as single wanted volumes is offered whole as well, holding only those files (the best-ranked of each volume). Each result is decided on with the book release rules, as `GET /api/v1/wanted/comics/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "Wanted comic id.", "schema": {"type": "integer"}}
         ],
@@ -19685,7 +19685,7 @@
           },
           "soulseek": {
             "anyOf": [{"$ref": "#/components/schemas/SoulseekOutcome"}, {"type": "null"}],
-            "description": "How asking Soulseek went; null when it wasn't asked (an RSS sync, a video or comic search, or slskd not set up)."
+            "description": "How asking Soulseek went; null when it wasn't asked (an RSS sync, a video search, or slskd not set up)."
           },
           "releases": {
             "type": "array",
