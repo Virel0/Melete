@@ -5695,6 +5695,7 @@ dependencies = [
  "liblzma",
  "lindera",
  "lofty",
+ "md-5",
  "qrcode",
  "quick-xml",
  "rayon",

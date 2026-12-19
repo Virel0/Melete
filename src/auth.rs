@@ -16,8 +16,10 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
+mod reading;
 mod scope;
 
+pub use reading::*;
 pub use scope::*;
 
 /// What every token Melete issues starts with; a token without it is refused before any lookup.
@@ -225,9 +227,10 @@ pub async fn check_password(
     })
 }
 
-/// Sets a new password and signs out every other session and API key of the user, ends any
-/// sign-in waiting for its second-factor code, and unlinks any identity provider, which would
-/// otherwise outlast the reset. `keep_token` (the caller's own token) stays valid.
+/// Sets a new password and signs out every other session, API key and reading key of the
+/// user, ends any sign-in waiting for its second-factor code, and unlinks any identity
+/// provider, which would otherwise outlast the reset. `keep_token` (the caller's own token)
+/// stays valid.
 pub async fn set_password(
     pool: &SqlitePool,
     user_id: i64,
@@ -247,6 +250,11 @@ pub async fn set_password(
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM oidc_identities WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    // Each e-reader's key goes too: a new password is for when the old one may be known.
+    sqlx::query("DELETE FROM reading_keys WHERE user_id = ?")
         .bind(user_id)
         .execute(&mut *tx)
         .await?;

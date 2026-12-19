@@ -243,7 +243,7 @@ fn route_literals(text: &str) -> Vec<String> {
 }
 
 /// A URI for `path`, with a value in each parameter.
-fn concrete(path: &str) -> String {
+pub(super) fn concrete(path: &str) -> String {
     path.split('/')
         .map(|part| match part {
             "{size}" => "w342",

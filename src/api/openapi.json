@@ -15426,6 +15426,182 @@
         }
       }
     },
+    "/api/v1/me/reading-keys": {
+      "get": {
+        "tags": [
+          "Accounts"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your reading keys",
+        "description": "Each e-reader's key for KOReader's progress sync and OPDS catalogues, newest first. The keys themselves are shown only when they're made.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReadingKey"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Accounts"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Make a reading key",
+        "description": "A key for one e-reader: it signs in with your user name and this key (HTTP Basic for an OPDS reader; KOReader sends the key's MD5 in `x-auth-key`), never your password. It reaches only the reading routes (KOReader's, under `/api/v1/koreader`), and sees only what you may see. Only a hash is kept: the key is in this response alone. Changing your password revokes every reading key.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "Which e-reader it's for, 1-100 characters, e.g. \"Kobo\"."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewReadingKey"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/me/reading-keys/{id}": {
+      "delete": {
+        "tags": [
+          "Accounts"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Revoke a reading key",
+        "description": "The e-reader using it is refused from its next request.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The key's id.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "You have no such key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/koreader/users/auth": {
+      "get": {
+        "tags": [
+          "Books"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "readingKey": []
+          },
+          {
+            "koreader": []
+          }
+        ],
+        "summary": "KOReader: check the user name and key",
+        "description": "KOReader's progress sync, with Melete's `/api/v1/koreader` as its custom sync server; this is its check of the user name and key. Signs in with a reading key (`x-auth-user` and `x-auth-key`, the key's MD5 as hex, as KOReader sends them; or HTTP Basic), or a token as anywhere else. Wrong keys are slowed down as sign-ins are: after 5 for a user name from one address, 429 for 15 minutes. KOReader's own sign-up isn't offered: keys are made on the account page.",
+        "responses": {
+          "200": {
+            "description": "Right",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "authorized"
+                  ],
+                  "properties": {
+                    "authorized": {
+                      "type": "string",
+                      "enum": [
+                        "OK"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "description": "Too many wrong keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/reading": {
       "get": {
         "tags": ["Accounts"],
@@ -16390,6 +16566,8 @@
       }
     },
     "securitySchemes": {
+      "readingKey": {"type": "http", "scheme": "basic", "description": "An e-reader's sign-in on the reading routes only: the user name and a reading key (`POST /api/v1/me/reading-keys`), never the account's password."},
+      "koreader": {"type": "apiKey", "in": "header", "name": "x-auth-key", "description": "KOReader's sign-in on its sync routes: the reading key's MD5 as hex, with the user name in `x-auth-user`."},
       "bearer": {"type": "http", "scheme": "bearer", "description": "A session token or API key (mlt_…)."},
       "cookie": {
         "type": "apiKey",
@@ -16399,6 +16577,71 @@
       }
     },
     "schemas": {
+      "ReadingKey": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string",
+            "description": "Which e-reader it's for."
+          },
+          "created_at": {
+            "type": "integer",
+            "description": "Unix seconds."
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "When an e-reader last signed in with it, to the minute, in Unix seconds; null if never."
+          }
+        }
+      },
+      "NewReadingKey": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "last_used_at",
+          "user_name",
+          "key"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "integer"
+          },
+          "last_used_at": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "user_name": {
+            "type": "string",
+            "description": "The user name to sign in with beside the key."
+          },
+          "key": {
+            "type": "string",
+            "description": "The key, 20 characters, shown this once."
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "required": ["error"],
