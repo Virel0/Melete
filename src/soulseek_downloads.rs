@@ -62,6 +62,7 @@ struct ReleaseRow {
     wanted_album_id: Option<i64>,
     wanted_song_id: Option<i64>,
     wanted_book_id: Option<i64>,
+    wanted_comic_id: Option<i64>,
 }
 
 /// The folder each file sits in below the album's, or None for a path that climbs out of it
@@ -142,7 +143,7 @@ async fn grabbable(
 ) -> anyhow::Result<Result<(ReleaseRow, Source), Refused>> {
     let row: Option<ReleaseRow> = sqlx::query_as(
         "SELECT d.search_id, d.title, d.accepted, d.decision, d.soulseek, s.wanted_album_id,
-             s.wanted_song_id, s.wanted_book_id
+             s.wanted_song_id, s.wanted_book_id, s.wanted_comic_id
          FROM release_decisions d JOIN searches s ON s.id = d.search_id
          WHERE d.id = ?",
     )
@@ -198,8 +199,10 @@ async fn insert_download(
     // The batches are recorded before slskd hears of them, so a restart can follow them.
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO downloads (source, soulseek, title, wanted_album_id, wanted_song_id,
-             wanted_book_id, decision, search_id, state, size, message, added_at, updated_at)
-         VALUES ('soulseek', ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, 'asking slskd for it', ?, ?)
+             wanted_book_id, wanted_comic_id, decision, search_id, state, size, message,
+             added_at, updated_at)
+         VALUES ('soulseek', ?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, 'asking slskd for it', ?,
+             ?)
          ON CONFLICT DO NOTHING
          RETURNING id",
     )
@@ -208,6 +211,7 @@ async fn insert_download(
     .bind(row.wanted_album_id)
     .bind(row.wanted_song_id)
     .bind(row.wanted_book_id)
+    .bind(row.wanted_comic_id)
     .bind(&row.decision)
     .bind(row.search_id)
     .bind(size)
@@ -220,12 +224,13 @@ async fn insert_download(
 
 /// The download already fetching this result.
 async fn already(pool: &SqlitePool, source: &Source) -> anyhow::Result<i64> {
-    // The same folder for an album; the same file of it for a song or a book.
+    // The same folder for an album; the same first file of it for a song, a book or a comic.
     let existing: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM downloads
              WHERE source = 'soulseek' AND state != 'failed'
                AND json_extract(soulseek, '$.username') = ? AND json_extract(soulseek, '$.folder') = ?
-               AND ((wanted_song_id IS NULL AND wanted_book_id IS NULL)
+               AND ((wanted_song_id IS NULL AND wanted_book_id IS NULL
+                     AND wanted_comic_id IS NULL)
                     OR json_extract(soulseek, '$.parts[0].files[0].filename') = ?)",
     )
     .bind(&source.username)

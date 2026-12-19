@@ -98,7 +98,8 @@ async fn search_book(
     .await
 }
 
-/// Searches every indexer's comics category for a wanted comic series.
+/// Searches every indexer's comics category, and Soulseek when slskd is set up, for a wanted
+/// comic series.
 async fn search_comic(
     State(state): State<SearchState>,
     Path(id): Path<i64>,

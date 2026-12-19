@@ -40,6 +40,7 @@ struct Failed {
     wanted_album_id: Option<i64>,
     wanted_song_id: Option<i64>,
     wanted_book_id: Option<i64>,
+    wanted_comic_id: Option<i64>,
 }
 
 /// What's been used up: the search's Soulseek downloads, and the users the album or song has
@@ -88,8 +89,8 @@ async fn next(
     cause: &str,
 ) -> anyhow::Result<Option<String>> {
     let failed: Failed = sqlx::query_as(
-        "SELECT search_id, wanted_album_id, wanted_song_id, wanted_book_id FROM downloads
-         WHERE id = ?",
+        "SELECT search_id, wanted_album_id, wanted_song_id, wanted_book_id, wanted_comic_id
+         FROM downloads WHERE id = ?",
     )
     .bind(id)
     .fetch_one(pool)
@@ -152,7 +153,7 @@ async fn next(
     }))
 }
 
-/// Whether the album, song or book still wants a download: wanted, monitored (an album and its
+/// Whether the album, song, book or comic still wants a download: wanted, monitored (an album and its
 /// artist), and neither on disk nor on its way.
 async fn needed(pool: &SqlitePool, failed: &Failed) -> anyhow::Result<bool> {
     match (failed.wanted_album_id, failed.wanted_song_id) {
@@ -168,10 +169,14 @@ async fn needed(pool: &SqlitePool, failed: &Failed) -> anyhow::Result<bool> {
             Ok(monitored && !album_search::taken(pool, album).await?)
         }
         (None, Some(song)) => Ok(!song_search::taken(pool, song).await?),
-        (None, None) => match failed.wanted_book_id {
-            Some(book) => Ok(!book_search::taken(pool, book_search::Target::Book(book)).await?),
-            None => Ok(false),
-        },
+        (None, None) => {
+            let target = match (failed.wanted_book_id, failed.wanted_comic_id) {
+                (Some(book), _) => book_search::Target::Book(book),
+                (None, Some(comic)) => book_search::Target::Comic(comic),
+                (None, None) => return Ok(false),
+            };
+            Ok(!book_search::taken(pool, target).await?)
+        }
     }
 }
 

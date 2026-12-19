@@ -101,8 +101,8 @@ fn volumes_said(set_aside: &crate::upgrades::VolumesSetAside) -> String {
     said
 }
 
-/// Searches for the wanted book or comic again, on Soulseek too for a book when slskd is set
-/// up, and grabs the best result.
+/// Searches for the wanted book or comic again, on Soulseek too when slskd is set up, and grabs
+/// the best result.
 async fn search_again(
     pool: &SqlitePool,
     sources: &crate::artist_search::Sources,

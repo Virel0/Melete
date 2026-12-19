@@ -137,7 +137,8 @@ the app, and an admin's rules decide what's fetched:
 
 - **Indexers**: the book categories of the indexers Melete already uses (books, ebooks, comics,
   audiobooks), and the anime indexer already there, which also carries manga.
-- **Soulseek** (slskd, already there) for ebooks and audiobooks, searched only for what was asked.
+- **Soulseek** (slskd, already there) for ebooks, audiobooks and comics, searched only for what
+  was asked.
 - **Picking a download** by title, author, format, language and size, preferring the formats an
   admin ranks first (EPUB over PDF, M4B over MP3).
 - **Importing** only when the file's own metadata (the EPUB's title, author and ISBN; the
