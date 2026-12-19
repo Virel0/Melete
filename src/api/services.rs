@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router, middleware};
 use serde::Deserialize;
@@ -120,16 +121,18 @@ async fn new_key() -> Result<Json<serde_json::Value>, ApiError> {
 /// New keys and logins for what runs beside Melete for service `key` (Soulseek, the VPN), to
 /// copy into `.env`, Gluetun's roles file and Settings: made here, kept nowhere, never logged.
 /// Melete writes neither slskd's nor Gluetun's files itself.
-async fn new_values(Path(key): Path<String>) -> Result<Json<serde_json::Value>, ApiError> {
+async fn new_values(Path(key): Path<String>) -> Result<Response, ApiError> {
     let made = settings::new_values(&key).ok_or_else(|| {
         ApiError::new(StatusCode::NOT_FOUND, "nothing to make for this service")
     })??;
-    Ok(Json(serde_json::json!({
+    let body = Json(serde_json::json!({
         "env": made.env,
         "env_text": made.env_text(),
         "settings": made.settings,
         "files": made.files,
-    })))
+    }));
+    // Fresh secrets: kept by no cache on the way.
+    Ok(([(header::CACHE_CONTROL, "no-store")], body).into_response())
 }
 
 /// Saves a service's settings and sets the services up afresh with them; puts them back as
@@ -474,6 +477,23 @@ mod tests {
         assert_eq!(first["files"][0]["name"], "gluetun-roles.toml");
         let (_, second) = send(&app, "POST", path, &admin, None).await;
         assert_ne!(first["env"], second["env"], "new each time");
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store",
+            "fresh secrets aren't cached"
+        );
         let (status, slskd) = send(
             &app,
             "POST",
