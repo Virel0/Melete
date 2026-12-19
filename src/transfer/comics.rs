@@ -12,6 +12,8 @@ use crate::books::naming::{self, Number};
 
 mod fits;
 
+pub(crate) use fits::misfit;
+
 /// The wanted comic series a download is for: what it wants, and where it goes.
 pub(crate) struct WantedComic {
     pub(crate) wanted: Wanted,
@@ -42,7 +44,10 @@ pub(super) async fn for_comic(pool: &SqlitePool, id: i64) -> sqlx::Result<Option
 }
 
 /// The wanted comic series `id`, with its library and its folder there.
-async fn wanted_comic(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<WantedComic>> {
+pub(crate) async fn wanted_comic(
+    pool: &SqlitePool,
+    id: i64,
+) -> anyhow::Result<Option<WantedComic>> {
     let Some(wanted) = book_release::wanted_comic(pool, id).await? else {
         return Ok(None);
     };
@@ -195,20 +200,10 @@ async fn plan(
     row: &Row,
     comic: &WantedComic,
 ) -> anyhow::Result<Result<Plan, Stop>> {
-    let Some(library) = comic.library.as_deref() else {
-        return Ok(Err(Stop::Fail(
-            "the wanted comic has no comics library to go in".into(),
-        )));
+    let (root, dir) = match destination(comic) {
+        Ok(found) => found,
+        Err(stop) => return Ok(Err(stop)),
     };
-    let folder = match &comic.folder {
-        Some(folder) => folder.clone(),
-        None => folder_name(&comic.wanted.title, None),
-    };
-    if folder.is_empty() {
-        return Ok(Err(Stop::Fail("its series makes no folder name".into())));
-    }
-    let root = PathBuf::from(library);
-    let dir = root.join(&folder);
     let (Some(save_path), Some(files)) = (row.save_path.as_deref(), row.files.as_deref()) else {
         return Ok(Err(Stop::Fail(
             "Deluge didn't say where its files are".into(),
@@ -220,20 +215,7 @@ async fn plan(
         ))));
     };
     let files: Vec<TorrentFile> = serde_json::from_str(files)?;
-    // The volumes its name said, as the search decided.
-    let decision: String = sqlx::query_scalar("SELECT decision FROM downloads WHERE id = ?")
-        .bind(id)
-        .fetch_one(pool)
-        .await?;
-    let decision: serde_json::Value = serde_json::from_str(&decision).unwrap_or_default();
-    let decided: Vec<String> = decision["volumes"]
-        .as_array()
-        .map(|v| {
-            v.iter()
-                .filter_map(|n| n.as_str().map(str::to_owned))
-                .collect()
-        })
-        .unwrap_or_default();
+    let decided = decided_volumes(pool, id).await?;
     let rules = book_release::rules(pool).await?;
     Ok(
         volumes(&files, &rules.comics, &comic.wanted, &decided).map(|volumes| Plan {
@@ -253,6 +235,43 @@ async fn plan(
                 .collect(),
         }),
     )
+}
+
+/// Where a wanted comic's volumes go: its library, and its series' folder there (the one the
+/// library has, else one named for the series).
+pub(crate) fn destination(comic: &WantedComic) -> Result<(PathBuf, PathBuf), Stop> {
+    let Some(library) = comic.library.as_deref() else {
+        return Err(Stop::Fail(
+            "the wanted comic has no comics library to go in".into(),
+        ));
+    };
+    let folder = match &comic.folder {
+        Some(folder) => folder.clone(),
+        None => folder_name(&comic.wanted.title, None),
+    };
+    if folder.is_empty() {
+        return Err(Stop::Fail("its series makes no folder name".into()));
+    }
+    let root = PathBuf::from(library);
+    let dir = root.join(&folder);
+    Ok((root, dir))
+}
+
+/// The volumes download `id`'s name said, as the search decided.
+pub(crate) async fn decided_volumes(pool: &SqlitePool, id: i64) -> anyhow::Result<Vec<String>> {
+    let decision: String = sqlx::query_scalar("SELECT decision FROM downloads WHERE id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+    let decision: serde_json::Value = serde_json::from_str(&decision).unwrap_or_default();
+    Ok(decision["volumes"]
+        .as_array()
+        .map(|v| {
+            v.iter()
+                .filter_map(|n| n.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default())
 }
 
 /// A volume's number as a file name gives it: two digits for a whole one ("03"), else as it
