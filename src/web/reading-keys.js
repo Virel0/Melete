@@ -20,7 +20,7 @@ export async function readingKeysGroup() {
     h(
       "p",
       { class: "note" },
-      "Give each e-reader its own key, and sign it in with your user name and that key, never your password. For KOReader's progress sync, set its custom sync server to this server's address followed by /api/v1/koreader. A key only reads books and syncs your place, and changing your password revokes them all.",
+      "Give each e-reader its own key, and sign it in with your user name and that key, never your password. For an OPDS catalogue, add this server's address followed by /api/v1/books/opds/v2/catalog.json. For KOReader's progress sync, set its custom sync server to this server's address followed by /api/v1/koreader. A key only reads books and syncs your place, and changing your password revokes them all.",
     ),
     list,
     empty,

@@ -263,7 +263,7 @@ pub fn server_with(
         ai_client.clone(),
     ));
     let router = title_routes(router, &pool, artwork_dir, images, artwork, &tmdb, &slskd);
-    let books = books::routes(pool.clone(), data_dir.join("books"), ffmpeg.clone());
+    let books = books::routes_counting(pool.clone(), data_dir, ffmpeg.clone(), limiter.clone());
     let ai = (ai_client, crate::local_ai::folder(data_dir));
     let styled = styled_subtitles::routes(pool.clone(), ffmpeg.clone(), data_dir);
     let trickplay_dir = crate::trickplay::folder(data_dir);
