@@ -233,11 +233,7 @@ async fn search_item(
                 .await?
         }
         (Item::Book { target, .. }, _) => {
-            // Soulseek is asked for ebooks and audiobooks only.
-            let slskd = music
-                .slskd
-                .as_deref()
-                .filter(|_| matches!(target, book_search::Target::Book(_)));
+            let slskd = music.slskd.as_deref();
             book_search::search_skipping(pool, client, slskd, *target, skipped).await?
         }
         (_, Some(target)) => {

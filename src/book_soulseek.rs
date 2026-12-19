@@ -3,14 +3,16 @@
 //! folded into it), as an album is; a folder holding several M4B files is offered whole and each
 //! M4B on its own too, as one M4B is often the whole book. A result's name is checked with the
 //! book release rules, first by its own name and then with the folders above it ("Frank Herbert"
-//! / "Dune.epub"), and an audiobook folder's format by its files. Comics aren't searched for
-//! on Soulseek.
+//! / "Dune.epub"), and an audiobook folder's format by its files. A comic is a file, and a
+//! folder of accepted volumes is offered whole too ([`comics`]).
 
 use std::collections::BTreeMap;
 
 use crate::book_release::{self, Decision, Rules, Wanted};
 use crate::slskd::{File, Response};
 use crate::soulseek::{self, DISC, Fetch, Outcome, Source};
+
+mod comics;
 
 /// Ebook files a result can be: MOBI and AZW3 are listed so they're shown refused by name.
 const EBOOK_EXTENSIONS: &[&str] = &["epub", "pdf", "mobi", "prc", "azw3", "azw"];
@@ -64,7 +66,17 @@ pub fn found(answer: anyhow::Result<Vec<Response>>, wanted: &Wanted, rules: &Rul
             };
         }
     };
-    let found = candidates(&responses, &wanted.kind);
+    let mut found: Vec<(Candidate, String, Decision)> = candidates(&responses, &wanted.kind)
+        .into_iter()
+        .map(|candidate| {
+            let (name, decision) = decide(&candidate, wanted, rules);
+            (candidate, name, decision)
+        })
+        .collect();
+    if wanted.kind == "comic" {
+        let folders = comics::folders(&found);
+        found.splice(0..0, folders);
+    }
     let outcome = Outcome {
         results: found.len(),
         error: None,
@@ -72,8 +84,7 @@ pub fn found(answer: anyhow::Result<Vec<Response>>, wanted: &Wanted, rules: &Rul
     let mut misfits = 0;
     let results = found
         .into_iter()
-        .filter_map(|candidate| {
-            let (name, decision) = decide(&candidate, wanted, rules);
+        .filter_map(|(candidate, name, decision)| {
             if !decision.accepted {
                 misfits += 1;
                 if misfits > KEEP_MISFITS {
@@ -87,7 +98,7 @@ pub fn found(answer: anyhow::Result<Vec<Response>>, wanted: &Wanted, rules: &Rul
 }
 
 /// The name a result is checked by and its decision: the first of its names accepted, else the
-/// first that names the author (its reason says more than one that never found the author),
+/// first that names the author or series (its reason says more than one that never found it),
 /// else its own name.
 fn decide(candidate: &Candidate, wanted: &Wanted, rules: &Rules) -> (String, Decision) {
     let mut tried: Vec<(String, Decision)> = Vec::new();
@@ -101,9 +112,10 @@ fn decide(candidate: &Candidate, wanted: &Wanted, rules: &Rules) -> (String, Dec
     let pick = tried
         .iter()
         .position(|(_, d)| {
-            !d.reasons
-                .first()
-                .is_some_and(|r| r.starts_with("it doesn't name the author"))
+            !d.reasons.first().is_some_and(|r| {
+                r.starts_with("it doesn't name the author")
+                    || r.starts_with("it doesn't name the series")
+            })
         })
         .unwrap_or(0);
     if tried.is_empty() {
@@ -208,18 +220,23 @@ fn audiobook_folders(response: &Response) -> BTreeMap<Vec<&str>, Vec<&File>> {
     folders
 }
 
-/// Every ebook file, or every audiobook folder and M4B, in the answers, best placed to send
-/// first: a free upload slot, then the shortest queue, then the fastest.
+/// Every ebook or comic file, or every audiobook folder and M4B, in the answers, best placed
+/// to send first: a free upload slot, then the shortest queue, then the fastest.
 pub fn candidates(responses: &[Response], kind: &str) -> Vec<Candidate> {
     let mut found = Vec::new();
     for response in responses {
-        if kind == "book" {
+        if kind == "book" || kind == "comic" {
+            let extensions = if kind == "book" {
+                EBOOK_EXTENSIONS
+            } else {
+                comics::EXTENSIONS
+            };
             for file in &response.files {
                 let parts = soulseek::parts(&file.filename);
-                let ebook = parts
+                let taken = parts
                     .last()
-                    .is_some_and(|n| EBOOK_EXTENSIONS.contains(&extension(n).as_str()));
-                if ebook && !skipped(&parts) {
+                    .is_some_and(|n| extensions.contains(&extension(n).as_str()));
+                if taken && !skipped(&parts) {
                     found.push(one_file(response, file, &parts));
                 }
             }
