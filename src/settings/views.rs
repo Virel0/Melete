@@ -151,6 +151,11 @@ pub fn turn_on(key: &str) -> Option<TurnOn> {
             ],
         ),
         "certificates" => (&["compose.tls-acme.yaml"], &["MELETE_TLS_PORT"]),
+        "https" => (
+            &["compose.tls.yaml"],
+            &["MELETE_TLS_CERT_DIR", "MELETE_TLS_PORT"],
+        ),
+        "tunnel" => (&["compose.tunnel.yaml"], &["MELETE_TUNNEL_PORT"]),
         _ => return None,
     };
     Some(TurnOn { compose_files, env })
@@ -192,10 +197,12 @@ pub(super) fn on(config: &Config, key: &str) -> bool {
         "offline_copies" => config.offline_copies,
         "local_ai" => config.local_ai,
         // Whole scans always run, on their schedule; Make room is always there to look at.
-        "scans" | "make_room" => true,
+        "scans" | "make_room" | "transcoding" => true,
         "discovery" => config.discovery,
         "oidc" => config.oidc.is_some(),
         "certificates" => config.acme.is_some(),
+        "https" => config.tls.is_some(),
+        "tunnel" => config.tunnel.is_some(),
         "openrouter" => config.openrouter.is_some(),
         "opensubtitles" => config.opensubtitles.is_some(),
         "proxy" => config.proxy.at.is_some() && !config.proxy.through.is_empty(),
@@ -351,6 +358,6 @@ mod tests {
                 }
             }
         }
-        assert_eq!(seen, 7);
+        assert_eq!(seen, 9);
     }
 }

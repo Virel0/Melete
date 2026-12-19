@@ -253,7 +253,8 @@ MELETE_TUNNEL_ENDPOINT=melete.example
   host. Forward it on the router like any other port.
 - `MELETE_TUNNEL_ENDPOINT` is where guests reach that port from outside: a host name or
   address, with `:port` when it differs from `MELETE_TUNNEL_PORT`. It goes into each guest's
-  config.
+  config. It can be set in Settings instead (Outside services, Melete's own tunnel), as can
+  `MELETE_TUNNEL_NET`; set in `.env`, they win. Melete reads them when it starts.
 - `MELETE_TUNNEL_NET` is the range inside the tunnel, `10.73.0.0/24` unless set. Melete has its
   first address (`10.73.0.1`), guests and household devices (section 7) the rest. Pick a
   private range unlikely to be a guest's own home network.
@@ -406,7 +407,9 @@ MELETE_WAYS_IN=home 192.168.0.0/24 all; vps 10.20.0.1 party
   `MELETE_TLS_KEY_FILE` name others. With Melete's own tunnel as well, list both:
   `COMPOSE_FILE=compose.yaml:compose.tunnel.yaml:compose.tls.yaml`.
 - Plain HTTP stays on port 8100 for home and WireGuard.
-- `MELETE_TLS_PROXY_PROTOCOL=on`: a connection passed through arrives from the VPS, and Melete
+- `MELETE_TLS_PROXY_PROTOCOL=on` (or Settings, Outside services, HTTPS; kept there, it's
+  ignored while HTTPS is off, and System status says so): a connection passed through arrives
+  from the VPS, and Melete
   can't read `X-Forwarded-For` inside it, so the VPS says who each client is in a PROXY
   protocol header ahead of the encryption. Without it, every visitor through the VPS looks
   like the VPS: a few wrong passwords from one of them would lock everyone else out of that
