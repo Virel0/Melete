@@ -391,24 +391,31 @@ pub(crate) mod testing {
     }
 
     /// FLAC in an Ogg container at `dir/name`, made with ffmpeg, that the tag reader on its own
-    /// "opens" as MPEG or AAC: it finds what looks like a frame in it. Whether it does depends
-    /// on the bytes, so a few bit-exact clips are tried.
+    /// "opens" as MPEG: its comment holds two MP3 frame headers a frame apart (MPEG-1 layer III,
+    /// 32 kb/s, 48 kHz: 96 bytes a frame), which the reader's search for a frame finds within
+    /// its first kilobyte. Made so rather than hoping ffmpeg's own bytes look like a frame,
+    /// which differ between its versions. Ogg pages' checksums vary with the length, so a few
+    /// lengths are tried in case one holds a frame sync before the comment.
     pub(crate) fn ogg_flac_read_on_a_guess(dir: &Path, name: &str) -> PathBuf {
+        use std::os::unix::ffi::OsStrExt;
         let path = dir.join(name);
-        for rate in ["44100", "48000", "96000"] {
-            for seconds in ["5", "4", "3"] {
-                let made = std::process::Command::new("ffmpeg")
-                    .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
-                    .arg(format!("sine=f=440:d={seconds}:r={rate}"))
-                    .args(["-ac", "2", "-c:a", "flac", "-compression_level", "12"])
-                    .args(["-fflags", "+bitexact", "-f", "ogg"])
-                    .arg(&path)
-                    .status()
-                    .unwrap();
-                assert!(made.success(), "ffmpeg made {name}");
-                if matches!(guessed(&path), Some(FileType::Aac | FileType::Mpeg)) {
-                    return path;
-                }
+        let mut frame = vec![0xFF, 0xFB, 0x14, 0xC4];
+        frame.resize(96, b'U');
+        let mut comment = b"comment=".to_vec();
+        comment.extend(frame.repeat(3));
+        for seconds in ["5", "4", "3"] {
+            let made = std::process::Command::new("ffmpeg")
+                .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+                .arg(format!("sine=f=440:d={seconds}"))
+                .args(["-ac", "2", "-c:a", "flac", "-metadata"])
+                .arg(std::ffi::OsStr::from_bytes(&comment))
+                .args(["-fflags", "+bitexact", "-f", "ogg"])
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success(), "ffmpeg made {name}");
+            if matches!(guessed(&path), Some(FileType::Aac | FileType::Mpeg)) {
+                return path;
             }
         }
         panic!("the tag reader opened none of the Ogg FLAC clips as MPEG or AAC");
