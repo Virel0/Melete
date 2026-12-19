@@ -76,8 +76,8 @@ pub(super) async fn wrong_book(
     shown(&state.pool, id).await
 }
 
-/// Searches for the wanted book or comic again, on Soulseek too for a book when slskd is set
-/// up, and grabs the best result.
+/// Searches for the wanted book or comic again, on Soulseek too when slskd is set up, and grabs
+/// the best result.
 async fn search_again(
     pool: &SqlitePool,
     sources: &crate::artist_search::Sources,

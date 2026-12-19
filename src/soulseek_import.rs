@@ -22,6 +22,7 @@ use crate::soulseek_downloads::Stored;
 use crate::transfer::{self, Plan, Planned, Stop};
 
 mod books;
+mod comics;
 mod formats;
 mod planning;
 
@@ -124,6 +125,9 @@ pub async fn import(
     let Some(row) = row else { return Ok(()) };
     if let Some(book) = books::for_book(pool, id).await? {
         return books::import(pool, downloads, id, &row, book).await;
+    }
+    if let Some(comic) = comics::for_comic(pool, id).await? {
+        return comics::import(pool, downloads, id, &row, comic).await;
     }
     let mut plan = match plan(pool, downloads, id, &row).await? {
         Ok(plan) => plan,

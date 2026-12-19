@@ -156,7 +156,7 @@ pub(super) async fn place_all(
 }
 
 /// Updates the download's message.
-pub(super) async fn say(pool: &SqlitePool, id: i64, message: &str) -> Result<(), Stop> {
+pub(crate) async fn say(pool: &SqlitePool, id: i64, message: &str) -> Result<(), Stop> {
     sqlx::query("UPDATE downloads SET message = ?, updated_at = ? WHERE id = ?")
         .bind(message)
         .bind(unix_now())

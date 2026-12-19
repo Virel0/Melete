@@ -55,18 +55,7 @@ fn operators(kind: Kind) -> &'static [&'static str] {
     }
 }
 
-/// What a description became.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Mix {
-    /// Artists, albums, bands, games, films or shows it named, as the model spelled them: the
-    /// half of a description a rule can't say ("Helldivers 2 session music").
-    pub names: Vec<String>,
-    /// The rule set, `{match, limit, rules}` (limit null for no cap), with only rules the apps can evaluate; none when
-    /// it asked for any of no usable rules, which could only ever be empty.
-    pub rules: Option<Value>,
-    /// Each rule left out, and why.
-    pub rejected: Vec<String>,
-}
+pub use helicon_answers::mix::Mix;
 
 impl Client {
     /// `description` as rules over a library with `genres`.

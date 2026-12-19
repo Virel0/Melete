@@ -6,15 +6,15 @@ use std::path::Path;
 use std::sync::Arc;
 
 use burn::tensor::Device;
+use helicon_answers::mix::asked;
 use helicon_models::MixRules;
-use helicon_models::mix_rules::{self, Wish};
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
 use super::super::catalogue::Model;
 use super::super::files::read_checked;
 use super::super::search::Searcher;
-use super::{Asked, History, Length};
+use super::Asked;
 
 /// The most genre names' vectors kept; past it they're made again as needed.
 const MOST_KEPT: usize = 4096;
@@ -102,27 +102,4 @@ fn load(folder: &Path, model: &Model, width: usize) -> anyhow::Result<Held> {
         device,
         genres: HashMap::new(),
     })
-}
-
-/// The head's reading with its genres by name, from `names` in the order they were scored.
-pub fn asked(wish: &Wish, names: &[String]) -> Asked {
-    Asked {
-        genres: wish
-            .genres
-            .iter()
-            .filter_map(|&g| names.get(g).cloned())
-            .collect(),
-        length: match wish.length {
-            mix_rules::Length::Any => None,
-            mix_rules::Length::Under(m) => Some(Length::Under(m)),
-            mix_rules::Length::Over(m) => Some(Length::Over(m)),
-        },
-        history: match wish.history {
-            mix_rules::History::Any => None,
-            mix_rules::History::Favourites => Some(History::Favourites),
-            mix_rules::History::RarelyPlayed => Some(History::RarelyPlayed),
-            mix_rules::History::NotLately => Some(History::NotLately),
-            mix_rules::History::NeverPlayed => Some(History::NeverPlayed),
-        },
-    }
 }
