@@ -53,15 +53,42 @@ const TITLE_JOINS: &str = "LEFT JOIN movies m ON m.id = f.movie_id
 /// partway through, and for each series it has watched the first episode on disk after the
 /// furthest it watched that it hasn't watched or started (with its "Skip filler" on, the first
 /// that isn't filler). The first is where reopening the party picks up.
+/// A file whose name gives another episode's title than the one it's numbered as is never
+/// picked ([`crate::library::recognise::misnumbered`]): the episode's next file is, if it has
+/// one.
 pub async fn up_next(
     pool: &SqlitePool,
     party_id: i64,
     access: &Access,
     limit: i64,
 ) -> sqlx::Result<Vec<Entry>> {
+    let mut skipped = skipped_files(pool, party_id).await?;
+    for pass in 1.. {
+        let entries = up_next_skipping(pool, (party_id, access), limit, &skipped).await?;
+        let ids: Vec<i64> = entries.iter().map(|e| e.file_id).collect();
+        let wrong =
+            crate::library::recognise::misnumbered(&mut *pool.acquire().await?, &ids).await?;
+        // Asked again a few times at most; any still found are left out.
+        if wrong.is_empty() || pass == 4 {
+            return Ok(entries
+                .into_iter()
+                .filter(|e| !wrong.contains(&e.file_id))
+                .collect());
+        }
+        skipped.extend(wrong);
+    }
+    unreachable!("the passes end")
+}
+
+/// [`up_next`], passing over the files `skipped` names.
+async fn up_next_skipping(
+    pool: &SqlitePool,
+    (party_id, access): (i64, &Access),
+    limit: i64,
+    skipped: &[i64],
+) -> sqlx::Result<Vec<Entry>> {
     let sees = access.file_sql("f");
-    let skipped = serde_json::to_string(&skipped_files(pool, party_id).await?)
-        .expect("a list of numbers is JSON");
+    let skipped = serde_json::to_string(skipped).expect("a list of numbers is JSON");
     // Episode numbers stay far below the multiplier, so season * it + episode orders episodes.
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "WITH furthest AS (

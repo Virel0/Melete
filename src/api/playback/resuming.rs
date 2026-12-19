@@ -100,8 +100,8 @@ pub(super) async fn continue_watching(
 }
 
 /// Up to `limit` files `user_id` is partway through, of what `access` sees, most recent
-/// first, leaving out what
-/// `excluded` names.
+/// first, leaving out what `excluded` names, and files whose names give another episode's title
+/// than the one they're numbered as ([`crate::library::recognise::misnumbered`]).
 pub(in super::super) async fn continue_rows(
     pool: &SqlitePool,
     user_id: i64,
@@ -109,7 +109,7 @@ pub(in super::super) async fn continue_rows(
     excluded: &Exclusions,
     limit: i64,
 ) -> sqlx::Result<Vec<ContinueRow>> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let rows: Vec<ContinueRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.file_id, p.position_seconds, p.duration_seconds, p.updated_at,
              f.movie_id, f.series_id, f.season, f.episode,
              COALESCE(tm.title, m.parsed_title, ts.name, s.parsed_title) AS title,
@@ -145,7 +145,13 @@ pub(in super::super) async fn continue_rows(
     .bind(&excluded.libraries)
     .bind(&excluded.categories)
     .fetch_all(pool)
-    .await
+    .await?;
+    let ids: Vec<i64> = rows.iter().map(|r| r.file_id).collect();
+    let wrong = crate::library::recognise::misnumbered(&mut *pool.acquire().await?, &ids).await?;
+    Ok(rows
+        .into_iter()
+        .filter(|r| !wrong.contains(&r.file_id))
+        .collect())
 }
 
 #[derive(Deserialize)]

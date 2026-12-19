@@ -11,7 +11,7 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::{album_search, artist_search, song_search};
+use crate::{album_search, artist_search, book_search, song_search};
 
 /// Soulseek downloads a search gets at most for its album or song, the first one included:
 /// most failures are one user's (a refusal, a ban, a file changed since the search), so trying
@@ -39,6 +39,7 @@ struct Failed {
     search_id: Option<i64>,
     wanted_album_id: Option<i64>,
     wanted_song_id: Option<i64>,
+    wanted_book_id: Option<i64>,
 }
 
 /// What's been used up: the search's Soulseek downloads, and the users the album or song has
@@ -87,7 +88,8 @@ async fn next(
     cause: &str,
 ) -> anyhow::Result<Option<String>> {
     let failed: Failed = sqlx::query_as(
-        "SELECT search_id, wanted_album_id, wanted_song_id FROM downloads WHERE id = ?",
+        "SELECT search_id, wanted_album_id, wanted_song_id, wanted_book_id FROM downloads
+         WHERE id = ?",
     )
     .bind(id)
     .fetch_one(pool)
@@ -150,7 +152,7 @@ async fn next(
     }))
 }
 
-/// Whether the album or song still wants a download: wanted, monitored (an album and its
+/// Whether the album, song or book still wants a download: wanted, monitored (an album and its
 /// artist), and neither on disk nor on its way.
 async fn needed(pool: &SqlitePool, failed: &Failed) -> anyhow::Result<bool> {
     match (failed.wanted_album_id, failed.wanted_song_id) {
@@ -166,7 +168,10 @@ async fn needed(pool: &SqlitePool, failed: &Failed) -> anyhow::Result<bool> {
             Ok(monitored && !album_search::taken(pool, album).await?)
         }
         (None, Some(song)) => Ok(!song_search::taken(pool, song).await?),
-        (None, None) => Ok(false),
+        (None, None) => match failed.wanted_book_id {
+            Some(book) => Ok(!book_search::taken(pool, book_search::Target::Book(book)).await?),
+            None => Ok(false),
+        },
     }
 }
 

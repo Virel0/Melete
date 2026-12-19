@@ -268,16 +268,17 @@ fn run(renderer: &Path, args: &[&str], input: Vec<u8>, limit: Duration) -> anyho
 /// what this process writes to its standard output is the answer, and nothing else.
 pub fn child(args: &[String]) -> Option<i32> {
     let (command, rest) = args.split_first()?;
-    if command != "pdf-sizes" && command != "pdf-page" {
+    if command != "pdf-sizes" && command != "pdf-page" && command != "pdf-info" {
         return None;
     }
     let done = limit_self().and_then(|()| match (command.as_str(), rest) {
         ("pdf-sizes", []) => answer_sizes(),
+        ("pdf-info", []) => answer_info(),
         ("pdf-page", [index, width, height]) => {
             answer_page(index.parse()?, (width.parse()?, height.parse()?))
         }
         _ => bail!(
-            "usage: melete pdf-sizes | pdf-page <page> <width> <height>, the PDF on standard input"
+            "usage: melete pdf-sizes | pdf-info | pdf-page <page> <width> <height>, the PDF on standard input"
         ),
     });
     match done {
@@ -340,6 +341,47 @@ fn answer_sizes() -> anyhow::Result<()> {
         let (width, height) = page.render_dimensions();
         writeln!(out, "{width} {height}")?;
     }
+    Ok(())
+}
+
+/// The title and author the PDF `pdf` gives in its document information, from the process at
+/// `renderer`; None for either it doesn't give.
+///
+/// # Errors
+///
+/// [`Unreadable`] when the PDF can't be read; any other error when the process fails.
+pub fn info(renderer: &Path, pdf: Vec<u8>) -> anyhow::Result<(Option<String>, Option<String>)> {
+    let out = run(renderer, &["pdf-info"], pdf, LIMIT)?;
+    let text = String::from_utf8(out).context("its information isn't text")?;
+    let mut lines = text
+        .lines()
+        .map(|l| Some(l.trim().to_owned()).filter(|l| !l.is_empty()));
+    Ok((lines.next().flatten(), lines.next().flatten()))
+}
+
+/// A PDF text string: UTF-16 after its byte order mark, else each byte a character.
+fn pdf_text(bytes: &[u8]) -> String {
+    let text = match bytes {
+        [0xFE, 0xFF, rest @ ..] => String::from_utf16_lossy(
+            &rest
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|c| u16::from_be_bytes(*c))
+                .collect::<Vec<_>>(),
+        ),
+        _ => bytes.iter().map(|b| char::from(*b)).collect(),
+    };
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn answer_info() -> anyhow::Result<()> {
+    let pdf = open()?;
+    let metadata = pdf.metadata();
+    let line = |field: &Option<Box<[u8]>>| field.as_deref().map(pdf_text).unwrap_or_default();
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{}", line(&metadata.title))?;
+    writeln!(out, "{}", line(&metadata.author))?;
     Ok(())
 }
 

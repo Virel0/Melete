@@ -38,7 +38,7 @@ const MORE_STYLES: [(&str, &str); 9] = [
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 211] = [
+const MODULES: [(&str, &str); 217] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -108,6 +108,7 @@ const MODULES: [(&str, &str); 211] = [
         include_str!("../web/title-episodes.js"),
     ),
     ("title-more.js", include_str!("../web/title-more.js")),
+    ("file-choice.js", include_str!("../web/file-choice.js")),
     ("title-trailer.js", include_str!("../web/title-trailer.js")),
     ("title-order.js", include_str!("../web/title-order.js")),
     ("title-filler.js", include_str!("../web/title-filler.js")),
@@ -319,6 +320,9 @@ const MODULES: [(&str, &str); 211] = [
     ),
     ("wanted-music.js", include_str!("../web/wanted-music.js")),
     ("wanted-songs.js", include_str!("../web/wanted-songs.js")),
+    ("wanted-books.js", include_str!("../web/wanted-books.js")),
+    ("book-volumes.js", include_str!("../web/book-volumes.js")),
+    ("reading-prefs.js", include_str!("../web/reading-prefs.js")),
     ("progress.js", include_str!("../web/progress.js")),
     ("requests.js", include_str!("../web/requests.js")),
     ("requests-row.js", include_str!("../web/requests-row.js")),
@@ -334,6 +338,8 @@ const MODULES: [(&str, &str); 211] = [
         "requests-admin.js",
         include_str!("../web/requests-admin.js"),
     ),
+    ("book-asking.js", include_str!("../web/book-asking.js")),
+    ("book-defaults.js", include_str!("../web/book-defaults.js")),
     ("search.js", include_str!("../web/search.js")),
     ("trending.js", include_str!("../web/trending.js")),
     ("services.js", include_str!("../web/services.js")),
@@ -675,6 +681,89 @@ mod tests {
             .unwrap()
             .1;
         assert!(css.contains(".rows > li.pictured"));
+    }
+
+    /// The web UI lists and follows book, audiobook and comic requests by naming every kind
+    /// (apps that don't name them never get them), asks for them on their own route, and
+    /// Manage has a Books service with the wanted lists, To decide and Where they go.
+    #[test]
+    fn book_requests_are_asked_for_listed_and_managed() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let asking = module("book-asking.js");
+        assert!(asking.contains(
+            r#"export const ALL_KINDS = "movie,series,artist,album,song,book,audiobook,comic";"#
+        ));
+        assert!(asking.contains(r#"api("/requests/books", { method: "POST", body })"#));
+        let requests = module("requests.js");
+        assert!(requests.contains("/requests?limit=50&kinds=${ALL_KINDS}"));
+        assert!(requests.contains("/api/v1/requests/events?kinds=${ALL_KINDS}"));
+        assert!(requests.contains("bookAsking(ctx),"));
+        let admin = module("requests-admin.js");
+        assert!(admin.contains(": `&kinds=${ALL_KINDS}`;"));
+        assert!(admin.contains("await bookDefaults(libraries, browsed)"));
+        assert!(module("book-defaults.js").contains("/requests/settings/books/${kind}"));
+        assert!(module("manage-services.js").contains(r#"key: "books","#));
+        assert!(
+            module("admin.js").contains(
+                "books: { wanted: wantedBooks, comics: wantedComics, decide: toDecideFor"
+            )
+        );
+        let wanted = module("wanted-books.js");
+        assert!(
+            wanted.contains("/wanted/books/${b.id}") && wanted.contains("/wanted/comics/${c.id}")
+        );
+        assert!(module("account.js").contains("readingGroup(),"));
+        assert!(module("reading-prefs.js").contains(r#"api("/me/reading", { method: "PUT""#));
+    }
+
+    /// A book or audiobook can be found on Open Library from the ask form and asked for as
+    /// the work found, by its id.
+    #[test]
+    fn books_are_found_on_open_library_and_asked_for_by_their_work() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let asking = module("book-asking.js");
+        assert!(asking.contains("api(`/requests/search/books?${params}`)"));
+        assert!(asking.contains(
+            "const body = { kind, title: w.title, author: w.author, ol_work_id: w.ol_work_id };"
+        ));
+        assert!(asking.contains("Found on Open Library (openlibrary.org)."));
+    }
+
+    /// A manga series can be found on MangaUpdates from the ask form and asked for as the
+    /// series found, with MangaUpdates credited wherever its data is shown.
+    #[test]
+    fn manga_are_found_on_mangaupdates_and_credited() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let asking = module("book-asking.js");
+        assert!(asking.contains("api(`/requests/search/manga?${new URLSearchParams({ q })}`)"));
+        assert!(asking.contains("mu_series_id: s.mu_series_id, manga: true, ...asked"));
+        assert!(asking.contains("Series data from MangaUpdates (mangaupdates.com)."));
+        assert!(
+            module("wanted-books.js").contains("series data from MangaUpdates (mangaupdates.com)")
+        );
+    }
+
+    #[test]
+    fn a_held_book_download_is_imported_anyway_or_called_the_wrong_book() {
+        let downloads = module("wanted-downloads.js");
+        assert!(downloads.contains("if (d.held) {"));
+        assert!(downloads.contains(r#"["Import anyway", "import-anyway","#));
+        assert!(downloads.contains(r#"["Wrong book", "wrong-book","#));
+        assert!(
+            downloads.contains("await api(`/downloads/${d.id}/${path}`, { method: \"POST\" });")
+        );
+    }
+
+    /// Wanted books and comics share one "Search all missing" run, shown on both pages.
+    #[test]
+    fn books_and_comics_are_searched_for_together_from_either_page() {
+        let wanted = module("wanted-books.js");
+        assert!(wanted.contains(
+            r#"searchMissing(ctx, "books", runs.find((r) => r.area === "books") ?? null)"#
+        ));
+        assert!(wanted.contains("books.length ? searchAll(ctx, runs) : null,"));
+        assert!(wanted.contains("comics.length ? searchAll(ctx, runs) : null,"));
+        assert!(module("wanted-missing.js").contains(r#"noun: "books" }"#));
     }
 
     /// The appearance chosen in Your account is set before anything is drawn: theme.js is a

@@ -200,11 +200,14 @@ async fn indexers(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<Vec<i6
 
 /// Requests waiting for a decision: all of them under Requests, and each under the service it
 /// belongs to (movies, series, anime or music), so each can say how many of its own wait.
+/// Book requests aren't counted, as apps that read this list don't list them.
 async fn requests_waiting(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
     let by_service: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {}, count(*) FROM requests r WHERE r.state = 'requested' GROUP BY 1",
+        "SELECT {}, count(*) FROM requests r
+         WHERE r.state = 'requested' AND r.kind IN (SELECT value FROM json_each(?)) GROUP BY 1",
         crate::requests::SERVICE
     )))
+    .bind(serde_json::to_string(&crate::requests::KINDS_BEFORE_BOOKS)?)
     .fetch_all(pool)
     .await?;
     let waiting = |n: i64| {

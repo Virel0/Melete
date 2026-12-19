@@ -3,15 +3,22 @@
 //! guessed, and the file counts as that episode in the order followed. Nothing on disk is renamed.
 //!
 //! In order of trust: the episode title after the name's season and episode, when it's all of
-//! one of TMDB's titles for the show, followed by nothing but release tags ("WEBDL-1080p")
+//! one of TMDB's titles for the show ("the", "a" and "an" left out of both), followed by
+//! nothing but release tags ("WEBDL-1080p")
 //! (placeholders such as "Episode 5", titles shorter than two words or eight letters, and titles
 //! within the show's own name don't count); otherwise the name's season and episode in another
 //! numbering that every such file of the show fits, and that numbers every file named in the
 //! order followed as the same episode: TMDB's own when it does, else the one episode group that
 //! does. A file none of these places stays as its name says, not in the order. Files numbered
 //! from the first episode are left to [`super::absolute`].
+//!
+//! A title says which episode a file is over its numbers, whichever numbering they're in: a file
+//! named "S02E36 - <the title of another episode>" is that other episode, or in no episode of the
+//! order when the order leaves that one out, never the episode its numbers would make it
+//! ([`by_its_title`], [`told_by_title`]).
 
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -75,8 +82,8 @@ const RELEASE_WORDS: &[&str] = &[
 /// What a show's files named in another numbering can be recognised by.
 #[derive(Debug, Default)]
 pub(crate) struct Known {
-    /// Its episodes' titles ([`word_list`]), with their TMDB ids.
-    titles: Vec<(Vec<String>, i64)>,
+    /// Its episodes' titles.
+    titles: Titles,
     /// The other numbering its stray names all fit: season and episode to TMDB id; empty when
     /// none does, or no telling which.
     numbering: HashMap<(i64, i64), i64>,
@@ -102,7 +109,9 @@ fn telling(title: &[String]) -> bool {
 /// The words of the title a name gives after its season and episode, numbers from the first
 /// episode before it left out; empty when it gives none.
 fn title_words(stem: &str) -> Vec<String> {
-    let Some(marker) = MARKER.find(stem) else {
+    // Underscores for spaces ("Show_-_S02E36_-_Title"): the marker's word boundaries need spaces.
+    let stem = stem.replace('_', " ");
+    let Some(marker) = MARKER.find(&stem) else {
         return Vec::new();
     };
     let words = word_list(&stem[marker.end()..]);
@@ -113,40 +122,67 @@ fn title_words(stem: &str) -> Vec<String> {
     words[numbers..].to_vec()
 }
 
-/// Whether `rest` starts with `title`, followed by nothing or a release tag.
+/// Whether a name (`stem`) gives words after its season and episode that could be a title.
+pub(crate) fn gives_title(stem: &str) -> bool {
+    !title_words(stem).is_empty()
+}
+
+/// Words a release's title and TMDB's can differ by and still be the same title ("The Power of
+/// the Uchiha", "The Power of Uchiha").
+const ARTICLES: &[&str] = &["the", "a", "an"];
+
+/// `list` without its [`ARTICLES`].
+fn without_articles(list: &[String]) -> Vec<&String> {
+    list.iter()
+        .filter(|w| !ARTICLES.contains(&w.as_str()))
+        .collect()
+}
+
+/// Whether `rest` starts with `title`, followed by nothing or a release tag, [`ARTICLES`] left
+/// out of both.
 fn titled(rest: &[String], title: &[String]) -> bool {
-    rest.starts_with(title)
+    let (rest, title) = (without_articles(rest), without_articles(title));
+    !title.is_empty()
+        && rest.starts_with(&title)
         && rest.get(title.len()).is_none_or(|next| {
             next.chars().any(|c| c.is_ascii_digit()) || RELEASE_WORDS.contains(&next.as_str())
         })
 }
 
-/// What show `show`'s files can be recognised by, given its stray names (season, first and last
-/// episode: names that are no episode of the order followed).
-pub(crate) async fn known(
-    conn: &mut SqliteConnection,
-    show: i64,
-    strays: &[(i64, i64, i64)],
-) -> sqlx::Result<Known> {
+/// A show's episode titles that tell an episode ([`telling`], not within the show's own name), as
+/// [`word_list`]s, with their TMDB ids.
+pub(crate) type Titles = Vec<(Vec<String>, i64)>;
+
+/// Show `show`'s [`Titles`].
+pub(crate) async fn titles(conn: &mut SqliteConnection, show: i64) -> sqlx::Result<Titles> {
     let name: Option<String> = sqlx::query_scalar("SELECT name FROM tmdb_series WHERE tmdb_id = ?")
         .bind(show)
         .fetch_optional(&mut *conn)
         .await?;
     let own_name = format!(" {} ", word_list(&name.unwrap_or_default()).join(" "));
-    let episodes: Vec<(i64, i64, i64, Option<String>)> = sqlx::query_as(
-        "SELECT tmdb_id, season, episode, name FROM tmdb_episodes WHERE series_tmdb_id = ?",
-    )
-    .bind(show)
-    .fetch_all(&mut *conn)
-    .await?;
-    let titles = episodes
+    let episodes: Vec<(i64, Option<String>)> =
+        sqlx::query_as("SELECT tmdb_id, name FROM tmdb_episodes WHERE series_tmdb_id = ?")
+            .bind(show)
+            .fetch_all(&mut *conn)
+            .await?;
+    Ok(episodes
         .iter()
-        .filter_map(|(id, _, _, title)| {
+        .filter_map(|(id, title)| {
             let title = word_list(title.as_deref()?);
             let within_name = own_name.contains(&format!(" {} ", title.join(" ")));
             (telling(&title) && !within_name).then_some((title, *id))
         })
-        .collect();
+        .collect())
+}
+
+/// What show `show`'s files can be recognised by, given its stray names (season, first and last
+/// episode: names that are no episode of the order followed; none when only titles are asked).
+pub(crate) async fn known(
+    conn: &mut SqliteConnection,
+    show: i64,
+    strays: &[(i64, i64, i64)],
+) -> sqlx::Result<Known> {
+    let titles = titles(&mut *conn, show).await?;
     let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
         "SELECT tmdb_id, season, episode FROM episodes_in_order WHERE series_tmdb_id = ?",
     )
@@ -154,6 +190,26 @@ pub(crate) async fn known(
     .fetch_all(&mut *conn)
     .await?;
     let in_order: HashMap<i64, (i64, i64)> = rows.iter().map(|&(id, s, e)| (id, (s, e))).collect();
+    let numbering = if strays.is_empty() {
+        HashMap::new()
+    } else {
+        numbering(&mut *conn, show, strays, &rows).await?
+    };
+    Ok(Known {
+        titles,
+        numbering,
+        in_order,
+    })
+}
+
+/// The other numbering show `show`'s stray names all fit (see [`Known`]), given its episodes in
+/// the order followed (`rows`: TMDB id, season, episode).
+async fn numbering(
+    conn: &mut SqliteConnection,
+    show: i64,
+    strays: &[(i64, i64, i64)],
+    rows: &[(i64, i64, i64)],
+) -> sqlx::Result<HashMap<(i64, i64), i64>> {
     let by_place: HashMap<(i64, i64), i64> = rows.iter().map(|&(id, s, e)| ((s, e), id)).collect();
     // The names that are episodes of the order: another numbering must make each the same one.
     let named: Vec<(i64, i64)> = sqlx::query_as(
@@ -184,12 +240,15 @@ pub(crate) async fn known(
             .await?;
     let followed = followed.flatten();
     // TMDB's own, unless it's the order followed (whose numbers the strays aren't).
-    let own: HashMap<(i64, i64), i64> = episodes
-        .iter()
-        .filter(|e| e.1 > 0)
-        .map(|&(id, s, e, _)| ((s, e), id))
-        .collect();
-    let numbering = if followed.is_some() && fits(&own) {
+    let own: Vec<(i64, i64, i64)> = sqlx::query_as(
+        "SELECT season, episode, tmdb_id FROM tmdb_episodes
+         WHERE series_tmdb_id = ? AND season > 0",
+    )
+    .bind(show)
+    .fetch_all(&mut *conn)
+    .await?;
+    let own: HashMap<(i64, i64), i64> = own.into_iter().map(|(s, e, id)| ((s, e), id)).collect();
+    Ok(if followed.is_some() && fits(&own) {
         own
     } else {
         let rows: Vec<(String, i64, i64, i64)> = sqlx::query_as(
@@ -212,11 +271,6 @@ pub(crate) async fn known(
             (Some(one), None) => one,
             _ => HashMap::new(),
         }
-    };
-    Ok(Known {
-        titles,
-        numbering,
-        in_order,
     })
 }
 
@@ -232,14 +286,74 @@ fn by_title(titles: &[(Vec<String>, i64)], stem: &str) -> Option<i64> {
     found.all(|other| other == id).then_some(id)
 }
 
+/// The one TMDB episode a file's name (`rel_path`) gives the title of ([`by_title`]), for a name
+/// of one episode; None when it gives no title, or none that tells one episode.
+pub(crate) fn told_by_title(titles: &Titles, rel_path: &str) -> Option<i64> {
+    let (named, _) = super::absolute::named(rel_path);
+    named.filter(|n| n.episode_end.is_none())?;
+    by_title(titles, super::scan::stem(rel_path))
+}
+
+/// Of `files` (ids), those numbered as an episode whose names give another episode's title
+/// ([`told_by_title`]): never picked to play as that episode (next up, continue watching), even
+/// before the next numbering run places them where their titles say.
+pub(crate) async fn misnumbered(
+    conn: &mut SqliteConnection,
+    files: &[i64],
+) -> sqlx::Result<HashSet<i64>> {
+    let ids = serde_json::to_string(files).expect("a list of numbers is JSON");
+    let rows: Vec<(i64, String, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT f.id, f.rel_path, s.match_tmdb_id,
+             (SELECT e.tmdb_id FROM episodes_in_order e
+              WHERE e.series_tmdb_id = s.match_tmdb_id AND e.season = f.season
+                AND e.episode = f.episode)
+         FROM json_each(?) j
+         JOIN media_files f ON f.id = j.value
+         JOIN series s ON s.id = f.series_id
+         WHERE f.season IS NOT NULL AND f.episode_end IS NULL AND s.match_tmdb_id IS NOT NULL",
+    )
+    .bind(ids)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut shows: HashMap<i64, Titles> = HashMap::new();
+    let mut out = HashSet::new();
+    for (id, rel_path, show, episode) in rows {
+        // Most names give no title: no titles to read for them.
+        if !gives_title(super::scan::stem(&rel_path)) {
+            continue;
+        }
+        let titles = match shows.entry(show) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(titles(&mut *conn, show).await?),
+        };
+        if told_by_title(titles, &rel_path).is_some_and(|told| Some(told) != episode) {
+            out.insert(id);
+        }
+    }
+    Ok(out)
+}
+
+/// Where the one episode a file's name (`stem`, giving `named`) gives the title of is in the
+/// order followed: Some(None) when the order leaves it out; None when the name gives no title
+/// that tells one episode, or names several episodes.
+pub(crate) fn by_its_title(
+    known: &Known,
+    stem: &str,
+    named: &EpisodeNumber,
+) -> Option<Option<(i64, i64)>> {
+    if named.episode_end.is_some() {
+        return None;
+    }
+    let id = by_title(&known.titles, stem)?;
+    Some(known.in_order.get(&id).copied())
+}
+
 /// Where a file whose name (`stem`, giving `named`) is no episode of the order followed goes in
 /// it, recognised by what `known` has; None when it can't be told.
 pub(crate) fn recognise(known: &Known, stem: &str, named: &EpisodeNumber) -> Option<Placed> {
-    if named.episode_end.is_none()
-        && let Some(id) = by_title(&known.titles, stem)
-    {
+    if let Some(place) = by_its_title(known, stem, named) {
         // Its title says which; one the order leaves out has no place in it.
-        let &(season, episode) = known.in_order.get(&id)?;
+        let (season, episode) = place?;
         return Some((season, episode, None, true));
     }
     let in_order = |episode: i64| {

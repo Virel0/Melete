@@ -16,6 +16,28 @@ pub(super) const APIBAY_CATEGORIES: [(i64, i64); 6] = [
 /// Its music categories, read only when music is what's asked for.
 pub(super) const APIBAY_AUDIO_CATEGORIES: [(i64, i64); 2] = [(101, 3000), (104, 3040)];
 
+/// Its E-books and Comics, read only when books or comics are what's asked for.
+pub(super) const APIBAY_BOOK_CATEGORIES: [(i64, i64); 2] = [(601, 7020), (602, 7030)];
+
+/// Its Audio books, read only when audiobooks are what's asked for.
+pub(super) const APIBAY_AUDIOBOOK_CATEGORIES: [(i64, i64); 1] = [(102, 3030)];
+
+/// The Pirate Bay's top category a search asks in, and its categories read from the answer:
+/// its audiobooks (100) or books and comics (600) when they're what's asked for, its music (100)
+/// when music is, else its video (200).
+pub(super) fn apibay_categories(wanted: &[i64]) -> (&'static str, &'static [(i64, i64)]) {
+    let only = |f: fn(&i64) -> bool| !wanted.is_empty() && wanted.iter().all(f);
+    if only(|w| *w == 3030) {
+        ("100", &APIBAY_AUDIOBOOK_CATEGORIES)
+    } else if only(|w| w / 1000 == 7) {
+        ("600", &APIBAY_BOOK_CATEGORIES)
+    } else if only(|w| w / 1000 == 3) {
+        ("100", &APIBAY_AUDIO_CATEGORIES)
+    } else {
+        ("200", &APIBAY_CATEGORIES)
+    }
+}
+
 /// Trackers The Pirate Bay's own magnet links name.
 pub(super) const APIBAY_TRACKERS: [&str; 5] = [
     "udp://tracker.opentrackr.org:1337/announce",

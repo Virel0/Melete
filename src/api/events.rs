@@ -21,6 +21,14 @@
 //! - `watch_party`: the watch parties the device is in, as `GET /api/v1/watch-parties` lists
 //!   them, each time one changes; sent once the device is in one, and as `[]` once it's in none
 //!   again.
+//! - `translations`: the subtitle translations the user asked for that are waiting, with how far
+//!   each has got, and once more each settled (`made` or `failed`) since the stream opened, as
+//!   `GET /api/v1/files/{id}/subtitles/translations` gives them; sent once there's one, and as
+//!   `[]` once there are none.
+//! - `ai_device_changed`: `{"version"}`, which changes whenever what a device may keep for
+//!   answering AI features itself does (`GET /api/v1/ai/device`): the models, the feature being
+//!   turned off, or what the user may see; sent once devices may keep models, and on after it's
+//!   turned off.
 //!
 //! Only what the way in opens is sent: no `sync` without music, and so on. The
 //! stream ends when its session signs out and after 10 minutes; clients reconnect, and work
@@ -43,11 +51,14 @@ use super::auth::{AppState, CurrentUser, require_user};
 use crate::access::Access;
 use crate::ways_in::{Opens, Part};
 
-/// How many of a user's newest requests are followed.
-const REQUESTS: i64 = 50;
-
-/// The event stream, for everyone signed in.
+/// The event stream, for everyone signed in, with no local AI models.
+#[cfg(test)]
 pub fn routes(pool: SqlitePool) -> Router {
+    routes_with(pool, std::path::PathBuf::from("/path/to/no/models"))
+}
+
+/// The event stream, for everyone signed in, the local AI's models being in `models`.
+pub fn routes_with(pool: SqlitePool, models: std::path::PathBuf) -> Router {
     let auth = AppState {
         pool: pool.clone(),
         limiter: Arc::default(),
@@ -55,13 +66,16 @@ pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/v1/events", get(events))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
-        .with_state(pool)
+        .with_state((pool, Arc::new(models)))
 }
 
 #[derive(Deserialize)]
 struct EventsQuery {
     /// The Aoide device id the app syncs as, so its own pushes aren't announced to it.
     device: Option<String>,
+    /// The kinds of request `requests` follows, as `GET /api/v1/requests` takes `kinds`; left
+    /// out for the kinds there were before books.
+    request_kinds: Option<String>,
 }
 
 /// The newest sync-log change `user_id` would pull, leaving out what `device` pushed.
@@ -146,6 +160,23 @@ pub async fn library_for(
     Ok(serde_json::Value::Object(body))
 }
 
+/// `ai_device_changed`, with music, once devices may keep the local AI's models in `models`
+/// (`crate::local_ai::on_device`); `kept` says it was sent, so it goes on after they no longer
+/// may.
+async fn device_models(
+    music: bool,
+    pool: &SqlitePool,
+    access: &Access,
+    models: &std::path::Path,
+    kept: &std::sync::atomic::AtomicBool,
+) -> anyhow::Result<Option<(&'static str, String)>> {
+    if !music {
+        return Ok(None);
+    }
+    let changed = crate::local_ai::on_device::event(pool, &access.key(), models, kept).await?;
+    Ok(changed.map(|version| ("ai_device_changed", version)))
+}
+
 /// The scans running now in libraries the user may see, once one has run since the stream
 /// opened (`scanned`), so a stream opened with none running sends nothing; `[]` after.
 async fn scans(
@@ -167,7 +198,7 @@ async fn scans(
 }
 
 async fn events(
-    State(pool): State<SqlitePool>,
+    State((pool, models)): State<(SqlitePool, Arc<std::path::PathBuf>)>,
     Extension(current): Extension<CurrentUser>,
     opens: Option<Extension<Opens>>,
     Query(query): Query<EventsQuery>,
@@ -179,6 +210,7 @@ async fn events(
             "device is at most 256 characters",
         ));
     }
+    let request_kinds = super::requests::kinds_asked(query.request_kinds.as_deref())?;
     let opens = opens.map_or(Opens(None), |Extension(o)| o);
     let (music, video, requests) = (
         opens.has(Part::Music),
@@ -195,6 +227,9 @@ async fn events(
     let listened = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let watched = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let scanned = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let translated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let opened = crate::db::unix_now();
+    let kept_models = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // A watch party's changes are sent at once: a play set a moment ahead must reach every
     // device before it starts.
     let wake = video.then(crate::watch_party::changes);
@@ -204,6 +239,9 @@ async fn events(
         let listened = listened.clone();
         let watched = watched.clone();
         let scanned = scanned.clone();
+        let translated = translated.clone();
+        let (kept_models, models) = (kept_models.clone(), models.clone());
+        let request_kinds = request_kinds.clone();
         async move {
             let mut kinds = Vec::new();
             if shared_music {
@@ -211,8 +249,7 @@ async fn events(
                 kinds.push(("sync", json!({ "cursor": cursor }).to_string()));
             }
             if requests {
-                let (_, items) =
-                    crate::requests::list(&pool, Some(user), None, REQUESTS, 0).await?;
+                let items = super::requests::newest(&pool, user, request_kinds.as_deref()).await?;
                 kinds.push(("requests", serde_json::to_string(&items)?));
             }
             if music || video {
@@ -230,6 +267,7 @@ async fn events(
             if music && let Some(pins) = super::music_pins::event(&pool, user).await? {
                 kinds.push(("pins", pins));
             }
+            kinds.extend(device_models(music, &pool, &access, &models, &kept_models).await?);
             if shared_music
                 && let Some(people) = super::music_household::snapshot(&pool, user).await?
             {
@@ -244,6 +282,13 @@ async fn events(
                 if listened.load(Ordering::Relaxed) {
                     kinds.push(("listening", serde_json::to_string(&sessions)?));
                 }
+            }
+            if video
+                && let Some(translations) =
+                    super::subtitles::translate::event(&pool, (user, &access), opened, &translated)
+                        .await?
+            {
+                kinds.push(("translations", translations));
             }
             if video {
                 let parties = crate::watch_party::for_device(&pool, token).await?;
@@ -553,6 +598,46 @@ mod tests {
         assert!(!music[1].contains("movies"));
         let (none, _) = open(&app, &token, "/api/v1/events", Some(Opens(Some(vec![])))).await;
         assert!(none.is_empty());
+    }
+
+    #[tokio::test]
+    async fn book_requests_are_sent_only_to_a_device_that_asks_for_them() {
+        let pool = crate::db::open_in_memory().await;
+        let (alice, token) = user(&pool, "alice").await;
+        sqlx::query(
+            "INSERT INTO requests (user_id, kind, tmdb_id, title, author, state, created_at)
+             VALUES (?1, 'movie', 603, 'The Matrix', NULL, 'requested', 0),
+                    (?1, 'book', NULL, 'Piranesi', 'Susanna Clarke', 'requested', 1)",
+        )
+        .bind(alice)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let app = routes(pool.clone());
+        let sent = |events: Vec<String>| -> Vec<String> {
+            let requests = events.iter().find(|e| kind(e) == "requests").unwrap();
+            let data = requests
+                .lines()
+                .nth(1)
+                .unwrap()
+                .trim_start_matches("data: ");
+            let items: Vec<serde_json::Value> = serde_json::from_str(data).unwrap();
+            items
+                .iter()
+                .map(|r| r["kind"].as_str().unwrap().to_owned())
+                .collect()
+        };
+        let (old, _) = open(&app, &token, "/api/v1/events", None).await;
+        assert_eq!(sent(old), ["movie"]);
+        let uri = "/api/v1/events?request_kinds=book,movie";
+        let (asked, _) = open(&app, &token, uri, None).await;
+        assert_eq!(sent(asked), ["book", "movie"]);
+        let request = Request::get("/api/v1/events?request_kinds=poem")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let status = app.clone().oneshot(request).await.unwrap().status();
+        assert_eq!(status, StatusCode::BAD_REQUEST);
     }
 
     #[tokio::test]

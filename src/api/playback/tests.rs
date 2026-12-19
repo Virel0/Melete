@@ -224,6 +224,106 @@ async fn play_needs_a_present_file_and_a_user() {
     );
 }
 
+/// Played as a movie, a series or one of its episodes, a file is played only when it's one of
+/// their files: the one asked for, not the one the server would pick.
+#[tokio::test]
+async fn play_takes_the_file_asked_for_and_refuses_one_of_another_episode() {
+    let f = series_fixture().await;
+    sqlx::raw_sql(
+        "INSERT INTO tmdb_series (tmdb_id, name, fetched_at) VALUES (500, 'Show', 0);
+         UPDATE series SET match_tmdb_id = 500 WHERE id = 1;
+         INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id, name) VALUES
+             (500, 1, 1, 5001, 'First Light Rising'), (500, 1, 2, 5002, 'Second Wind Blowing');
+         INSERT INTO media_files (id, library_id, rel_path, size, modified_at, series_id, season,
+             episode, episode_end, first_seen_generation, seen_generation) VALUES
+             (16, 2, 'Show/Show - S01E01 - First Light Rising.mkv', 1, 1, 1, 1, 1, NULL, 1, 1),
+             (17, 2, 'Show/Show - S01E01 - Second Wind Blowing.mkv', 1, 1, 1, 1, 1, NULL, 1, 1),
+             (18, 2, 'Show/Show - S01E01-E02.mkv', 1, 1, 1, 1, 1, 2, 1, 1);",
+    )
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let f = &f;
+    let play = |uri: String| async move { send(f, "POST", &uri, None).await };
+    // Each of S01E01's files, chosen by id.
+    for file in [10, 16, 18] {
+        let (status, body) = play(format!(
+            "/api/v1/files/{file}/play?series=1&season=1&episode=1"
+        ))
+        .await;
+        assert_eq!(status, StatusCode::OK, "{file}: {body}");
+        assert!(body["stream_url"].is_string());
+    }
+    // A file of S01E02, and one numbered S01E01 whose name gives S01E02's title: not S01E01's.
+    for file in [11, 17] {
+        let (status, body) = play(format!(
+            "/api/v1/files/{file}/play?series=1&season=1&episode=1"
+        ))
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{file}");
+        assert_eq!(body["reason"], "not_its_file");
+    }
+    // Another series' file, a season's, and a file of the series played as it.
+    assert_eq!(
+        play("/api/v1/files/20/play?series=1&season=1&episode=1".into())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        play("/api/v1/files/13/play?series=1&season=1&episode=1".into())
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        play("/api/v1/files/18/play?series=1&season=1&episode=2".into())
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        play("/api/v1/files/13/play?series=1".into()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        play("/api/v1/files/20/play?series=1".into()).await.0,
+        StatusCode::CONFLICT
+    );
+    // A movie's file as the movie, and as another.
+    assert_eq!(
+        play("/api/v1/files/1/play?movie=1".into()).await.0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        play("/api/v1/files/1/play?movie=2".into()).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        play("/api/v1/files/10/play?movie=1".into()).await.0,
+        StatusCode::CONFLICT
+    );
+    // Half an episode, or two things at once, isn't asking anything.
+    assert_eq!(
+        play("/api/v1/files/10/play?series=1&season=1".into())
+            .await
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        play("/api/v1/files/1/play?movie=1&series=1".into()).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    // Asking nothing plays the file asked for, as before; one the viewer can't see stays 404.
+    assert_eq!(play("/api/v1/files/17/play".into()).await.0, StatusCode::OK);
+    assert_eq!(
+        play("/api/v1/files/14/play?series=1&season=1&episode=3".into())
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+}
+
 #[tokio::test]
 async fn progress_resumes_then_finishes_once_per_viewing() {
     let f = fixture().await;

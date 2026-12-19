@@ -12,6 +12,33 @@ pub(super) fn local_plan(
     root: PathBuf,
     dir: PathBuf,
 ) -> Result<Plan, Stop> {
+    let mut planned = own_files(downloads, id, stored, |folder, name| {
+        let track = transfer::has_extension(name, AUDIO_EXTENSIONS) && !name.starts_with('.');
+        track || (folder.is_empty() && transfer::is_cover(name))
+    })?;
+    if !planned
+        .iter()
+        .any(|p| transfer::has_extension(&p.name, AUDIO_EXTENSIONS))
+    {
+        return Err(Stop::Fail(format!("{title} has no audio files to import")));
+    }
+    planned.sort_by(|a, b| (&a.folder, &a.name).cmp(&(&b.folder, &b.name)));
+    Ok(Plan {
+        root,
+        dir,
+        files: planned,
+    })
+}
+
+/// The files `keep` takes (by the folder below the download's and the name) in download `id`'s
+/// own folders in slskd's downloads folder, once those are checked to hold exactly the bytes
+/// asked for and no two of them share a name.
+pub(super) fn own_files(
+    downloads: &Path,
+    id: i64,
+    stored: &Stored,
+    keep: impl Fn(&str, &str) -> bool,
+) -> Result<Vec<Planned>, Stop> {
     let own = checked_own_folder(downloads, id)?;
     let expected: i64 = stored
         .parts
@@ -19,7 +46,7 @@ pub(super) fn local_plan(
         .flat_map(|p| &p.files)
         .map(|f| f.size)
         .sum();
-    let (found, mut planned) = read_parts(stored, &own)?;
+    let (found, planned) = read_parts(stored, &own, keep)?;
     // What slskd wrote must be what was asked for: names may differ, sizes can't.
     if found != expected {
         return Err(Stop::Fail(format!(
@@ -37,18 +64,7 @@ pub(super) fn local_plan(
             )));
         }
     }
-    if !planned
-        .iter()
-        .any(|p| transfer::has_extension(&p.name, AUDIO_EXTENSIONS))
-    {
-        return Err(Stop::Fail(format!("{title} has no audio files to import")));
-    }
-    planned.sort_by(|a, b| (&a.folder, &a.name).cmp(&(&b.folder, &b.name)));
-    Ok(Plan {
-        root,
-        dir,
-        files: planned,
-    })
+    Ok(planned)
 }
 
 /// Checks slskd's downloads folder is mounted and the download's folders there are plain
@@ -87,9 +103,13 @@ fn checked_own_folder(downloads: &Path, id: i64) -> Result<PathBuf, Stop> {
     Ok(own)
 }
 
-/// Lists the tracks and cover images in each part's folder, refusing anything but plain
-/// files with text names; returns them with the bytes the folders hold in all.
-fn read_parts(stored: &Stored, own: &Path) -> Result<(i64, Vec<Planned>), Stop> {
+/// Lists the files `keep` takes in each part's folder, refusing anything but plain files with
+/// text names; returns them with the bytes the folders hold in all.
+fn read_parts(
+    stored: &Stored,
+    own: &Path,
+    keep: impl Fn(&str, &str) -> bool,
+) -> Result<(i64, Vec<Planned>), Stop> {
     let mut found: i64 = 0;
     let mut planned: Vec<Planned> = Vec::new();
     for (n, part) in stored.parts.iter().enumerate() {
@@ -124,9 +144,7 @@ fn read_parts(stored: &Stored, own: &Path) -> Result<(i64, Vec<Planned>), Stop> 
                 )));
             };
             found += meta.len() as i64;
-            let track = transfer::has_extension(&name, AUDIO_EXTENSIONS) && !name.starts_with('.');
-            let cover = part.folder.is_empty() && transfer::is_cover(&name);
-            if !track && !cover {
+            if !keep(&part.folder, &name) {
                 continue;
             }
             planned.push(Planned {

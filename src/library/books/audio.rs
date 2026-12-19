@@ -48,6 +48,14 @@ pub(crate) fn set_ffprobe(path: PathBuf) {
     let _ = FFPROBE.set(path);
 }
 
+/// The ffprobe that reads audiobooks.
+pub(crate) fn ffprobe() -> PathBuf {
+    FFPROBE
+        .get()
+        .cloned()
+        .unwrap_or_else(|| PathBuf::from("ffprobe"))
+}
+
 /// One file of an audiobook, as read.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Part {

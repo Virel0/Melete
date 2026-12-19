@@ -1,5 +1,5 @@
 // Requests: anyone signed in finds a movie, series, artist, album or song and asks for
-// it, then follows their requests live; admins decide on everyone's, and set where approved
+// it, or asks for a book, audiobook or comic by its name, then follows their requests live; admins decide on everyone's, and set where approved
 // ones go and whose requests go straight through.
 
 import { field, form, group, sectioned } from "/web/forms.js";
@@ -7,6 +7,7 @@ import { SignedOut, announce, api, h, plural } from "/web/lib.js";
 import { follow } from "/web/progress.js";
 import { decide, settings } from "/web/requests-admin.js";
 import { imports } from "/web/requests-imports.js";
+import { ALL_KINDS, bookAsking } from "/web/book-asking.js";
 import { KINDS, facts, picture, posterCredit, requestRow } from "/web/requests-row.js";
 import { trendingSection } from "/web/trending.js";
 
@@ -91,6 +92,7 @@ async function ask(ctx) {
     // This week's trending titles, while discovery is on.
     trendingSection(ctx, { id: "ask-trending", className: "group trending" }),
     byName,
+    bookAsking(ctx),
   ];
 }
 
@@ -205,7 +207,7 @@ function stage(r) {
 }
 
 async function mine(ctx) {
-  const first = await api("/requests?limit=50");
+  const first = await api(`/requests?limit=50&kinds=${ALL_KINDS}`);
   if (!ctx.current()) return [];
   // A heading and list for each stage, left out while it has nothing in it.
   const stages = new Map(
@@ -255,6 +257,6 @@ async function mine(ctx) {
     empty.hidden = items.length > 0;
   };
   draw(first.items);
-  follow(ctx, "/api/v1/requests/events", "requests", draw, live);
+  follow(ctx, `/api/v1/requests/events?kinds=${ALL_KINDS}`, "requests", draw, live);
   return [group("Your requests", live, empty, [...stages.values()].map((s) => s.box))];
 }

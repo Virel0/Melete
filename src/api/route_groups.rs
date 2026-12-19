@@ -95,6 +95,16 @@ pub(super) fn title_routes(
         .merge(manage::routes(pool.clone()))
         .merge(search::routes(pool.clone(), tmdb.clone(), slskd.clone()))
         .merge(songs::routes(pool.clone()))
+        .merge(wanted_books::routes(pool.clone()))
+        .merge(book_releases::routes(pool.clone()))
+        .merge(book_search::routes(
+            pool.clone(),
+            crate::open_library::shared(),
+        ))
+        .merge(manga_search::routes(
+            pool.clone(),
+            crate::mangaupdates::shared(),
+        ))
 }
 
 /// What a signed-in user keeps and does: progress, languages, favourites, playlists, events,
@@ -113,12 +123,13 @@ pub(super) fn account_routes(
         .merge(progress::routes(pool.clone()))
         .merge(languages::routes(pool.clone()))
         .merge(preferences::routes(pool.clone()))
+        .merge(reading::routes(pool.clone()))
         .merge(favourites::routes(pool.clone()))
         .merge(filler_skip::routes(pool.clone()))
         .merge(access::routes(pool.clone()))
         .merge(playlists::routes(pool.clone()))
         .merge(avatars::routes(pool.clone()))
-        .merge(events::routes(pool.clone()))
+        .merge(events::routes_with(pool.clone(), models.clone()))
         .merge(listen::routes_with(pool.clone(), kept.join_codes.clone()))
         .merge(parties::routes(pool.clone()))
         .merge(watch_parties::routes_with(
@@ -229,7 +240,11 @@ pub(super) fn watching_routes(
         .merge(calendar::routes(pool.clone()))
         .merge(matching::routes(pool.clone(), tmdb.clone()))
         .merge(episode_orders::routes(pool.clone(), tmdb.clone()))
-        .merge(playback::routes(pool.clone(), ffprobe.clone()))
+        .merge(playback::routes_with(
+            pool.clone(),
+            ffprobe.clone(),
+            subtitle_cache.clone(),
+        ))
         .merge(next_up::routes(pool.clone()))
         .merge(speedtest::routes(pool.clone()))
         .merge(diagnostics::routes(pool.clone()))

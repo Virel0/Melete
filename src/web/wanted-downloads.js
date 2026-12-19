@@ -94,6 +94,18 @@ function rowActions(page, d) {
     retry.addEventListener("click", () => tryAgain(page, d, retry));
     actions.append(retry);
   }
+  // A book held because its files didn't fit: an admin brings it home anyway, or says it's the
+  // wrong book (blocklisted, and the book searched for again).
+  if (d.held) {
+    for (const [label, path, saying] of [
+      ["Import anyway", "import-anyway", `Importing ${d.title} unchecked`],
+      ["Wrong book", "wrong-book", `${d.title} blocklisted; searching for the book again`],
+    ]) {
+      const button = h("button", { type: "button", class: "quiet", "aria-label": `${label}: ${d.title}` }, label);
+      button.addEventListener("click", () => chooseHeld(page, d, button, path, saying));
+      actions.append(button);
+    }
+  }
   if (removable(d)) {
     const remove = h("button", { type: "button", class: "quiet", "aria-label": `Remove ${d.title}` }, "Remove");
     remove.addEventListener("click", () => askRemove(page, d, actions));
@@ -246,6 +258,22 @@ async function tryAgain(page, d, button) {
     await api(`/downloads/${d.id}/retry`, { method: "POST" });
     found.delete(d.id);
     announce(`Trying ${d.title} again`);
+    await refresh(page);
+  } catch (err) {
+    if (err instanceof SignedOut) return ctx.signedOut();
+    found.set(d.id, h("p", { class: "error" }, err.message));
+    draw(page, page.current);
+  }
+}
+
+// An admin's choice for a held book download. Why not, when it can't be, goes in its row.
+async function chooseHeld(page, d, button, path, saying) {
+  const { ctx, found } = page;
+  button.disabled = true;
+  try {
+    await api(`/downloads/${d.id}/${path}`, { method: "POST" });
+    found.delete(d.id);
+    announce(saying);
     await refresh(page);
   } catch (err) {
     if (err instanceof SignedOut) return ctx.signedOut();

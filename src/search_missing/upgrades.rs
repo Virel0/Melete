@@ -51,7 +51,7 @@ pub(super) async fn below_cutoff(pool: &SqlitePool, area: Area) -> anyhow::Resul
                 }
             }
         }
-        Area::Albums => {}
+        Area::Albums | Area::Books => {}
     }
     Ok(items)
 }
@@ -127,7 +127,7 @@ pub(super) async fn still_below_cutoff(pool: &SqlitePool, item: &Item) -> anyhow
                 .unwrap_or((false, false));
             return Ok(monitored && !under_way);
         }
-        Item::Album { .. } => return Ok(false),
+        Item::Album { .. } | Item::Book { .. } => return Ok(false),
     };
     Ok(monitored && !under_way && search::cutoff_unmet(pool, target).await? == Some(true))
 }

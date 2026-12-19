@@ -26,6 +26,10 @@ mod backdrop_focus;
 mod background;
 mod backup;
 mod blocklist;
+mod book_release;
+mod book_requests;
+mod book_search;
+mod book_soulseek;
 mod books;
 mod calendar;
 mod classical;
@@ -69,6 +73,7 @@ mod lrclib;
 mod lyrics;
 mod make_room;
 mod manage;
+mod mangaupdates;
 mod metadata;
 mod mixes;
 mod music_convert;
@@ -81,6 +86,7 @@ mod musicbrainz;
 mod named_covers;
 mod offline;
 mod oidc;
+mod open_library;
 mod opensubtitles;
 mod own_service;
 mod party;
@@ -200,6 +206,7 @@ async fn main() -> anyhow::Result<()> {
 
     warn_without_users(&pool).await?;
     let libraries = library::sync_config(&pool, &config.libraries).await?;
+    background::number_episodes(&pool).await;
     library::sync_categories(&pool, &config.libraries, &config.library_categories).await?;
     if libraries.is_empty() {
         tracing::warn!("no libraries configured; set MELETE_LIBRARY_<NAME>=<kind>:<path>");
@@ -436,7 +443,6 @@ fn spawn_background_jobs(
     ));
     tokio::spawn(background::colour_covers(
         pool.clone(),
-        config.ffmpeg.clone(),
         config.data_dir.join("artwork").join("music"),
     ));
     tokio::spawn(background::housekeeping(

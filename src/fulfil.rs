@@ -13,7 +13,9 @@ use sqlx::SqlitePool;
 use crate::downloads::Pipeline;
 use crate::rss::Grabbed;
 use crate::search::{self, Target};
-use crate::{album_search, artist_search, music_requests, slskd, song_search, tmdb, torznab};
+use crate::{
+    album_search, artist_search, book_search, music_requests, slskd, song_search, tmdb, torznab,
+};
 
 /// Runs go one after another: they share the indexers and slskd. A song's doesn't wait its
 /// turn: it's one quick Soulseek search, and a track never waits behind album work.
@@ -54,6 +56,8 @@ struct Approved {
     wanted_artist_id: Option<i64>,
     wanted_album_id: Option<i64>,
     wanted_song_id: Option<i64>,
+    wanted_book_id: Option<i64>,
+    wanted_comic_id: Option<i64>,
 }
 
 /// Fetches an approved request's title in the background.
@@ -114,7 +118,7 @@ pub async fn run(pool: &SqlitePool, sources: &Sources, request_id: i64) -> anyho
     let mut fetched = Fetched::default();
     let approved: Option<Approved> = sqlx::query_as(
         "SELECT kind, season, decided_by, wanted_movie_id, wanted_series_id, wanted_artist_id,
-             wanted_album_id, wanted_song_id
+             wanted_album_id, wanted_song_id, wanted_book_id, wanted_comic_id
          FROM requests WHERE id = ? AND state = 'approved'",
     )
     .bind(request_id)
@@ -150,6 +154,14 @@ pub async fn run(pool: &SqlitePool, sources: &Sources, request_id: i64) -> anyho
                 leave_out_covered(pool, mb, id, &mut fetched).await;
             }
             fetch_artist(pool, music, &approved, id, &mut fetched).await?;
+        }
+        "book" | "audiobook" | "comic" => {
+            let target = match (approved.wanted_book_id, approved.wanted_comic_id) {
+                (Some(id), _) => book_search::Target::Book(id),
+                (None, Some(id)) => book_search::Target::Comic(id),
+                (None, None) => return Ok(fetched),
+            };
+            fetch_book(pool, sources, target, &mut fetched).await?;
         }
         _ => {}
     }
@@ -309,6 +321,42 @@ async fn fetch_album(
             Ok(search_id) => {
                 fetched.searches.push(search_id);
                 artist_search::grab_best(pool, music, search_id, &mut fetched.grabbed).await?;
+            }
+            Err(refused) => fetched.notes.push(refused.to_string()),
+        }
+    }
+    Ok(())
+}
+
+/// Searches for a wanted book or comic and grabs the best result, when downloads are on and
+/// nothing for it is on its way.
+async fn fetch_book(
+    pool: &SqlitePool,
+    sources: &Sources,
+    target: book_search::Target,
+    fetched: &mut Fetched,
+) -> anyhow::Result<()> {
+    // Soulseek is asked for ebooks and audiobooks only.
+    let slskd = sources
+        .slskd
+        .clone()
+        .filter(|_| matches!(target, book_search::Target::Book(_)));
+    if sources.pipeline.is_none() && slskd.is_none() {
+        fetched
+            .notes
+            .push("downloads are off (MELETE_DOWNLOADS)".into());
+    } else if book_search::taken(pool, target).await? {
+        fetched.notes.push("it's downloading".into());
+    } else {
+        let client = torznab::Client::new()?;
+        match book_search::search(pool, &client, slskd.as_deref(), target).await? {
+            Ok(search_id) => {
+                fetched.searches.push(search_id);
+                let both = artist_search::Sources {
+                    slskd,
+                    pipeline: sources.pipeline.clone(),
+                };
+                book_search::grab_best(pool, &both, search_id, &mut fetched.grabbed).await?;
             }
             Err(refused) => fetched.notes.push(refused.to_string()),
         }

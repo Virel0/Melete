@@ -1013,6 +1013,8 @@ async fn copying_home_counts_from_a_resumed_part_file_up_to_the_total() {
     assert!(log.iter().all(|(_, total)| *total == 3_000_000));
 }
 
+mod books;
+mod comics;
 mod extras;
 mod holding;
 mod verifying;

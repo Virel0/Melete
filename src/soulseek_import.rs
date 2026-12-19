@@ -21,6 +21,7 @@ use crate::library::AUDIO_EXTENSIONS;
 use crate::soulseek_downloads::Stored;
 use crate::transfer::{self, Plan, Planned, Stop};
 
+mod books;
 mod planning;
 
 use planning::*;
@@ -82,7 +83,7 @@ pub async fn work(pool: SqlitePool, downloads: PathBuf, fixes: Arc<Fixes>) {
 async fn next_due(pool: &SqlitePool) -> anyhow::Result<Option<i64>> {
     Ok(sqlx::query_scalar(
         "SELECT id FROM downloads
-         WHERE state = 'completed' AND source = 'soulseek'
+         WHERE state = 'completed' AND source = 'soulseek' AND held IS NULL
            AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
          ORDER BY wanted_song_id IS NULL, completed_at, id LIMIT 1",
     )
@@ -114,12 +115,15 @@ pub async fn import(
 ) -> anyhow::Result<()> {
     let row: Option<Row> = sqlx::query_as(
         "SELECT title, wanted_album_id, wanted_song_id, soulseek, attempts FROM downloads
-         WHERE id = ? AND state = 'completed' AND source = 'soulseek'",
+         WHERE id = ? AND state = 'completed' AND source = 'soulseek' AND held IS NULL",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
     let Some(row) = row else { return Ok(()) };
+    if let Some(book) = books::for_book(pool, id).await? {
+        return books::import(pool, downloads, id, &row, book).await;
+    }
     let plan = match plan(pool, downloads, id, &row).await? {
         Ok(plan) => plan,
         Err(stop) => return transfer::finish(pool, id, row.attempts, Err(stop)).await,
@@ -298,6 +302,22 @@ fn copy_one(
     size: u64,
     mine: bool,
 ) -> Result<bool, Stop> {
+    if !stage_one(source, partial, target, size, mine)? {
+        return Ok(false);
+    }
+    transfer::place(partial, target)?;
+    Ok(true)
+}
+
+/// Copies `source` to `partial`, for `target`, as [`copy_one`] does, without putting it in
+/// place. Returns whether it copied: not when `target` is this download's already (`mine`).
+fn stage_one(
+    source: &Path,
+    partial: &Path,
+    target: &Path,
+    size: u64,
+    mine: bool,
+) -> Result<bool, Stop> {
     match std::fs::symlink_metadata(target) {
         Ok(_) if mine => return Ok(false),
         Ok(_) => {
@@ -334,7 +354,6 @@ fn copy_one(
         )));
     }
     std::fs::set_permissions(partial, std::fs::Permissions::from_mode(0o664))?;
-    transfer::place(partial, target)?;
     Ok(true)
 }
 

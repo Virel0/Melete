@@ -50,7 +50,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Live updates for this device",
-        "description": "Server-Sent Events, one stream per device, so an app learns of a change as it happens instead of polling. Each kind is sent once at the start and again whenever it changes (looked at every 2 seconds), with keep-alive comments between:\n\n- `sync`: `{\"cursor\": n}`, the newest change in the Aoide sync log this user would pull (their own, and shared playlists'). Past the device's cursor, pull now (`/aoide/sync/pull`): playlists, likes, the play queue and the rest. With `device`, that device's own pushes aren't counted, so a push isn't echoed back to it.\n- `requests`: the user's 50 newest requests, as GET /api/v1/requests lists them, with how each is getting on.\n- `library`: counts of `movies`, `episodes`, `albums` and `tracks` with a `version` that changes whenever one is added or goes (Discover may then have changed).\n- `scan`: the library scans running now in libraries the user may see, `[{\"library\", \"kind\", \"whole\", \"folders_done\", \"started_at\"}]`: the library's name and kind (movies, shows or music), whether it's the whole library or one title folder, the folders read so far (written down once a second while they're walked) and when it started; sent once a scan runs, then as `[]` once none does.\n- `favourites`: `{\"version\": n, \"total\": n}`, raised by each change to the user's favourite movies and series (GET /api/v1/me/favourites has them); sent once they've had any.\n- `pins`: `{\"version\": n, \"items\": [{\"kind\", \"id\"}]}`, the user's pinned albums, artists and playlists in order (GET /api/v1/music/pins has them in full); sent once they've pinned anything.\n- `household`: what everyone else who shares their listening is playing and played lately, as GET /api/v1/music/household lists `people`; sent once anyone else has chosen whether to share.\n- `listening`: the listening-together sessions this device is in, as GET /api/v1/music/sessions lists them, whenever one changes; sent once the device is in one, then as `[]` once it's in none.\n\nOnly what the way in opens is sent (MELETE_WAYS_IN): `sync`, `pins`, `household` and `listening` with music, `requests` with requests, `favourites` with video, `library` and `scan` with video (movies, episodes, video libraries' scans) or music (albums, tracks, music libraries' scans). The stream ends when its session signs out, and after 10 minutes in any case; EventSource reconnects by itself. Apps keep working by polling when it's down.",
+        "description": "Server-Sent Events, one stream per device, so an app learns of a change as it happens instead of polling. Each kind is sent once at the start and again whenever it changes (looked at every 2 seconds), with keep-alive comments between:\n\n- `sync`: `{\"cursor\": n}`, the newest change in the Aoide sync log this user would pull (their own, and shared playlists'). Past the device's cursor, pull now (`/aoide/sync/pull`): playlists, likes, the play queue and the rest. With `device`, that device's own pushes aren't counted, so a push isn't echoed back to it.\n- `requests`: the user's 50 newest requests of the kinds `request_kinds` names (without it, no book, audiobook or comic requests), as GET /api/v1/requests lists them, with how each is getting on.\n- `library`: counts of `movies`, `episodes`, `albums` and `tracks` with a `version` that changes whenever one is added or goes (Discover may then have changed).\n- `scan`: the library scans running now in libraries the user may see, `[{\"library\", \"kind\", \"whole\", \"folders_done\", \"started_at\"}]`: the library's name and kind (movies, shows or music), whether it's the whole library or one title folder, the folders read so far (written down once a second while they're walked) and when it started; sent once a scan runs, then as `[]` once none does.\n- `favourites`: `{\"version\": n, \"total\": n}`, raised by each change to the user's favourite movies and series (GET /api/v1/me/favourites has them); sent once they've had any.\n- `pins`: `{\"version\": n, \"items\": [{\"kind\", \"id\"}]}`, the user's pinned albums, artists and playlists in order (GET /api/v1/music/pins has them in full); sent once they've pinned anything.\n- `household`: what everyone else who shares their listening is playing and played lately, as GET /api/v1/music/household lists `people`; sent once anyone else has chosen whether to share.\n- `listening`: the listening-together sessions this device is in, as GET /api/v1/music/sessions lists them, whenever one changes; sent once the device is in one, then as `[]` once it's in none.\n- `translations`: the subtitle translations this user asked for (POST /api/v1/files/{id}/subtitles/translate) that are waiting, with how far each has got, and once more each that settled (`made` or `failed`) since the stream opened, as GET /api/v1/files/{id}/subtitles/translations gives them, each with its `file`; sent once there's one, then as `[]` once there are none. Once one is `made`, read the file's subtitle list again.\n- `ai_device_changed`: `{\"version\"}`, which changes whenever what a device may keep to answer AI features itself does (GET /api/v1/ai/device has it all): the models, the feature turned off, or what the user may see. Sent once an admin lets devices keep models, and on after it's turned off; look at GET /api/v1/ai/device when it changes.\n\nOnly what the way in opens is sent (MELETE_WAYS_IN): `sync`, `pins`, `household`, `listening` and `ai_device_changed` with music, `requests` with requests, `favourites` and `translations` with video, `library` and `scan` with video (movies, episodes, video libraries' scans) or music (albums, tracks, music libraries' scans). The stream ends when its session signs out, and after 10 minutes in any case; EventSource reconnects by itself. Apps keep working by polling when it's down.",
         "parameters": [
           {
             "name": "device",
@@ -58,6 +58,13 @@
             "required": false,
             "description": "The Aoide device id the app pushes as.",
             "schema": {"type": "string", "maxLength": 256}
+          },
+          {
+            "name": "request_kinds",
+            "in": "query",
+            "required": false,
+            "description": "The kinds of request `requests` sends, as GET /api/v1/requests takes `kinds`; left out, only movie, series, artist, album and song.",
+            "schema": {"type": "string"}
           }
         ],
         "responses": {
@@ -1666,14 +1673,69 @@
         "tags": ["System"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
-        "summary": "Whether AI features are on",
-        "description": "On once an admin sets an OpenRouter key, or turns on the local AI with search by description or mixes from a mood answered by it and its models' files in place (MELETE_LOCAL_AI, MELETE_AI_SEARCH, MELETE_AI_MIX_BY); apps show their AI features only then. With only the local AI, music search still needs OpenRouter, and so does search by description or mixes when the other is the one answered here. `sound_search` says, apart from `enabled`, whether music can be found by how it sounds (`POST /api/v1/ai/music/sound-search`, local AI only). Open through every way in, as it says only whether AI is on: a music app on a way in without video can read it.",
+        "summary": "Which AI features are on, and which engine answers each",
+        "description": "`features` says, for each AI feature, whether it can be asked for now (`available`) and which engine answers it (`engine`): `local`, the local AI on this server, with nothing sent anywhere, or `openrouter`, outside it. Where both can answer, the local AI does: OpenRouter answers a feature only when an admin handed it to OpenRouter (MELETE_AI_SEARCH, MELETE_AI_MIX_BY, which music by a sentence follows too, MELETE_AI_PICKS_BY set to openrouter) or the local AI can't answer it (off, not in this build, or its models' files not in place) and OpenRouter is set up. A feature is `available` only when it will answer: the local AI's when its settings ask for it and its models' files are ready, OpenRouter's when its key is set (and, for picks, AI picks are on). Picks asked of the local AI with no titles' vectors to pick from and no text encoder to make them aren't available, and don't go to OpenRouter. `enabled` keeps its meaning: true when finding movies and series by description, music by a sentence or mixes from a mood can be asked for; apps show those only then. `sound_search` is `features.sound_search.available`, kept for apps that read it. `device` says whether a device may keep the feature's models and answer it itself when it can't reach the server (GET /api/v1/ai/device). Read from the settings and the models folder; nothing outside the server is asked. Open through every way in, as it says only what is on: a music app on a way in without video can read it.",
         "responses": {
           "200": {
             "description": "OK",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiAbout"}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/ai/device": {
+      "get": {
+        "tags": ["Music"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What a device may keep to answer AI features itself",
+        "description": "While an admin lets devices keep models (MELETE_LOCAL_AI_ON_DEVICE, off by default), the features a device may answer itself when it can't reach the server, the models each needs, and each model's files with their size and SHA-256 and where to fetch them (GET /api/v1/ai/device/files/{name}). Offered only while the local AI answers the feature on this server with its models' files present and checked: mixes from a mood and music by a sentence, both with the text encoder and the mix-rules model (about 225 MB); else `features` and `models` are empty. No library data goes with them (`packs` is empty). Check each file by size and SHA-256 after it's downloaded and before each load, against these values. `version` changes whenever any of this does, as the event stream's `ai_device_changed` says; look again then, when the app starts, and at most once a day. Nothing outside the server is asked. Off, it's 403, so an app tells a server that refuses from one too old to have the route (404), and deletes what it kept. Open through ways in that open music, as the features it serves are music's.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiDevice"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {
+            "description": "An admin hasn't let devices keep models",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/ai/device/files/{name}": {
+      "get": {
+        "tags": ["Music"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "One model file for a device to keep",
+        "description": "One of the files GET /api/v1/ai/device lists now, from the models folder, sent only while it's the catalogue's file, checked by size and SHA-256 (the check is kept against the file's size and time, and done again when either changes). Byte ranges, so a download resumes: `Range` stands while `If-Range` names the `ETag`, which is the file's SHA-256 in quotes and never changes for a name; any other `If-Range` gets the whole file. `Cache-Control: private`. Each person may download two files at once. Off, it's 403; a name that isn't one of the files offered now, or a file that isn't the catalogue's, is 404. Open through ways in that open music, as the features it serves are music's.",
+        "parameters": [
+          {"name": "name", "in": "path", "required": true, "description": "A file's `name` from GET /api/v1/ai/device.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole file",
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}
+          },
+          "206": {
+            "description": "The range asked for",
+            "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {
+            "description": "An admin hasn't let devices keep models",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "404": {
+            "description": "Not a file offered now, or not the catalogue's file",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "Two downloads of yours are under way already",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
@@ -1755,7 +1817,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "full",
         "summary": "Music filters from a description",
-        "description": "Turns a phrase such as \"upbeat rock from the nineties\" into filters for the app to run against the library itself; the model never picks tracks. What goes to OpenRouter: the query, and the names of up to 300 of the genres of the tracks present that you may see (most tracks first), so the model chooses the library's own; never a title, an artist, listening history or who asked. Only genres the library has come back, in its spelling, each once; years are from 1860 to next year, a reversed range put right; an ordering the model made up is `by_name`. Counts as one of your 30 AI searches an hour.",
+        "description": "Turns a phrase such as \"upbeat rock from the nineties\" into filters for the app to run against the library itself; the model never picks tracks. With the local AI on and answering mixes from a mood (MELETE_LOCAL_AI, and MELETE_AI_MIX_BY not openrouter) and the files of its text encoder and mix-rules model in place, the phrase is read on this server, nothing leaves it, and the hourly limit doesn't apply: plain rules in English and French read genres the library names (\"jazz\", \"hip hop\"), years (\"the nineties\", \"années 80\", \"since 2015\"), favourites (\"my favourite\", \"mes coups de cœur\"), an order (\"most played\", \"newest\", \"recently played\", \"au hasard\") and an artist of the tracks you may see named in full (a name of at least two words, or the whole phrase), and the mix-rules model reads which of the library's genres fit, used when none is named and no artist is, and whether favourites are asked for. `GET /api/v1/ai` says which engine answers (`features.music_search`). Otherwise OpenRouter answers, as follows. What goes to OpenRouter: the query, and the names of up to 300 of the genres of the tracks present that you may see (most tracks first), so the model chooses the library's own; never a title, an artist, listening history or who asked. Only genres the library has come back, in its spelling, each once; years are from 1860 to next year, a reversed range put right; an ordering the model made up is `by_name`. From OpenRouter, counts as one of your 30 AI searches an hour.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/AiMusicSearchRequest"}}}
@@ -2385,12 +2447,41 @@
         "x-melete-access": "user",
         "x-melete-scope": "playback",
         "summary": "Get a stream URL for a file, and where to resume",
+        "description": "Plays the file asked for, so a player can offer each of a movie's or an episode's files and play the one chosen. Saying what the file is played as (`movie`, `series`, or `series` with `season` and `episode`, as in a movie's or a season's files) makes the server refuse one that isn't, with a 409: say it when the file was picked from such a list, so a list drawn before the file was counted as another episode never plays it as this one. Extras are never checked.",
         "parameters": [
           {
             "name": "id",
             "in": "path",
             "required": true,
             "description": "File id from a movie or episode's files, or an extra's id.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "movie",
+            "in": "query",
+            "required": false,
+            "description": "The movie the file is played as: it must be one of its files.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "series",
+            "in": "query",
+            "required": false,
+            "description": "The series the file is played as: alone, it must be one of the series' files; with `season` and `episode`, one of that episode's (one numbered as it, alone or with others, whose name gives no other episode's title).",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "season",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `episode`: the episode's season in the order the series follows.",
+            "schema": {"type": "integer"}
+          },
+          {
+            "name": "episode",
+            "in": "query",
+            "required": false,
+            "description": "With `series` and `season`: the episode's number in its season.",
             "schema": {"type": "integer"}
           }
         ],
@@ -2404,6 +2495,10 @@
           "404": {
             "description": "No such file",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "The file isn't one of the files of the movie, series or episode it was asked to be played as. Ask for the title's or season's files again.",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NotItsFile"}}}
           },
           "503": {
             "description": "The file's library isn't responding; the message says so (\"the movies library isn't responding\"), for a player to show",
@@ -4460,7 +4555,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Run an RSS sync now",
-        "description": "Every 15 minutes Melete asks each turned-on indexer for its newest movie and TV releases. Releases not seen before that name a monitored wanted title are decided on as a search's are (stored as searches of this sync), and refused when they fit more than one wanted title, when the indexer gives an id that isn't the title's, or when the season or episode isn't monitored. With downloads on, the best accepted release for a title is grabbed when nothing is on disk where it goes and nothing is downloading for it, or when it's an upgrade of exactly the files there (see a download's replaces) and nothing for the title is on the way or waiting to be settled. Running one now waits for one in progress.",
+        "description": "Every 15 minutes Melete asks each turned-on indexer for its newest movie and TV releases. Releases not seen before that name a monitored wanted title are decided on as a search's are (stored as searches of this sync), and refused when they fit more than one wanted title, when the indexer gives an id that isn't the title's, or when the season or episode isn't monitored. With downloads on, the best accepted release for a title is grabbed when nothing is on disk where it goes and nothing is downloading for it, or when it's an upgrade of exactly the files there (see a download's replaces) and nothing for the title is on the way or waiting to be settled. When wanted books, audiobooks or comics are monitored, each indexer is also asked for its newest releases in the categories of the kinds wanted (ebooks 7000 and 7020, comics 7030, audiobooks 3030); a release listed in a kind's categories that names a wanted book of that kind (its author and title) or comic (its series) is decided on with the book release rules, refused when it names more than one, and the best accepted one is grabbed for a book no library has, or a comic, with nothing on its way. A comic that follows new volumes has its MangaUpdates page read first, once a week at most, when MangaUpdates is on. Running one now waits for one in progress.",
         "responses": {
           "200": {
             "description": "OK",
@@ -4581,7 +4676,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Search for everything missing in an area",
-        "description": "Starts a run in the background and answers at once; follow it at /api/v1/missing-searches/{id}. movies: every monitored wanted movie that isn't in a library or on its way. series: every monitored season (specials aside) of a monitored wanted series that is still missing episodes with nothing on its way; a season whose episodes TMDB hasn't listed counts only while none of it is on disk. albums: every monitored wanted album of a monitored artist that isn't on disk or downloading. Each is searched for as its own search is (indexers, and Soulseek for albums) and, when downloads are on, the best accepted result is grabbed, as an RSS sync does; each is checked again just before its turn, since a sync may have grabbed it meanwhile. One search at a time, the next starting no sooner than 15 seconds after the last one ended (one refused before asking anyone, for want of a profile, isn't waited for), so each indexer is asked at most once every 15 seconds by a run; when an indexer answers that it has reached its limit (HTTP 429, or a Torznab limit error), the run stops there. One run at a time per area; a run a restart cut off is marked failed.",
+        "description": "Starts a run in the background and answers at once; follow it at /api/v1/missing-searches/{id}. movies: every monitored wanted movie that isn't in a library or on its way. series: every monitored season (specials aside) of a monitored wanted series that is still missing episodes with nothing on its way; a season whose episodes TMDB hasn't listed counts only while none of it is on disk. albums: every monitored wanted album of a monitored artist that isn't on disk or downloading. books: every monitored wanted book or audiobook no library of its kind has, and every monitored wanted comic with a wanted volume no comics library has (while how many volumes its series has isn't known, one no comics library has any wanted volume of), with nothing on its way or held; a comic that follows new volumes has its MangaUpdates page read first, once a week at most, when MangaUpdates is on. Each is searched for as its own search is (indexers, and Soulseek for albums, ebooks and audiobooks) and, when downloads are on, the best accepted result is grabbed, as an RSS sync does; each is checked again just before its turn, since a sync may have grabbed it meanwhile. One search at a time, the next starting no sooner than 15 seconds after the last one ended (one refused before asking anyone, for want of a profile, isn't waited for), so each indexer is asked at most once every 15 seconds by a run; when an indexer answers that it has reached its limit (HTTP 429, or a Torznab limit error), the run stops there. One run at a time per area; a run a restart cut off is marked failed.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewMissingSearch"}}}
@@ -4607,7 +4702,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Search for upgrades of everything below its cutoff in an area",
-        "description": "Starts a run in the background and answers at once; follow and stop it at /api/v1/missing-searches/{id}, as a run for what's missing. movies: every monitored wanted movie whose file is below its profile's cutoff (as `cutoff_unmet` on /api/v1/manage/movies says) with nothing on its way. series: every monitored episode of a monitored wanted series, anime too, whose file is below the cutoff, each searched for on its own so every result is judged against exactly the file it would replace. Each is checked again just before its turn: still monitored, still below its cutoff as its own search judges it, and nothing on its way. Results are decided on as any search's are, so only a release better than the file is accepted, and the best is grabbed as an RSS sync grabs, when downloads are on. Paced as a run for what's missing, and an area's one run at a time is shared by both kinds. Music isn't upgraded: albums are refused.",
+        "description": "Starts a run in the background and answers at once; follow and stop it at /api/v1/missing-searches/{id}, as a run for what's missing. movies: every monitored wanted movie whose file is below its profile's cutoff (as `cutoff_unmet` on /api/v1/manage/movies says) with nothing on its way. series: every monitored episode of a monitored wanted series, anime too, whose file is below the cutoff, each searched for on its own so every result is judged against exactly the file it would replace. Each is checked again just before its turn: still monitored, still below its cutoff as its own search judges it, and nothing on its way. Results are decided on as any search's are, so only a release better than the file is accepted, and the best is grabbed as an RSS sync grabs, when downloads are on. Paced as a run for what's missing, and an area's one run at a time is shared by both kinds. Music and books aren't upgraded: albums and books are refused.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewCutoffSearch"}}}
@@ -4799,6 +4894,13 @@
             "schema": {"type": "string", "enum": ["movies", "series", "anime", "music"]}
           },
           {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "description": "The kinds to list, comma-separated (movie, series, artist, album, song, book, audiobook, comic). Left out, only movie, series, artist, album and song: book, audiobook and comic requests are given only to a client that names them, and answer as BookRequest.",
+            "schema": {"type": "string"}
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -4853,13 +4955,68 @@
         }
       }
     },
+    "/api/v1/requests/books": {
+      "post": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Ask for a book, an audiobook or a comic series",
+        "description": "A book or an audiobook by its title and author, a comic or manga by its series: all of it, from a volume on (`from_volume`), or some volumes (`volumes`). It's in the language asked for, else the requester's own (for an audiobook the first they listen in, else the first they read subtitles in; for the rest the other way round), else any. A manga has a colour: the one asked for, else the requester's own (GET /api/v1/me/reading), else the admins' default for manga, else either. What's in a library the requester may see already is refused (409): a book's or audiobook's work by its author and title or an edition's ISBN (its own, or its Open Library work's editions'), a comic when every volume listed is there. It's kept with the other requests and approved, declined and withdrawn on their routes, and joins the wanted lists (GET /api/v1/wanted/books, /wanted/comics) where the book request defaults say (GET /api/v1/requests/settings/books): at once for an admin, a user whose requests are let through, or something wanted already (a comic wanted already gets the volumes asked for added; nothing wanted stops being wanted). An admin may choose `library_id`, `monitored` and `search_now`; anyone else choosing is refused. Lists and streams give book requests only to a client that names their kinds (`kinds`).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["kind", "title"],
+              "properties": {
+                "kind": {"type": "string", "enum": ["book", "audiobook", "comic"]},
+                "title": {"type": "string", "minLength": 1, "maxLength": 300, "description": "The book's title, or the comic's series."},
+                "author": {"type": "string", "minLength": 1, "maxLength": 300, "description": "Needed for a book or audiobook; not for a comic."},
+                "isbn": {"type": "string", "description": "ISBN-10 or ISBN-13, for a book or audiobook."},
+                "mu_series_id": {"type": "integer", "minimum": 1, "description": "MangaUpdates' series id, for a comic found by GET /api/v1/requests/search/manga lately. Its page is read first, once a week at most (with MangaUpdates on). The title is taken from MangaUpdates (`title` is still sent, but not used); unless the request says, it's a manga when MangaUpdates calls it Manga, Manhwa, Manhua or Doujinshi, and a complete series doesn't follow new volumes. Asked for in colour, a coloured edition MangaUpdates lists as a series of its own is asked for instead. A series no search found lately is refused (400)."},
+                "ol_work_id": {"type": "string", "pattern": "^OL[0-9]{1,10}W$", "description": "Open Library's work id, for a book or audiobook found by GET /api/v1/requests/search/books lately. Its title, first author and editions' ISBNs are taken from what Open Library said: `title` and `author` are still sent, but not used. A work no search found lately is refused (400)."},
+                "language": {"type": "string", "description": "A language code (\"en\", \"fra\", \"pt-BR\"); left out for the requester's own."},
+                "volumes": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500, "description": "A comic's volumes, as numbers (\"1\", \"10.5\"); left out for all of it."},
+                "from_volume": {"type": "string", "description": "A comic's volumes from this one on, instead of `volumes`."},
+                "follow": {"type": "boolean", "description": "Whether a comic's later volumes are wanted as they come out; left out for yes unless `volumes` lists some."},
+                "manga": {"type": "boolean", "description": "Whether a comic is a manga: it goes where manga goes, and has a colour."},
+                "colour": {"type": "string", "enum": ["colour", "black_and_white", "either"], "description": "A manga's; left out for the requester's preference."},
+                "library_id": {"type": "integer", "description": "Admins only: instead of the defaults."},
+                "monitored": {"type": "boolean", "description": "Admins only: whether it's monitored on the wanted list; left out for yes."},
+                "search_now": {"type": "boolean", "description": "Admins only: whether it's searched for at once."}
+              },
+              "additionalProperties": false
+            }}}
+        },
+        "responses": {
+          "201": {
+            "description": "Asked for, or approved at once",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookRequest"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {
+            "description": "In the library already, or asked for already and waiting",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/requests/events": {
       "get": {
         "tags": ["Requests"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Follow your requests, live",
-        "description": "Server-Sent Events: a `requests` event whose data is your 50 newest requests, as GET /api/v1/requests lists them (each with how it's getting on once approved), once at the start and again whenever one of them changes (looked at every 2 seconds), with keep-alive comments between. The stream ends when the session that opened it signs out, and after 10 minutes in any case; EventSource reconnects by itself, signing in afresh.",
+        "parameters": [
+          {
+            "name": "kinds",
+            "in": "query",
+            "required": false,
+            "description": "The kinds to list, comma-separated (movie, series, artist, album, song, book, audiobook, comic). Left out, only movie, series, artist, album and song: book, audiobook and comic requests are given only to a client that names them, and answer as BookRequest.",
+            "schema": {"type": "string"}
+          }
+        ],
+        "description": "Server-Sent Events: a `requests` event whose data is your 50 newest requests of the kinds asked for (`kinds`, as GET /api/v1/requests takes it), as GET /api/v1/requests lists them (each with how it's getting on once approved), once at the start and again whenever one of them changes (looked at every 2 seconds), with keep-alive comments between. The stream ends when the session that opened it signs out, and after 10 minutes in any case; EventSource reconnects by itself, signing in afresh.",
         "responses": {
           "200": {
             "description": "The stream",
@@ -4870,6 +5027,46 @@
             }
           },
           "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/requests/search/books": {
+      "get": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Find a book or audiobook to ask for on Open Library",
+        "description": "Works on Open Library whose title matches `q`, by `author` when given, as Open Library ranks them (20 at most), each marked in a library of its kind you may see (by its author and title, or an edition's ISBN), wanted already, or asked for by you already. Only `q` and `author` leave the server, to openlibrary.org, which sees the server's address; one request a second at most. Each work found is kept, so a request can name it by `ol_work_id` (POST /api/v1/requests/books); works no request names are forgotten 30 days after a search last listed them. A route of its own, so apps that search only for films and music never meet a book. Needs Open Library on (`MELETE_OPEN_LIBRARY`): off, it's refused (409) and nothing is asked.",
+        "parameters": [
+          {"name": "kind", "in": "query", "required": true, "schema": {"type": "string", "enum": ["book", "audiobook"]}},
+          {"name": "q", "in": "query", "required": true, "description": "The title.", "schema": {"type": "string", "minLength": 1, "maxLength": 300}},
+          {"name": "author", "in": "query", "required": false, "description": "Narrows the search to an author.", "schema": {"type": "string", "minLength": 1, "maxLength": 300}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookCandidate"}}}}},
+          "400": {"description": "A kind other than book or audiobook, or `q` or `author` empty or too long", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"description": "Open Library is off", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "502": {"description": "Open Library failed or couldn't be reached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/requests/search/manga": {
+      "get": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Find a manga series to ask for on MangaUpdates",
+        "description": "Series on MangaUpdates whose title matches `q`, as MangaUpdates ranks them (20 at most), each with how many of its volumes are in a comics library you may see, and whether it's wanted already or asked for by you already. Only `q` leaves the server, to api.mangaupdates.com, which sees the server's address; one request a second at most. Each series found is kept, so a comic request can name it by `mu_series_id` (POST /api/v1/requests/books); series nothing names are forgotten 30 days after a search last listed them. Series data from MangaUpdates (mangaupdates.com). A route of its own, so apps that search only for films and music never meet a comic. Needs MangaUpdates on (`MELETE_MANGAUPDATES`): off, it's refused (409) and nothing is asked.",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "description": "The series' title.", "schema": {"type": "string", "minLength": 1, "maxLength": 300}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/MangaCandidate"}}}}},
+          "400": {"description": "`q` empty or too long", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "409": {"description": "MangaUpdates is off", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "502": {"description": "MangaUpdates failed or couldn't be reached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -5084,13 +5281,14 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "One of your requests (any, for an admin)",
+        "description": "A book, audiobook or comic request answers as BookRequest; so do its approval, decline and reopening.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "description": "Request id.", "schema": {"type": "integer"}}
         ],
         "responses": {
           "200": {
             "description": "OK",
-            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Request"}}}
+            "content": {"application/json": {"schema": {"anyOf": [{"$ref": "#/components/schemas/Request"}, {"$ref": "#/components/schemas/BookRequest"}]}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {
@@ -5268,6 +5466,108 @@
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/requests/settings/books": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Where approved book requests go",
+        "description": "One for each kind (books, audiobooks, comics, manga), set or not. Unset, a request goes to the only library of its kind; manga goes to the only comics library of the manga category, else where comics go. Manga's `colour` is the colour asked for when the requester has no preference of their own; unset, either.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["defaults"],
+              "properties": {"defaults": {"type": "array", "items": {"$ref": "#/components/schemas/BookRequestDefaults"}}},
+              "additionalProperties": false
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/requests/settings/books/{kind}": {
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Set where approved book requests of a kind go",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "books, audiobooks, comics or manga.",
+            "schema": {"type": "string", "enum": ["books", "audiobooks", "comics", "manga"]}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookRequestDefaults"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookRequestDefaults"}}}
+          },
+          "400": {
+            "description": "A library of another kind, or a colour for anything but manga",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such kind",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/requests/settings/book-releases": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "The rules for book, audiobook and comic releases",
+        "description": "The formats each kind takes, best first, and whether a manga wanted in colour may be taken in black and white when no coloured release is found. The defaults hold until saved.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseRules"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Set the rules for book, audiobook and comic releases",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseRules"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseRules"}}}
+          },
+          "400": {
+            "description": "A ranking lists a format its kind can't have (MOBI and AZW3 never), one twice, or none",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {
+            "description": "Not the rules' shape",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
         }
       }
     },
@@ -11829,6 +12129,222 @@
         }
       }
     },
+    "/api/v1/wanted/books": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Wanted books and audiobooks",
+        "description": "By author, then title; each says whether a library of its kind has it.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/WantedBook"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/wanted/books/{id}": {
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Stop wanting a book",
+        "description": "A request that led to it can be asked for again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted book id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "204": {"description": "Removed"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/comics": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Wanted comic and manga series",
+        "description": "By title; each with the volumes listed and those a comics library has.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/WantedComic"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/wanted/books/{id}/search": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Search the indexers for a wanted book",
+        "description": "A plain search (author and title) in each turned-on indexer's ebook categories (7000, 7020), or for an audiobook its audiobook category (3030), and on Soulseek when slskd is set up: an ebook as one file, an audiobook as a folder or one M4B. Each result is decided on with the book release rules, as `GET /api/v1/wanted/books/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Wanted book id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Search"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "No indexer is turned on",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/books/{id}/release": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "How a release name fares against a wanted book",
+        "description": "Reads the name and checks it against the wanted book under the book release rules, saying why it would not be taken.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}},
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "A release name, 1-500 characters.",
+            "schema": {"type": "string", "minLength": 1, "maxLength": 500}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseDecision"}}}
+          },
+          "400": {
+            "description": "Missing or too long",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/comics/{id}": {
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Stop wanting a comic",
+        "description": "A request that led to it can be asked for again.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted comic id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "204": {"description": "Removed"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/comics/{id}/search": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Search the indexers for a wanted comic",
+        "description": "A plain search (the series, without words saying it's coloured) in each turned-on indexer's comics category (7030). Each result is decided on with the book release rules, as `GET /api/v1/wanted/comics/{id}/release` shows for one name; every result is kept with its reasons. An indexer without those categories is listed with that as its error.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Wanted comic id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Search"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "No indexer is turned on",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/wanted/comics/{id}/release": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "How a release name fares against a wanted comic",
+        "description": "Reads the name and checks it against the wanted comic under the book release rules, saying why it would not be taken.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}},
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "A release name, 1-500 characters.",
+            "schema": {"type": "string", "minLength": 1, "maxLength": 500}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReleaseDecision"}}}
+          },
+          "400": {
+            "description": "Missing or too long",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/songs/{id}": {
       "delete": {
         "tags": ["Admin"],
@@ -12595,7 +13111,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "What needs attention in each admin area",
-        "description": "Every area (movies, series, music, indexers, requests, system, anime), in that order (anime last, after the areas apps knew before it had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under requests for all of them, and one under each service (movies, series, anime, music) for its own, as each request's `service` places it. Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
+        "description": "Every area (movies, series, music, indexers, requests, system, anime), in that order (anime last, after the areas apps knew before it had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under requests for all of them, and one under each service (movies, series, anime, music) for its own, as each request's `service` places it. Book, audiobook and comic requests aren't counted. Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13132,6 +13648,40 @@
             "schema": {"enum": ["movies", "series", "music"]}
           }
         ]
+      }
+    },
+    "/api/v1/downloads/{id}/import-anyway": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Import a held book download anyway",
+        "description": "For a book download held because its files didn't fit the wanted book: it's handed back to the transfer and brought home without that check (state `completed`).",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "Handed back to the transfer", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such download", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "It isn't held", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/downloads/{id}/wrong-book": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Say a held book download is the wrong book",
+        "description": "For a book download held because its files didn't fit the wanted book: its release is blocklisted, it's marked failed, and the book is searched for again, its best result grabbed when downloads are on.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}],
+        "responses": {
+          "200": {"description": "Blocklisted and failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such download", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "It isn't held", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
       }
     },
     "/api/v1/downloads/{id}/retry": {
@@ -13738,6 +14288,36 @@
           },
           "502": {
             "description": "OpenSubtitles refused the key or login, or didn't answer",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/files/{id}/subtitles/translations": {
+      "get": {
+        "tags": ["Playback"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "How a file's subtitle translations stand",
+        "description": "Every translation asked for this file as it is now (its size and time), by language, without asking for or starting any: `waiting` (with `lines_done` of `lines_total` once the background task has started on it), `made` (with its `track` in the file's subtitle list) or `failed` (with `error`; POST /api/v1/files/{id}/subtitles/translate tries again). Whoever asked, for anyone who may play the file. The event stream's `translations` sends the same for the translations the user asked for, so an app polls this only while the stream is down. Whether translation can be asked for, and in which language pairs, is `features.subtitle_translation` in GET /api/v1/ai.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "File id from a movie or episode's files, or an extra's id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/SubtitleTranslation"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such file, or one the user may not play",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -14846,6 +15426,41 @@
         }
       }
     },
+    "/api/v1/me/reading": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your reading preferences",
+        "description": "Kept per user, so every app asks for books the same way for them: the colour manga is asked for in when a request doesn't say.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPreferences"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      },
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Set your reading preferences",
+        "description": "`manga_colour` null, or left out, goes by the admins' default for manga.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPreferences"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingPreferences"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/playback": {
       "get": {
         "tags": ["Accounts"],
@@ -15851,6 +16466,16 @@
           "new_password": {"type": "string", "minLength": 8, "maxLength": 1024}
         }
       },
+      "NotItsFile": {
+        "type": "object",
+        "required": ["error", "reason"],
+        "properties": {
+          "error": {"type": "string"},
+          "reason": {"const": "not_its_file"}
+        },
+        "additionalProperties": false,
+        "description": "A file played as a movie, series or episode it isn't one of the files of."
+      },
       "Refusal": {
         "type": "object",
         "required": ["error", "reason"],
@@ -16273,14 +16898,134 @@
         },
         "additionalProperties": false
       },
+      "SubtitleTranslation": {
+        "type": "object",
+        "required": ["file", "track", "from_track", "language", "from_language", "state", "error", "lines_done", "lines_total"],
+        "properties": {
+          "file": {"type": "integer", "description": "The file it's for."},
+          "track": {"type": ["string", "null"], "description": "Its id in the file's subtitle list once it's `made`; null before, and when it failed."},
+          "from_track": {"type": "string", "description": "The subtitle it's translated from, by its id in the list."},
+          "language": {"type": "string", "description": "The language it's in, two letters."},
+          "from_language": {"type": "string", "description": "The language it's translated from, two letters."},
+          "state": {"type": "string", "enum": ["waiting", "made", "failed"]},
+          "error": {"type": ["string", "null"], "description": "Why the last try failed, when `state` is `failed`."},
+          "lines_done": {"type": ["integer", "null"], "description": "Lines translated so far; null until the background task starts on it."},
+          "lines_total": {"type": ["integer", "null"], "description": "The subtitle's lines; null until the background task starts on it."}
+        },
+        "additionalProperties": false
+      },
       "AiAbout": {
         "type": "object",
-        "required": ["enabled", "sound_search"],
+        "required": ["enabled", "sound_search", "features"],
         "properties": {
-          "enabled": {"type": "boolean"},
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether finding movies and series by description, music by a sentence or mixes from a mood can be asked for: any of `features.search`, `features.music_search` and `features.mixes` available."
+          },
           "sound_search": {
             "type": "boolean",
-            "description": "Whether `POST /api/v1/ai/music/sound-search` answers: the local AI and search by sound on, and the description encoder's files in place. Independent of `enabled`."
+            "description": "Whether `POST /api/v1/ai/music/sound-search` answers: the local AI and search by sound on, and the description encoder's files in place. Independent of `enabled`; the same as `features.sound_search.available`."
+          },
+          "features": {"$ref": "#/components/schemas/AiFeatures"}
+        },
+        "additionalProperties": false
+      },
+      "AiDevice": {
+        "type": "object",
+        "required": ["on", "version", "helicon", "features", "models", "packs", "keep_days"],
+        "properties": {
+          "on": {"type": "boolean", "description": "Always true: off, the route answers 403."},
+          "version": {"type": "string", "description": "Changes whenever anything here does, or what the user may see."},
+          "helicon": {"type": "string", "description": "The Helicon release the models come from, e.g. 0.1.0."},
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["feature", "models", "packs"],
+              "properties": {
+                "feature": {"type": "string", "enum": ["mixes", "music_search"], "description": "Its key in GET /api/v1/ai's `features`."},
+                "models": {"type": "array", "items": {"type": "string"}, "description": "The models it runs, by id."},
+                "packs": {"type": "array", "items": {"type": "string"}, "description": "Library data it needs; none for these."}
+              },
+              "additionalProperties": false
+            }
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "licence", "attribution", "files"],
+              "properties": {
+                "id": {"type": "string"},
+                "licence": {"type": "string"},
+                "attribution": {"type": "string"},
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["name", "bytes", "sha256", "url"],
+                    "properties": {
+                      "name": {"type": "string"},
+                      "bytes": {"type": "integer"},
+                      "sha256": {"type": "string", "description": "Lower-case hex."},
+                      "url": {"type": "string", "description": "Where to fetch it, signed in."}
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "packs": {"type": "array", "items": {"type": "string"}, "description": "Library data a device may keep; none yet."},
+          "keep_days": {"type": "integer", "description": "Days a device keeps library data without reaching the server."}
+        },
+        "additionalProperties": false
+      },
+      "AiFeatures": {
+        "type": "object",
+        "required": ["search", "music_search", "mixes", "picks", "sound_search", "subtitle_translation", "speech_subtitles"],
+        "properties": {
+          "search": {"$ref": "#/components/schemas/AiFeatureState", "description": "Finding movies and series by description: `POST /api/v1/ai/search`."},
+          "music_search": {"$ref": "#/components/schemas/AiFeatureState", "description": "Music by a sentence: `POST /api/v1/ai/music/search`."},
+          "mixes": {"$ref": "#/components/schemas/AiFeatureState", "description": "Mixes from a mood: `POST /api/v1/ai/music/mix`."},
+          "picks": {"$ref": "#/components/schemas/AiFeatureState", "description": "\"Featured for you\" and titles like one, in the home rows and a title's page."},
+          "sound_search": {"$ref": "#/components/schemas/AiFeatureState", "description": "Music by how it sounds: `POST /api/v1/ai/music/sound-search`; the local AI only."},
+          "subtitle_translation": {"$ref": "#/components/schemas/AiTranslationState"},
+          "speech_subtitles": {"$ref": "#/components/schemas/AiFeatureState", "description": "Subtitles made from the speech of videos with none, in the background; listed with a file's subtitles as machine-made. The local AI only; nothing to ask for."}
+        },
+        "additionalProperties": false
+      },
+      "AiFeatureState": {
+        "type": "object",
+        "required": ["available", "engine", "device"],
+        "properties": {
+          "available": {"type": "boolean", "description": "Whether it can be asked for now, and will answer."},
+          "engine": {"type": ["string", "null"], "enum": ["local", "openrouter", null], "description": "Who answers it: the local AI on this server (`local`), with nothing sent anywhere, or OpenRouter (`openrouter`); null when it isn't available."},
+          "device": {"type": "boolean", "description": "Whether a device may keep its models and answer it itself when it can't reach the server (GET /api/v1/ai/device): MELETE_LOCAL_AI_ON_DEVICE on and the local AI answering it here. Only mixes and music by a sentence, for now."}
+        },
+        "additionalProperties": false
+      },
+      "AiTranslationState": {
+        "type": "object",
+        "description": "Translating a file's text subtitles when asked: `POST /api/v1/files/{id}/subtitles/translate`. The local AI only; available while translation is on (MELETE_LOCAL_AI_TRANSLATION) and the files of at least one pair's model are in place.",
+        "required": ["available", "engine", "device", "pairs"],
+        "properties": {
+          "available": {"type": "boolean"},
+          "engine": {"type": ["string", "null"], "enum": ["local", null]},
+          "device": {"type": "boolean", "description": "Always false: translations are made on the server."},
+          "pairs": {
+            "type": "array",
+            "description": "What it can translate now, by the language read (two-letter codes, as a subtitle's `language`), in alphabetical order; empty when it isn't available.",
+            "items": {
+              "type": "object",
+              "required": ["from", "to"],
+              "properties": {
+                "from": {"type": "string", "description": "The language read, e.g. fr."},
+                "to": {"type": "array", "items": {"type": "string"}, "description": "The languages it writes from it, e.g. [\"en\"]."}
+              },
+              "additionalProperties": false
+            }
           }
         },
         "additionalProperties": false
@@ -16342,7 +17087,7 @@
         "type": "object",
         "required": ["search_term", "genres", "from_year", "to_year", "liked_only", "ordering"],
         "properties": {
-          "search_term": {"type": ["string", "null"], "description": "A song, album or artist name the description named."},
+          "search_term": {"type": ["string", "null"], "description": "A song, album or artist name the description named; from the local AI, only an artist of the library, as it spells it."},
           "genres": {"type": "array", "items": {"type": "string"}, "description": "The library's own genres, as it spells them."},
           "from_year": {"type": ["integer", "null"], "description": "Released in or after; never after `to_year`."},
           "to_year": {"type": ["integer", "null"], "description": "Released in or before."},
@@ -18855,6 +19600,8 @@
           "wanted_series_id",
           "wanted_album_id",
           "wanted_song_id",
+          "wanted_book_id",
+          "wanted_comic_id",
           "season",
           "episode",
           "profile_id",
@@ -18874,6 +19621,8 @@
           "wanted_series_id": {"type": ["integer", "null"]},
           "wanted_album_id": {"type": ["integer", "null"]},
           "wanted_song_id": {"type": ["integer", "null"]},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "A wanted book's or audiobook's search, decided with the book release rules."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "A wanted comic series' search, decided with the book release rules."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"]},
           "profile_id": {
@@ -18889,7 +19638,7 @@
           },
           "soulseek": {
             "anyOf": [{"$ref": "#/components/schemas/SoulseekOutcome"}, {"type": "null"}],
-            "description": "How asking Soulseek went; null when it wasn't asked (an RSS sync, a video search, or slskd not set up)."
+            "description": "How asking Soulseek went; null when it wasn't asked (an RSS sync, a video or comic search, or slskd not set up)."
           },
           "releases": {
             "type": "array",
@@ -18988,7 +19737,7 @@
           "replaces",
           "import_position",
           "copied",
-          "superseded_by"
+          "superseded_by", "held"
         ],
         "properties": {
           "id": {"type": "integer"},
@@ -19037,6 +19786,7 @@
             "anyOf": [{"$ref": "#/components/schemas/Copying"}, {"type": "null"}],
             "description": "While it's being copied home (transferring, before an album's tagging): how far that has got, updated at most once a second. Null otherwise."
           },
+          "held": {"type": ["string", "null"], "description": "A book download held for an admin, and why: its files didn't fit the wanted book (another title, author or language) or said nothing about themselves. Nothing of it is in the library; it waits on the download server for `POST /api/v1/downloads/{id}/import-anyway` or `POST /api/v1/downloads/{id}/wrong-book`. Null otherwise."},
           "superseded_by": {
             "type": ["integer", "null"],
             "description": "A failed download whose wanted item another download brought into the library since it was grabbed (the same movie, album or song, or every episode of the season it was for), whichever was grabbed first: that download's id. It's no longer a failure to act on: admin health doesn't count it and the progress list leaves it out, though it stays failed here until it's removed or failed ones are cleared. Null otherwise, including a failed upgrade of something that was already in the library."
@@ -19196,6 +19946,8 @@
           "wanted_movie_id",
           "wanted_series_id",
           "wanted_album_id",
+          "wanted_book_id",
+          "wanted_comic_id",
           "season",
           "episode",
           "releases",
@@ -19206,6 +19958,8 @@
           "wanted_movie_id": {"type": ["integer", "null"]},
           "wanted_series_id": {"type": ["integer", "null"]},
           "wanted_album_id": {"type": ["integer", "null"]},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "The wanted book or audiobook it was for."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "The wanted comic it was for."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"], "description": "Null for a season pack."},
           "releases": {"type": "integer"},
@@ -19474,6 +20228,212 @@
         "properties": {
           "total": {"type": "integer"},
           "items": {"type": "array", "items": {"$ref": "#/components/schemas/Request"}}
+        },
+        "additionalProperties": false
+      },
+      "BookRequest": {
+        "description": "A book, audiobook or comic request: a Request with what only those have. Given only where their kinds are asked for.",
+        "type": "object",
+        "required": [
+          "id",
+          "user_id",
+          "username",
+          "kind",
+          "service",
+          "tmdb_id",
+          "season",
+          "mb_artist_id",
+          "mb_release_group_id",
+          "mb_recording_id",
+          "title",
+          "year",
+          "artist",
+          "poster",
+          "state",
+          "reason",
+          "created_at",
+          "decided_at",
+          "decided_by",
+          "wanted_id",
+          "progress",
+          "seasons",
+          "search_started",
+          "author",
+          "isbn",
+          "ol_work_id",
+          "mu_series_id",
+          "language",
+          "volumes",
+          "from_volume",
+          "follow",
+          "manga",
+          "colour"
+        ],
+        "properties": {
+          "id": {"type": "integer"},
+          "user_id": {"type": "integer"},
+          "username": {"type": "string", "description": "Who asked."},
+          "kind": {"type": "string", "enum": ["book", "audiobook", "comic"]},
+          "service": {
+            "type": "string",
+            "enum": ["books", "audiobooks", "comics", "manga"],
+            "description": "Where it belongs: a comic asked for as a manga is manga."
+          },
+          "tmdb_id": {"type": ["integer", "null"]},
+          "season": {
+            "type": ["integer", "null"],
+            "description": "For a series: the season asked for; null for all of it."
+          },
+          "mb_artist_id": {"type": ["string", "null"]},
+          "mb_release_group_id": {"type": ["string", "null"]},
+          "mb_recording_id": {"type": ["string", "null"]},
+          "title": {"type": "string"},
+          "year": {"type": ["integer", "null"]},
+          "artist": {"type": ["string", "null"]},
+          "poster": {
+            "type": ["string", "null"],
+            "description": "Its poster's address on this server, when there's one."
+          },
+          "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
+          "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "created_at": {"type": "integer", "description": "Unix seconds."},
+          "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
+          "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
+          "wanted_id": {
+            "type": ["integer", "null"],
+            "description": "What it became on the wanted list, once approved."
+          },
+          "progress": {
+            "anyOf": [{"$ref": "#/components/schemas/WantedProgress"}, {"type": "null"}],
+            "description": "How it's getting on there, once approved; null before, and for a whole artist."
+          },
+          "seasons": {
+            "anyOf": [{"type": "array", "items": {"$ref": "#/components/schemas/RequestSeason"}}, {"type": "null"}],
+            "description": "For an approved series: each of its seasons as it stands, whoever asked for them; null otherwise."
+          },
+          "search_started": {
+            "type": "boolean",
+            "description": "Whether this answer started its search: an approval, or a request approved as it was made, that wasn't told to wait (`search_now` false). False in every other answer."
+          },
+          "author": {"type": ["string", "null"], "description": "A book's or audiobook's; null for a comic."},
+          "isbn": {"type": ["string", "null"], "description": "ISBN-13, when it was asked for by one."},
+          "ol_work_id": {"type": ["string", "null"], "description": "Open Library's work, for a book or audiobook found by a search (GET /api/v1/requests/search/books)."},
+          "mu_series_id": {"type": ["integer", "null"], "description": "MangaUpdates' series, for a comic found by a search (GET /api/v1/requests/search/manga): the coloured edition's when it was asked for in colour and MangaUpdates lists one."},
+          "language": {"type": ["string", "null"], "description": "The language asked for (\"en\", \"pt-BR\"); null for any."},
+          "volumes": {"type": ["array", "null"], "items": {"type": "string"}, "description": "A comic's volumes asked for one by one, in order; null for all of it or from a volume on."},
+          "from_volume": {"type": ["string", "null"], "description": "A comic's volumes from this one on."},
+          "follow": {"type": ["boolean", "null"], "description": "Whether a comic's later volumes are wanted as they come out; null for a book."},
+          "manga": {"type": ["boolean", "null"], "description": "Whether a comic is a manga; null for a book."},
+          "colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "A manga's: coloured, black-and-white, or whichever is best."}
+        },
+        "additionalProperties": false
+      },
+      "BookReleaseRules": {
+        "description": "The rules for book, audiobook and comic releases.",
+        "type": "object",
+        "required": ["books", "audiobooks", "comics", "colour_fallback"],
+        "properties": {
+          "books": {"type": "array", "items": {"type": "string", "enum": ["EPUB", "PDF"]}, "minItems": 1, "uniqueItems": true, "description": "Ebook formats taken, best first."},
+          "audiobooks": {"type": "array", "items": {"type": "string", "enum": ["M4B", "MP3", "M4A", "FLAC"]}, "minItems": 1, "uniqueItems": true, "description": "Audiobook formats taken, best first. A name that says no format is taken below them; its files are checked when it's imported."},
+          "comics": {"type": "array", "items": {"type": "string", "enum": ["CBZ", "CBR", "CB7", "PDF"]}, "minItems": 1, "uniqueItems": true, "description": "Comic formats taken, best first. A name that says no format is taken below them, as for audiobooks."},
+          "colour_fallback": {"type": "boolean", "description": "Whether a manga wanted in colour may be taken in black and white when no coloured release is found; it then ranks below every coloured one."}
+        },
+        "additionalProperties": false
+      },
+      "BookReleaseDecision": {
+        "description": "How a release name fares against a wanted book or comic.",
+        "type": "object",
+        "required": ["accepted", "format", "rank", "coloured", "volumes", "reasons", "fallback"],
+        "properties": {
+          "accepted": {"type": "boolean", "description": "Whether it would be taken."},
+          "format": {"type": ["string", "null"], "enum": ["EPUB", "PDF", "MOBI", "AZW3", "CBZ", "CBR", "CB7", "M4B", "MP3", "M4A", "FLAC", null], "description": "The format its name says; null when it says none, or more than one."},
+          "rank": {"type": ["integer", "null"], "description": "Its format's place in the ranking, higher being better; 0 for an audiobook or comic whose name says no format; null for a format not taken."},
+          "coloured": {"type": "boolean", "description": "Whether its name says it's coloured."},
+          "volumes": {"type": "array", "items": {"type": "string"}, "description": "A comic's wanted volumes it has that no library has yet."},
+          "reasons": {"type": "array", "items": {"type": "string"}, "description": "Why it wouldn't be taken; empty when it would."},
+          "fallback": {"type": "boolean", "description": "Taken only because black and white is allowed for a manga wanted in colour."}
+        },
+        "additionalProperties": false
+      },
+      "BookRequestDefaults": {
+        "type": "object",
+        "required": ["kind", "library_id", "colour"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["books", "audiobooks", "comics", "manga"], "description": "Only in answers; the path names it when saving."},
+          "library_id": {"type": ["integer", "null"]},
+          "colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "Manga only: null for the others."}
+        },
+        "additionalProperties": false
+      },
+      "BookCandidate": {
+        "description": "A work found on Open Library, as the user is shown it.",
+        "type": "object",
+        "required": ["kind", "title", "author", "year", "ol_work_id", "in_library", "wanted", "requested"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["book", "audiobook"], "description": "The kind searched for."},
+          "title": {"type": "string"},
+          "author": {"type": "string", "description": "Its first author."},
+          "year": {"type": ["integer", "null"], "description": "The year it first came out, when known."},
+          "ol_work_id": {"type": "string", "description": "Open Library's work id, to ask for it by."},
+          "in_library": {"type": "boolean", "description": "In a library of its kind you may see, by its author and title or an edition's ISBN."},
+          "wanted": {"type": "boolean", "description": "On the wanted list as a book of its kind already."},
+          "requested": {"type": "boolean", "description": "Asked for by you already, and not declined."}
+        },
+        "additionalProperties": false
+      },
+      "MangaCandidate": {
+        "description": "A series found on MangaUpdates, as the user is shown it.",
+        "type": "object",
+        "required": ["title", "kind", "year", "mu_series_id", "volumes_in_library", "wanted", "requested"],
+        "properties": {
+          "title": {"type": "string"},
+          "kind": {"type": ["string", "null"], "description": "Manga, Manhwa, Manhua and so on, as MangaUpdates says."},
+          "year": {"type": ["integer", "null"]},
+          "mu_series_id": {"type": "integer", "description": "MangaUpdates' series id, to ask for it by."},
+          "volumes_in_library": {"type": "integer", "description": "How many of its volumes are in a comics library you may see."},
+          "wanted": {"type": "boolean", "description": "On the wanted list already."},
+          "requested": {"type": "boolean", "description": "Asked for by you already, and not declined."}
+        },
+        "additionalProperties": false
+      },
+      "WantedBook": {
+        "type": "object",
+        "required": ["id", "kind", "title", "author", "isbn", "ol_work_id", "language", "library_id", "monitored", "added_at", "in_library"],
+        "properties": {
+          "id": {"type": "integer"},
+          "kind": {"type": "string", "enum": ["book", "audiobook"]},
+          "title": {"type": "string"},
+          "author": {"type": "string"},
+          "isbn": {"type": ["string", "null"]},
+          "ol_work_id": {"type": ["string", "null"], "description": "Open Library's work, when it was asked for by one."},
+          "language": {"type": ["string", "null"], "description": "Null for any."},
+          "library_id": {"type": ["integer", "null"]},
+          "monitored": {"type": "boolean"},
+          "added_at": {"type": "integer", "description": "Unix seconds."},
+          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work, by its author and title or an ISBN it's wanted by (its own, or its Open Library work's editions')."}
+        },
+        "additionalProperties": false
+      },
+      "WantedComic": {
+        "type": "object",
+        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "in_library"],
+        "properties": {
+          "id": {"type": "integer"},
+          "title": {"type": "string", "description": "The series."},
+          "manga": {"type": "boolean"},
+          "colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "A manga's."},
+          "language": {"type": ["string", "null"], "description": "Null for any."},
+          "library_id": {"type": ["integer", "null"]},
+          "monitored": {"type": "boolean"},
+          "wants": {"type": "string", "enum": ["all", "from", "listed"], "description": "All of it, its volumes from `from_volume` on, or only those listed; those listed are wanted whichever it is."},
+          "from_volume": {"type": ["string", "null"]},
+          "volumes": {"type": "array", "items": {"type": "string"}, "description": "Volumes asked for one by one, in order."},
+          "follow_new": {"type": "boolean", "description": "Whether volumes that come out later are wanted."},
+          "added_at": {"type": "integer", "description": "Unix seconds."},
+          "mu_series_id": {"type": ["integer", "null"], "description": "MangaUpdates' series, when it was asked for by one."},
+          "mu_volumes": {"type": ["integer", "null"], "description": "How many volumes MangaUpdates says it has, once its page was read."},
+          "mu_complete": {"type": ["boolean", "null"], "description": "Whether MangaUpdates says it's complete, once its page was read."},
+          "in_library": {"type": "array", "items": {"type": "string"}, "description": "The series' volumes a comics library has, in order."}
         },
         "additionalProperties": false
       },
@@ -23984,6 +24944,8 @@
               "tmdb",
               "musicbrainz",
               "album_covers",
+              "open_library",
+              "mangaupdates",
               "lyrics",
               "translation",
               "romanisation",
@@ -25249,7 +26211,7 @@
         "type": "object",
         "required": ["area"],
         "properties": {
-          "area": {"type": "string", "enum": ["movies", "series", "albums"], "description": "What to search for."}
+          "area": {"type": "string", "enum": ["movies", "series", "albums", "books"], "description": "What to search for."}
         },
         "additionalProperties": false
       },
@@ -25303,7 +26265,7 @@
         ],
         "properties": {
           "id": {"type": "integer"},
-          "area": {"type": "string", "enum": ["movies", "series", "albums"]},
+          "area": {"type": "string", "enum": ["movies", "series", "albums", "books"]},
           "goal": {
             "enum": ["missing", "cutoff_unmet"],
             "description": "What the run searches for: what's missing (POST /api/v1/missing-searches), or upgrades of what's below its cutoff (POST /api/v1/cutoff-searches)."
@@ -25747,13 +26709,14 @@
               "series_choice",
               "always",
               "foreign_audio",
+              "machine_translation",
               "forced",
               "off",
               "audio_understood",
               "no_match",
               "no_tracks"
             ],
-            "description": "`series_choice`: like the subtitles last chosen by hand in this series, or off because they were turned off there. `always`: full subtitles in your first subtitle language the file has. `foreign_audio`: the same, because the audio isn't in one of your subtitle languages (or isn't tagged). `forced`: forced subtitles (the parts in another language) in one of your subtitle languages, else the audio's. `off`: your subtitle mode is off. `audio_understood`: the audio is in one of your subtitle languages and there are no forced ones. `no_match`: nothing in your languages."
+            "description": "`series_choice`: like the subtitles last chosen by hand in this series, or off because they were turned off there. `always`: full subtitles in your first subtitle language the file has. `foreign_audio`: the same, because the audio isn't in one of your subtitle languages (or isn't tagged). `machine_translation`: a subtitle the local AI already translated for this file (MachineSubtitleTrack, `machine_made`), because full subtitles are wanted and none a person or release made is in any of your subtitle languages; also when the subtitles last chosen by hand in this series were full ones in a language this file has only as a translation. Playing never asks for one to be made. `forced`: forced subtitles (the parts in another language) in one of your subtitle languages, else the audio's. `off`: your subtitle mode is off. `audio_understood`: the audio is in one of your subtitle languages and there are no forced ones. `no_match`: nothing in your languages."
           }
         },
         "additionalProperties": false
@@ -25802,6 +26765,14 @@
             "enum": ["off", "manual", "automatic"],
             "description": "off: nothing about recaps is shown or done. manual (default): a Skip recap button shows while a recap plays. automatic: the player skips a recap by itself as it starts, once a play; going back into it plays it, with its button. In a watch party nothing is skipped by itself, and the button moves everyone. One skip, not two: when a recap ends within a few seconds of the intro's start, manual offers one Skip recap and intro button (to the intro's end), and automatic, with `auto_skip` on too, jumps from the recap's start to the intro's end in one go; an intro new to the user (`new`) is still left alone, so the jump stops at its start."
           }
+        },
+        "additionalProperties": false
+      },
+      "ReadingPreferences": {
+        "type": "object",
+        "required": ["manga_colour"],
+        "properties": {
+          "manga_colour": {"type": ["string", "null"], "enum": ["colour", "black_and_white", "either", null], "description": "The colour manga is asked for in when a request doesn't say; null for the admins' default."}
         },
         "additionalProperties": false
       },

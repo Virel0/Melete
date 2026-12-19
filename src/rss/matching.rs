@@ -178,8 +178,8 @@ pub(super) async fn group_by_title<'a>(
 ) -> anyhow::Result<Vec<Group<'a>>> {
     let mut groups: Vec<Group> = Vec::new();
     for &(indexer_id, item, _) in fresh {
-        // Music is for the albums.
-        if is_music(item) {
+        // Music is for the albums, and books for the wanted books.
+        if is_music(item) || is_book(item) {
             continue;
         }
         let parsed = release::parse(&item.title);

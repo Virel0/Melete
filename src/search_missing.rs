@@ -27,7 +27,7 @@ use crate::downloads::Pipeline;
 use crate::progress::{self, Step};
 use crate::rss::Grabbed;
 use crate::search::{self, IndexerOutcome, Refused, Target};
-use crate::{album_search, artist_search, slskd, tmdb, torznab};
+use crate::{album_search, artist_search, book_search, slskd, tmdb, torznab};
 
 mod control;
 mod finding;
@@ -66,15 +66,18 @@ pub enum Area {
     Movies,
     Series,
     Albums,
+    /// Wanted books, audiobooks and comics.
+    Books,
 }
 
 impl Area {
-    /// The area named "movies", "series" or "albums"; `None` for any other text.
+    /// The area named "movies", "series", "albums" or "books"; `None` for any other text.
     pub fn parse(text: &str) -> Option<Area> {
         match text {
             "movies" => Some(Area::Movies),
             "series" => Some(Area::Series),
             "albums" => Some(Area::Albums),
+            "books" => Some(Area::Books),
             _ => None,
         }
     }
@@ -84,6 +87,7 @@ impl Area {
             Area::Movies => "movies",
             Area::Series => "series",
             Area::Albums => "albums",
+            Area::Books => "books",
         }
     }
 }
@@ -379,6 +383,70 @@ mod tests {
                 .any(|n| n.starts_with("OK Computer by Radiohead: ")),
             "{run:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn searches_missing_books_and_comics_and_grabs_the_best_of_each() {
+        let pool = db::open_in_memory().await;
+        let who = admin(&pool).await;
+        // Dune and every volume of Berserk are missing; Emma is on its way.
+        sqlx::raw_sql(
+            "INSERT INTO wanted_books (id, kind, title, author, key, monitored, added_at) VALUES
+                 (4, 'book', 'Dune', 'Frank Herbert', 'name:frank herbert␟dune', 1, 0),
+                 (5, 'book', 'Emma', 'Jane Austen', 'name:jane austen␟emma', 1, 0);
+             INSERT INTO wanted_comics (id, title, key, manga, monitored, wants, follow_new,
+                 added_at) VALUES (7, 'Berserk', 'berserk', 1, 1, 'all', 1, 0);
+             INSERT INTO downloads (infohash, title, wanted_book_id, decision, state, added_at,
+                 updated_at)
+             VALUES ('a11bae70b2fdd9eb95b63e746f8594dce2650b0c', 'Jane Austen - Emma EPUB', 5,
+                 '{}', 'downloading', 0, 0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let feed = indexer(&pool, "[7000,7020,7030]").await;
+        feed.lock().unwrap().0 = releases(&[
+            ("Frank Herbert - Dune (1965) EPUB", ""),
+            ("Berserk v02 (2003) (Digital) CBZ", ""),
+        ]);
+        let (url, fake) = deluge::testing::start().await;
+        let pipeline = Arc::new(Pipeline {
+            deluge: deluge::Client::new(&url, Secret::for_tests("pw")).unwrap(),
+            fetcher: Fetcher::new().unwrap(),
+            seedbox: None,
+        });
+
+        let run = start(&pool, sources(Some(pipeline)), Area::Books, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+
+        assert_eq!(
+            (run.state.as_str(), run.total, run.searched, run.grabbed),
+            ("done", 2, 2, 2),
+            "{run:?}"
+        );
+        assert_eq!(run.area, "books");
+        // Each searched in its kind's categories, and the release naming it grabbed for it.
+        let asked = feed.lock().unwrap().1.clone();
+        assert!(asked[0].contains("cat=7000%2C7020"), "{asked:?}");
+        assert!(asked[1].contains("cat=7030"), "{asked:?}");
+        let grabbed: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
+            "SELECT title, wanted_book_id, wanted_comic_id FROM downloads
+             WHERE wanted_book_id IS NOT 5 ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            grabbed,
+            [
+                ("Frank Herbert - Dune (1965) EPUB".to_owned(), Some(4), None),
+                ("Berserk v02 (2003) (Digital) CBZ".to_owned(), None, Some(7)),
+            ]
+        );
+        assert_eq!(fake.lock().unwrap().torrents.len(), 2);
     }
 
     #[tokio::test]

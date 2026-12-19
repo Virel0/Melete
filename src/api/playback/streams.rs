@@ -5,13 +5,17 @@ use super::*;
 /// Creates a stream URL for a file, with where to resume and the tracks to play it with.
 pub(super) async fn play(
     State(pool): State<SqlitePool>,
+    State(SubtitleCache(subtitles)): State<SubtitleCache>,
     Extension(current): Extension<CurrentUser>,
     Path(file_id): Path<i64>,
+    Query(asked): Query<PlayedAs>,
     limit: Option<Extension<crate::ways_in::VideoLimit>>,
 ) -> Result<Json<Value>, ApiError> {
     require_playable(&pool, &current.access, file_id).await?;
+    require_played_as(&pool, file_id, &asked).await?;
     answering(&pool, file_id).await?;
-    let tracks = super::super::languages::picked(&pool, current.user.id, file_id).await?;
+    let user_file = (current.user.id, file_id);
+    let tracks = super::super::languages::picked(&pool, user_file, &subtitles).await?;
     let (token, expires_at) = create_play_session(&pool, current.token_id, file_id, None).await?;
     let progress = load_progress(&pool, current.user.id, file_id)
         .await?

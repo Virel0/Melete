@@ -6,7 +6,7 @@ use super::*;
 /// Makes `dir` and any folders above it that are missing, recording each one before it's made
 /// (`downloads.created_dirs`), so taking the download away again removes only folders it made,
 /// across retries and restarts.
-pub(super) async fn make_dirs(pool: &SqlitePool, id: i64, dir: &Path) -> Result<(), Stop> {
+pub(crate) async fn make_dirs(pool: &SqlitePool, id: i64, dir: &Path) -> Result<(), Stop> {
     let probe = dir.to_path_buf();
     let missing: Vec<PathBuf> = blocking_in(dir, move || {
         Ok(probe
@@ -34,7 +34,7 @@ pub(super) async fn make_dirs(pool: &SqlitePool, id: i64, dir: &Path) -> Result<
 /// Deletes the download's part files ([`delete_partials`]) and then the folders its copy made,
 /// deepest first, each only if it's an empty folder inside a library; what it can't is logged
 /// (scans skip part files, and an empty folder is in nobody's way).
-pub(super) async fn clean_up(pool: &SqlitePool, id: i64) {
+pub(crate) async fn clean_up(pool: &SqlitePool, id: i64) {
     let recorded: Option<(String, String)> =
         sqlx::query_as("SELECT partials, created_dirs FROM downloads WHERE id = ?")
             .bind(id)

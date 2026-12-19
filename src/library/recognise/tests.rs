@@ -143,3 +143,33 @@ fn a_title_wins_over_the_numbering_and_one_the_order_leaves_out_is_nowhere() {
         Some((1, 13, None, true))
     );
 }
+
+#[test]
+fn underscores_stand_for_spaces_before_a_title() {
+    assert_eq!(
+        title_words("Show_-_S02E36_-_Copy_vs._Copy!_[1080p]"),
+        ["copy", "vs", "copy", "1080p"]
+    );
+}
+
+#[test]
+fn a_title_differing_only_by_the_or_a_is_still_that_title() {
+    let titles = titles(&[
+        ("The Power of Uchiha", 52),
+        ("Reunion", 51),
+        ("A Long Way Home", 9),
+        ("The Long Way", 10),
+    ]);
+    let read = |stem: &str| by_title(&titles, stem);
+    assert_eq!(
+        read("Show - S02E20 - The Power of the Uchiha Bluray-1080p"),
+        Some(52)
+    );
+    assert_eq!(read("Show - S02E20 - Power of Uchiha [1080p]"), Some(52));
+    assert_eq!(read("Show - S01E09 - Long Way Home"), Some(9));
+    // Still all of the title, followed by nothing but release tags.
+    assert_eq!(read("Show - S01E10 - The Long Way Home Again"), None);
+    assert_eq!(read("Show - S02E20 - The Power of the Uchiha Clan"), None);
+    // Leaving the small words out doesn't make a title of none.
+    assert_eq!(read("Show - S01E01 - The A"), None);
+}
