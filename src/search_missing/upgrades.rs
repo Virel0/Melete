@@ -107,7 +107,7 @@ pub(super) async fn still_below_cutoff(pool: &SqlitePool, item: &Item) -> anyhow
             (target, monitored, under_way)
         }
         // Each of its episodes is judged on its own when its turn comes.
-        Item::Season { id, season, .. } => {
+        Item::Season { id, season, .. } | Item::Show { id, season, .. } => {
             let (monitored, under_way): (bool, bool) =
                 sqlx::query_as(sqlx::AssertSqlSafe(format!(
                     "SELECT w.monitored = 1

@@ -4,7 +4,9 @@
 use super::*;
 
 mod parts;
+mod whole;
 use parts::Parts;
+pub(crate) use whole::grab_whole_show;
 
 /// A grab an RSS sync made or tried.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,7 +99,40 @@ pub(super) async fn grab_best(
     if crate::runtime_checks::stopped(pool, crate::runtime_checks::title_of(target)).await? {
         return Ok(said);
     }
-    let mut best: Vec<(i64, String, String)> = sqlx::query_as(
+    let mut best = accepted(pool, search_id).await?;
+    fewer_seasons_first(&mut best);
+    let before = grabbed.len();
+    grab_first(pool, pipeline, (target, wanted), best, grabbed, &mut said).await?;
+    // No pack of the season grabbed: the single episodes the search found, for those missing.
+    let took_pack = grabbed[before..].iter().any(|g| g.download_id.is_some());
+    if let Target::Series {
+        id,
+        season,
+        episode: None,
+    } = target
+        && !took_pack
+    {
+        super::episodes::one_by_one(
+            pool,
+            pipeline,
+            (id, season),
+            wanted,
+            search_id,
+            grabbed,
+            &mut said,
+        )
+        .await?;
+    }
+    Ok(said)
+}
+
+/// A search's accepted results not blocklisted, best first: by quality rank, then custom format
+/// score, then seeders.
+pub(super) async fn accepted(
+    pool: &SqlitePool,
+    search_id: i64,
+) -> sqlx::Result<Vec<(i64, String, String)>> {
+    sqlx::query_as(
         "SELECT id, title, decision FROM release_decisions WHERE search_id = ? AND accepted = 1
            AND lower(title) NOT IN (SELECT lower(title) FROM blocklist)
          ORDER BY json_extract(decision, '$.rank') DESC NULLS LAST,
@@ -105,9 +140,19 @@ pub(super) async fn grab_best(
     )
     .bind(search_id)
     .fetch_all(pool)
-    .await?;
-    fewer_seasons_first(&mut best);
-    let before = grabbed.len();
+    .await
+}
+
+/// Grabs the first of `best` [`grab_kind`] allows, trying the next when the indexer or Deluge
+/// fails for one; a season taken in parts goes on until its parts are all taken.
+pub(super) async fn grab_first(
+    pool: &SqlitePool,
+    pipeline: &Pipeline,
+    (target, wanted): (Target, &Wanted),
+    best: Vec<(i64, String, String)>,
+    grabbed: &mut Vec<Grabbed>,
+    said: &mut Said,
+) -> anyhow::Result<()> {
     let mut parts = Parts::default();
     for (n, (release_id, title, decision)) in best.into_iter().enumerate() {
         let part = Parts::of(target, &title);
@@ -166,27 +211,7 @@ pub(super) async fn grab_best(
             break;
         }
     }
-    // No pack of the season grabbed: the single episodes the search found, for those missing.
-    let took_pack = grabbed[before..].iter().any(|g| g.download_id.is_some());
-    if let Target::Series {
-        id,
-        season,
-        episode: None,
-    } = target
-        && !took_pack
-    {
-        super::episodes::one_by_one(
-            pool,
-            pipeline,
-            (id, season),
-            wanted,
-            search_id,
-            grabbed,
-            &mut said,
-        )
-        .await?;
-    }
-    Ok(said)
+    Ok(())
 }
 
 /// A release listed in music categories only.
