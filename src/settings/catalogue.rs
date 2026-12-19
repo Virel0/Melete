@@ -12,6 +12,7 @@ mod make_room;
 mod musicbrainz;
 mod party;
 mod proxy;
+mod reach;
 mod trailers;
 mod vpn;
 
@@ -410,6 +411,7 @@ pub const SERVICES: &[Service] = &[
     make_room::MAKE_ROOM,
     features::LOCAL_AI,
     features::INTRO_DETECTION,
+    features::TRANSCODING,
     features::TRICKPLAY,
     features::OFFLINE_COPIES,
     Service {
@@ -477,6 +479,8 @@ pub const SERVICES: &[Service] = &[
         )],
     },
     certificates::CERTIFICATES,
+    reach::HTTPS,
+    reach::TUNNEL,
     alerts::WEBHOOK,
     alerts::EMAIL,
     party::PARTY,
