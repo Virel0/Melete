@@ -1,3 +1,9 @@
+//! What a mix's rules are is Helicon's shared answer, tested there; here, that Melete's own
+//! check of a smart playlist accepts every rule set it makes, for every kind of rule, so none
+//! is ever refused on this server.
+
+use helicon_answers::mix::{History, Length, NOTHING_READ};
+
 use super::*;
 
 fn genres(names: &[&str]) -> Vec<String> {
@@ -6,7 +12,7 @@ fn genres(names: &[&str]) -> Vec<String> {
 
 /// The mix for `asked` and `description`, after checking it has no names, refused nothing,
 /// and is a rule set Melete itself accepts.
-fn made(asked: &Asked, description: &str) -> Value {
+fn made(asked: &Asked, description: &str) -> serde_json::Value {
     let mix = rules(asked, description);
     assert!(mix.names.is_empty());
     assert_eq!(mix.rejected, Vec::<String>::new());
@@ -16,140 +22,64 @@ fn made(asked: &Asked, description: &str) -> Value {
 }
 
 #[test]
-fn genres_alone_are_any_of_the_three_likeliest() {
-    let asked = Asked {
-        genres: genres(&["Jazz", "Lo-Fi", "Soul", "Funk"]),
-        ..Asked::default()
+fn melete_accepts_every_rule_set_a_mix_makes() {
+    let head = |genres: Vec<String>, length, history| Asked {
+        genres,
+        length,
+        history,
     };
-    assert_eq!(
-        made(&asked, "rainy Sunday"),
-        json!({ "match": "any", "limit": LIMIT, "rules": [
-            { "field": "genre", "op": "is", "value": "Jazz" },
-            { "field": "genre", "op": "is", "value": "Lo-Fi" },
-            { "field": "genre", "op": "is", "value": "Soul" },
-        ] })
-    );
-    let one = Asked {
-        genres: genres(&["Ambient"]),
-        ..Asked::default()
-    };
-    assert_eq!(
-        made(&one, "music to sleep to"),
-        json!({ "match": "any", "limit": LIMIT, "rules": [
-            { "field": "genre", "op": "is", "value": "Ambient" },
-        ] })
-    );
-}
-
-#[test]
-fn beside_other_rules_only_the_likeliest_genre_is_kept() {
-    // The head read this as over 5 minutes; the words say at most 5, and they win.
-    let asked = Asked {
-        genres: genres(&["Synthpop", "New Wave"]),
-        length: Some(Length::Over(5)),
-        history: None,
-    };
-    assert_eq!(
-        made(&asked, "late-night 80s synth, nothing over 5 minutes"),
-        json!({ "match": "all", "limit": LIMIT, "rules": [
-            { "field": "genre", "op": "is", "value": "Synthpop" },
-            { "field": "year", "op": "greaterThan", "value": 1979 },
-            { "field": "year", "op": "lessThan", "value": 1990 },
-            { "field": "duration_ms", "op": "lessThan", "value": 300_000 },
-        ] })
-    );
-}
-
-#[test]
-fn years_come_from_the_words_and_never_from_the_head() {
-    let nothing = Asked::default();
-    assert_eq!(
-        made(&nothing, "songs between 1995 and 2000")["rules"],
-        json!([
-            { "field": "year", "op": "greaterThan", "value": 1994 },
-            { "field": "year", "op": "lessThan", "value": 2001 },
-        ])
-    );
-    assert_eq!(
-        made(&nothing, "chansons depuis 2010")["rules"],
-        json!([{ "field": "year", "op": "greaterThan", "value": 2009 }])
-    );
-    // A year alone may be part of a name, so it asks nothing.
-    assert_eq!(rules(&nothing, "1999 by Prince").rules, None);
-}
-
-#[test]
-fn a_length_in_so_many_words_is_kept_to_rather_than_the_heads() {
-    let head = |length| Asked {
-        length: Some(length),
-        ..Asked::default()
-    };
-    let rule = |op: &str, ms: i64| json!({ "field": "duration_ms", "op": op, "value": ms });
-    assert_eq!(
-        made(&head(Length::Over(10)), "songs no longer than 4 minutes")["rules"],
-        json!([rule("lessThan", 240_000)])
-    );
-    assert_eq!(
-        made(&head(Length::Under(3)), "des morceaux de plus de 8 minutes")["rules"],
-        json!([rule("greaterThan", 480_000)])
-    );
-    assert_eq!(
-        made(&Asked::default(), "at least 3 minutes and under 6 minutes")["rules"],
-        json!([rule("greaterThan", 180_000), rule("lessThan", 360_000)])
-    );
-    // Without a length in the words, the head's stands.
-    assert_eq!(
-        made(&head(Length::Over(7)), "long instrumental journeys")["rules"],
-        json!([rule("greaterThan", 420_000)])
-    );
-}
-
-#[test]
-fn each_length_and_part_of_the_history_is_its_rule() {
     let cases = [
         (
-            Some(Length::Under(3)),
-            None,
-            json!({ "field": "duration_ms", "op": "lessThan", "value": 180_000 }),
+            head(genres(&["Jazz", "Lo-Fi", "Soul", "Funk"]), None, None),
+            "rainy Sunday",
+        ),
+        (head(genres(&["Ambient"]), None, None), "music to sleep to"),
+        (
+            head(
+                genres(&["Synthpop", "New Wave"]),
+                Some(Length::Over(5)),
+                None,
+            ),
+            "late-night 80s synth, nothing over 5 minutes",
+        ),
+        (Asked::default(), "songs between 1995 and 2000"),
+        (Asked::default(), "chansons depuis 2010"),
+        (
+            head(Vec::new(), Some(Length::Over(10)), None),
+            "songs no longer than 4 minutes",
         ),
         (
-            Some(Length::Over(10)),
-            None,
-            json!({ "field": "duration_ms", "op": "greaterThan", "value": 600_000 }),
+            head(Vec::new(), Some(Length::Under(3)), None),
+            "des morceaux de plus de 8 minutes",
+        ),
+        (Asked::default(), "at least 3 minutes and under 6 minutes"),
+        (
+            head(Vec::new(), Some(Length::Over(7)), None),
+            "long instrumental journeys",
         ),
         (
-            None,
-            Some(History::Favourites),
-            json!({ "field": "liked", "op": "is", "value": true }),
-        ),
-        (
-            None,
-            Some(History::RarelyPlayed),
-            json!({ "field": "play_count", "op": "lessThan", "value": 3 }),
-        ),
-        (
-            None,
-            Some(History::NotLately),
-            json!({ "field": "last_played", "op": "notInTheLast", "value": "-6m" }),
-        ),
-        (
-            None,
-            Some(History::NeverPlayed),
-            json!({ "field": "play_count", "op": "is", "value": 0 }),
+            head(Vec::new(), None, Some(History::Favourites)),
+            "my favourites",
         ),
     ];
-    for (length, history, rule) in cases {
-        let asked = Asked {
-            genres: genres(&["Rock", "Metal"]),
-            length,
-            history,
-        };
-        assert_eq!(
-            made(&asked, "something"),
-            json!({ "match": "all", "limit": LIMIT, "rules": [
-                { "field": "genre", "op": "is", "value": "Rock" },
-                rule,
-            ] })
+    for (asked, description) in cases {
+        made(&asked, description);
+    }
+    let lengths = [Some(Length::Under(3)), Some(Length::Over(10))];
+    let histories = [
+        Some(History::Favourites),
+        Some(History::RarelyPlayed),
+        Some(History::NotLately),
+        Some(History::NeverPlayed),
+    ];
+    for (length, history) in lengths
+        .into_iter()
+        .map(|l| (l, None))
+        .chain(histories.into_iter().map(|h| (None, h)))
+    {
+        made(
+            &head(genres(&["Rock", "Metal"]), length, history),
+            "something",
         );
     }
 }
@@ -158,56 +88,5 @@ fn each_length_and_part_of_the_history_is_its_rule() {
 fn reading_nothing_gives_no_rules_and_says_why() {
     let mix = rules(&Asked::default(), "something nice");
     assert_eq!(mix.rules, None);
-    assert!(mix.names.is_empty());
     assert_eq!(mix.rejected, [NOTHING_READ]);
-    let favourites = Asked {
-        history: Some(History::Favourites),
-        ..Asked::default()
-    };
-    assert_eq!(
-        made(&favourites, "my favourites")["rules"],
-        json!([{ "field": "liked", "op": "is", "value": true }])
-    );
-}
-
-#[test]
-fn the_genre_rules_switch_on_whether_other_rules_come_too() {
-    let names = genres(&["Jazz", "Soul"]);
-    let rule = |g: &str| json!({ "field": "genre", "op": "is", "value": g });
-    assert_eq!(
-        genre_rules(&names, false),
-        (true, vec![rule("Jazz"), rule("Soul")])
-    );
-    assert_eq!(genre_rules(&names, true), (false, vec![rule("Jazz")]));
-    assert_eq!(genre_rules(&[], false), (false, vec![]));
-    assert_eq!(genre_rules(&[], true), (false, vec![]));
-}
-
-#[cfg(feature = "local-ai")]
-#[test]
-fn the_heads_reading_is_named_from_the_librarys_genres() {
-    use helicon_models::mix_rules::{self, Wish};
-    let names = genres(&["Jazz", "Soul"]);
-    let wish = Wish {
-        // A genre the library doesn't have can't be named.
-        genres: vec![1, 7, 0],
-        years: Some((1980, 1989)),
-        length: mix_rules::Length::Over(7),
-        history: mix_rules::History::NotLately,
-    };
-    assert_eq!(
-        asked(&wish, &names),
-        Asked {
-            genres: genres(&["Soul", "Jazz"]),
-            length: Some(Length::Over(7)),
-            history: Some(History::NotLately),
-        }
-    );
-    let nothing = Wish {
-        genres: Vec::new(),
-        years: None,
-        length: mix_rules::Length::Any,
-        history: mix_rules::History::Any,
-    };
-    assert_eq!(asked(&nothing, &names), Asked::default());
 }
