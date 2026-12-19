@@ -137,12 +137,12 @@ pub async fn import(
         return transfer::finish(pool, id, row.attempts, Err(waiting)).await;
     }
     // What each track really is, before anything is placed.
-    let renamed = match fixes {
+    let checked = match fixes {
         Some(fixes) => match formats::check(pool, &fixes.tools.ffprobe, id, &mut plan).await? {
-            Ok(renamed) => renamed,
+            Ok(checked) => Some(checked),
             Err(stop) => return transfer::finish(pool, id, row.attempts, Err(stop)).await,
         },
-        None => Vec::new(),
+        None => None,
     };
     let claimed = sqlx::query(
         "UPDATE downloads SET state = 'transferring', message = 'copying from slskd''s folder',
@@ -178,9 +178,10 @@ pub async fn import(
         Err(stop) => Err(stop),
     };
     let imported = outcome.is_ok();
-    let outcome = outcome.map(|note| match renamed.as_slice() {
+    let notes = checked.as_ref().map_or(&[][..], |c| c.notes.as_slice());
+    let outcome = outcome.map(|note| match notes {
         [] => note,
-        renamed => format!("{note}; {}", renamed.join("; ")),
+        notes => format!("{note}; {}", notes.join("; ")),
     });
     transfer::finish(
         pool,
@@ -190,6 +191,9 @@ pub async fn import(
     )
     .await?;
     if imported {
+        if let Some(quality) = checked.and_then(|c| c.quality) {
+            formats::record(pool, id, &quality).await?;
+        }
         sweep(pool, downloads, Some(id)).await?;
     }
     Ok(())
@@ -929,12 +933,18 @@ mod tests {
 
         /// The same, with the profile's `refused` qualities not allowed.
         async fn import_without(&self, refused: &[&str]) {
+            self.import_taken_at("FLAC", refused).await;
+        }
+
+        /// The same, for a result taken at `quality`.
+        async fn import_taken_at(&self, quality: &str, refused: &[&str]) {
             let profile = crate::music_profiles::lossless(&self.pool).await.unwrap();
             sqlx::query(
                 "UPDATE wanted_artists SET profile_id = ? WHERE id = 1;
-                 UPDATE downloads SET decision = '{\"quality\":\"FLAC\"}' WHERE id = 4;",
+                 UPDATE downloads SET decision = json_object('quality', ?) WHERE id = 4;",
             )
             .bind(profile)
+            .bind(quality)
             .execute(&self.pool)
             .await
             .unwrap();
@@ -1093,5 +1103,58 @@ mod tests {
             tree(&r.album()),
             ["01 Airbag.flac", "02 Paranoid Android.oga"]
         );
+    }
+
+    /// The quality the download is recorded at.
+    async fn recorded(pool: &SqlitePool) -> Option<String> {
+        sqlx::query_scalar("SELECT json_extract(decision, '$.quality') FROM downloads WHERE id = 4")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_flac_taken_as_24_bit_that_is_16_bit_is_recorded_as_what_it_is() {
+        let shallow = made(&["-c:a", "flac", "-sample_fmt", "s16", "-f", "flac"]);
+        let album = [
+            ("01 Airbag.flac", shallow.as_slice()),
+            ("02 Paranoid Android.flac", shallow.as_slice()),
+        ];
+        // A profile that takes FLAC: imported as named, recorded as FLAC.
+        let r = rig(&[("", &album)]).await;
+        r.import_taken_at("FLAC 24bit", &[]).await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "imported", "{message:?}");
+        assert!(
+            message.unwrap().ends_with(
+                "02 Paranoid Android.flac recorded as FLAC (it's 16-bit, not FLAC 24bit)"
+            )
+        );
+        assert_eq!(
+            tree(&r.album()),
+            ["01 Airbag.flac", "02 Paranoid Android.flac"]
+        );
+        assert_eq!(recorded(&r.pool).await.as_deref(), Some("FLAC"));
+
+        // One that takes only FLAC 24bit: unsuitable, nothing placed.
+        let r = rig(&[("", &album)]).await;
+        r.import_taken_at("FLAC 24bit", &["FLAC"]).await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "failed");
+        assert_eq!(
+            message.as_deref(),
+            Some(
+                "not put in the library: 01 Airbag.flac is FLAC (it's 16-bit, not FLAC 24bit): the profile doesn't allow FLAC; the release is blocklisted"
+            )
+        );
+        assert!(!r.album().exists(), "nothing placed");
+
+        // Taken at the quality it is: nothing to say, the recorded quality kept.
+        let r = rig(&[("", &album)]).await;
+        r.import_taken_at("FLAC", &[]).await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "imported", "{message:?}");
+        assert!(!message.unwrap().contains("recorded as"));
+        assert_eq!(recorded(&r.pool).await.as_deref(), Some("FLAC"));
     }
 }

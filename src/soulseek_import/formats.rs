@@ -4,36 +4,51 @@
 //! name says. Once downloaded, ffprobe says what each track is. A track whose content isn't what
 //! its name says is imported as what it is, named for it, when that still meets the album's or
 //! song's music profile and matches the rest of the album; otherwise the download is unsuitable.
+//! A FLAC or ALAC track named right whose bit depth makes it another quality than the result
+//! was taken at ("FLAC 24bit" that is 16-bit) is checked the same way, and keeps its name; the
+//! download is recorded at the quality its tracks really are.
 
 use super::*;
 use crate::music_profiles::{self, MusicProfile};
 use crate::music_release::MusicRelease;
-use crate::probe::ProbeError;
+use crate::probe::{MediaInfo, ProbeError};
 
-/// One track whose content isn't what its name says.
-struct Misnamed {
+/// One track whose content isn't what its name, or the quality its result was taken at, says.
+struct Corrected {
     /// Its place in the plan.
     index: usize,
     /// Its name, as downloaded.
     name: String,
-    /// What it is ("it's MP3, not FLAC").
+    /// What it is ("it's MP3, not FLAC", "it's 16-bit, not FLAC 24bit").
     reason: String,
-    /// The extension its content takes.
-    extension: &'static str,
+    /// The extension its content takes, when its name says otherwise; none when its name is
+    /// right and only its quality isn't what the result was taken at.
+    extension: Option<&'static str>,
     /// Its quality, by Lidarr's names.
     quality: &'static str,
 }
 
+/// What [`check`] found, when the download can be imported.
+pub(super) struct Checked {
+    /// A note for each track renamed for what it is, or recorded at another quality.
+    pub(super) notes: Vec<String>,
+    /// The quality to record for the download once it's imported, when its tracks proved to
+    /// be another than its result was taken at.
+    pub(super) quality: Option<String>,
+}
+
 /// Checks what each track in `plan` is, and renames in the plan those named for something they
-/// aren't, so they're placed as what they are. Returns a note for each renamed track, or why the
-/// download is unsuitable (or can't be checked now).
+/// aren't, so they're placed as what they are. Returns a note for each renamed or requalified
+/// track and the quality the download really is, or why the download is unsuitable (or can't
+/// be checked now).
 pub(super) async fn check(
     pool: &SqlitePool,
     ffprobe: &Path,
     id: i64,
     plan: &mut Plan,
-) -> anyhow::Result<Result<Vec<String>, Stop>> {
-    let mut misnamed = Vec::new();
+) -> anyhow::Result<Result<Checked, Stop>> {
+    let taken = taken(pool, id).await?;
+    let mut corrected = Vec::new();
     for (index, file) in plan.files.iter().enumerate() {
         if !transfer::has_extension(&file.name, AUDIO_EXTENSIONS) {
             continue;
@@ -57,42 +72,33 @@ pub(super) async fn check(
                 ))));
             }
         };
-        let stream = info.audio.first();
-        let codec = stream.map(|a| a.codec.as_str());
-        let container = info.container.as_deref().unwrap_or_default();
-        let Some(reason) = album_fix::mismatch(Path::new(&file.name), container, codec) else {
-            continue;
-        };
-        let Some((extension, kind)) = content_kind(container, codec) else {
-            return Ok(Err(Stop::Unsuitable(format!(
-                "{} isn't music a library takes ({reason})",
-                file.name
-            ))));
-        };
-        // Only a lossless codec has a bit depth, so FLAC 24bit is told from FLAC, and ALAC
-        // from AAC in an m4a (counted as 16-bit when ffprobe doesn't say).
-        let depth = stream
-            .and_then(|a| a.bit_depth)
-            .or_else(|| matches!(codec, Some("alac")).then_some(16));
-        let kbps = info.bit_rate.map(|bits| bits / 1000);
-        misnamed.push(Misnamed {
-            index,
-            name: file.name.clone(),
-            reason,
-            extension,
-            quality: crate::soulseek::quality_of(kind, kbps, depth, None),
-        });
+        match judge(index, &file.name, &info, taken.as_deref()) {
+            Ok(Some(track)) => corrected.push(track),
+            Ok(None) => {}
+            Err(stop) => return Ok(Err(stop)),
+        }
     }
-    if misnamed.is_empty() {
-        return Ok(Ok(Vec::new()));
+    if corrected.is_empty() {
+        return Ok(Ok(Checked {
+            notes: Vec::new(),
+            quality: None,
+        }));
     }
-    if let Some(stop) = unsuitable(pool, id, plan, &misnamed).await? {
+    if let Some(stop) = unsuitable(pool, id, plan, &corrected, taken.as_deref()).await? {
         return Ok(Err(stop));
     }
+    let quality = recorded(plan, &corrected, taken.as_deref());
     let mut notes = Vec::new();
-    for track in &misnamed {
+    for track in &corrected {
+        let Some(extension) = track.extension else {
+            notes.push(format!(
+                "{} recorded as {} ({})",
+                track.name, track.quality, track.reason
+            ));
+            continue;
+        };
         let renamed = Path::new(&track.name)
-            .with_extension(track.extension)
+            .with_extension(extension)
             .to_string_lossy()
             .into_owned();
         let folder = plan.files[track.index].folder.clone();
@@ -112,7 +118,96 @@ pub(super) async fn check(
         ));
         plan.files[track.index].name = renamed;
     }
-    Ok(Ok(notes))
+    Ok(Ok(Checked { notes, quality }))
+}
+
+/// What the track at `index`, named `name`, really is, as ffprobe read it (`info`), when that
+/// isn't what its name says, or (for a lossless track named right whose bit depth ffprobe
+/// knows) isn't the quality its result was `taken` at; none when it is.
+fn judge(
+    index: usize,
+    name: &str,
+    info: &MediaInfo,
+    taken: Option<&str>,
+) -> Result<Option<Corrected>, Stop> {
+    let stream = info.audio.first();
+    let codec = stream.map(|a| a.codec.as_str());
+    let container = info.container.as_deref().unwrap_or_default();
+    let known_depth = stream.and_then(|a| a.bit_depth);
+    let kbps = info.bit_rate.map(|bits| bits / 1000);
+    let Some(reason) = album_fix::mismatch(Path::new(name), container, codec) else {
+        // Named right: only a FLAC or ALAC track's bit depth can still make it another
+        // quality than the sharer said ("FLAC 24bit" that is 16-bit). Unknown, it's taken
+        // as it was.
+        let (Some(depth), Some(taken)) = (known_depth, taken) else {
+            return Ok(None);
+        };
+        let Some((_, kind @ ("flac" | "m4a"))) = content_kind(container, codec) else {
+            return Ok(None);
+        };
+        if !matches!(codec, Some("flac" | "alac")) {
+            return Ok(None);
+        }
+        let quality = crate::soulseek::quality_of(kind, kbps, Some(depth), None);
+        return Ok((quality != taken).then(|| Corrected {
+            index,
+            name: name.to_owned(),
+            reason: format!("it's {depth}-bit, not {taken}"),
+            extension: None,
+            quality,
+        }));
+    };
+    let Some((extension, kind)) = content_kind(container, codec) else {
+        return Err(Stop::Unsuitable(format!(
+            "{name} isn't music a library takes ({reason})"
+        )));
+    };
+    // Only a lossless codec has a bit depth, so FLAC 24bit is told from FLAC, and ALAC
+    // from AAC in an m4a (counted as 16-bit when ffprobe doesn't say).
+    let depth = known_depth.or_else(|| matches!(codec, Some("alac")).then_some(16));
+    Ok(Some(Corrected {
+        index,
+        name: name.to_owned(),
+        reason,
+        extension: Some(extension),
+        quality: crate::soulseek::quality_of(kind, kbps, depth, None),
+    }))
+}
+
+/// The quality the download's tracks really are, when it isn't the one it was `taken` at: the
+/// corrected tracks' (and the others', at the quality taken), the 16-bit kind when some are
+/// 24-bit and some aren't. None when it's what it was taken at, or isn't known.
+fn recorded(plan: &Plan, corrected: &[Corrected], taken: Option<&str>) -> Option<String> {
+    let mut qualities: Vec<&str> = corrected.iter().map(|t| t.quality).collect();
+    if audio_tracks(plan) > corrected.len() {
+        qualities.push(taken?);
+    }
+    let quality = qualities
+        .iter()
+        .find(|q| family(q) == **q)
+        .or(qualities.first())?;
+    (Some(*quality) != taken).then(|| (*quality).to_owned())
+}
+
+/// How many of the plan's files are tracks.
+fn audio_tracks(plan: &Plan) -> usize {
+    plan.files
+        .iter()
+        .filter(|f| transfer::has_extension(&f.name, AUDIO_EXTENSIONS))
+        .count()
+}
+
+/// Records the download as the `quality` its tracks really are.
+pub(super) async fn record(pool: &SqlitePool, id: i64, quality: &str) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE downloads SET decision = json_set(decision, '$.quality', ?)
+         WHERE id = ? AND json_valid(decision)",
+    )
+    .bind(quality)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Why the download is unsuitable as its tracks really are: a quality its profile doesn't
@@ -121,17 +216,19 @@ async fn unsuitable(
     pool: &SqlitePool,
     id: i64,
     plan: &Plan,
-    misnamed: &[Misnamed],
+    corrected: &[Corrected],
+    taken: Option<&str>,
 ) -> anyhow::Result<Option<Stop>> {
-    let first = &misnamed[0];
-    let what = |track: &Misnamed| format!("{} is {} ({})", track.name, track.quality, track.reason);
-    let Some((profile, quality)) = wanted(pool, id).await? else {
+    let first = &corrected[0];
+    let what =
+        |track: &Corrected| format!("{} is {} ({})", track.name, track.quality, track.reason);
+    let Some(profile) = wanted(pool, id).await? else {
         return Ok(Some(Stop::Unsuitable(format!(
             "{}, and there's no music profile to check it against",
             what(first)
         ))));
     };
-    for track in misnamed {
+    for track in corrected {
         let release = MusicRelease {
             quality: track.quality,
             year: None,
@@ -146,22 +243,17 @@ async fn unsuitable(
             ))));
         }
     }
-    // The tracks named for what they are still have the quality the result was taken for.
-    let tracks = plan
-        .files
-        .iter()
-        .filter(|f| transfer::has_extension(&f.name, AUDIO_EXTENSIONS))
-        .count();
-    let mut qualities: Vec<&str> = misnamed.iter().map(|t| family(t.quality)).collect();
-    if tracks > misnamed.len()
-        && let Some(quality) = quality.as_deref()
+    // The other tracks still have the quality the result was taken for.
+    let mut qualities: Vec<&str> = corrected.iter().map(|t| family(t.quality)).collect();
+    if audio_tracks(plan) > corrected.len()
+        && let Some(quality) = taken
     {
         qualities.push(family(quality));
     }
     qualities.sort_unstable();
     qualities.dedup();
     if qualities.len() > 1 {
-        let track = misnamed
+        let track = corrected
             .iter()
             .find(|t| family(t.quality) != qualities[0])
             .unwrap_or(first);
@@ -178,24 +270,19 @@ fn family(quality: &str) -> &str {
     quality.strip_suffix(" 24bit").unwrap_or(quality)
 }
 
-/// The music profile the download was searched for with (else its artist's or song's now), and
-/// the quality its result was taken at.
-async fn wanted(
-    pool: &SqlitePool,
-    id: i64,
-) -> anyhow::Result<Option<(MusicProfile, Option<String>)>> {
-    let row: Option<(Option<i64>, Option<String>)> = sqlx::query_as(
+/// The music profile the download was searched for with (else its artist's or song's now).
+async fn wanted(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<MusicProfile>> {
+    let row: Option<Option<i64>> = sqlx::query_scalar(
         "SELECT coalesce(
                     (SELECT s.music_profile_id FROM searches s WHERE s.id = d.search_id),
                     (SELECT song.music_profile_id FROM wanted_songs song
-                     WHERE song.id = d.wanted_song_id)),
-                d.decision
+                     WHERE song.id = d.wanted_song_id))
          FROM downloads d WHERE d.id = ?",
     )
     .bind(id)
     .fetch_optional(pool)
     .await?;
-    let Some((profile_id, decision)) = row else {
+    let Some(profile_id) = row else {
         return Ok(None);
     };
     let profile = match profile_id {
@@ -205,10 +292,20 @@ async fn wanted(
             None => None,
         },
     };
-    let quality = decision
+    Ok(profile)
+}
+
+/// The quality the download's result was taken at.
+async fn taken(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<String>> {
+    let decision: Option<Option<String>> =
+        sqlx::query_scalar("SELECT decision FROM downloads WHERE id = ?")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?;
+    Ok(decision
+        .flatten()
         .and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok())
-        .and_then(|d| d.get("quality")?.as_str().map(str::to_owned));
-    Ok(profile.map(|profile| (profile, quality)))
+        .and_then(|d| d.get("quality")?.as_str().map(str::to_owned)))
 }
 
 /// The wanted artist of the album the download is for.

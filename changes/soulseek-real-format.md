@@ -7,3 +7,7 @@
   isn't put in the library, and its result is blocklisted, as other unsuitable downloads are.
 - ffprobe's bit depth is kept with each audio stream (`bit_depth` in a file's media info), so
   a mislabelled 24-bit FLAC counts as FLAC 24bit against the music profile.
+- A FLAC or ALAC track named right whose bit depth isn't what its result was taken at (a
+  "FLAC 24bit" result that is 16-bit) is checked against the music profile and the rest of the
+  album the same way. It keeps its name, and the download is recorded at the quality its
+  tracks really are.
