@@ -3,7 +3,8 @@
 //! guessed, and the file counts as that episode in the order followed. Nothing on disk is renamed.
 //!
 //! In order of trust: the episode title after the name's season and episode, when it's all of
-//! one of TMDB's titles for the show, followed by nothing but release tags ("WEBDL-1080p")
+//! one of TMDB's titles for the show ("the", "a" and "an" left out of both), followed by
+//! nothing but release tags ("WEBDL-1080p")
 //! (placeholders such as "Episode 5", titles shorter than two words or eight letters, and titles
 //! within the show's own name don't count); otherwise the name's season and episode in another
 //! numbering that every such file of the show fits, and that numbers every file named in the
@@ -126,9 +127,23 @@ pub(crate) fn gives_title(stem: &str) -> bool {
     !title_words(stem).is_empty()
 }
 
-/// Whether `rest` starts with `title`, followed by nothing or a release tag.
+/// Words a release's title and TMDB's can differ by and still be the same title ("The Power of
+/// the Uchiha", "The Power of Uchiha").
+const ARTICLES: &[&str] = &["the", "a", "an"];
+
+/// `list` without its [`ARTICLES`].
+fn without_articles(list: &[String]) -> Vec<&String> {
+    list.iter()
+        .filter(|w| !ARTICLES.contains(&w.as_str()))
+        .collect()
+}
+
+/// Whether `rest` starts with `title`, followed by nothing or a release tag, [`ARTICLES`] left
+/// out of both.
 fn titled(rest: &[String], title: &[String]) -> bool {
-    rest.starts_with(title)
+    let (rest, title) = (without_articles(rest), without_articles(title));
+    !title.is_empty()
+        && rest.starts_with(&title)
         && rest.get(title.len()).is_none_or(|next| {
             next.chars().any(|c| c.is_ascii_digit()) || RELEASE_WORDS.contains(&next.as_str())
         })
