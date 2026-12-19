@@ -920,6 +920,11 @@ mod tests {
         /// Imports with ffmpeg and ffprobe at hand, for an album its result was taken at FLAC
         /// for, under the lossless profile (MP3-320 and lossless allowed).
         async fn import_checked(&self) {
+            self.import_without(&[]).await;
+        }
+
+        /// The same, with the profile's `refused` qualities not allowed.
+        async fn import_without(&self, refused: &[&str]) {
             let profile = crate::music_profiles::lossless(&self.pool).await.unwrap();
             sqlx::query(
                 "UPDATE wanted_artists SET profile_id = ? WHERE id = 1;
@@ -929,6 +934,17 @@ mod tests {
             .execute(&self.pool)
             .await
             .unwrap();
+            for quality in refused {
+                sqlx::query(
+                    "UPDATE music_profile_qualities SET allowed = 0
+                     WHERE profile_id = ? AND quality = ?",
+                )
+                .bind(profile)
+                .bind(quality)
+                .execute(&self.pool)
+                .await
+                .unwrap();
+            }
             let fixes = Fixes {
                 tools: crate::sound::Tools {
                     ffmpeg: "ffmpeg".into(),
@@ -1039,5 +1055,39 @@ mod tests {
             )
         );
         assert!(!r.album().exists(), "nothing placed");
+    }
+
+    #[tokio::test]
+    async fn a_24_bit_track_is_told_from_a_16_bit_one_when_the_profile_cares() {
+        let (flac, deep) = (
+            flac(),
+            made(&["-c:a", "flac", "-sample_fmt", "s32", "-f", "ogg"]),
+        );
+        let album = [
+            ("01 Airbag.flac", flac.as_slice()),
+            ("02 Paranoid Android.flac", deep.as_slice()),
+        ];
+        // A profile that takes FLAC but not FLAC 24bit.
+        let r = rig(&[("", &album)]).await;
+        r.import_without(&["FLAC 24bit"]).await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "failed");
+        assert_eq!(
+            message.as_deref(),
+            Some(
+                "not put in the library: 02 Paranoid Android.flac is FLAC 24bit (it's Ogg FLAC, not FLAC): the profile doesn't allow FLAC 24bit; the release is blocklisted"
+            )
+        );
+        assert!(!r.album().exists(), "nothing placed");
+
+        // One that takes both: still the album's quality, so it's imported as what it is.
+        let r = rig(&[("", &album)]).await;
+        r.import_checked().await;
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "imported", "{message:?}");
+        assert_eq!(
+            tree(&r.album()),
+            ["01 Airbag.flac", "02 Paranoid Android.oga"]
+        );
     }
 }

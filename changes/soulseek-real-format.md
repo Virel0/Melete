@@ -5,3 +5,5 @@
   still meets the music profile and the rest of the album's quality, it's imported named for
   what it is (`02.mp3`, `02.oga`), and the download's message says so; otherwise the download
   isn't put in the library, and its result is blocklisted, as other unsuitable downloads are.
+- ffprobe's bit depth is kept with each audio stream (`bit_depth` in a file's media info), so
+  a mislabelled 24-bit FLAC counts as FLAC 24bit against the music profile.

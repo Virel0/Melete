@@ -57,7 +57,8 @@ pub(super) async fn check(
                 ))));
             }
         };
-        let codec = info.audio.first().map(|a| a.codec.as_str());
+        let stream = info.audio.first();
+        let codec = stream.map(|a| a.codec.as_str());
         let container = info.container.as_deref().unwrap_or_default();
         let Some(reason) = album_fix::mismatch(Path::new(&file.name), container, codec) else {
             continue;
@@ -68,8 +69,11 @@ pub(super) async fn check(
                 file.name
             ))));
         };
-        // Only a lossless codec has a bit depth; how deep isn't asked.
-        let depth = matches!(codec, Some("alac")).then_some(16);
+        // Only a lossless codec has a bit depth, so FLAC 24bit is told from FLAC, and ALAC
+        // from AAC in an m4a (counted as 16-bit when ffprobe doesn't say).
+        let depth = stream
+            .and_then(|a| a.bit_depth)
+            .or_else(|| matches!(codec, Some("alac")).then_some(16));
         let kbps = info.bit_rate.map(|bits| bits / 1000);
         misnamed.push(Misnamed {
             index,
