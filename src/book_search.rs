@@ -149,6 +149,21 @@ pub async fn search_skipping(
     let (outcomes, answered) =
         tokio::join!(ask_indexers(client, &indexers, &wanted), asking_soulseek);
     let outcomes = outcomes?;
+    let wanted = match target {
+        Target::Comic(id) => {
+            let names: Vec<&str> = outcomes
+                .iter()
+                .flat_map(|(_, items)| items.iter().map(|i| i.title.as_str()))
+                .collect();
+            match see_volumes(pool, id, &wanted, &names).await? {
+                true => book_release::wanted_comic(pool, id)
+                    .await?
+                    .unwrap_or(wanted),
+                false => wanted,
+            }
+        }
+        Target::Book(_) => wanted,
+    };
     let soulseek = answered.map(|answer| book_soulseek::found(answer, &wanted, &rules));
     let summary: Vec<&IndexerOutcome> = outcomes.iter().map(|(o, _)| o).collect();
     let decided: Vec<(i64, &torznab::Item, Decision)> = outcomes
