@@ -630,3 +630,88 @@ async fn an_indexer_added_through_the_proxy_never_starts_direct() {
         ["GET http://tracker.example/api?t=caps HTTP/1.1"]
     );
 }
+
+/// What `said` gives for a request from `client` to `url` that fails.
+async fn said_for(client: reqwest::Client, url: &str) -> String {
+    let err = client.get(url).send().await.unwrap_err();
+    said(err)
+}
+
+/// A lookup that never finds the name.
+struct NoNames;
+
+impl reqwest::dns::Resolve for NoNames {
+    fn resolve(&self, _: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        Box::pin(async { Err("no such name".into()) })
+    }
+}
+
+#[tokio::test]
+async fn a_failed_request_says_why_underneath_without_its_address() {
+    // Nothing listens on a port just let go of.
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let refused = said_for(
+        reqwest::Client::new(),
+        &format!("http://127.0.0.1:{port}/api?apikey=the-key"),
+    )
+    .await;
+    assert_eq!(
+        refused,
+        "error sending request (the connection was refused)"
+    );
+
+    let lookup = reqwest::Client::builder()
+        .dns_resolver(std::sync::Arc::new(NoNames))
+        .build()
+        .unwrap();
+    let unknown = said_for(lookup, "http://indexer.example/api?apikey=the-key").await;
+    assert_eq!(
+        unknown,
+        "error sending request (DNS couldn't find the name)"
+    );
+
+    // One that takes the connection and never answers.
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = silent.local_addr().unwrap();
+    let held = tokio::spawn(async move {
+        let mut kept = Vec::new();
+        loop {
+            let (socket, _) = silent.accept().await.unwrap();
+            kept.push(socket);
+        }
+    });
+    let impatient = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(200))
+        .build()
+        .unwrap();
+    let slow = said_for(impatient, &format!("http://{at}/api?apikey=the-key")).await;
+    assert!(slow.ends_with("(it didn't answer in time)"), "{slow}");
+
+    // One that answers plain HTTP where TLS was expected.
+    let plain = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let plain_at = plain.local_addr().unwrap();
+    let answering = tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt;
+        loop {
+            let (mut socket, _) = plain.accept().await.unwrap();
+            let _ = socket.write_all(b"HTTP/1.1 200 OK\r\n\r\nhello").await;
+        }
+    });
+    let tls = said_for(
+        reqwest::Client::new(),
+        &format!("https://{plain_at}/api?apikey=the-key"),
+    )
+    .await;
+    assert_eq!(tls, "error sending request (the TLS connection failed)");
+
+    for said in [&refused, &unknown, &slow, &tls] {
+        assert!(
+            !said.contains("the-key") && !said.contains("127.0.0.1"),
+            "{said}"
+        );
+    }
+    held.abort();
+    answering.abort();
+}

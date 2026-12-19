@@ -102,12 +102,64 @@ pub fn unreachable_in(err: &(dyn std::error::Error + 'static)) -> Option<Unreach
 }
 
 /// A failed request in words safe to show: the proxy's, when it failed there, else reqwest's
-/// own without the URL (which can carry a key).
+/// own without the URL (which can carry a key), with why underneath when that's known.
 pub fn said(err: reqwest::Error) -> String {
-    match unreachable_in(&err) {
-        Some(why) => why.to_string(),
-        None => err.without_url().to_string(),
+    if let Some(why) = unreachable_in(&err) {
+        return why.to_string();
     }
+    let cause = cause_of(&err);
+    let err = err.without_url();
+    match cause {
+        Some(cause) => format!("{err} ({cause})"),
+        None => err.to_string(),
+    }
+}
+
+/// Why a request failed underneath reqwest's own words ("error sending request"), in words of
+/// Melete's own: the causes' text is only compared, never shown, since it can carry an address.
+fn cause_of(err: &reqwest::Error) -> Option<&'static str> {
+    let chain = || {
+        std::iter::successors(Some(err as &(dyn std::error::Error + 'static)), |e| {
+            e.source()
+        })
+    };
+    // hyper-util's connector names a failed lookup this way; its type isn't public.
+    if chain().any(|e| e.to_string() == "dns error") {
+        return Some("DNS couldn't find the name");
+    }
+    // An I/O error's source() skips the error it holds, so those are walked by hand: a TLS
+    // failure comes as an I/O error holding rustls's, sometimes inside another I/O error.
+    fn held(io: &std::io::Error) -> Option<&(dyn std::error::Error + 'static)> {
+        io.get_ref().map(|i| i as _)
+    }
+    let ios = chain()
+        .filter_map(|e| e.downcast_ref::<std::io::Error>())
+        .flat_map(|io| {
+            std::iter::successors(Some(io), |io| {
+                held(io).and_then(|i| i.downcast_ref::<std::io::Error>())
+            })
+        });
+    for io in ios {
+        if let Some(tls) = held(io).and_then(|i| i.downcast_ref::<rustls::Error>()) {
+            return Some(match tls {
+                rustls::Error::InvalidCertificate(_) => "its TLS certificate wasn't accepted",
+                _ => "the TLS connection failed",
+            });
+        }
+        use std::io::ErrorKind;
+        match io.kind() {
+            ErrorKind::ConnectionRefused => return Some("the connection was refused"),
+            ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe => {
+                return Some("the connection was cut off");
+            }
+            ErrorKind::TimedOut => return Some("it didn't answer in time"),
+            ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown => {
+                return Some("the network can't reach it");
+            }
+            _ => {}
+        }
+    }
+    err.is_timeout().then_some("it didn't answer in time")
 }
 
 /// Failed connections through the proxy in use so far; with [`trouble_since`], whether one
