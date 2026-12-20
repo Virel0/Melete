@@ -34,6 +34,7 @@ const WHERE = {
   download_server_low: () => "#/admin/system/downloading",
   download_server_leftovers: () => "#/admin/system/downloading",
   download_server_files: () => "#/admin/system/downloading",
+  setting_ignored: () => "#/admin/system/services/https",
   backup_failed: () => "#/admin/system/backups",
   backup_old: () => "#/admin/system/backups",
   gpu_unavailable: () => "#/admin/system/tasks",

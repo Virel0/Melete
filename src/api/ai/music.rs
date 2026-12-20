@@ -3,11 +3,12 @@
 //! library as they run their own. What goes to OpenRouter: the words, and the names of the
 //! genres the asker may see (so the model uses the library's own); never a title, an artist,
 //! listening history or who asked. Each call counts as one of the user's AI searches. A mix or
-//! a search answered by the local AI (`crate::local_ai::mix`, `crate::local_ai::music_search`)
+//! a search answered by the local AI (`crate::local_ai::mix`, `helicon_answers::music_search`)
 //! sends nothing and isn't counted; it answers both while it answers mixes.
 
+use helicon_answers::music_search;
+
 use super::*;
-use crate::local_ai::music_search;
 
 /// The most genres told: the ones with the most tracks, which keeps a library with thousands
 /// of stray tags to a prompt of a few thousand words.

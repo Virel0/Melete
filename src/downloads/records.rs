@@ -54,6 +54,9 @@ pub struct Download {
     /// A book download held for an admin, and why: its files didn't fit the wanted book, or
     /// said nothing about themselves. None otherwise.
     pub held: Option<String>,
+    /// How many files it has put in the library so far: a held comic's volumes that fitted,
+    /// which "Wrong book" moves to the library's trash.
+    pub placed: i64,
 }
 
 /// A download as stored: `replaces` is JSON.
@@ -83,6 +86,7 @@ pub(super) struct DownloadRow {
     pub(super) copy_rate: Option<i64>,
     pub(super) superseded_by: Option<i64>,
     pub(super) held: Option<String>,
+    pub(super) placed: i64,
 }
 
 impl From<DownloadRow> for Download {
@@ -116,6 +120,7 @@ impl From<DownloadRow> for Download {
             copied,
             superseded_by: r.superseded_by,
             held: r.held,
+            placed: r.placed,
         }
     }
 }
@@ -129,6 +134,7 @@ pub(super) fn download_columns() -> String {
         (SELECT json_group_array(json_extract(value, '$.rel_path')) FROM json_each(replaces))
             AS replaces,
         {} AS superseded_by,
+        (SELECT count(*) FROM placed_files p WHERE p.download_id = d.id) AS placed,
         -- In the order soulseek_import takes them: songs first, then the longest finished.
         CASE WHEN d.state = 'completed' AND d.source = 'soulseek' THEN 1 + (
             SELECT count(*) FROM downloads q WHERE q.state = 'completed' AND q.source = 'soulseek'

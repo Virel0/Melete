@@ -283,7 +283,7 @@ fn expected_filters(s: &Setup, phrase: &str, genres: &[&str], artists: &[&str]) 
     let asked = mix::asked(&reading.wish, &texts[1..]);
     let artists: Vec<String> = artists.iter().map(|a| (*a).to_owned()).collect();
     let this_year = crate::aoide::discover::year_of(crate::db::unix_now().div_euclid(86_400));
-    json!(crate::local_ai::music_search::filters(
+    json!(helicon_answers::music_search::filters(
         &asked,
         phrase,
         &texts[1..],

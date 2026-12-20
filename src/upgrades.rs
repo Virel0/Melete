@@ -21,12 +21,14 @@ mod removing;
 mod retiring;
 mod trash;
 mod wrong;
+mod wrong_volumes;
 
 pub use compressed::*;
 pub use removing::*;
 pub use retiring::*;
 pub use trash::*;
 pub use wrong::*;
+pub use wrong_volumes::*;
 
 /// The trash folder at the top of each library; scans skip names starting with a dot.
 pub const TRASH: &str = ".melete-trash";

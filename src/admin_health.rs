@@ -49,7 +49,7 @@ pub struct Finding {
     /// runtime_checks_failed, requests_no_profile, movies_high_frame_rate,
     /// anime_unstyled_subtitles, proxy_down, library_unreachable, proxy_way_opens_household,
     /// seedbox_not_post_quantum, download_server_low, download_server_leftovers,
-    /// download_server_files.
+    /// download_server_files, setting_ignored.
     pub code: &'static str,
     /// In plain words, ready to show.
     pub message: String,
