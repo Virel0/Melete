@@ -35,7 +35,13 @@ pub(super) async fn make_reading_key(
         "user_name": current.user.username,
         "key": key,
     }));
-    Ok((StatusCode::CREATED, body).into_response())
+    // Shown once: no cache along the way may keep it.
+    Ok((
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, "no-store")],
+        body,
+    )
+        .into_response())
 }
 
 /// `DELETE /api/v1/me/reading-keys/{id}`: revokes one of the caller's; the e-reader using it
