@@ -25,6 +25,9 @@ pub(super) struct WantedRow {
     pub(super) audio_language: Option<String>,
     #[sqlx(default)]
     pub(super) lowest_resolution: Option<i64>,
+    /// An anime series with its own audio choice; read only for series.
+    #[sqlx(default)]
+    pub(super) dual_first: bool,
 }
 
 pub(crate) async fn load_wanted(
@@ -42,7 +45,8 @@ pub(crate) async fn load_wanted(
         Target::Series { id, .. } => (
             "SELECT w.title, w.year, NULL AS imdb_id, w.tmdb_id, w.tvdb_id, w.original_language,
                     w.quality_profile, w.profile_id, NULL AS movie_id, w.series_id, t.original_name AS original_title,
-                    w.series_type = 'anime' AS anime, w.audio_language, w.lowest_resolution
+                    w.series_type = 'anime' AS anime, w.audio_language, w.lowest_resolution,
+                    w.series_type = 'anime' AND w.audio_language IS NOT NULL AS dual_first
              FROM wanted_series w LEFT JOIN tmdb_series t ON t.tmdb_id = w.tmdb_id
              WHERE w.id = ?",
             id,
@@ -71,6 +75,7 @@ pub(super) fn wanted_from(row: WantedRow) -> Wanted {
             language,
             lowest: row.lowest_resolution,
         }),
+        dual_first: row.dual_first,
     }
 }
 
@@ -101,7 +106,8 @@ pub(crate) async fn monitored_wanted(pool: &SqlitePool) -> anyhow::Result<Vec<(T
     let series: Vec<WantedIdRow> = sqlx::query_as(
         "SELECT w.id, w.title, w.year, NULL AS imdb_id, w.tmdb_id, w.tvdb_id, w.original_language,
                 w.quality_profile, w.profile_id, NULL AS movie_id, w.series_id, t.original_name AS original_title,
-                w.audio_language, w.lowest_resolution
+                w.audio_language, w.lowest_resolution,
+                w.series_type = 'anime' AND w.audio_language IS NOT NULL AS dual_first
          FROM wanted_series w LEFT JOIN tmdb_series t ON t.tmdb_id = w.tmdb_id
          WHERE w.monitored = 1 ORDER BY w.id",
     )
