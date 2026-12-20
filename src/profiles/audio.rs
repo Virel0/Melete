@@ -31,19 +31,30 @@ impl AudioChoice {
             .is_some_and(|known| !known.contains(&self.language))
     }
 
-    /// The lowest resolution a release in the chosen language may have to replace a file of
-    /// `quality` without it.
-    pub fn limit(&self, quality: &str) -> i64 {
-        self.lowest
-            .unwrap_or_else(|| step_below(resolution_of(quality)))
-    }
-
     /// Why a release of `quality` in the chosen language doesn't replace `existing`;
     /// None when it does. Only asked of a file that lacks the chosen language and a release in
-    /// it (see [`AudioChoice::applies`]).
+    /// it (see [`AudioChoice::applies`]). An unknown resolution, the release's or (with no
+    /// limit set for the show) the file's, refuses it.
     pub fn rejection(&self, quality: &str, existing: &Existing) -> Option<String> {
-        let limit = self.limit(&existing.quality);
         let resolution = resolution_of(quality);
+        if resolution == 0 {
+            return Some(format!(
+                "{quality}'s resolution isn't known, so it can't be held to the lowest quality \
+                 to accept for {} audio",
+                self.language
+            ));
+        }
+        let limit = match (self.lowest, resolution_of(&existing.quality)) {
+            (Some(lowest), _) => lowest,
+            (None, 0) => {
+                return Some(format!(
+                    "the file's resolution isn't known ({}), so set a lowest quality for this \
+                     show",
+                    existing.quality
+                ));
+            }
+            (None, file) => step_below(file),
+        };
         (resolution < limit).then(|| {
             format!(
                 "{quality} is below {limit}p, the lowest quality to accept for {} audio over \
@@ -230,6 +241,26 @@ mod tests {
         };
         assert!(to_720.rejection("WEBDL-720p", &japanese_4k).is_none());
         assert!(to_720.rejection("SDTV", &japanese_4k).is_some());
+        // Unknown resolutions refuse: the file's, with no limit set for the show...
+        let unknown = existing("Unknown", Some(&["ja"]));
+        assert_eq!(
+            english.rejection("WEBDL-1080p", &unknown).as_deref(),
+            Some(
+                "the file's resolution isn't known (Unknown), so set a lowest quality for this \
+                 show"
+            )
+        );
+        assert!(to_720.rejection("WEBDL-1080p", &unknown).is_none());
+        // ...and the release's, whatever the limit.
+        for choice in [&english, &to_720] {
+            assert_eq!(
+                choice.rejection("Unknown", &japanese_4k).as_deref(),
+                Some(
+                    "Unknown's resolution isn't known, so it can't be held to the lowest quality \
+                     to accept for en audio"
+                )
+            );
+        }
     }
 
     #[test]
