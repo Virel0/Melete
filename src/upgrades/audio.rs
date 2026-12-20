@@ -58,7 +58,7 @@ pub async fn check_audio(pool: &SqlitePool) -> anyhow::Result<usize> {
         }
         let lacking = new.iter().find_map(|(_, rel, info, _)| {
             let known = audio::of_probe(info.as_deref()?)?;
-            (!known.contains(&download.language)).then(|| (rel, known))
+            (!known.contains(&download.language)).then_some((rel, known))
         });
         if let Some((rel, known)) = lacking {
             let why = format!(

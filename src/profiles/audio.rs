@@ -28,7 +28,7 @@ impl AudioChoice {
         existing
             .languages
             .as_ref()
-            .is_some_and(|known| !known.iter().any(|l| *l == self.language))
+            .is_some_and(|known| !known.contains(&self.language))
     }
 
     /// The lowest resolution a release in the chosen language may have to replace a file of
@@ -56,7 +56,7 @@ impl AudioChoice {
     /// Whether the chosen language decides between a release in `languages` and `existing`:
     /// the file lacks it and the release has it.
     pub fn applies(&self, languages: &[String], existing: &Existing) -> bool {
-        self.lacked_by(existing) && languages.iter().any(|l| *l == self.language)
+        self.lacked_by(existing) && languages.contains(&self.language)
     }
 }
 
