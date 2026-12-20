@@ -7,8 +7,9 @@
 //! A search gives works: Open Library's id for each (`OL…W`), its title, first author, first
 //! year, and the ISBNs of its editions, which are kept to check a download against later. The
 //! works a search found are kept (`open_library_works`), so a request names one by its id and
-//! takes the rest from what Open Library said; those no request names are forgotten
-//! [`KEPT_FOR`] after a search last listed them.
+//! takes the rest from what Open Library said; those no request or wanted book names are
+//! forgotten [`KEPT_FOR`] after a search last listed them. Each work's cover id is kept too, so a
+//! wanted book's cover can be fetched once and kept ([`covers`]).
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -17,7 +18,12 @@ use serde::Deserialize;
 use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
+mod covers;
+
+pub use covers::{content_type, cover};
+
 const BASE: &str = "https://openlibrary.org";
+const COVERS: &str = "https://covers.openlibrary.org";
 /// A little over a second between requests.
 const SPACING: Duration = Duration::from_millis(1100);
 /// The largest answer read; 20 works with their ISBNs are a few hundred kilobytes at most.
@@ -47,6 +53,9 @@ pub struct Work {
 pub struct Client {
     http: crate::proxy::Http,
     base: String,
+    /// For covers: redirects followed only to the Internet Archive's hosts.
+    covers: crate::proxy::Http,
+    covers_base: String,
     /// When the next request may go.
     next: Mutex<Instant>,
     spacing: Duration,
@@ -69,6 +78,7 @@ struct Doc {
     first_publish_year: Option<i64>,
     #[serde(default)]
     isbn: Vec<String>,
+    cover_i: Option<i64>,
 }
 
 /// Whether `id` is an Open Library work id: `OL`, 1 to 10 digits, `W`.
@@ -87,7 +97,7 @@ impl Client {
     ///
     /// Fails only when the HTTP client can't be built.
     pub fn new() -> anyhow::Result<Self> {
-        Self::with_base(BASE.into(), SPACING)
+        Self::with_bases(BASE.into(), COVERS.into(), SPACING)
     }
 
     /// A client for another address, with its own spacing (for tests).
@@ -95,7 +105,37 @@ impl Client {
     /// # Errors
     ///
     /// Fails only when the HTTP client can't be built.
+    #[cfg(test)]
     pub fn with_base(base: String, spacing: Duration) -> anyhow::Result<Self> {
+        Self::with_bases(base.clone(), base, spacing)
+    }
+
+    /// A client for other addresses, its searches' and its covers', with its own spacing.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the HTTP clients can't be built or the covers' address isn't one.
+    pub fn with_bases(
+        base: String,
+        covers_base: String,
+        spacing: Duration,
+    ) -> anyhow::Result<Self> {
+        let origin = reqwest::Url::parse(&covers_base)?;
+        let covers = crate::proxy::Http::new(crate::proxy::Service::OpenLibrary, move |b| {
+            let origin = origin.clone();
+            b.timeout(Duration::from_secs(20))
+                .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+                    if attempt.previous().len() >= 3 {
+                        attempt.error("too many redirects")
+                    } else if covers::may_follow(attempt.url(), &origin) {
+                        attempt.follow()
+                    } else {
+                        attempt
+                            .error("redirected off Open Library's and the Internet Archive's hosts")
+                    }
+                }))
+                .user_agent(concat!("Melete/", env!("CARGO_PKG_VERSION")))
+        })?;
         let http = crate::proxy::Http::new(crate::proxy::Service::OpenLibrary, |b| {
             b.timeout(Duration::from_secs(20))
                 .redirect(reqwest::redirect::Policy::none())
@@ -104,6 +144,8 @@ impl Client {
         Ok(Self {
             http,
             base,
+            covers,
+            covers_base,
             next: Mutex::new(Instant::now()),
             spacing,
         })
@@ -111,11 +153,29 @@ impl Client {
 
     /// Works whose title matches `title`, by `author` when given, as Open Library ranks them;
     /// one with no id, title or author is left out.
+    #[cfg(test)]
     pub async fn search(&self, title: &str, author: Option<&str>) -> anyhow::Result<Vec<Work>> {
+        Ok(self
+            .search_with_covers(title, author)
+            .await?
+            .into_iter()
+            .map(|(work, _)| work)
+            .collect())
+    }
+
+    /// [`Client::search`], each work with its cover id when Open Library has a cover for it.
+    pub async fn search_with_covers(
+        &self,
+        title: &str,
+        author: Option<&str>,
+    ) -> anyhow::Result<Vec<(Work, Option<i64>)>> {
         let limit = LIMIT.to_string();
         let mut query = vec![
             ("title", title),
-            ("fields", "key,title,author_name,first_publish_year,isbn"),
+            (
+                "fields",
+                "key,title,author_name,first_publish_year,isbn,cover_i",
+            ),
             ("limit", &limit),
         ];
         if let Some(author) = author {
@@ -149,7 +209,14 @@ impl Client {
         }
         let answer: Answer = serde_json::from_slice(&bytes)
             .map_err(|err| anyhow::anyhow!("Open Library's answer: {err}"))?;
-        Ok(answer.docs.into_iter().filter_map(work).collect())
+        Ok(answer
+            .docs
+            .into_iter()
+            .filter_map(|doc| {
+                let cover = doc.cover_i.filter(|id| *id > 0);
+                work(doc).map(|work| (work, cover))
+            })
+            .collect())
     }
 
     async fn wait_turn(&self) {
@@ -194,12 +261,25 @@ pub async fn keep(pool: &SqlitePool, works: &[Work], now: i64) -> anyhow::Result
     }
     sqlx::query(
         "DELETE FROM open_library_works WHERE seen_at < ?
-           AND id NOT IN (SELECT ol_work_id FROM requests WHERE ol_work_id IS NOT NULL)",
+           AND id NOT IN (SELECT ol_work_id FROM requests WHERE ol_work_id IS NOT NULL)
+           AND id NOT IN (SELECT ol_work_id FROM wanted_books WHERE ol_work_id IS NOT NULL)",
     )
     .bind(now - KEPT_FOR)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Keeps each work's cover id, as a search listed it (none when it has no cover now).
+pub async fn keep_covers(pool: &SqlitePool, covers: &[(&str, Option<i64>)]) -> sqlx::Result<()> {
+    for (id, cover) in covers {
+        sqlx::query("UPDATE open_library_works SET cover_id = ? WHERE id = ?")
+            .bind(cover)
+            .bind(id)
+            .execute(pool)
+            .await?;
+    }
     Ok(())
 }
 
@@ -264,9 +344,13 @@ pub mod testing {
     /// Each request's query, in order.
     pub type Log = Arc<Mutex<Vec<HashMap<String, String>>>>;
 
+    /// A PNG's first bytes, as the fake's cover 1234.
+    pub const COVER: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
+
     /// A fake Open Library: a search for "Dune" finds the novel (twice over, an ISBN-10 and
-    /// its ISBN-13 among its editions'), one with no author, and one with no id; any other
-    /// finds nothing. Each request's query is logged.
+    /// its ISBN-13 among its editions', with cover 1234), one with no author, and one with no
+    /// id; any other finds nothing. Its covers server has cover 1234 ([`COVER`]), sends
+    /// cover 666 off to another host, and has no other. Each request's query is logged.
     pub async fn start() -> (super::Client, Log) {
         let log: Log = Arc::default();
         let router = axum::Router::new()
@@ -281,7 +365,8 @@ pub mod testing {
                             "Dune" => serde_json::json!([
                                 {"key": "/works/OL893415W", "title": "Dune",
                                  "author_name": ["Frank Herbert"], "first_publish_year": 1965,
-                                 "isbn": ["0441172717", "9780441172719", "not an isbn"]},
+                                 "isbn": ["0441172717", "9780441172719", "not an isbn"],
+                                 "cover_i": 1234},
                                 {"key": "/works/OL1W", "title": "Dune", "author_name": []},
                                 {"key": "/authors/OL2A", "title": "Dune",
                                  "author_name": ["Someone"]},
@@ -289,6 +374,27 @@ pub mod testing {
                             _ => serde_json::json!([]),
                         };
                         axum::Json(serde_json::json!({"numFound": 3, "docs": docs}))
+                    },
+                ),
+            )
+            .route(
+                "/b/id/{file}",
+                axum::routing::get(
+                    |State(log): State<Log>,
+                     axum::extract::Path(file): axum::extract::Path<String>,
+                     Query(mut query): Query<HashMap<String, String>>| async move {
+                        use axum::response::IntoResponse;
+                        query.insert("cover".into(), file.clone());
+                        log.lock().unwrap().push(query);
+                        match file.as_str() {
+                            "1234-M.jpg" => COVER.into_response(),
+                            "666-M.jpg" => (
+                                axum::http::StatusCode::FOUND,
+                                [(axum::http::header::LOCATION, "http://elsewhere.example/x.jpg")],
+                            )
+                                .into_response(),
+                            _ => axum::http::StatusCode::NOT_FOUND.into_response(),
+                        }
                     },
                 ),
             )

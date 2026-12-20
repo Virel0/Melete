@@ -1549,6 +1549,45 @@ fn a_season_search_also_asks_for_complete_packs_and_anime_batches() {
 }
 
 #[test]
+fn the_whole_show_is_asked_for_with_no_season() {
+    let wanted = Wanted {
+        titles: vec!["Doctor Who (2005)".into()],
+        tvdb_id: Some(78804),
+        ..Wanted::default()
+    };
+    let season = Target::Series {
+        id: 1,
+        season: 2,
+        episode: None,
+    };
+    let numbered = indexer(&[], &["q", "season", "ep", "tvdbid"]);
+    assert_eq!(
+        show_query(&numbered, &wanted, season).unwrap(),
+        [
+            ("cat", "5000,5040".into()),
+            ("t", "tvsearch".into()),
+            ("tvdbid", "78804".into())
+        ]
+    );
+    let plain = indexer(&[], &["q"]);
+    assert_eq!(
+        show_query(&plain, &wanted, season).unwrap(),
+        [
+            ("cat", "5000,5040".into()),
+            ("t", "search".into()),
+            ("q", "Doctor Who".into())
+        ]
+    );
+    let episode = Target::Series {
+        id: 1,
+        season: 2,
+        episode: Some(3),
+    };
+    assert!(show_query(&plain, &wanted, episode).is_none());
+    assert!(show_query(&plain, &wanted, Target::Movie(1)).is_none());
+}
+
+#[test]
 fn results_found_twice_are_kept_once() {
     let item = |title: &str, size, hash: Option<&str>| torznab::Item {
         title: title.into(),

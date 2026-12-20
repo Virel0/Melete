@@ -12,6 +12,7 @@ fn audio(language: Option<&str>) -> AudioStream {
         language: language.map(str::to_owned),
         title: None,
         default: true,
+        bit_depth: None,
     }
 }
 

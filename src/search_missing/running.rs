@@ -84,10 +84,10 @@ pub(super) async fn run(
     pool: &SqlitePool,
     sources: &Sources,
     id: i64,
-    (area, library): (Area, Option<i64>),
+    (area, scope): (Area, Scope),
     goal: Goal,
 ) -> anyhow::Result<Ended> {
-    let mut items: VecDeque<Item> = to_do(pool, area, goal, library).await?.into();
+    let mut items: VecDeque<Item> = to_do(pool, area, goal, scope).await?.into();
     let mut total = items.len();
     sqlx::query("UPDATE missing_searches SET total = ? WHERE id = ?")
         .bind(i64::try_from(total)?)
@@ -236,6 +236,10 @@ async fn search_item(
             let slskd = music.slskd.as_deref();
             book_search::search_skipping(pool, client, slskd, *target, skipped).await?
         }
+        (Item::Show { .. }, Some(target)) => {
+            let tmdb = sources.tmdb.as_deref();
+            search::search_whole_show(pool, client, tmdb, target, skipped).await?
+        }
         (_, Some(target)) => {
             search::search_skipping(pool, client, sources.tmdb.as_deref(), target, skipped).await?
         }
@@ -261,6 +265,17 @@ async fn grab_item(
         }
         (Item::Book { .. }, ..) if grabbing => {
             book_search::grab_best(pool, music, search_id, &mut grabbed).await?;
+        }
+        (Item::Show { .. }, Some(target), Some(pipeline)) => {
+            said = crate::rss::grab_whole_show(pool, pipeline, target, search_id, &mut grabbed)
+                .await?;
+            // No pack of the whole show: the season's own, from the same search.
+            if !grabbed.iter().any(|g| g.download_id.is_some()) {
+                let season =
+                    crate::rss::grab_for(pool, pipeline, target, search_id, &mut grabbed).await?;
+                said.passed_over.extend(season.passed_over);
+                said.took = season.took;
+            }
         }
         (_, Some(target), Some(pipeline)) => {
             said = crate::rss::grab_for(pool, pipeline, target, search_id, &mut grabbed).await?;
@@ -605,5 +620,159 @@ mod tests {
             downloads(&pool).await,
             [(pack.to_owned(), Some(2), None, None)]
         );
+    }
+
+    /// "Some Anime" with all three of its seasons wanted and none of it on disk, an indexer
+    /// answering `feed`, and Deluge.
+    async fn all_of_some_anime_missing(pool: &SqlitePool, feed: &[&str]) -> Arc<Pipeline> {
+        let pipeline = some_anime(pool, 0, feed).await;
+        sqlx::query(
+            "INSERT INTO wanted_seasons (wanted_series_id, season, monitored)
+             VALUES (1, 1, 1), (1, 3, 1)",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+        pipeline
+    }
+
+    /// Each search's season and episode, in order.
+    async fn searched(pool: &SqlitePool) -> Vec<(i64, Option<i64>)> {
+        sqlx::query_as("SELECT season, episode FROM searches ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_show_mostly_missing_is_looked_for_whole_first() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        let batch = "[Group] Some Anime (01-59+Movies+Specials) [BD+CR] [1080p][Batch]";
+        let season = "[Group] Some Anime S01 [BD 1080p]";
+        let pipeline = all_of_some_anime_missing(&pool, &[season, batch]).await;
+        let run = start_show(&pool, sources(Some(pipeline)), Goal::Missing, 1, who)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(run.wanted_series_id, Some(1));
+        let run = finished(&pool, run.id).await;
+        assert_eq!(
+            (run.state.as_str(), run.total, run.searched, run.grabbed),
+            ("done", 3, 1, 1),
+            "{run:?}"
+        );
+        // One search, its season 1's, and the batch from it, though a pack of season 1 alone
+        // ranks as well; it brings home seasons 2 and 3 too, so they're passed over.
+        assert_eq!(searched(&pool).await, [(1, None)]);
+        let (title, seasons): (String, String) =
+            sqlx::query_as("SELECT title, seasons FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, batch);
+        let seasons: serde_json::Value = serde_json::from_str(&seasons).unwrap();
+        assert_eq!(seasons["2"].as_array().unwrap().len(), 23);
+        assert_eq!(seasons["3"].as_array().unwrap().len(), 12);
+    }
+
+    #[tokio::test]
+    async fn with_no_pack_of_the_whole_show_its_first_seasons_search_takes_a_season_pack() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        let season = "[Group] Some Anime S01 [BD 1080p]";
+        let pipeline = all_of_some_anime_missing(&pool, &[season]).await;
+        let run = start(&pool, sources(Some(pipeline)), Area::Series, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!(run.state, "done", "{run:?}");
+        // Season 1 searched for once, for the whole show and then its own pack.
+        let asked = searched(&pool).await;
+        assert_eq!(asked[0], (1, None));
+        assert_eq!(asked.iter().filter(|s| **s == (1, None)).count(), 1);
+        let titles: Vec<String> = sqlx::query_scalar("SELECT title FROM downloads ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(titles.first().map(String::as_str), Some(season));
+    }
+
+    #[tokio::test]
+    async fn a_show_missing_one_season_has_that_season_searched_for_as_before() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        let batch = "[Group] Some Anime (01-59+Movies+Specials) [BD+CR] [1080p][Batch]";
+        // Only season 2 is wanted, and none of it is on disk: a season pack's job.
+        let pipeline = some_anime(&pool, 0, &[batch]).await;
+        let run = start_show(&pool, sources(Some(pipeline)), Goal::Missing, 1, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!(run.state, "done", "{run:?}");
+        assert_eq!(searched(&pool).await[0], (2, None));
+        assert!(
+            !run.notes.iter().any(|n| n.contains("the whole show")),
+            "{:?}",
+            run.notes
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pack_of_the_whole_show_naming_no_season_is_asked_for_without_one() {
+        use std::collections::HashMap;
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        let pipeline = all_of_some_anime_missing(&pool, &[]).await;
+        // An indexer that answers the show asked for with no season only, as one filtering
+        // its results by the season asked for would hide a pack of them all.
+        let pack = "Some Anime S01-S03 1080p BluRay x264-GRP";
+        let answer = crate::rss::tests::releases(&[(pack, "")]);
+        let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let router = axum::Router::new().route(
+            "/api",
+            axum::routing::get({
+                let asked = asked.clone();
+                move |axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>| async move {
+                    let said = q.get("q").cloned().unwrap_or_default();
+                    asked.lock().unwrap().push(said.clone());
+                    if said == "Some Anime" { answer } else { crate::rss::tests::releases(&[]) }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        sqlx::query("UPDATE indexers SET url = ?")
+            .bind(url)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let run = start_show(&pool, sources(Some(pipeline)), Goal::Missing, 1, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!((run.state.as_str(), run.grabbed), ("done", 1), "{run:?}");
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(
+            asked.iter().filter(|q| *q == "Some Anime").count(),
+            1,
+            "{asked:?}"
+        );
+        let (title, seasons): (String, String) =
+            sqlx::query_as("SELECT title, seasons FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, pack);
+        assert!(
+            seasons.contains("\"2\"") && seasons.contains("\"3\""),
+            "{seasons}"
+        );
+        // Only the whole show's step asks so: season 2 and 3's searches didn't.
+        assert_eq!(searched(&pool).await, [(1, None)]);
     }
 }

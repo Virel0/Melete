@@ -126,6 +126,7 @@ fn track(index: i64, language: Option<&str>, default: bool) -> AudioStream {
         language: language.map(str::to_owned),
         title: None,
         default,
+        bit_depth: None,
     }
 }
 
