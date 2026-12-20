@@ -12146,6 +12146,44 @@
         }
       }
     },
+    "/api/v1/wanted/books/{id}/cover": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "A wanted book's cover",
+        "description": "Open Library's cover of the work the book was asked for by (`cover` in GET /api/v1/wanted/books says whether it has one), as a JPEG, PNG or WebP. Fetched the first time it's asked for, by Open Library's cover id from covers.openlibrary.org (which may hand it over from the Internet Archive's archive.org, where Open Library keeps its covers; redirects anywhere else are refused), and kept on the server; that Open Library has none is believed for 30 days. Only the cover id leaves the server, and only while Open Library is on (`MELETE_OPEN_LIBRARY`); a cover kept already is still served when it's off.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted book id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cover",
+            "content": {
+              "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+              "image/png": {"schema": {"type": "string", "format": "binary"}},
+              "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book, no cover for it, or none kept while Open Library is off",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Open Library's cover couldn't be fetched",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/books/{id}": {
       "delete": {
         "tags": ["Admin"],
@@ -20446,7 +20484,7 @@
       },
       "WantedBook": {
         "type": "object",
-        "required": ["id", "kind", "title", "author", "isbn", "ol_work_id", "language", "library_id", "monitored", "added_at", "in_library"],
+        "required": ["id", "kind", "title", "author", "isbn", "ol_work_id", "language", "library_id", "monitored", "added_at", "in_library", "cover"],
         "properties": {
           "id": {"type": "integer"},
           "kind": {"type": "string", "enum": ["book", "audiobook"]},
@@ -20458,7 +20496,8 @@
           "library_id": {"type": ["integer", "null"]},
           "monitored": {"type": "boolean"},
           "added_at": {"type": "integer", "description": "Unix seconds."},
-          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work, by its author and title or an ISBN it's wanted by (its own, or its Open Library work's editions')."}
+          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work, by its author and title or an ISBN it's wanted by (its own, or its Open Library work's editions')."},
+          "cover": {"type": "boolean", "description": "Whether Open Library has a cover for its work, as a search last said: GET /api/v1/wanted/books/{id}/cover gives it."}
         },
         "additionalProperties": false
       },
