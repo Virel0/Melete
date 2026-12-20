@@ -6,7 +6,8 @@ use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router, middleware};
 use serde::Deserialize;
@@ -36,6 +37,10 @@ pub fn routes(pool: SqlitePool, reload: Reload) -> Router {
         .route("/api/v1/settings/services/{key}", put(save))
         .route("/api/v1/settings/services/{key}/test", post(test))
         .route("/api/v1/settings/keys", post(new_key))
+        .route(
+            "/api/v1/settings/services/{key}/new-values",
+            post(new_values),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(ServicesState { pool, reload })
 }
@@ -111,6 +116,23 @@ async fn new_key() -> Result<Json<serde_json::Value>, ApiError> {
     getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("no randomness available: {e}"))?;
     let key: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     Ok(Json(serde_json::json!({ "key": key })))
+}
+
+/// New keys and logins for what runs beside Melete for service `key` (Soulseek, the VPN), to
+/// copy into `.env`, Gluetun's roles file and Settings: made here, kept nowhere, never logged.
+/// Melete writes neither slskd's nor Gluetun's files itself.
+async fn new_values(Path(key): Path<String>) -> Result<Response, ApiError> {
+    let made = settings::new_values(&key).ok_or_else(|| {
+        ApiError::new(StatusCode::NOT_FOUND, "nothing to make for this service")
+    })??;
+    let body = Json(serde_json::json!({
+        "env": made.env,
+        "env_text": made.env_text(),
+        "settings": made.settings,
+        "files": made.files,
+    }));
+    // Fresh secrets: kept by no cache on the way.
+    Ok(([(header::CACHE_CONTROL, "no-store")], body).into_response())
 }
 
 /// Saves a service's settings and sets the services up afresh with them; puts them back as
@@ -433,6 +455,71 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert!(key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()));
         assert_ne!(first, second);
+    }
+
+    #[tokio::test]
+    async fn makes_new_values_for_what_runs_beside_melete_and_keeps_none() {
+        let pool = db::open_in_memory().await;
+        let admin = token(&pool, "admin", true).await;
+        let user = token(&pool, "bob", false).await;
+        let app = routes(pool.clone(), rebuilds(true));
+        let path = "/api/v1/settings/services/vpn/new-values";
+        let (status, first) = send(&app, "POST", path, &admin, None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(first["env"][0]["name"], "MELETE_GLUETUN_PROXY_PASSWORD");
+        assert!(
+            first["env_text"]
+                .as_str()
+                .unwrap()
+                .starts_with("MELETE_GLUETUN_PROXY_PASSWORD=")
+        );
+        assert_eq!(first["settings"][0]["name"], "MELETE_VPN_KEY");
+        assert_eq!(first["files"][0]["name"], "gluetun-roles.toml");
+        let (_, second) = send(&app, "POST", path, &admin, None).await;
+        assert_ne!(first["env"], second["env"], "new each time");
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(path)
+                    .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            response.headers().get(header::CACHE_CONTROL).unwrap(),
+            "no-store",
+            "fresh secrets aren't cached"
+        );
+        let (status, slskd) = send(
+            &app,
+            "POST",
+            "/api/v1/settings/services/slskd/new-values",
+            &admin,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(slskd["env"][0]["name"], "MELETE_SLSKD_API_KEY");
+        assert_eq!(slskd["files"], json!([]));
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/v1/settings/services/tmdb/new-values",
+            &admin,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, _) = send(&app, "POST", path, &user, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(
+            settings::stored(&pool).await.unwrap().is_empty(),
+            "kept nowhere"
+        );
     }
 
     #[tokio::test]
