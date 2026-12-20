@@ -6,4 +6,5 @@
   in its first such season's search, before that season's own packs and its episodes. A
   season whose episodes a pack of several seasons is already bringing isn't searched again.
 - For an anime show with its own audio choice, dual-audio releases are tried first within each
-  quality rank, keeping the original language beside the chosen one.
+  quality rank (in searches, runs and RSS syncs), keeping the original language beside the
+  chosen one.

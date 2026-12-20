@@ -106,6 +106,8 @@ pub(crate) struct Wanted {
     pub(crate) anime: bool,
     /// A series' own audio choice, used over its profile's language.
     pub(crate) audio: Option<AudioChoice>,
+    /// An anime series with its own audio choice, whose dual-audio releases are tried first.
+    pub(crate) dual_first: bool,
 }
 
 pub(crate) struct IndexerRow {

@@ -41,7 +41,7 @@ pub(in crate::rss) fn fewer_seasons_first(releases: &mut [(i64, String, String)]
 /// first, in the order they came otherwise: they keep the original language beside the one
 /// chosen. Any other title's releases keep their order.
 pub(in crate::rss) fn dual_audio_first(releases: &mut [(i64, String, String)], wanted: &Wanted) {
-    if !(wanted.anime && wanted.audio.is_some()) {
+    if !wanted.dual_first {
         return;
     }
     releases.sort_by_key(|(_, title, decision)| {
@@ -102,6 +102,10 @@ mod tests {
         let mut tried = releases();
         dual_audio_first(&mut tried, &wanted(&pool, 1).await);
         assert_eq!(order(&tried), [3, 2, 1]);
+        // RSS loads it so too.
+        let synced = search::monitored_wanted(&pool).await.unwrap();
+        let flags: Vec<bool> = synced.iter().map(|(_, w)| w.dual_first).collect();
+        assert_eq!(flags, [true, false]);
         // Not anime: the order stays.
         let mut tried = releases();
         dual_audio_first(&mut tried, &wanted(&pool, 2).await);
