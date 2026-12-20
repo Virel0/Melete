@@ -84,11 +84,17 @@ async fn search(
         }
     };
     let author = query.author.as_deref().map(str::trim);
-    let works = client
-        .search(query.q.trim(), author)
+    let found = client
+        .search_with_covers(query.q.trim(), author)
         .await
         .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, err.to_string()))?;
+    let works: Vec<Work> = found.iter().map(|(work, _)| work.clone()).collect();
     open_library::keep(&state.pool, &works, unix_now()).await?;
+    let covers: Vec<(&str, Option<i64>)> = found
+        .iter()
+        .map(|(work, cover)| (work.id.as_str(), *cover))
+        .collect();
+    open_library::keep_covers(&state.pool, &covers).await?;
     let mut found = Vec::with_capacity(works.len());
     for work in works {
         found.push(candidate(&state.pool, &current, &query.kind, work).await?);

@@ -79,6 +79,7 @@ pub(super) fn title_routes(
     tmdb: &Option<Arc<tmdb::Client>>,
     slskd: &Option<Arc<crate::slskd::Client>>,
 ) -> Router {
+    let covers = artwork_dir.join("book-covers");
     router
         .merge(title_artwork::routes_from(artwork.clone()))
         .merge(media::routes_with(
@@ -100,6 +101,11 @@ pub(super) fn title_routes(
         .merge(book_search::routes(
             pool.clone(),
             crate::open_library::shared(),
+        ))
+        .merge(book_covers::routes(
+            pool.clone(),
+            crate::open_library::shared(),
+            covers,
         ))
         .merge(manga_search::routes(
             pool.clone(),

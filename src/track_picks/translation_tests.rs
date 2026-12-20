@@ -24,6 +24,7 @@ fn episode() -> (MediaInfo, Vec<SubtitleTrack>) {
             language: Some("jpn".into()),
             title: None,
             default: true,
+            bit_depth: None,
         }],
         subtitles: Vec::new(),
     };

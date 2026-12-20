@@ -138,6 +138,10 @@ pub struct AudioStream {
     pub title: Option<String>,
     /// Whether the file marks it as the default.
     pub default: bool,
+    /// Bits per sample of a lossless codec (16, 24); None for lossy ones, and in probes stored
+    /// before it was kept.
+    #[serde(default)]
+    pub bit_depth: Option<i64>,
 }
 
 /// Whether a subtitle track's title names it the signs and/or songs track: only the on-screen
@@ -303,6 +307,8 @@ struct RawStream {
     r_frame_rate: Option<String>,
     channels: Option<i64>,
     channel_layout: Option<String>,
+    bits_per_raw_sample: Option<String>,
+    bits_per_sample: Option<i64>,
     color_transfer: Option<String>,
     extradata_size: Option<i64>,
     duration: Option<String>,
@@ -315,6 +321,16 @@ struct RawStream {
 }
 
 impl RawStream {
+    /// The bits per sample a lossless codec keeps: ffprobe's raw sample size (FLAC, ALAC), else
+    /// its sample size (PCM). Lossy codecs report neither, or 0.
+    fn bit_depth(&self) -> Option<i64> {
+        self.bits_per_raw_sample
+            .as_deref()
+            .and_then(|bits| bits.parse().ok())
+            .or(self.bits_per_sample)
+            .filter(|&bits| bits > 0)
+    }
+
     /// Tag names vary in case between containers ("language", "LANGUAGE").
     fn tag(&self, name: &str) -> Option<String> {
         self.tags
@@ -450,6 +466,7 @@ pub fn parse(json: &[u8]) -> anyhow::Result<MediaInfo> {
                 language: s.tag("language"),
                 title: s.tag("title"),
                 default: s.flag("default"),
+                bit_depth: s.bit_depth(),
             }),
             Some("subtitle") => info.subtitles.push(SubtitleStream {
                 index: s.index,
@@ -1058,5 +1075,51 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stored, 0);
+    }
+
+    #[tokio::test]
+    async fn a_lossless_streams_bit_depth_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let made = |name: &str, args: &[&str]| {
+            let path = dir.path().join(name);
+            let status = std::process::Command::new("ffmpeg")
+                .args(["-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=d=1"])
+                .args(args)
+                .arg(&path)
+                .status()
+                .expect("ffmpeg is installed");
+            assert!(status.success(), "ffmpeg made {name}");
+            path
+        };
+        let files = [
+            (
+                made("deep.flac", &["-c:a", "flac", "-sample_fmt", "s32"]),
+                Some(24),
+            ),
+            (
+                made(
+                    "deep.oga",
+                    &["-c:a", "flac", "-sample_fmt", "s32", "-f", "ogg"],
+                ),
+                Some(24),
+            ),
+            (
+                made("cd.flac", &["-c:a", "flac", "-sample_fmt", "s16"]),
+                Some(16),
+            ),
+            (made("pcm.wav", &["-c:a", "pcm_s24le"]), Some(24)),
+            (made("lossy.mp3", &["-c:a", "libmp3lame"]), None),
+        ];
+        for (path, depth) in files {
+            let info = probe(Path::new("ffprobe"), &path).await.unwrap();
+            assert_eq!(info.audio[0].bit_depth, depth, "{}", path.display());
+        }
+        // Probes stored before it was kept still read, with none.
+        let old: AudioStream = serde_json::from_str(
+            r#"{"index": 0, "codec": "flac", "profile": null, "channels": 2,
+                "channel_layout": "stereo", "language": null, "title": null, "default": true}"#,
+        )
+        .unwrap();
+        assert_eq!(old.bit_depth, None);
     }
 }
