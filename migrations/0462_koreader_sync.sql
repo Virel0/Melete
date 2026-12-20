@@ -1,8 +1,9 @@
 -- KOReader's name for each book file: the MD5 of samples of its bytes, read once per file as
 -- it was then (size and last change), so a position KOReader syncs lands on the right edition.
+-- No name when the file couldn't be read as it was then: it isn't read again until it changes.
 CREATE TABLE koreader_documents (
     edition_id INTEGER PRIMARY KEY REFERENCES book_editions (id) ON DELETE CASCADE,
-    document TEXT NOT NULL CHECK (length(document) = 32),
+    document TEXT CHECK (document IS NULL OR length(document) = 32),
     size INTEGER NOT NULL,
     modified_at INTEGER NOT NULL
 ) STRICT;

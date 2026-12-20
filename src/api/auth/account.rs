@@ -187,5 +187,11 @@ pub(super) async fn create_key(
     let (id, token) =
         auth::issue_scoped(&state.pool, current.user.id, TokenKind::ApiKey, name, scope).await?;
     let body = Json(json!({ "id": id, "name": name, "token": token, "scope": scope }));
-    Ok((StatusCode::CREATED, body).into_response())
+    // Shown once: no cache along the way may keep it.
+    Ok((
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, "no-store")],
+        body,
+    )
+        .into_response())
 }
