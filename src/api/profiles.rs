@@ -339,6 +339,7 @@ async fn evaluate(
         quality: file.quality.clone(),
         proper: *proper,
         score: file.score,
+        languages: None,
     });
     let decision = loaded.decide(&facts, on_disk.as_ref());
     Ok(Json(Evaluation {
