@@ -77,16 +77,16 @@ async function find(item) {
   return source(target.file_id, (info) => startOf(item, target.file_id, info), CLIP_MS, false, home);
 }
 
-// A file at full quality, as the player would play it: as it is when this browser can, else
-// its video copied or converted at its own height, which only `converting` allows. `at` works
-// out where to start from the file's info.
+// A file at full quality, as the player would play it: with the audio track the server picks
+// for this viewer (their languages, else the file's default), as it is when this browser can,
+// else its video copied or converted at its own height, which only `converting` allows. `at`
+// works out where to start from the file's info.
 async function source(fileId, at, ms, trailer, converting) {
+  // The info first: asking for it probes the file, which the server's pick of tracks needs.
   const info = await api(`/files/${fileId}`);
-  const mode = choose(info, {});
-  if (mode.direct) {
-    const play = await api(`/files/${fileId}/play`, { method: "POST" });
-    return { url: play.stream_url, hls: false, at: at(info), ms, trailer };
-  }
+  const play = await api(`/files/${fileId}/play`, { method: "POST" });
+  const mode = choose(info, { audio: play.tracks?.audio ?? null });
+  if (mode.direct) return { url: play.stream_url, hls: false, at: at(info), ms, trailer };
   if (!converting) return null;
   const answer = await api(`/files/${fileId}/transcode`, { method: "POST", body: mode });
   return { url: answer.playlist_url, hls: true, at: at(info), ms, trailer };
