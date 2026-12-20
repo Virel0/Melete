@@ -79,7 +79,7 @@ pub(super) fn tag_type(container: &str, codec: Option<&str>) -> Option<FileType>
 /// What a file is, when that isn't what its name says ("it's Ogg FLAC, not FLAC"), from its
 /// container (ffprobe's format name) and codec. None when the file is what its name says, or the
 /// name says nothing, so a damaged file isn't mistaken for an unusual container.
-pub(super) fn mismatch(track: &Path, container: &str, codec: Option<&str>) -> Option<String> {
+pub(crate) fn mismatch(track: &Path, container: &str, codec: Option<&str>) -> Option<String> {
     let extension = track.extension()?.to_str()?.to_ascii_lowercase();
     let named = match extension.as_str() {
         "flac" => "flac",

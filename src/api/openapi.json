@@ -17913,7 +17913,7 @@
       },
       "AudioStream": {
         "type": "object",
-        "required": ["index", "codec", "profile", "channels", "channel_layout", "language", "title", "default"],
+        "required": ["index", "codec", "profile", "channels", "channel_layout", "language", "title", "default", "bit_depth"],
         "properties": {
           "index": {"type": "integer"},
           "codec": {"type": "string", "description": "e.g. aac, ac3, eac3, truehd, dts."},
@@ -17922,7 +17922,8 @@
           "channel_layout": {"type": ["string", "null"], "description": "e.g. stereo, 5.1(side)."},
           "language": {"type": ["string", "null"], "description": "ISO 639-2 as tagged in the file, e.g. eng."},
           "title": {"type": ["string", "null"]},
-          "default": {"type": "boolean"}
+          "default": {"type": "boolean"},
+          "bit_depth": {"type": ["integer", "null"], "description": "Bits per sample of a lossless codec, e.g. 16 or 24; null for lossy ones."}
         },
         "additionalProperties": false
       },

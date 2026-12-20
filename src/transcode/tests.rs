@@ -11,6 +11,7 @@ fn info(codec: &str, height: i64, pixel_format: &str, hdr: Option<&str>) -> Medi
         language: None,
         title: None,
         default,
+        bit_depth: None,
     };
     MediaInfo {
         container: Some("matroska,webm".into()),
