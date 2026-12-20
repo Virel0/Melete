@@ -19,6 +19,7 @@ fn audio(index: i64, language: Option<&str>, default: bool) -> AudioStream {
         language: language.map(Into::into),
         title: None,
         default,
+        bit_depth: None,
     }
 }
 
