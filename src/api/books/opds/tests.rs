@@ -375,3 +375,5 @@ fn a_downloads_name_is_its_title_plainly_and_exactly() {
         "attachment; filename=\"book.pdf\"; filename*=UTF-8''....pdf"
     );
 }
+
+mod atom;
