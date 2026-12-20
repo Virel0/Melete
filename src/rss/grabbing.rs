@@ -6,7 +6,7 @@ use super::*;
 mod order;
 mod parts;
 mod whole;
-pub(in crate::rss) use order::{accepted, fewer_seasons_first};
+pub(in crate::rss) use order::{accepted, dual_audio_first, fewer_seasons_first};
 use parts::Parts;
 pub(crate) use whole::grab_whole_show;
 
@@ -103,6 +103,7 @@ pub(super) async fn grab_best(
     }
     let mut best = accepted(pool, search_id).await?;
     fewer_seasons_first(&mut best);
+    dual_audio_first(&mut best, wanted);
     let before = grabbed.len();
     grab_first(pool, pipeline, (target, wanted), best, grabbed, &mut said).await?;
     // No pack of the season grabbed: the single episodes the search found, for those missing.

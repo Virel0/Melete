@@ -27,6 +27,7 @@ pub(crate) async fn grab_whole_show(
     whole.retain(|(_, title, _)| {
         search::holds_every_season(&order, &release::parse(title).episodes)
     });
+    dual_audio_first(&mut whole, &wanted);
     grab_first(pool, pipeline, (target, &wanted), whole, grabbed, &mut said).await?;
     Ok(said)
 }
