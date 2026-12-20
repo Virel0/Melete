@@ -6,11 +6,12 @@ import { confirmInline, group, when } from "/web/forms.js";
 import { api, h, metaRow } from "/web/lib.js";
 import { volumesSaid } from "/web/book-volumes.js";
 import { searchMissing } from "/web/wanted-missing.js";
+import { picture } from "/web/requests-row.js";
 
 const COLOURS = { colour: "in colour", black_and_white: "black and white" };
 
-// A row with its words and a Remove button that asks first.
-function wantedRow(ctx, { title, words, path, question, done }) {
+// A row with its words and a Remove button that asks first; a book's has its cover beside it.
+function wantedRow(ctx, { title, words, path, question, done, cover }) {
   const actions = h("div", { class: "row-actions" });
   const remove = h("button", { type: "button", class: "quiet" }, "Remove");
   remove.addEventListener("click", () =>
@@ -24,7 +25,8 @@ function wantedRow(ctx, { title, words, path, question, done }) {
     }),
   );
   actions.append(remove);
-  return h("li", {}, h("div", {}, h("strong", {}, title), words), actions);
+  const body = h("div", {}, h("strong", {}, title), words);
+  return cover ? h("li", { class: "pictured" }, cover, body, actions) : h("li", {}, body, actions);
 }
 
 const goesTo = (libraries, id) => {
@@ -46,6 +48,7 @@ export async function wantedBooks(ctx) {
         h("p", { class: "note" }, `${[b.isbn ? `ISBN ${b.isbn}` : null, b.language ? `in ${b.language}` : "any language", goesTo(libraries, b.library_id), `added ${when(b.added_at)}`].filter(Boolean).join(", ")}.`),
       ],
       path: `/wanted/books/${b.id}`,
+      cover: picture({ kind: b.kind, poster: b.cover ? `/api/v1/wanted/books/${b.id}/cover` : null }),
       question: `Stop wanting “${b.title}”?`,
       done: `Removed “${b.title}”.`,
     }),
@@ -80,6 +83,7 @@ export async function wantedComics(ctx) {
           c.follow_new ? "New volumes too" : null,
           comicHas(c),
           c.mu_volumes !== null ? `${c.mu_volumes} ${c.mu_volumes === 1 ? "volume" : "volumes"} out${c.mu_complete ? ", complete" : ""}` : null,
+          c.mu_volumes === null && c.volumes_seen !== null ? `Releases seen up to volume ${c.volumes_seen}` : null,
         ]),
         h("p", { class: "note" }, `${[COLOURS[c.colour] ?? null, c.language ? `in ${c.language}` : "any language", goesTo(libraries, c.library_id), `added ${when(c.added_at)}`].filter(Boolean).join(", ")}.`),
       ],

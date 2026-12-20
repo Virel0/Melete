@@ -16,6 +16,7 @@ use crate::db::unix_now;
 use crate::release::{self, Episodes};
 use crate::search::{self, Target};
 
+mod audio;
 mod compressed;
 mod removing;
 mod retiring;
@@ -23,6 +24,7 @@ mod trash;
 mod wrong;
 mod wrong_volumes;
 
+pub use audio::check_audio;
 pub use compressed::*;
 pub use removing::*;
 pub use retiring::*;

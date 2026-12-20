@@ -14,6 +14,13 @@ pub(super) enum Item {
         title: String,
         season: i64,
     },
+    /// A pack of the whole show, looked for in the search for `season`, its first season
+    /// missing episodes; that season's own packs and episodes when there's none.
+    Show {
+        id: i64,
+        title: String,
+        season: i64,
+    },
     /// One episode: searched for an upgrade, or missing from a season no pack was found for.
     Episode {
         id: i64,
@@ -38,6 +45,7 @@ impl Item {
         match *self {
             Item::Movie { id, .. }
             | Item::Season { id, .. }
+            | Item::Show { id, .. }
             | Item::Episode { id, .. }
             | Item::Album { id, .. } => id,
             Item::Book { target, .. } => target.id(),
@@ -50,6 +58,7 @@ impl Item {
                 title.clone()
             }
             Item::Season { title, season, .. } => format!("{title}, season {season}"),
+            Item::Show { title, .. } => format!("{title}, the whole show"),
             Item::Episode {
                 title,
                 season,
@@ -63,11 +72,13 @@ impl Item {
     pub(super) fn target(&self) -> Option<Target> {
         match *self {
             Item::Movie { id, .. } => Some(Target::Movie(id)),
-            Item::Season { id, season, .. } => Some(Target::Series {
-                id,
-                season,
-                episode: None,
-            }),
+            Item::Season { id, season, .. } | Item::Show { id, season, .. } => {
+                Some(Target::Series {
+                    id,
+                    season,
+                    episode: None,
+                })
+            }
             Item::Episode {
                 id,
                 season,
@@ -83,20 +94,24 @@ impl Item {
     }
 }
 
-/// What the run has to do in the area now; only for the titles of `library` when it's given.
+/// What the run has to do in the area now, for the titles of its scope.
 pub(super) async fn to_do(
     pool: &SqlitePool,
     area: Area,
     goal: Goal,
-    library: Option<i64>,
+    scope: Scope,
 ) -> anyhow::Result<Vec<Item>> {
     let mut items = match goal {
         Goal::Missing => missing(pool, area).await?,
         Goal::CutoffUnmet => below_cutoff(pool, area).await?,
     };
-    if let Some(library) = library {
-        let titles = in_library(pool, area, library).await?;
-        items.retain(|item| titles.contains(&item.wanted_id()));
+    match scope {
+        Scope::Area => {}
+        Scope::Library(library) => {
+            let titles = in_library(pool, area, library).await?;
+            items.retain(|item| titles.contains(&item.wanted_id()));
+        }
+        Scope::Show(show) => items.retain(|item| item.wanted_id() == show),
     }
     Ok(items)
 }
@@ -171,14 +186,16 @@ pub(super) async fn missing(pool: &SqlitePool, area: Area) -> anyhow::Result<Vec
             .fetch_all(pool)
             .await?;
             for (id, title) in series {
-                for season in progress::seasons(pool, id).await? {
-                    if season_missing(&season) {
-                        items.push(Item::Season {
-                            id,
-                            title: title.clone(),
-                            season: season.season,
-                        });
-                    }
+                let seasons = progress::seasons(pool, id).await?;
+                let mut whole = whole_show_wanted(&seasons);
+                for season in seasons.iter().filter(|s| season_missing(s)) {
+                    let (title, season) = (title.clone(), season.season);
+                    // The whole show is looked for first, in its first missing season's search.
+                    items.push(if std::mem::take(&mut whole) {
+                        Item::Show { id, title, season }
+                    } else {
+                        Item::Season { id, title, season }
+                    });
                 }
             }
         }
@@ -215,16 +232,30 @@ pub(super) fn season_missing(season: &progress::SeasonProgress) -> bool {
         && (season.episodes.is_some() || season.in_library == 0)
 }
 
+/// Whether a pack of the whole show is looked for first: at least half the episodes TMDB lists
+/// for its monitored seasons (specials aside) are missing, from two seasons or more.
+pub(super) fn whole_show_wanted(seasons: &[progress::SeasonProgress]) -> bool {
+    let monitored = || seasons.iter().filter(|s| s.season > 0 && s.monitored);
+    let listed: i64 = monitored().filter_map(|s| s.episodes).sum();
+    let missing: i64 = monitored()
+        .filter_map(|s| s.episodes.map(|aired| (aired - s.in_library).max(0)))
+        .sum();
+    let short = monitored().filter(|s| season_missing(s)).count();
+    listed > 0 && missing * 2 >= listed && short >= 2
+}
+
 /// Whether it's still missing, since a sync or a request may have grabbed it meanwhile.
 pub(super) async fn still_missing(pool: &SqlitePool, item: &Item) -> anyhow::Result<bool> {
     Ok(match item {
         Item::Movie { id, .. } => {
             progress::of(pool, "movie", *id).await?.map(|p| p.step) == Some(Step::Searching)
         }
-        Item::Season { id, season, .. } => progress::seasons(pool, *id)
-            .await?
-            .iter()
-            .any(|s| s.season == *season && season_missing(s)),
+        Item::Season { id, season, .. } | Item::Show { id, season, .. } => {
+            progress::seasons(pool, *id)
+                .await?
+                .iter()
+                .any(|s| s.season == *season && season_missing(s))
+        }
         Item::Album { id, .. } => {
             let monitored: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM wanted_albums w JOIN wanted_artists a
@@ -265,7 +296,7 @@ pub(super) async fn still_missing(pool: &SqlitePool, item: &Item) -> anyhow::Res
 /// When a missing season's search grabbed nothing, as for a season still airing that no pack
 /// holds yet: each of its missing episodes, to search for on its own.
 pub(super) async fn episodes_instead(pool: &SqlitePool, item: &Item) -> anyhow::Result<Vec<Item>> {
-    let Item::Season { id, title, season } = item else {
+    let (Item::Season { id, title, season } | Item::Show { id, title, season }) = item else {
         return Ok(Vec::new());
     };
     Ok(crate::rss::missing_episodes(pool, *id, *season)
@@ -278,4 +309,61 @@ pub(super) async fn episodes_instead(pool: &SqlitePool, item: &Item) -> anyhow::
             episode,
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn season(
+        season: i64,
+        monitored: bool,
+        episodes: Option<i64>,
+        in_library: i64,
+    ) -> progress::SeasonProgress {
+        progress::SeasonProgress {
+            season,
+            monitored,
+            episodes,
+            in_library,
+            step: if episodes.is_some_and(|e| in_library >= e) {
+                Step::InLibrary
+            } else {
+                Step::Searching
+            },
+            percent: None,
+            dead: false,
+        }
+    }
+
+    #[test]
+    fn the_whole_show_is_looked_for_when_most_of_it_is_missing_from_two_seasons() {
+        // Half of 20 missing, from two seasons.
+        assert!(whole_show_wanted(&[
+            season(1, true, Some(10), 5),
+            season(2, true, Some(10), 5)
+        ]));
+        // Under half missing.
+        assert!(!whole_show_wanted(&[
+            season(1, true, Some(10), 6),
+            season(2, true, Some(10), 5)
+        ]));
+        // All missing, but from one season: its own pack's job.
+        assert!(!whole_show_wanted(&[
+            season(1, true, Some(10), 10),
+            season(2, true, Some(10), 0)
+        ]));
+        // Specials and unmonitored seasons aside.
+        assert!(!whole_show_wanted(&[
+            season(0, true, Some(30), 0),
+            season(1, true, Some(10), 10),
+            season(2, true, Some(10), 0),
+            season(3, false, Some(10), 0),
+        ]));
+        // Nothing TMDB lists to judge by.
+        assert!(!whole_show_wanted(&[
+            season(1, true, None, 0),
+            season(2, true, None, 0)
+        ]));
+    }
 }

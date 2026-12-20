@@ -14,12 +14,14 @@ use crate::db::unix_now;
 
 mod catalogue;
 mod ignoring;
+mod new_values;
 mod saving;
 mod views;
 mod withholding;
 
 pub use catalogue::*;
 pub use ignoring::ignored_findings;
+pub use new_values::new_values;
 pub use saving::*;
 pub use views::*;
 pub use withholding::withhold;

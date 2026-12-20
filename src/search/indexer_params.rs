@@ -100,6 +100,35 @@ pub(super) fn pack_queries(
         .collect()
 }
 
+/// A season search's query for the show with no season: a TV search by id or title without
+/// `season`, or the title alone in plain text, for a pack of the whole show whose name numbers
+/// no season ("Show S01-S05" where an indexer filters by season). None when the indexer isn't
+/// asked at all, or for a movie or an episode.
+pub(crate) fn show_query(
+    indexer: &IndexerRow,
+    wanted: &Wanted,
+    target: Target,
+) -> Option<Vec<(&'static str, String)>> {
+    let Target::Series { episode: None, .. } = target else {
+        return None;
+    };
+    let mut query = params(indexer, wanted, target).ok()?;
+    query.retain(|(key, _)| *key != "season");
+    if query.contains(&("t", "search".into())) {
+        let title = without_year(
+            wanted
+                .titles
+                .first()
+                .map(String::as_str)
+                .unwrap_or_default(),
+        )
+        .to_owned();
+        query.retain(|(key, _)| *key != "q");
+        query.push(("q", title));
+    }
+    Some(query)
+}
+
 /// The Torznab query for one indexer: by id where it takes one, else by title.
 pub(super) fn params(
     indexer: &IndexerRow,
