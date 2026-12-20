@@ -37,7 +37,7 @@ pub async fn make_reading_key(
     user_id: i64,
     name: &str,
 ) -> anyhow::Result<(ReadingKey, String)> {
-    let key = generate_password()?;
+    let key = readable_random()?;
     let made: ReadingKey = sqlx::query_as(
         "INSERT INTO reading_keys (user_id, name, key_hash, created_at) VALUES (?, ?, ?, ?)
          RETURNING id, name, created_at, last_used_at",
@@ -163,7 +163,7 @@ mod tests {
         let bob = testing::user(&pool, "bob", false).await;
         let (made, key) = make_reading_key(&pool, alice.id, "Kobo").await.unwrap();
         assert!(!revoke_reading_key(&pool, bob.id, made.id).await.unwrap());
-        set_password(&pool, alice.id, "a new password".into(), None)
+        set_password(&pool, alice.id, testing::password(), None)
             .await
             .unwrap();
         assert!(
