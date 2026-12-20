@@ -12172,6 +12172,44 @@
         }
       }
     },
+    "/api/v1/wanted/books/{id}/cover": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "A wanted book's cover",
+        "description": "Open Library's cover of the work the book was asked for by (`cover` in GET /api/v1/wanted/books says whether it has one), as a JPEG, PNG or WebP. Fetched the first time it's asked for, by Open Library's cover id from covers.openlibrary.org (which may hand it over from the Internet Archive's archive.org, where Open Library keeps its covers; redirects anywhere else are refused), and kept on the server; that Open Library has none is believed for 30 days. Only the cover id leaves the server, and only while Open Library is on (`MELETE_OPEN_LIBRARY`); a cover kept already is still served when it's off.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted book id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cover",
+            "content": {
+              "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+              "image/png": {"schema": {"type": "string", "format": "binary"}},
+              "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted book, no cover for it, or none kept while Open Library is off",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Open Library's cover couldn't be fetched",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/books/{id}": {
       "delete": {
         "tags": ["Admin"],
@@ -12647,6 +12685,53 @@
             "description": "Refused, saying why (as ask_refused does): Certificates isn't set up, a certificate is being got or was asked for in the last 15 minutes, or the one in use is new and from this server",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
+        }
+      }
+    },
+    "/api/v1/settings/services/{key}/new-values": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Make the keys and logins for what runs beside Melete",
+        "description": "New random values for a service that runs beside Melete, to copy by hand: for `slskd`, Melete's API key for slskd and a login for slskd's web page (the Soulseek account is left empty, to fill in); for `vpn`, Gluetun's proxy password, slskd's and Melete's keys for Gluetun's control server, and Gluetun's roles file with both keys in it. Made from the OS's randomness each time, kept nowhere and never logged. Melete writes neither slskd's nor Gluetun's files itself: the admin puts `env_text` in `.env`, each of `files` beside it, and `settings` in Melete's own Settings.",
+        "parameters": [
+          {"name": "key", "in": "path", "required": true, "schema": {"type": "string", "enum": ["slskd", "vpn"]}, "description": "The service."}
+        ],
+        "responses": {
+          "200": {
+            "description": "The new values",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["env", "env_text", "settings", "files"],
+                  "properties": {
+                    "env": {"type": "array", "items": {"$ref": "#/components/schemas/NewValue"}, "description": "Lines for .env, in order."},
+                    "env_text": {"type": "string", "description": "The same lines as they're pasted, NAME=value, one a line."},
+                    "settings": {"type": "array", "items": {"$ref": "#/components/schemas/NewValue"}, "description": "Values for Melete's own Settings."},
+                    "files": {
+                      "type": "array",
+                      "description": "Files to make beside .env.",
+                      "items": {
+                        "type": "object",
+                        "required": ["name", "text"],
+                        "properties": {
+                          "name": {"type": "string", "description": "What it's called, as .env points to it."},
+                          "text": {"type": "string", "description": "What it holds."}
+                        },
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Nothing to make for that service", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -13137,7 +13222,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "What needs attention in each admin area",
-        "description": "Every area (movies, series, music, indexers, requests, system, anime), in that order (anime last, after the areas apps knew before it had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under requests for all of them, and one under each service (movies, series, anime, music) for its own, as each request's `service` places it. Book, audiobook and comic requests aren't counted. Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), from the settings kept under Outside services (setting_ignored, a note under system: a setting there that counts only while something only `.env` gives is there, ignored until then, such as HTTPS's PROXY protocol while HTTPS is off; the message names the setting and where to turn it off), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
+        "description": "Every area (movies, series, music, indexers, requests, system, anime, books), in that order (anime and then books last, after the areas apps knew before each had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under each service's area (movies, series, anime, music, books) for its own, as each request's `service` places it, with books, audiobooks, comics and manga all under books; and one under requests for those `GET /api/v1/requests` lists by default (every kind but book, audiobook and comic requests). Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), from the settings kept under Outside services (setting_ignored, a note under system: a setting there that counts only while something only `.env` gives is there, ignored until then, such as HTTPS's PROXY protocol while HTTPS is off; the message names the setting and where to turn it off), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
         "responses": {
           "200": {
             "description": "OK",
@@ -20425,7 +20510,7 @@
       },
       "WantedBook": {
         "type": "object",
-        "required": ["id", "kind", "title", "author", "isbn", "ol_work_id", "language", "library_id", "monitored", "added_at", "in_library"],
+        "required": ["id", "kind", "title", "author", "isbn", "ol_work_id", "language", "library_id", "monitored", "added_at", "in_library", "cover"],
         "properties": {
           "id": {"type": "integer"},
           "kind": {"type": "string", "enum": ["book", "audiobook"]},
@@ -20437,7 +20522,8 @@
           "library_id": {"type": ["integer", "null"]},
           "monitored": {"type": "boolean"},
           "added_at": {"type": "integer", "description": "Unix seconds."},
-          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work, by its author and title or an ISBN it's wanted by (its own, or its Open Library work's editions')."}
+          "in_library": {"type": "boolean", "description": "Whether a library of its kind has its work, by its author and title or an ISBN it's wanted by (its own, or its Open Library work's editions')."},
+          "cover": {"type": "boolean", "description": "Whether Open Library has a cover for its work, as a search last said: GET /api/v1/wanted/books/{id}/cover gives it."}
         },
         "additionalProperties": false
       },
@@ -24962,6 +25048,16 @@
         },
         "additionalProperties": false
       },
+      "NewValue": {
+        "type": "object",
+        "required": ["name", "value", "note"],
+        "properties": {
+          "name": {"type": "string", "description": "The environment variable or setting it's for."},
+          "value": {"type": "string", "description": "The value; empty when it's the admin's own to fill in, such as a Soulseek account."},
+          "note": {"type": "string", "description": "Where it goes, or what to put in."}
+        },
+        "additionalProperties": false
+      },
       "OutsideService": {
         "type": "object",
         "required": ["key", "name", "group", "page", "purpose", "about", "on", "testable", "component", "fields", "needs", "turn_on"],
@@ -25618,7 +25714,7 @@
         "type": "object",
         "required": ["area", "findings"],
         "properties": {
-          "area": {"enum": ["movies", "series", "music", "indexers", "requests", "system", "anime"]},
+          "area": {"enum": ["movies", "series", "music", "indexers", "requests", "system", "anime", "books"]},
           "findings": {"type": "array", "items": {"$ref": "#/components/schemas/AdminHealthFinding"}}
         }
       },

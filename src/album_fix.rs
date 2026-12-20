@@ -14,9 +14,9 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lofty::config::{ParseOptions, WriteOptions};
+use lofty::config::WriteOptions;
+use lofty::file::FileType;
 use lofty::prelude::*;
-use lofty::probe::Probe;
 use lofty::tag::Tag;
 use sqlx::SqlitePool;
 
@@ -90,22 +90,8 @@ pub async fn fix(
     let mut untagged = Vec::new();
     for (track, loudness) in tracks.iter().zip(track_loudness) {
         let writes = writes(&wanted, loudness, album_loudness);
-        let (path, temp) = (track.clone(), temporary(track, download));
-        let retagged = tokio::task::spawn_blocking(move || retag(&path, &temp, &writes))
-            .await
-            .map_err(|err| format!("a tagging task failed: {err}"))?;
-        match retagged {
-            Ok(_) => {}
-            Err(Retag::Tags(why)) => {
-                tracing::warn!(file = %track.display(), error = why, "couldn't tag a track");
-                untagged.push(match not_as_named(&fixes.tools, track).await {
-                    Some(reason) => format!("{} ({reason})", file_name(track)),
-                    None => file_name(track),
-                });
-            }
-            Err(Retag::Library(err)) => {
-                return Err(format!("tagging {}: {err}", track.display()));
-            }
+        if let Some(name) = tag_track(&fixes.tools, track, download, writes).await? {
+            untagged.push(name);
         }
     }
     if album_loudness.is_some() {
@@ -423,6 +409,94 @@ mod tests {
             "the album's gain, from every track"
         );
         assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_track_the_tag_reader_only_guesses_at_is_never_tagged() {
+        use crate::library::tags::testing::ogg_flac_read_on_a_guess;
+        let pool = wanted().await;
+        let dir = tempfile::tempdir().unwrap();
+        let good = tone(dir.path(), "01.flac", 5.0, 0.5, &[]);
+        // The tag reader on its own "opens" this Ogg FLAC as MPEG or AAC, and would write an
+        // ID3 tag into it.
+        let ogg = ogg_flac_read_on_a_guess(dir.path(), "02.flac");
+        let before = std::fs::read(&ogg).unwrap();
+        let message = fix(
+            &pool,
+            &fixes("ffmpeg", None),
+            9,
+            7,
+            dir.path(),
+            &[good.clone(), ogg.clone()],
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            message,
+            "in the library; ReplayGain added; couldn't tag 02.flac (it's Ogg FLAC, not FLAC)"
+        );
+        assert_eq!(std::fs::read(&ogg).unwrap(), before, "left as it came");
+        assert!(tag(&good, ItemKey::ReplayGainAlbumGain).is_some());
+        assert!(leftovers(dir.path()).is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_track_is_tagged_as_the_kind_of_file_it_is() {
+        use crate::library::tags::testing::clip;
+        let pool = wanted().await;
+        let dir = tempfile::tempdir().unwrap();
+        // An MP3 under a FLAC name gets an MP3's tag.
+        let mp3 = clip(dir.path(), "01.flac", "libmp3lame", "mp3");
+        let message = fix(
+            &pool,
+            &fixes("ffmpeg", None),
+            9,
+            7,
+            dir.path(),
+            std::slice::from_ref(&mp3),
+            true,
+        )
+        .await
+        .unwrap();
+        assert_eq!(message, "in the library; ReplayGain added");
+        assert_eq!(open(&mp3).unwrap().file_type(), FileType::Mpeg);
+        assert_eq!(
+            tag(&mp3, ItemKey::AlbumArtist).as_deref(),
+            Some("Radiohead")
+        );
+        let info = crate::probe::probe(Path::new("ffprobe"), &mp3)
+            .await
+            .unwrap();
+        assert_eq!(info.container.as_deref(), Some("mp3"));
+
+        // Told to write a FLAC file's tag, the tag reader writes nothing into it.
+        let other = clip(dir.path(), "02.flac", "libmp3lame", "mp3");
+        let before = std::fs::read(&other).unwrap();
+        let wanted = Wanted {
+            title: "OK Computer".into(),
+            artist: "Radiohead".into(),
+            mb_release_group_id: GROUP.into(),
+            mb_artist_id: ARTIST.into(),
+        };
+        let err = edit(&other, FileType::Flac, &writes(&wanted, None, None)).unwrap_err();
+        assert!(err.contains("it's Flac"), "{err}");
+        assert_eq!(std::fs::read(&other).unwrap(), before);
+    }
+
+    #[test]
+    fn tags_are_chosen_by_what_ffprobe_says_a_file_is() {
+        let mp4 = "mov,mp4,m4a,3gp,3g2,mj2";
+        assert_eq!(tag_type("flac", Some("flac")), Some(FileType::Flac));
+        assert_eq!(tag_type("mp3", Some("mp3")), Some(FileType::Mpeg));
+        assert_eq!(tag_type(mp4, Some("alac")), Some(FileType::Mp4));
+        assert_eq!(tag_type("ogg", Some("opus")), Some(FileType::Opus));
+        assert_eq!(tag_type("ogg", Some("vorbis")), Some(FileType::Vorbis));
+        assert_eq!(tag_type("wav", Some("pcm_s16le")), Some(FileType::Wav));
+        // Kinds the tag reader can't tag.
+        assert_eq!(tag_type("ogg", Some("flac")), None);
+        assert_eq!(tag_type("matroska,webm", Some("flac")), None);
+        assert_eq!(tag_type("ogg", None), None);
     }
 
     #[test]
