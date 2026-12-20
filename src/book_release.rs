@@ -12,9 +12,11 @@ use crate::books::naming::Number;
 
 mod pick;
 mod rules;
+mod seen;
 mod wanted;
 pub use pick::*;
 pub use rules::*;
+pub use seen::*;
 pub use wanted::*;
 
 /// Formats a name can say, by kind. MOBI and AZW3 are read so they can be refused by name:

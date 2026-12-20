@@ -56,9 +56,12 @@ function runLines(run, about) {
 
 // "Search all missing": one run per area in the background, followed here while it runs
 // and stoppable. The server paces it; this only starts, shows and stops it. `latest` is the
-// area's latest run from GET /missing-searches, or null.
-export function searchMissing(ctx, area, latest) {
-  const about = MISSING[area];
+// area's latest run from GET /missing-searches, or null. With `show` ({ id, title }, a wanted
+// series), the run is for that series alone, from its page.
+export function searchMissing(ctx, area, latest, show = null) {
+  const about = show
+    ? { what: `every monitored season of ${show.title} still missing episodes: first a pack of the whole show when most of it is missing, then each season's packs, then single episodes`, noun: "searches" }
+    : MISSING[area];
   const said = h("div", { role: "status" });
   const start = h("button", { type: "button" }, "Search all missing");
   const stop = h("button", { type: "button", class: "quiet" }, "Stop searching");
@@ -98,9 +101,11 @@ export function searchMissing(ctx, area, latest) {
   start.addEventListener("click", async () => {
     start.disabled = true;
     try {
-      run = await api("/missing-searches", { method: "POST", body: { area } });
+      run = show
+        ? await api(`/wanted/series/${show.id}/missing-search`, { method: "POST" })
+        : await api("/missing-searches", { method: "POST", body: { area } });
       draw();
-      announce(`Searching for every missing one of the ${about.noun}`);
+      announce(show ? `Searching for everything ${show.title} is missing` : `Searching for every missing one of the ${about.noun}`);
       stop.focus();
       follow();
     } catch (err) {

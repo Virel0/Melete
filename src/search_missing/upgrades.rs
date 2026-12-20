@@ -33,8 +33,16 @@ pub(super) async fn below_cutoff(pool: &SqlitePool, area: Area) -> anyhow::Resul
                     for (season, episode) in title.detail.unmet_episodes {
                         seasons.entry(season).or_default().push(episode);
                     }
+                    let mut whole = whole_show_upgraded(title.detail.episodes_on_disk, &seasons);
                     for (season, episodes) in seasons {
-                        if episodes.len() >= SEASON_FIRST {
+                        // The whole show is looked for first, in its first season's search.
+                        if std::mem::take(&mut whole) {
+                            items.push(Item::Show {
+                                id,
+                                title: title.title.clone(),
+                                season,
+                            });
+                        } else if episodes.len() >= SEASON_FIRST {
                             items.push(Item::Season {
                                 id,
                                 title: title.title.clone(),
@@ -107,7 +115,7 @@ pub(super) async fn still_below_cutoff(pool: &SqlitePool, item: &Item) -> anyhow
             (target, monitored, under_way)
         }
         // Each of its episodes is judged on its own when its turn comes.
-        Item::Season { id, season, .. } => {
+        Item::Season { id, season, .. } | Item::Show { id, season, .. } => {
             let (monitored, under_way): (bool, bool) =
                 sqlx::query_as(sqlx::AssertSqlSafe(format!(
                     "SELECT w.monitored = 1
@@ -117,7 +125,9 @@ pub(super) async fn still_below_cutoff(pool: &SqlitePool, item: &Item) -> anyhow
                             EXISTS (SELECT 1 FROM downloads d
                                     WHERE d.wanted_series_id = w.id AND d.state IN {UNDER_WAY}
                                       AND (d.season IS NULL
-                                           OR (d.season = ?2 AND d.episode IS NULL)))
+                                           OR (d.season = ?2 AND d.episode IS NULL)
+                                           OR json_type(d.seasons, '$.\"' || ?2 || '\"')
+                                              IS NOT NULL))
                      FROM wanted_series w WHERE w.id = ?1"
                 )))
                 .bind(id)
@@ -134,6 +144,14 @@ pub(super) async fn still_below_cutoff(pool: &SqlitePool, item: &Item) -> anyhow
 
 /// How many of a season's episodes below the cutoff have it searched for as a whole first.
 const SEASON_FIRST: usize = 2;
+
+/// Whether a show's upgrades are looked for as a pack of the whole show first: at least half
+/// of its monitored episodes on disk (`on_disk`) are below the cutoff, in two seasons or more
+/// (`unmet`, by season), as a run for what's missing judges a show mostly missing.
+fn whole_show_upgraded(on_disk: i64, unmet: &BTreeMap<i64, Vec<i64>>) -> bool {
+    let below: usize = unmet.values().map(Vec::len).sum();
+    on_disk > 0 && unmet.len() >= 2 && below as i64 * 2 >= on_disk
+}
 
 /// The download states of one under way.
 const UNDER_WAY: &str = crate::manage::UNDER_WAY;
@@ -424,5 +442,198 @@ mod tests {
         let mut replaced: Vec<&str> = replaces.iter().map(|r| r.rel_path.as_str()).collect();
         replaced.sort_unstable();
         assert_eq!(replaced, [five, six]);
+    }
+
+    /// Probes the library file at `name` as having audio tracks in `languages` (null for one
+    /// whose language isn't tagged).
+    pub(crate) async fn probed(pool: &SqlitePool, name: &str, languages: &[Option<&str>]) {
+        let audio: Vec<serde_json::Value> = languages
+            .iter()
+            .enumerate()
+            .map(|(index, language)| {
+                serde_json::json!({ "index": index + 1, "codec": "aac", "profile": null,
+                    "channels": 2, "channel_layout": null, "language": language, "title": null,
+                    "default": index == 0 })
+            })
+            .collect();
+        let info = serde_json::json!({ "container": "matroska,webm", "duration_seconds": 1400.0,
+            "bit_rate": null, "video": [], "audio": audio, "subtitles": [] });
+        sqlx::query(
+            "INSERT INTO media_probes (file_id, size, modified_at, probed_at, info)
+             SELECT id, size, modified_at, 1, ? FROM media_files WHERE rel_path = ?",
+        )
+        .bind(info.to_string())
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_show_with_its_own_audio_upgrades_only_files_known_to_lack_it() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'shows', 'shows', '/s');
+             INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation)
+                 VALUES (3, 1, 'Frieren', 'Frieren', 1);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let frieren = want_frieren(&pool, Some(3)).await;
+        sqlx::query(
+            "UPDATE wanted_series SET original_language = 'ja', audio_language = 'en' WHERE id = ?",
+        )
+        .bind(frieren)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Three 4K remuxes, at the profile's cutoff, whose names don't say their audio: only
+        // episode 1's is known to lack English. Episode 2's has it; episode 3's isn't tagged.
+        let folder = ("series_id", 3);
+        let remux = |e: i64| format!("Frieren/Frieren.S01E0{e}.2160p.BluRay.REMUX.HEVC-GRP.mkv");
+        for e in 1..=3 {
+            file(&pool, folder, &remux(e), Some((1, e))).await;
+        }
+        probed(&pool, &remux(1), &[Some("jpn")]).await;
+        probed(&pool, &remux(2), &[Some("jpn"), Some("eng")]).await;
+        probed(&pool, &remux(3), &[Some("jpn"), None]).await;
+        let feed = indexer(&pool, "[5000]").await;
+        // Only the dual-audio one counts as English: the other is taken to be Japanese.
+        let dual = "Frieren.Beyond.Journeys.End.S01E01.1080p.BluRay.Dual.Audio.x264-GRP";
+        let plain = "Frieren.Beyond.Journeys.End.S01E01.1080p.BluRay.x264-OTHER";
+        feed.lock().unwrap().0 = releases(&[(plain, ""), (dual, "")]);
+        let (url, _fake) = deluge::testing::start().await;
+        let pipeline = Arc::new(Pipeline {
+            deluge: deluge::Client::new(&url, Secret::for_tests("pw")).unwrap(),
+            fetcher: Fetcher::new().unwrap(),
+            seedbox: None,
+        });
+
+        let run = start_for(
+            &pool,
+            sources(Some(pipeline)),
+            Area::Series,
+            Goal::CutoffUnmet,
+            who,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!(
+            (run.state.as_str(), run.total, run.searched, run.grabbed),
+            ("done", 1, 1, 1),
+            "{run:?}"
+        );
+        let searched: Vec<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT season, episode FROM searches")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(searched, [(1, Some(1))]);
+        let (title, replaces): (String, String) =
+            sqlx::query_as("SELECT title, replaces FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, dual);
+        let replaces: Vec<crate::upgrades::Replaced> = serde_json::from_str(&replaces).unwrap();
+        let replaced: Vec<&str> = replaces.iter().map(|r| r.rel_path.as_str()).collect();
+        assert_eq!(replaced, [remux(1)]);
+    }
+
+    #[test]
+    fn a_show_mostly_below_its_cutoff_in_two_seasons_is_upgraded_whole_first() {
+        let unmet = |seasons: &[(i64, usize)]| -> BTreeMap<i64, Vec<i64>> {
+            seasons
+                .iter()
+                .map(|(season, n)| (*season, (1..=*n as i64).collect()))
+                .collect()
+        };
+        assert!(whole_show_upgraded(40, &unmet(&[(1, 10), (2, 10)])));
+        assert!(
+            !whole_show_upgraded(40, &unmet(&[(1, 10), (2, 9)])),
+            "under half"
+        );
+        assert!(!whole_show_upgraded(20, &unmet(&[(1, 20)])), "one season");
+        assert!(!whole_show_upgraded(0, &unmet(&[])));
+    }
+
+    #[tokio::test]
+    async fn a_show_mostly_below_its_cutoff_is_searched_for_whole_first() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        crate::episode_order::testing::some_anime_in_seasons(&pool).await;
+        sqlx::raw_sql(
+            "UPDATE tmdb_episodes SET air_date = '2020-01-01' WHERE series_tmdb_id = 100;
+             INSERT INTO libraries (id, name, kind, path) VALUES (1, 'anime', 'shows', '/a');
+             INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation,
+                     match_tmdb_id)
+                 VALUES (3, 1, 'Some Anime', 'Some Anime', 1, 100);
+             INSERT INTO wanted_series (id, tvdb_id, tmdb_id, title, monitored, series_type,
+                     quality_profile, source, added_at, series_id, original_language)
+                 VALUES (1, 200, 100, 'Some Anime', 1, 'anime', '4K Preferred', 'sonarr', 0, 3,
+                     'en');
+             INSERT INTO wanted_seasons (wanted_series_id, season, monitored)
+                 VALUES (1, 1, 1), (1, 2, 1), (1, 3, 1);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Every episode on disk, below the cutoff.
+        let folder = ("series_id", 3);
+        for (season, episodes) in [(1, 24), (2, 23), (3, 12)] {
+            for e in 1..=episodes {
+                let name =
+                    format!("Some Anime/Some.Anime.S{season:02}E{e:02}.720p.HDTV.x264-GRP.mkv");
+                file(&pool, folder, &name, Some((season, e))).await;
+            }
+        }
+        let feed = indexer(&pool, "[5000]").await;
+        let batch = "[Group] Some Anime (01-59+Movies+Specials) [BD+CR] [1080p][Batch]";
+        // A pack of season 1 alone ranks as well, and would be its season's pick.
+        let season = "[Group] Some Anime S01 [BD 1080p]";
+        feed.lock().unwrap().0 = releases(&[(season, ""), (batch, "")]);
+        let (url, _fake) = deluge::testing::start().await;
+        let pipeline = Arc::new(Pipeline {
+            deluge: deluge::Client::new(&url, Secret::for_tests("pw")).unwrap(),
+            fetcher: Fetcher::new().unwrap(),
+            seedbox: None,
+        });
+
+        let run = start_for(
+            &pool,
+            sources(Some(pipeline)),
+            Area::Series,
+            Goal::CutoffUnmet,
+            who,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!(
+            (run.state.as_str(), run.searched, run.grabbed),
+            ("done", 1, 1),
+            "{run:?}"
+        );
+        // One search, season 1's, and the batch from it, which upgrades every season, though
+        // season 1's own pack ranks as well: the others and their episodes have it on its way.
+        let searched: Vec<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT season, episode FROM searches")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(searched, [(1, None)]);
+        let (title, replaces): (String, String) =
+            sqlx::query_as("SELECT title, replaces FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, batch);
+        let replaces: Vec<crate::upgrades::Replaced> = serde_json::from_str(&replaces).unwrap();
+        assert_eq!(replaces.len(), 59);
     }
 }

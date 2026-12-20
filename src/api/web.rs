@@ -349,6 +349,7 @@ const MODULES: [(&str, &str); 218] = [
         include_str!("../web/service-fields.js"),
     ),
     ("vpn-card.js", include_str!("../web/vpn-card.js")),
+    ("new-values.js", include_str!("../web/new-values.js")),
     (
         "certificate-card.js",
         include_str!("../web/certificate-card.js"),

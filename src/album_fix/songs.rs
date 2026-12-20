@@ -59,23 +59,13 @@ pub async fn fix_song(
         set.push((ItemKey::ReplayGainTrackPeak, peak(track)));
     }
     let writes = Writes { fill, set };
-    let (path, temp) = (track.to_path_buf(), temporary(track, download));
-    let retagged = tokio::task::spawn_blocking(move || retag(&path, &temp, &writes))
-        .await
-        .map_err(|err| format!("a tagging task failed: {err}"))?;
-    match retagged {
-        Ok(_) => {
+    match tag_track(&fixes.tools, track, download, writes).await? {
+        None => {
             if loudness.is_some() {
                 notes.insert(0, "ReplayGain added".into());
             }
         }
-        Err(Retag::Tags(why)) => {
-            tracing::warn!(file = %track.display(), error = why, "couldn't tag a track");
-            notes.push(format!("couldn't tag {}", file_name(track)));
-        }
-        Err(Retag::Library(err)) => {
-            return Err(format!("tagging {}: {err}", track.display()));
-        }
+        Some(name) => notes.push(format!("couldn't tag {name}")),
     }
     if let Some(client) = &fixes.lyrics {
         let album = wanted.album.as_deref().unwrap_or(&wanted.title);

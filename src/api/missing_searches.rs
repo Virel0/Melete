@@ -14,6 +14,8 @@ use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_admin};
 use crate::search_missing::{self, Already, Area, Goal, MissingSearch, NotStopped, Sources};
 
+mod show_audio;
+
 #[derive(Clone)]
 struct RunState {
     pool: SqlitePool,
@@ -31,6 +33,14 @@ pub fn routes(pool: SqlitePool, sources: Sources) -> Router {
         .route("/api/v1/missing-searches/{id}", get(one))
         .route("/api/v1/missing-searches/{id}/stop", post(stop))
         .route("/api/v1/cutoff-searches", post(below_cutoff))
+        .route(
+            "/api/v1/wanted/series/{id}/missing-search",
+            post(show_missing),
+        )
+        .route(
+            "/api/v1/wanted/series/{id}/upgrade-search",
+            post(show_audio::show_upgrades),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(RunState { pool, sources })
 }
@@ -97,6 +107,45 @@ async fn start(
             StatusCode::CONFLICT,
             format!(
                 "a search in this area is under way already (missing search {id}); stop it or wait for it to finish"
+            ),
+        )),
+    }
+}
+
+/// Starts a run for everything one wanted series is missing, from its page.
+async fn show_missing(
+    state: State<RunState>,
+    current: Extension<CurrentUser>,
+    Path(show): Path<i64>,
+) -> Result<(StatusCode, Json<MissingSearch>), ApiError> {
+    start_show(state, current, show, Goal::Missing).await
+}
+
+/// Starts a run for one wanted series alone, which is the series area's one run.
+async fn start_show(
+    State(state): State<RunState>,
+    Extension(current): Extension<CurrentUser>,
+    show: i64,
+    goal: Goal,
+) -> Result<(StatusCode, Json<MissingSearch>), ApiError> {
+    let wanted: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM wanted_series WHERE id = ?)")
+            .bind(show)
+            .fetch_one(&state.pool)
+            .await?;
+    if !wanted {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "no such wanted series",
+        ));
+    }
+    let (pool, sources) = (&state.pool, state.sources.clone());
+    match search_missing::start_show(pool, sources, goal, show, current.user.id).await? {
+        Ok(run) => Ok((StatusCode::ACCEPTED, Json(run))),
+        Err(Already(id)) => Err(ApiError::new(
+            StatusCode::CONFLICT,
+            format!(
+                "a search for series is under way already (missing search {id}); stop it or wait for it to finish"
             ),
         )),
     }
@@ -347,5 +396,124 @@ mod tests {
             (&run["area"], &run["goal"]),
             (&json!("books"), &json!("missing"))
         );
+    }
+
+    #[tokio::test]
+    async fn a_series_page_starts_a_search_for_that_series_alone() {
+        let pool = db::open_in_memory().await;
+        let mut tokens = Vec::new();
+        for (name, admin) in [("admin", true), ("viewer", false)] {
+            let user = crate::auth::testing::user(&pool, name, admin).await;
+            tokens.push(
+                auth::issue_token(&pool, user.id, TokenKind::Session, "t")
+                    .await
+                    .unwrap()
+                    .1,
+            );
+        }
+        let (admin, viewer) = (tokens[0].clone(), tokens[1].clone());
+        sqlx::query(
+            "INSERT INTO wanted_series (id, tvdb_id, title, monitored, series_type, source,
+                 added_at) VALUES (7, 1, 'Frieren', 1, 'anime', 'manual', 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let sources = Sources {
+            tmdb: None,
+            slskd: None,
+            pipeline: None,
+            pace: Duration::ZERO,
+        };
+        let app = routes(pool, sources);
+        let path = "/api/v1/wanted/series/7/missing-search";
+        let (status, _) = send(&app, "POST", path, &viewer, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, _) = send(
+            &app,
+            "POST",
+            "/api/v1/wanted/series/8/missing-search",
+            &admin,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, run) = send(&app, "POST", path, &admin, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{run}");
+        assert_eq!(
+            (&run["area"], &run["goal"], &run["wanted_series_id"]),
+            (&json!("series"), &json!("missing"), &json!(7))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_series_page_saves_its_own_audio_and_searches_for_its_upgrades() {
+        let pool = db::open_in_memory().await;
+        let mut tokens = Vec::new();
+        for (name, admin) in [("admin", true), ("viewer", false)] {
+            let user = crate::auth::testing::user(&pool, name, admin).await;
+            tokens.push(
+                auth::issue_token(&pool, user.id, TokenKind::Session, "t")
+                    .await
+                    .unwrap()
+                    .1,
+            );
+        }
+        let (admin, viewer) = (tokens[0].clone(), tokens[1].clone());
+        sqlx::query(
+            "INSERT INTO wanted_series (id, tvdb_id, title, monitored, series_type, source,
+                 added_at) VALUES (7, 1, 'Frieren', 1, 'anime', 'manual', 0);
+             INSERT INTO downloads (infohash, title, wanted_series_id, decision, state, added_at,
+                 updated_at) VALUES (lower(hex(randomblob(20))), 'Before', 7, '{}', 'imported', 0, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let sources = Sources {
+            tmdb: None,
+            slskd: None,
+            pipeline: None,
+            pace: Duration::ZERO,
+        };
+        let app = routes(pool.clone(), sources);
+        let path = "/api/v1/wanted/series/7/upgrade-search";
+        let choice = json!({ "audio": "eng", "lowest": 1080 });
+        let (status, _) = send(&app, "POST", path, &viewer, Some(choice.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        for bad in [
+            json!({ "audio": "pt-BR", "lowest": null }),
+            json!({ "audio": "english!", "lowest": null }),
+            json!({ "audio": "en", "lowest": 1000 }),
+        ] {
+            let (status, said) = send(&app, "POST", path, &admin, Some(bad.clone())).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}: {said}");
+        }
+        let other = "/api/v1/wanted/series/8/upgrade-search";
+        let (status, _) = send(&app, "POST", other, &admin, Some(choice.clone())).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let saved = || async {
+            sqlx::query_as::<_, (Option<String>, Option<i64>)>(
+                "SELECT audio_language, lowest_resolution FROM wanted_series WHERE id = 7",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        assert_eq!(saved().await, (None, None), "nothing saved when refused");
+
+        let (status, run) = send(&app, "POST", path, &admin, Some(choice)).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{run}");
+        assert_eq!(
+            (&run["area"], &run["goal"], &run["wanted_series_id"]),
+            (&json!("series"), &json!("cutoff_unmet"), &json!(7))
+        );
+        assert_eq!(saved().await, (Some("en".into()), Some(1080)));
+        // What was imported before the choice isn't checked for it.
+        let checked: Option<i64> =
+            sqlx::query_scalar("SELECT audio_checked_at FROM downloads WHERE title = 'Before'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(checked.is_some());
     }
 }

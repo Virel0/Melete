@@ -278,19 +278,35 @@ pub fn candidates(responses: &[Response]) -> Vec<Candidate> {
 /// One track's quality, by Lidarr's names, from what its file says.
 pub(crate) fn track_quality(file: &File) -> &'static str {
     let name = parts(&file.filename).last().copied().unwrap_or_default();
-    let bitrate = file.bit_rate.unwrap_or(0);
-    let hi_res = file.bit_depth.is_some_and(|d| d >= 24);
-    match extension(name).as_str() {
+    quality_of(
+        &extension(name),
+        file.bit_rate,
+        file.bit_depth,
+        file.is_variable_bit_rate,
+    )
+}
+
+/// A track's quality, by Lidarr's names, from its kind (as a file of it is named: `flac`, `mp3`,
+/// `m4a`…), its bit rate in kbit/s, its bit depth and whether its bit rate varies.
+pub(crate) fn quality_of(
+    kind: &str,
+    bit_rate: Option<i64>,
+    bit_depth: Option<i64>,
+    variable: Option<bool>,
+) -> &'static str {
+    let bitrate = bit_rate.unwrap_or(0);
+    let hi_res = bit_depth.is_some_and(|d| d >= 24);
+    match kind {
         "flac" if hi_res => "FLAC 24bit",
         "flac" => "FLAC",
         // An m4a is ALAC when it has a bit depth, which lossy files don't.
         "m4a" if hi_res => "ALAC 24bit",
-        "m4a" if file.bit_depth.is_some() => "ALAC",
-        "m4a" | "aac" if file.is_variable_bit_rate == Some(true) => "AAC-VBR",
+        "m4a" if bit_depth.is_some() => "ALAC",
+        "m4a" | "aac" if variable == Some(true) => "AAC-VBR",
         "m4a" | "aac" if bitrate >= 315 => "AAC-320",
         "m4a" | "aac" if bitrate >= 250 => "AAC-256",
         "m4a" | "aac" if bitrate >= 188 => "AAC-192",
-        "mp3" if file.is_variable_bit_rate == Some(true) => match bitrate {
+        "mp3" if variable == Some(true) => match bitrate {
             220.. => "MP3-VBR-V0",
             170.. => "MP3-VBR-V2",
             _ => "Unknown",

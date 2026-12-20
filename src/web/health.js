@@ -3,12 +3,13 @@
 
 import { api, plural } from "/web/lib.js";
 
-// The areas, in the order the switcher lists them (the server answers anime last).
+// The areas, in the order the switcher lists them (the server answers anime and books last).
 export const AREAS = [
   { key: "movies", name: "Movies" },
   { key: "series", name: "Series" },
   { key: "anime", name: "Anime" },
   { key: "music", name: "Music" },
+  { key: "books", name: "Books" },
   { key: "indexers", name: "Indexers" },
   { key: "requests", name: "Requests" },
   { key: "system", name: "System" },

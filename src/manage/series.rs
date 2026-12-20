@@ -28,6 +28,11 @@ pub struct SeriesDetail {
     pub episodes_on_disk: i64,
     /// Monitored episodes that have aired; null when TMDB's episode list isn't here.
     pub episodes_monitored: Option<i64>,
+    /// The show's own audio choice, used over its profile's language; null for the profile's.
+    pub audio_language: Option<String>,
+    /// The lowest resolution a release in that language may have to replace a file without
+    /// it; null for one step below the file's.
+    pub lowest_resolution: Option<i64>,
     /// The monitored episodes below the profile's cutoff, as (season, episode).
     #[serde(skip)]
     pub(crate) unmet_episodes: Vec<(i64, i64)>,
@@ -56,6 +61,9 @@ struct WantedRow {
     /// The profile's name as the arr gave it.
     arr_profile: Option<String>,
     original_language: Option<String>,
+    /// The show's own audio choice and its limit.
+    audio_language: Option<String>,
+    lowest_resolution: Option<i64>,
     library: Option<String>,
     category: Option<String>,
     /// Series or anime, as the managed lists place it.
@@ -89,7 +97,8 @@ pub(super) const WANTED: &str = "
     SELECT w.id, w.tvdb_id, w.tmdb_id, w.imdb_id, coalesce(t.name, w.title) AS title,
            coalesce(t.year, w.year) AS year, w.monitored, w.series_type, w.added_at, w.series_id,
            w.profile_id, coalesce(p.name, w.quality_profile) AS profile,
-           w.quality_profile AS arr_profile, w.original_language, l.name AS library,
+           w.quality_profile AS arr_profile, w.original_language, w.audio_language,
+           w.lowest_resolution, l.name AS library,
            l.category, t.poster_path,
            CASE WHEN w.series_type = 'anime'
                      OR coalesce((SELECT sl.category FROM series s
@@ -396,6 +405,8 @@ fn wanted_title(w: WantedRow, ctx: Context) -> Title<SeriesDetail> {
             series_type: Some(w.series_type),
             episodes_on_disk: on_disk_count,
             episodes_monitored: monitored_count,
+            audio_language: w.audio_language,
+            lowest_resolution: w.lowest_resolution,
             unmet_episodes,
         },
     }
@@ -427,6 +438,8 @@ fn library_title(show: &LibraryRow, episodes: usize) -> Title<SeriesDetail> {
             series_type: None,
             episodes_on_disk: episodes as i64,
             episodes_monitored: None,
+            audio_language: None,
+            lowest_resolution: None,
             unmet_episodes: Vec::new(),
         },
     }

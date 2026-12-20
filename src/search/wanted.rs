@@ -20,6 +20,14 @@ pub(super) struct WantedRow {
     /// A series Sonarr or the admin calls anime; read only where a search needs it.
     #[sqlx(default)]
     pub(super) anime: bool,
+    /// A series' own audio choice and its limit; read only for series.
+    #[sqlx(default)]
+    pub(super) audio_language: Option<String>,
+    #[sqlx(default)]
+    pub(super) lowest_resolution: Option<i64>,
+    /// An anime series with its own audio choice; read only for series.
+    #[sqlx(default)]
+    pub(super) dual_first: bool,
 }
 
 pub(crate) async fn load_wanted(
@@ -37,7 +45,8 @@ pub(crate) async fn load_wanted(
         Target::Series { id, .. } => (
             "SELECT w.title, w.year, NULL AS imdb_id, w.tmdb_id, w.tvdb_id, w.original_language,
                     w.quality_profile, w.profile_id, NULL AS movie_id, w.series_id, t.original_name AS original_title,
-                    w.series_type = 'anime' AS anime
+                    w.series_type = 'anime' AS anime, w.audio_language, w.lowest_resolution,
+                    w.series_type = 'anime' AND w.audio_language IS NOT NULL AS dual_first
              FROM wanted_series w LEFT JOIN tmdb_series t ON t.tmdb_id = w.tmdb_id
              WHERE w.id = ?",
             id,
@@ -62,6 +71,11 @@ pub(super) fn wanted_from(row: WantedRow) -> Wanted {
         movie_id: row.movie_id,
         series_id: row.series_id,
         anime: row.anime,
+        audio: row.audio_language.map(|language| AudioChoice {
+            language,
+            lowest: row.lowest_resolution,
+        }),
+        dual_first: row.dual_first,
     }
 }
 
@@ -91,7 +105,9 @@ pub(crate) async fn monitored_wanted(pool: &SqlitePool) -> anyhow::Result<Vec<(T
     .await?;
     let series: Vec<WantedIdRow> = sqlx::query_as(
         "SELECT w.id, w.title, w.year, NULL AS imdb_id, w.tmdb_id, w.tvdb_id, w.original_language,
-                w.quality_profile, w.profile_id, NULL AS movie_id, w.series_id, t.original_name AS original_title
+                w.quality_profile, w.profile_id, NULL AS movie_id, w.series_id, t.original_name AS original_title,
+                w.audio_language, w.lowest_resolution,
+                w.series_type = 'anime' AND w.audio_language IS NOT NULL AS dual_first
          FROM wanted_series w LEFT JOIN tmdb_series t ON t.tmdb_id = w.tmdb_id
          WHERE w.monitored = 1 ORDER BY w.id",
     )
@@ -106,4 +122,64 @@ pub(crate) async fn monitored_wanted(pool: &SqlitePool) -> anyhow::Result<Vec<(T
                 .map(|r| (Title::Series(r.id), wanted_from(r.row))),
         )
         .collect())
+}
+
+/// The wanted title's quality profile.
+pub(crate) async fn profile_for(
+    pool: &SqlitePool,
+    target: Target,
+    wanted: &Wanted,
+) -> anyhow::Result<Result<Loaded, Refused>> {
+    let (app, service) = match target {
+        Target::Movie(_) => (App::Radarr, "movies".to_owned()),
+        Target::Series { id, .. } => (
+            App::Sonarr,
+            profiles::service::of_wanted_series(pool, id).await?,
+        ),
+    };
+    // A profile chosen in Melete; it's for this title's service (checked when chosen; one
+    // chosen before the title moved between Series and Anime is passed over).
+    if let Some(id) = wanted.profile_id
+        && let Some(profile) = profiles::load(pool, id).await?
+        && profile.profile.service == service
+    {
+        return Ok(Ok(with_audio(profile, wanted)));
+    }
+    let Some(profile_name) = wanted.profile.as_deref() else {
+        return Ok(Err(Refused::NoProfile(
+            "the title has no quality profile".into(),
+        )));
+    };
+    let profile_id = profiles::service::named(pool, &service, profile_name).await?;
+    Ok(match profile_id {
+        Some(id) => profiles::load(pool, id).await?,
+        None => None,
+    }
+    .map(|profile| with_audio(profile, wanted))
+    .ok_or_else(|| {
+        Refused::NoProfile(format!(
+            "the quality profile {profile_name:?} isn't imported; import {}'s profiles first",
+            app.name()
+        ))
+    }))
+}
+
+/// `profile` with the show's own audio choice, when it has one: its language used over the
+/// profile's.
+fn with_audio(mut profile: Loaded, wanted: &Wanted) -> Loaded {
+    if let Some(audio) = &wanted.audio {
+        profile.profile.language = Some(audio.language.clone());
+        profile.audio = Some(audio.clone());
+    }
+    profile
+}
+
+/// A dual-audio release counts as English too, beside the original language its name implies,
+/// for a show whose own audio choice is English: such releases pair the original with an
+/// English dub. Its files are checked once imported ([`crate::upgrades::check_audio`]).
+pub(crate) fn dual_audio_counts(wanted: &Wanted, release: &Release, facts: &mut Facts) {
+    let english = wanted.audio.as_ref().is_some_and(|a| a.language == "en");
+    if english && release.dual_audio && !facts.languages.iter().any(|l| l == "en") {
+        facts.languages.push("en".into());
+    }
 }

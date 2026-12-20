@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::profiles::audio::AudioChoice;
 use crate::profiles::{self, App, Loaded};
 use crate::search::{OnDisk, Read};
 
@@ -73,12 +74,9 @@ impl Profiles {
     }
 }
 
-/// A file's quality read from its name, or from its probe when the name doesn't say (asked
-/// for only then); None when neither does.
+/// A file's quality read from its name, or from its probe when the name doesn't say, and its
+/// audio languages from its probe; None when neither says its quality.
 pub(crate) async fn read(pool: &SqlitePool, id: i64, path: &str) -> anyhow::Result<Option<Read>> {
-    if let Ok(file) = Read::file(path, None) {
-        return Ok(Some(file));
-    }
     let probe: Option<String> = sqlx::query_scalar(
         "SELECT p.info FROM media_probes p JOIN media_files f ON f.id = p.file_id
          WHERE p.file_id = ? AND p.size = f.size AND p.modified_at = f.modified_at",
@@ -113,7 +111,7 @@ pub(crate) async fn episodes_unmet(
     profile: &Loaded,
     files: &[&EpisodeFile],
     monitored: impl Fn(i64, i64) -> bool,
-    original: Option<&str>,
+    title: (Option<&str>, Option<&AudioChoice>),
 ) -> anyhow::Result<(bool, Vec<(i64, i64)>)> {
     let mut holding: std::collections::BTreeMap<(i64, i64), Vec<usize>> = Default::default();
     let mut read = Vec::with_capacity(files.len());
@@ -135,7 +133,7 @@ pub(crate) async fn episodes_unmet(
     let mut judged = false;
     let mut below = Vec::new();
     for (episode, held_by) in holding {
-        let verdict = unmet(profile, held_by.iter().map(|i| read[*i].as_ref()), original);
+        let verdict = unmet(profile, held_by.iter().map(|i| read[*i].as_ref()), title);
         judged |= verdict.is_some();
         if verdict == Some(true) {
             below.push(episode);
@@ -144,16 +142,19 @@ pub(crate) async fn episodes_unmet(
     Ok((judged, below))
 }
 
-/// Whether the best of these files is below the profile's cutoff; None when there are none or
-/// one can't be judged.
+/// Whether the best of these files is below the profile's cutoff, or lacks the title's own
+/// audio choice (`title`: its original language and that choice), as its searches judge it;
+/// None when there are none or one can't be judged.
 pub(crate) fn unmet<'a>(
     profile: &Loaded,
     files: impl IntoIterator<Item = Option<&'a Read>>,
-    original: Option<&str>,
+    (original, audio): (Option<&str>, Option<&AudioChoice>),
 ) -> Option<bool> {
     let files: Option<Vec<&Read>> = files.into_iter().collect();
     match crate::search::best_read(profile, files?, original) {
-        OnDisk::File(existing) => Some(profile.cutoff_unmet(&existing)),
+        OnDisk::File(existing) => {
+            Some(profile.cutoff_unmet(&existing) || audio.is_some_and(|a| a.lacked_by(&existing)))
+        }
         OnDisk::Nothing | OnDisk::Unclear(_) => None,
     }
 }

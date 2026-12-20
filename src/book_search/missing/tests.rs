@@ -137,3 +137,99 @@ async fn a_followed_comic_wants_the_new_volumes_mangaupdates_lists() {
     follow_new_volumes(&pool, Some(&client)).await.unwrap();
     assert_eq!(log.lock().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn release_names_stand_for_the_count_while_mangaupdates_gives_none() {
+    let pool = crate::db::open_in_memory().await;
+    wanted(&pool).await;
+    // Monster wants all of it and has volume 1; how many there are isn't known.
+    assert!(!still_missing(&pool, Target::Comic(11)).await.unwrap());
+    let monster = book_release::wanted_comic(&pool, 11)
+        .await
+        .unwrap()
+        .unwrap();
+    let names = [
+        "Monster v05 (Digital)",
+        "Monster Perfect Edition v09",
+        "[X] Monster v12",
+    ];
+    assert!(see_volumes(&pool, 11, &monster, &names).await.unwrap());
+    assert!(
+        still_missing(&pool, Target::Comic(11)).await.unwrap(),
+        "volumes 2 to 5 are out and missing"
+    );
+    let seen: (Option<i64>, Option<i64>) =
+        sqlx::query_as("SELECT volumes_seen, volumes_known FROM wanted_comics WHERE id = 11")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(seen, (Some(5), None), "all of it wants no line drawn");
+    assert!(
+        !see_volumes(&pool, 11, &monster, &["Monster v03"])
+            .await
+            .unwrap(),
+        "an earlier volume changes nothing"
+    );
+}
+
+#[tokio::test]
+async fn a_followed_comic_wanting_some_volumes_takes_those_after_the_first_seen() {
+    let pool = crate::db::open_in_memory().await;
+    wanted(&pool).await;
+    // Berserk asked for volumes 1 and 2, and new ones.
+    sqlx::query("UPDATE wanted_comics SET follow_new = 1 WHERE id = 10")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let rules = book_release::Rules::default();
+    let berserk = book_release::wanted_comic(&pool, 10)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        see_volumes(&pool, 10, &berserk, &["Berserk v40"])
+            .await
+            .unwrap()
+    );
+    let berserk = book_release::wanted_comic(&pool, 10)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(berserk.wants, book_release::Wants::Listed(vec![1.0, 2.0]));
+    assert!(!book_release::decide("Berserk v40", &berserk, &rules).accepted);
+
+    // Volume 41 comes out after it: it's new, so it's wanted.
+    assert!(
+        see_volumes(&pool, 10, &berserk, &["Berserk v41"])
+            .await
+            .unwrap()
+    );
+    let berserk = book_release::wanted_comic(&pool, 10)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        berserk.wants,
+        book_release::Wants::Listed(vec![1.0, 2.0, 41.0])
+    );
+    assert!(book_release::decide("Berserk v41", &berserk, &rules).accepted);
+
+    // One that doesn't follow new volumes draws no line.
+    let pool = crate::db::open_in_memory().await;
+    wanted(&pool).await;
+    let berserk = book_release::wanted_comic(&pool, 10)
+        .await
+        .unwrap()
+        .unwrap();
+    see_volumes(&pool, 10, &berserk, &["Berserk v40"])
+        .await
+        .unwrap();
+    see_volumes(&pool, 10, &berserk, &["Berserk v41"])
+        .await
+        .unwrap();
+    let berserk = book_release::wanted_comic(&pool, 10)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(berserk.wants, book_release::Wants::Listed(vec![1.0, 2.0]));
+}

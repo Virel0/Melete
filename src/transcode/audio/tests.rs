@@ -40,6 +40,7 @@ fn surround_info() -> MediaInfo {
         language: None,
         title: None,
         default,
+        bit_depth: None,
     };
     MediaInfo {
         container: Some("matroska,webm".into()),
