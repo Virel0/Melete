@@ -10,25 +10,75 @@ pub(super) fn duration(path: &Path) -> Option<f64> {
 }
 
 pub(super) fn open(path: &Path) -> Result<lofty::file::TaggedFile, String> {
-    Probe::open(path)
-        .map_err(|err| err.to_string())?
-        .options(ParseOptions::new())
-        .guess_file_type()
-        .map_err(|err| err.to_string())?
-        .read()
-        .map_err(|err| err.to_string())
+    crate::library::tags::open(path)
 }
 
-/// Why the tag reader may have turned down a file: what it is, when that isn't what its name
-/// says ("it's Ogg FLAC, not FLAC"). None when ffprobe can't tell, or the file is what its
-/// name says, so a damaged file isn't mistaken for an unusual container.
-pub(super) async fn not_as_named(tools: &sound::Tools, track: &Path) -> Option<String> {
-    let info = crate::probe::probe(&tools.ffprobe, track).await.ok()?;
+/// Tags one track this import placed with `writes`, as the kind of file ffprobe says it is: the
+/// tag reader must have opened it as that kind, so a tag of the wrong kind is never written.
+/// Returns how to name it among the tracks that couldn't be tagged ("02.flac (it's Ogg FLAC, not
+/// FLAC)"), none when it was tagged; fails only when the library can't be written.
+pub(super) async fn tag_track(
+    tools: &sound::Tools,
+    track: &Path,
+    download: i64,
+    writes: Writes,
+) -> Result<Option<String>, String> {
+    let info = match crate::probe::probe(&tools.ffprobe, track).await {
+        Ok(info) => info,
+        Err(err) => {
+            tracing::warn!(file = %track.display(), error = %err, "couldn't tell what a track is");
+            return Ok(Some(file_name(track)));
+        }
+    };
     let codec = info.audio.first().map(|a| a.codec.as_str());
-    mismatch(track, info.container.as_deref()?, codec)
+    let container = info.container.as_deref().unwrap_or_default();
+    let untagged = || match mismatch(track, container, codec) {
+        Some(reason) => format!("{} ({reason})", file_name(track)),
+        None => file_name(track),
+    };
+    let Some(kind) = tag_type(container, codec) else {
+        tracing::warn!(file = %track.display(), container, ?codec, "no tags for this kind of file");
+        return Ok(Some(untagged()));
+    };
+    let (path, temp) = (track.to_path_buf(), temporary(track, download));
+    let retagged = tokio::task::spawn_blocking(move || retag(&path, &temp, kind, &writes))
+        .await
+        .map_err(|err| format!("a tagging task failed: {err}"))?;
+    match retagged {
+        Ok(_) => Ok(None),
+        Err(Retag::Tags(why)) => {
+            tracing::warn!(file = %track.display(), error = why, "couldn't tag a track");
+            Ok(Some(untagged()))
+        }
+        Err(Retag::Library(err)) => Err(format!("tagging {}: {err}", track.display())),
+    }
 }
 
-/// [`not_as_named`] for a container (ffprobe's format name) and codec already known.
+/// The kind of file the tag reader tags content of ffprobe's format (`container`) and `codec`
+/// as; none for content it can't tag, such as FLAC in an Ogg container.
+pub(super) fn tag_type(container: &str, codec: Option<&str>) -> Option<FileType> {
+    let formats: Vec<&str> = container.split(',').collect();
+    let has = |format: &str| formats.contains(&format);
+    Some(match codec {
+        _ if has("flac") => FileType::Flac,
+        _ if has("mp3") => FileType::Mpeg,
+        _ if has("aac") => FileType::Aac,
+        _ if has("mp4") => FileType::Mp4,
+        _ if has("wav") => FileType::Wav,
+        _ if has("aiff") => FileType::Aiff,
+        _ if has("wv") => FileType::WavPack,
+        _ if has("ape") => FileType::Ape,
+        _ if has("mpc") || has("mpc8") => FileType::Mpc,
+        Some("opus") if has("ogg") => FileType::Opus,
+        Some("vorbis") if has("ogg") => FileType::Vorbis,
+        Some("speex") if has("ogg") => FileType::Speex,
+        _ => return None,
+    })
+}
+
+/// What a file is, when that isn't what its name says ("it's Ogg FLAC, not FLAC"), from its
+/// container (ffprobe's format name) and codec. None when the file is what its name says, or the
+/// name says nothing, so a damaged file isn't mistaken for an unusual container.
 pub(super) fn mismatch(track: &Path, container: &str, codec: Option<&str>) -> Option<String> {
     let extension = track.extension()?.to_str()?.to_ascii_lowercase();
     let named = match extension.as_str() {
@@ -125,10 +175,16 @@ pub(super) enum Retag {
     Tags(String),
 }
 
-/// Writes `writes` into `path`'s tags by way of `temp`. Returns whether anything changed.
-pub(super) fn retag(path: &Path, temp: &Path, writes: &Writes) -> Result<bool, Retag> {
+/// Writes `writes` into `path`'s tags by way of `temp`, as a file of kind `kind`. Returns
+/// whether anything changed.
+pub(super) fn retag(
+    path: &Path,
+    temp: &Path,
+    kind: FileType,
+    writes: &Writes,
+) -> Result<bool, Retag> {
     copy_to(path, temp).map_err(Retag::Library)?;
-    let result = edit(temp, writes);
+    let result = edit(temp, kind, writes);
     if !matches!(result, Ok(true)) {
         let _ = std::fs::remove_file(temp);
         return result.map_err(Retag::Tags);
@@ -164,9 +220,16 @@ pub(super) fn copy_to(path: &Path, temp: &Path) -> std::io::Result<()> {
 }
 
 /// Edits the tag a scan reads (the file's main one, else the first it has, else a new main
-/// one), saving only when something changed.
-pub(super) fn edit(path: &Path, writes: &Writes) -> Result<bool, String> {
+/// one), saving only when something changed. Only a file the tag reader opens as `kind`, what
+/// its content is, is written to.
+pub(super) fn edit(path: &Path, kind: FileType, writes: &Writes) -> Result<bool, String> {
     let mut file = open(path)?;
+    if file.file_type() != kind {
+        return Err(format!(
+            "the tag reader takes it for {:?}, but it's {kind:?}",
+            file.file_type()
+        ));
+    }
     if file.primary_tag().is_none() && file.first_tag().is_none() {
         file.insert_tag(Tag::new(file.primary_tag_type()));
     }
