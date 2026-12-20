@@ -2,7 +2,8 @@
 // listening (music-settings.js), how the web UI looks in this browser (appearance.js), a report
 // of the last play in this tab, signing in through an identity provider, sessions and API keys,
 // Quick Connect for signing in another device, your devices on Melete's own tunnel
-// (tunnel-devices.js), and Melete's version. Every user has this page.
+// (tunnel-devices.js), your e-readers' keys (reading-keys.js), and Melete's version. Every user
+// has this page.
 
 import { appearanceGroup } from "/web/appearance.js";
 import { confirmInline, field, form, group, secret, when } from "/web/forms.js";
@@ -10,6 +11,7 @@ import { languagesGroup } from "/web/languages.js";
 import { listeningGroup } from "/web/music-settings.js";
 import { playbackGroup } from "/web/playback-prefs.js";
 import { readingGroup } from "/web/reading-prefs.js";
+import { readingKeysGroup } from "/web/reading-keys.js";
 import { pictureGroup } from "/web/profile-picture.js";
 import { reportGroup } from "/web/player-report.js";
 import { SignedOut, announce, api, h, oidcOutcome } from "/web/lib.js";
@@ -17,7 +19,7 @@ import { devicesGroup } from "/web/tunnel-devices.js";
 import { signInChanges, twoFactorGroup } from "/web/two-factor.js";
 
 export async function account(ctx) {
-  const [tokens, twoFactor, provider, link, languages, playback, picture, health, devices, reading] = await Promise.all([
+  const [tokens, twoFactor, provider, link, languages, playback, picture, health, devices, reading, readers] = await Promise.all([
     api("/auth/tokens"),
     api("/me/two-factor"),
     api("/auth/oidc"),
@@ -28,6 +30,7 @@ export async function account(ctx) {
     api("/health"),
     devicesGroup(ctx),
     readingGroup(),
+    readingKeysGroup(),
   ]);
   if (!ctx.current()) return [];
 
@@ -54,6 +57,7 @@ export async function account(ctx) {
     group("Quick Connect", h("p", { class: "note" }, "Sign in a TV or a new device without typing your password on it: choose Quick Connect there and enter the code it shows."), ...quick),
     group("New API key", ...key),
     devices,
+    readers,
     group("About", h("p", {}, `Melete ${health.version}. `, h("a", { href: "#/settings/licences" }, "Licences"), " for the libraries the web UI uses.")),
   ];
 }

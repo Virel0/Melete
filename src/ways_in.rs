@@ -115,7 +115,7 @@ pub fn part(path: &str) -> Part {
         "files" if api.ends_with("/wrong") || api.ends_with("/styled-subtitles") => Part::Admin,
         "movies" | "series" | "artwork" | "calendar" | "files" | "stream" | "hls" | "browse"
         | "discover" | "items" | "people" | "collections" | "offline" | "home"
-        | "watch-parties" | "parties" | "books" => Part::Video,
+        | "watch-parties" | "parties" | "books" | "koreader" => Part::Video,
         "music"
             if api.starts_with("music/profiles")
                 || api.starts_with("music/transitions/summary") =>

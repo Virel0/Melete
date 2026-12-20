@@ -309,6 +309,8 @@ new ones found and downloaded.
   requester's preference by default.
 - "Wrong book" on a held comic download moves the volumes it already placed to the library's
   trash, each only while it's still the very file placed; volumes the library had stay.
+- Step 3: e-readers sign in with the user name and a per-device reading key, never the
+  password, on the reading routes alone (HTTP Basic, or KOReader's own headers).
 
 ## To decide
 

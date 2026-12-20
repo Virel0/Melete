@@ -92,6 +92,9 @@ lindera = { version = "=7.4.1", default-features = false, features = ["embed-ipa
 unicode-normalization = "=0.1.26"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["raw_value"] }
+# E-reader sign-in: KOReader sends a reading key as its MD5, and names a book by the MD5 of
+# samples of its bytes.
+md-5 = "=0.11.0"
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
 # The tunnel's TCP/IP in userspace: IPv4 and TCP only, nothing routed or forwarded. Cubic, so

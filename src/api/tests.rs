@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 501);
+        assert_eq!(checked, 505);
     }
 
     /// The response's fields are exactly the schema's.
@@ -3838,4 +3838,5 @@ mod openapi {
 mod access;
 mod access_walk;
 mod guests;
+mod reading_keys;
 mod scopes;

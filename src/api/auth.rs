@@ -24,12 +24,16 @@ use crate::ways_in::{ClientAddr, Opens, Part};
 
 mod account;
 mod quick;
+mod reader;
+mod reading_keys;
 mod second_factor;
 mod signing_in;
 mod users;
 
 use account::*;
 use quick::*;
+pub use reader::*;
+use reading_keys::*;
 pub(super) use signing_in::*;
 use users::*;
 
@@ -105,6 +109,11 @@ pub fn routes(state: AppState, quick: Arc<QuickConnect>) -> Router {
         .route("/api/v1/auth/tokens", get(list_tokens))
         .route("/api/v1/auth/tokens/{id}", delete(revoke_token))
         .route("/api/v1/auth/keys", post(create_key))
+        .route(
+            "/api/v1/me/reading-keys",
+            get(list_reading_keys).post(make_reading_key),
+        )
+        .route("/api/v1/me/reading-keys/{id}", delete(revoke_reading_key))
         .route_layer(middleware::from_fn_with_state(state.clone(), require_user));
     let admin = Router::new()
         .route("/api/v1/users", get(list_users).post(create_user))

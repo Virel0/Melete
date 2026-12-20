@@ -38,7 +38,7 @@ const MORE_STYLES: [(&str, &str); 9] = [
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 218] = [
+const MODULES: [(&str, &str); 219] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -162,6 +162,7 @@ const MODULES: [(&str, &str); 218] = [
         "tunnel-devices.js",
         include_str!("../web/tunnel-devices.js"),
     ),
+    ("reading-keys.js", include_str!("../web/reading-keys.js")),
     ("party-tunnel.js", include_str!("../web/party-tunnel.js")),
     ("tunnel-config.js", include_str!("../web/tunnel-config.js")),
     ("tunnel-page.js", include_str!("../web/tunnel-page.js")),
