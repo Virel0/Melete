@@ -1,11 +1,12 @@
 //! What a catalogue's feed lists, whichever version of OPDS it's written in: the editions on a
 //! shelf (the newest, books or comics) or that a search finds, among those the person may see,
-//! a page at a time.
+//! a page at a time. A feed that streams comics' pages (OPDS-PSE) also lists folders of images.
 
 use serde::Deserialize;
 use sqlx::SqlitePool;
 
 use super::super::super::ApiError;
+use super::super::super::auth::Reader;
 use crate::access::Access;
 
 /// Editions on one page of a feed.
@@ -18,6 +19,21 @@ const LAST_PAGE: u32 = 100_000;
 const LISTED: &str = "e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
     AND ((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
          OR (l.kind = 'comics' AND e.format IN ('cbz', 'pdf')))";
+/// SQL: a comic's folder of images, readable, once every page has its size, so its pages can
+/// be streamed.
+const FOLDER: &str = "e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
+    AND l.kind = 'comics' AND e.format = 'images'
+    AND EXISTS (SELECT 1 FROM book_pages g WHERE g.edition_id = e.id)
+    AND NOT EXISTS (SELECT 1 FROM book_pages g WHERE g.edition_id = e.id AND g.width IS NULL)";
+
+/// SQL: what a feed lists: [`LISTED`], and when it streams pages a [`FOLDER`] too.
+fn listed(streamed: bool) -> String {
+    if streamed {
+        format!("(({LISTED}) OR ({FOLDER}))")
+    } else {
+        format!("({LISTED})")
+    }
+}
 
 /// A shelf's order: by series, or the title for an edition in none, then its place in it.
 const BY_SERIES: &str = "coalesce(s.name, e.title) COLLATE NOCASE, w.series_order,
@@ -54,6 +70,11 @@ pub(super) struct Listed {
     pub covered: bool,
     /// When its file last changed, as Atom writes a time.
     pub updated: String,
+    /// A comic's pages, when every one has its size (so each can be streamed).
+    pub streamable: Option<i64>,
+    /// The person's place in it as a page from 1, and when it was kept, as Atom writes a time.
+    pub last_read: Option<i64>,
+    pub last_read_at: Option<String>,
 }
 
 /// A page of a shelf, or of what a search found.
@@ -94,25 +115,33 @@ impl Shelf {
     }
 }
 
-/// The kinds of library (`books`, `comics`) someone with `access` has something listed in.
-pub(super) async fn kinds(pool: &SqlitePool, access: &Access) -> Result<Vec<String>, ApiError> {
+/// The kinds of library (`books`, `comics`) someone with `access` has something listed in, by a
+/// feed that streams pages or not.
+pub(super) async fn kinds(
+    pool: &SqlitePool,
+    access: &Access,
+    streamed: bool,
+) -> Result<Vec<String>, ApiError> {
     Ok(sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT DISTINCT l.kind FROM book_editions e JOIN libraries l ON l.id = e.library_id
-         WHERE {LISTED} AND {}",
+         WHERE {} AND {}",
+        listed(streamed),
         access.edition_sql("e")
     )))
     .fetch_all(pool)
     .await?)
 }
 
-/// The page `asked` names of a shelf or a search, for someone with `access`.
+/// The page `asked` names of a shelf or a search, for `reader`, by a feed that streams pages or
+/// not.
 ///
 /// # Errors
 /// 400 for a kind that isn't `new`, `books` or `comics`.
 pub(super) async fn shelf(
     pool: &SqlitePool,
-    access: &Access,
+    reader: &Reader,
     asked: FeedQuery,
+    streamed: bool,
 ) -> Result<Shelf, ApiError> {
     let (kind, library_kind, title, order) = match asked.kind.as_deref().unwrap_or("new") {
         "new" => ("new", None, "Newest", "e.id DESC"),
@@ -135,16 +164,21 @@ pub(super) async fn shelf(
          JOIN libraries l ON l.id = e.library_id
          JOIN book_works w ON w.id = e.work_id
          LEFT JOIN book_series s ON s.id = w.series_id
-         WHERE {LISTED} AND {}
+         LEFT JOIN book_progress b ON b.edition_id = e.id AND b.user_id = ?5
+         WHERE {} AND {}
            AND (?1 IS NULL OR l.kind = ?1)
            AND (?2 IS NULL OR e.title LIKE ?2 ESCAPE '\\' OR s.name LIKE ?2 ESCAPE '\\'
                 OR EXISTS (SELECT 1 FROM book_credits c JOIN book_people p ON p.id = c.person_id
                            WHERE c.edition_id = e.id AND p.name LIKE ?2 ESCAPE '\\'))",
-        access.edition_sql("e")
+        listed(streamed),
+        reader.access.edition_sql("e")
     );
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {filter}")))
         .bind(library_kind)
         .bind(&pattern)
+        .bind(PER_PAGE)
+        .bind(0)
+        .bind(reader.user.id)
         .fetch_one(pool)
         .await?;
     let rows: Vec<Listed> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -152,6 +186,16 @@ pub(super) async fn shelf(
              e.published, e.publisher, e.description, s.name AS series, w.series_order,
              e.cover IS NOT NULL AS covered,
              strftime('%Y-%m-%dT%H:%M:%SZ', e.modified_at, 'unixepoch') AS updated,
+             CASE WHEN l.kind = 'comics' AND NOT EXISTS (SELECT 1 FROM book_pages g
+                      WHERE g.edition_id = e.id AND g.width IS NULL)
+                  THEN (SELECT nullif(count(*), 0) FROM book_pages g WHERE g.edition_id = e.id)
+             END AS streamable,
+             CASE WHEN b.href GLOB 'p[0-9][0-9][0-9]*.jpg'
+                  THEN CAST(substr(b.href, 2, length(b.href) - 5) AS INTEGER) + 1 END
+                 AS last_read,
+             CASE WHEN b.href GLOB 'p[0-9][0-9][0-9]*.jpg'
+                  THEN strftime('%Y-%m-%dT%H:%M:%SZ', b.updated_at / 1000, 'unixepoch') END
+                 AS last_read_at,
              (SELECT json_group_array(name) FROM (SELECT p.name FROM book_credits c
                   JOIN book_people p ON p.id = c.person_id
                   WHERE c.edition_id = e.id AND c.role = 'author' ORDER BY c.position))
@@ -164,6 +208,7 @@ pub(super) async fn shelf(
     .bind(&pattern)
     .bind(PER_PAGE)
     .bind(i64::from(page - 1) * PER_PAGE)
+    .bind(reader.user.id)
     .fetch_all(pool)
     .await?;
     let last = u32::try_from((total + PER_PAGE - 1) / PER_PAGE)

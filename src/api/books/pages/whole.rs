@@ -1,9 +1,9 @@
-//! An edition's file and cover for the OPDS catalogues: the file as it is in the library, with
-//! byte ranges so a download can resume, and its cover as the reader apps get it. Only for
-//! editions the reading key's person may see, and only files a catalogue lists.
+//! An edition's file, cover and pages for the OPDS catalogues: the file as it is in the library,
+//! with byte ranges so a download can resume, and its cover and pages as the reader apps get
+//! them. Only for editions the reading key's person may see, and only files a catalogue lists.
 
 use axum::body::Body;
-use axum::extract::{Path as UrlPath, Request, State};
+use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
 use tower_http::services::ServeFile;
@@ -11,7 +11,9 @@ use tower_http::services::ServeFile;
 use super::super::super::ApiError;
 use super::super::super::auth::Reader;
 use super::super::opds::{encoded, media_type};
-use super::{COVER_WIDTH, Pages, draw, edition_seen_with, not_found};
+use super::{
+    Asked, COVER_WIDTH, Pages, bounds, draw, edition_seen_with, not_found, page, page_file,
+};
 
 /// `GET /api/v1/books/opds/editions/{id}/download`: the edition's file, named for its title.
 pub(in crate::api::books) async fn download(
@@ -75,6 +77,31 @@ pub(in crate::api::books) async fn cover(
         &edition,
         "cover.jpg",
         (COVER_WIDTH, u32::MAX),
+        async { Ok(Some(name)) },
+    )
+    .await
+}
+
+/// `GET /api/v1/books/opds/editions/{id}/pages/{number}`: a comic's page (from 0) for OPDS-PSE,
+/// as the reader apps get it, at most as wide as asked.
+pub(in crate::api::books) async fn stream_page(
+    State(state): State<Pages>,
+    axum::Extension(reader): axum::Extension<Reader>,
+    UrlPath((id, number)): UrlPath<(i64, usize)>,
+    Query(asked): Query<Asked>,
+) -> Result<Response, ApiError> {
+    let Some(edition) = edition_seen_with(&state.pool, &reader.access, id).await? else {
+        return Err(not_found());
+    };
+    let Some((file, name, width, height)) = page(&state.pool, &edition, &page_file(number)).await?
+    else {
+        return Err(not_found());
+    };
+    draw::drawn(
+        &state,
+        &edition,
+        &file,
+        bounds(&asked, width, height),
         async { Ok(Some(name)) },
     )
     .await
