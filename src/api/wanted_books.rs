@@ -46,6 +46,8 @@ struct WantedBook {
     added_at: i64,
     /// Whether a library of its kind has it, by its author and title or an ISBN it's wanted by.
     in_library: bool,
+    /// Whether Open Library has a cover for its work, served at `/wanted/books/{id}/cover`.
+    cover: bool,
 }
 
 async fn books(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedBook>>, ApiError> {
@@ -58,7 +60,9 @@ async fn books(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedBook>>, 
                      AND l.kind = iif(w.kind = 'book', 'books', 'audiobooks')
                  WHERE k.key = w.key OR e.isbn IN
                      (SELECT isbn FROM wanted_book_isbns WHERE wanted_book_id = w.id))
-                 AS in_library
+                 AS in_library,
+             EXISTS (SELECT 1 FROM open_library_works o
+                 WHERE o.id = w.ol_work_id AND o.cover_id IS NOT NULL) AS cover
          FROM wanted_books w ORDER BY w.author COLLATE NOCASE, w.title COLLATE NOCASE, w.id",
     )
     .fetch_all(&pool)
