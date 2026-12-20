@@ -126,6 +126,18 @@ pub(super) fn wake_after_probing() {
 
 /// Moves files replaced by upgrades to the trash, and empties the trash of old ones.
 pub(super) async fn settle_upgrades(pool: &sqlx::SqlitePool) {
+    // What was imported for a show with its own audio choice, checked for it first.
+    match upgrades::check_audio(pool).await {
+        Ok(blocklisted) if blocklisted > 0 => tracing::info!(
+            blocklisted,
+            "blocklisted downloads without their show's chosen audio"
+        ),
+        Ok(_) => {}
+        Err(err) => tracing::warn!(
+            error = format!("{err:#}"),
+            "couldn't check downloads for their show's chosen audio"
+        ),
+    }
     // Upgrades now scanned, probed and numbered: what they replaced goes to the trash.
     match upgrades::retire(pool).await {
         Ok(report) if report.trashed + report.kept > 0 => tracing::info!(

@@ -92,7 +92,7 @@ export const SERVICES = [
     // Books, audiobooks and comics: what's wanted and their requests, until they're searched for.
     key: "books",
     name: "Books",
-    health: [],
+    health: ["books"],
     groups: [
       { name: "Wanted", items: [{ key: "wanted", name: "Wanted books" }, { key: "comics", name: "Wanted comics" }] },
       { name: "Requests", items: [{ key: "decide", name: "To decide" }, { key: "defaults", name: "Where they go" }] },

@@ -19,10 +19,10 @@ use matching::*;
 use profiles::*;
 use rss_failures::*;
 
-/// The admin areas. Anime comes last, after the areas apps knew before it had one of its own,
-/// so theirs keep their places in the answer.
-pub const AREAS: [&str; 7] = [
-    "movies", "series", "music", "indexers", "requests", "system", "anime",
+/// The admin areas. Anime and then books come last, after the areas apps knew before each had
+/// one of its own, so theirs keep their places in the answer.
+pub const AREAS: [&str; 8] = [
+    "movies", "series", "music", "indexers", "requests", "system", "anime", "books",
 ];
 
 /// How much a finding matters.
@@ -198,16 +198,17 @@ async fn indexers(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<Vec<i6
     Ok(on)
 }
 
-/// Requests waiting for a decision: all of them under Requests, and each under the service it
-/// belongs to (movies, series, anime or music), so each can say how many of its own wait.
-/// Book requests aren't counted, as apps that read this list don't list them.
+/// Requests waiting for a decision, each under the area of the service it belongs to (movies,
+/// series, anime, music, or books for books, audiobooks, comics and manga), so each can say how
+/// many of its own wait; and under Requests, those apps list there: every kind but books', which
+/// apps that knew only films, series and music don't list.
 async fn requests_waiting(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
     let by_service: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {}, count(*) FROM requests r
-         WHERE r.state = 'requested' AND r.kind IN (SELECT value FROM json_each(?)) GROUP BY 1",
+        "SELECT CASE WHEN service IN ('books', 'audiobooks', 'comics', 'manga') THEN 'books'
+                     ELSE service END, count(*)
+         FROM (SELECT {} AS service FROM requests r WHERE r.state = 'requested') GROUP BY 1",
         crate::requests::SERVICE
     )))
-    .bind(serde_json::to_string(&crate::requests::KINDS_BEFORE_BOOKS)?)
     .fetch_all(pool)
     .await?;
     let waiting = |n: i64| {
@@ -216,7 +217,11 @@ async fn requests_waiting(pool: &SqlitePool, found: &mut Found) -> anyhow::Resul
             plural(n, "request is", "requests are")
         )
     };
-    let all: i64 = by_service.iter().map(|(_, n)| n).sum();
+    let all: i64 = by_service
+        .iter()
+        .filter(|(service, _)| service != "books")
+        .map(|(_, n)| n)
+        .sum();
     if all > 0 {
         found.add(
             "requests",
@@ -227,7 +232,7 @@ async fn requests_waiting(pool: &SqlitePool, found: &mut Found) -> anyhow::Resul
             None,
         );
     }
-    for area in ["movies", "series", "anime", "music"] {
+    for area in ["movies", "series", "anime", "music", "books"] {
         if let Some(&(_, n)) = by_service.iter().find(|(s, _)| s == area) {
             found.add(
                 area,
@@ -735,6 +740,43 @@ mod tests {
         );
         // Requests still says how many wait in all.
         assert_eq!(said("requests"), [("requests_waiting", 5)]);
+    }
+
+    #[tokio::test]
+    async fn book_requests_wait_under_books() {
+        let pool = db::open_in_memory().await;
+        let user = crate::auth::testing::user(&pool, "alice", false).await;
+        // Waiting: a book, an audiobook, a comic, a manga and a movie; one approved book
+        // doesn't wait.
+        sqlx::query(
+            "INSERT INTO requests (user_id, kind, tmdb_id, title, author, manga, state,
+                 created_at, decided_at)
+             VALUES (?1, 'book', NULL, 'Dune', 'Frank Herbert', NULL, 'requested', 0, NULL),
+                    (?1, 'audiobook', NULL, 'Emma', 'Jane Austen', NULL, 'requested', 0, NULL),
+                    (?1, 'comic', NULL, 'Saga', NULL, 0, 'requested', 0, NULL),
+                    (?1, 'comic', NULL, 'Berserk', NULL, 1, 'requested', 0, NULL),
+                    (?1, 'book', NULL, 'Ulysses', 'James Joyce', NULL, 'approved', 0, 0),
+                    (?1, 'movie', 1, 'Arrival', NULL, NULL, 'requested', 0, NULL)",
+        )
+        .bind(user.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let health = check(&pool).await.unwrap();
+        let said = |area: &str| {
+            of(&health, area)
+                .iter()
+                .map(|f| (f.code, f.count))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(said("books"), [("requests_waiting", 4)]);
+        assert_eq!(
+            of(&health, "books")[0].message,
+            "4 requests are waiting for a decision."
+        );
+        assert_eq!(said("movies"), [("requests_waiting", 1)]);
+        // Requests counts what apps list there, which book requests aren't part of.
+        assert_eq!(said("requests"), [("requests_waiting", 1)]);
     }
 
     #[test]

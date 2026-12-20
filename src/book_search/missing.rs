@@ -1,5 +1,5 @@
 //! Which wanted books, audiobooks and comics are missing, for "Search all missing" and RSS
-//! syncs, and following a comic series' new volumes on MangaUpdates.
+//! syncs, and following a comic series' new volumes on MangaUpdates or by release names.
 
 use super::*;
 use crate::mangaupdates;
@@ -45,6 +45,37 @@ pub async fn follow_new_volumes(
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// Keeps the last volume of wanted comic series `id` that `names` (release names found for it)
+/// show, when it's past the last one seen: how many volumes the series has while MangaUpdates
+/// doesn't say. A comic that follows new volumes and wants only some, whose count wasn't known
+/// when it was asked for, takes the first one seen as that count, so only volumes after it are
+/// new. Returns whether anything changed, so what it wants can be read again.
+pub async fn see_volumes(
+    pool: &SqlitePool,
+    id: i64,
+    wanted: &Wanted,
+    names: &[&str],
+) -> sqlx::Result<bool> {
+    let Some(last) = book_release::last_volume_seen(names.iter().copied(), wanted) else {
+        return Ok(false);
+    };
+    let changed = sqlx::query(
+        "UPDATE wanted_comics SET volumes_seen = ?1,
+             volumes_known = CASE
+                 WHEN volumes_known IS NULL AND wants = 'listed' AND follow_new = 1
+                     AND (SELECT volumes FROM mangaupdates_series m WHERE m.id = mu_series_id)
+                         IS NULL
+                 THEN ?1 ELSE volumes_known END
+         WHERE id = ?2 AND coalesce(volumes_seen, 0) < ?1",
+    )
+    .bind(last)
+    .bind(id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(changed > 0)
 }
 
 /// Every monitored wanted book, audiobook and comic still missing with nothing on its way, in

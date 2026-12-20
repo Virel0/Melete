@@ -131,10 +131,26 @@ pub(super) async fn decide_books(
     let mut stored = Vec::new();
     for (n, releases) in groups {
         let book = &books[*n];
+        // A comic's releases first show how far its series has come out.
+        let seen = match book.target {
+            Target::Comic(id) => {
+                let names: Vec<&str> = releases
+                    .iter()
+                    .map(|(_, item, _)| item.title.as_str())
+                    .collect();
+                book_search::see_volumes(pool, id, &book.wanted, &names).await?
+            }
+            Target::Book(_) => false,
+        };
+        let again = match (seen, book.target) {
+            (true, Target::Comic(id)) => book_release::wanted_comic(pool, id).await?,
+            _ => None,
+        };
+        let wanted = again.as_ref().unwrap_or(&book.wanted);
         let decided: Vec<(i64, &torznab::Item, Decision)> = releases
             .iter()
             .map(|(indexer_id, item, why)| {
-                let mut decision = book_release::decide(&item.title, &book.wanted, &rules);
+                let mut decision = book_release::decide(&item.title, wanted, &rules);
                 if let Some(why) = why {
                     decision.reasons.insert(0, why.clone());
                     decision.accepted = false;

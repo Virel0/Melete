@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::db::unix_now;
+use crate::profiles::audio::AudioChoice;
 use crate::profiles::decide::{Decision, Existing};
 use crate::profiles::formats::Facts;
 use crate::profiles::{self, App, Loaded};
@@ -103,6 +104,10 @@ pub(crate) struct Wanted {
     pub(crate) series_id: Option<i64>,
     /// An anime series, whose packs are named as batches.
     pub(crate) anime: bool,
+    /// A series' own audio choice, used over its profile's language.
+    pub(crate) audio: Option<AudioChoice>,
+    /// An anime series with its own audio choice, whose dual-audio releases are tried first.
+    pub(crate) dual_first: bool,
 }
 
 pub(crate) struct IndexerRow {
@@ -166,6 +171,18 @@ pub async fn search_skipping(
     search_with(pool, client, tmdb, target, skip, Narrow::None).await
 }
 
+/// [`search_skipping`] for a pack of the whole show in a season's search: it also asks each
+/// indexer for the show with no season ([`show_query`]), for packs that name none.
+pub async fn search_whole_show(
+    pool: &SqlitePool,
+    client: &torznab::Client,
+    tmdb: Option<&crate::tmdb::Client>,
+    target: Target,
+    skip: &[i64],
+) -> anyhow::Result<Result<i64, Refused>> {
+    search_with(pool, client, tmdb, target, skip, Narrow::WholeShow).await
+}
+
 /// Like [`search_skipping`], for a smaller copy of what's on disk: releases are judged by the
 /// profile without comparing them with the file there (they're meant to be smaller, not better),
 /// and any above `shrink`'s height or size is turned down.
@@ -188,6 +205,8 @@ enum Narrow<'a> {
     AvoidGroup(&'a str),
     /// Judge without the file on disk, and turn down anything not small enough.
     Shrink(Shrink),
+    /// Also ask for the show with no season.
+    WholeShow,
 }
 
 async fn search_with(
@@ -220,7 +239,9 @@ async fn search_with(
     let mut tasks = tokio::task::JoinSet::new();
     for (position, indexer) in indexers.iter().enumerate() {
         let params = by_absolute(params(indexer, &wanted, target), &wanted, absolute);
-        let packs = pack_queries(indexer, &wanted, target);
+        let mut packs = pack_queries(indexer, &wanted, target);
+        let whole = matches!(narrow, Narrow::WholeShow);
+        packs.extend(show_query(indexer, &wanted, target).filter(|_| whole));
         let client = client.through(indexer.proxy);
         let (url, api_key, kind) = (indexer.url.clone(), indexer.api_key.clone(), indexer.kind);
         tasks.spawn(async move {
@@ -271,7 +292,7 @@ async fn search_with(
     .await?;
     for (_, item, decision) in &mut decided {
         let why = match narrow {
-            Narrow::None => None,
+            Narrow::None | Narrow::WholeShow => None,
             Narrow::AvoidGroup(group) => by_group(&item.title, group),
             Narrow::Shrink(shrink) => shrink.rejection(&item.title, item.size),
         };
@@ -342,45 +363,6 @@ fn by_group(title: &str, group: &str) -> Option<String> {
         .then(|| format!("by {by}, whose copy in the library has no styled subtitles"))
 }
 
-/// The wanted title's quality profile.
-pub(crate) async fn profile_for(
-    pool: &SqlitePool,
-    target: Target,
-    wanted: &Wanted,
-) -> anyhow::Result<Result<Loaded, Refused>> {
-    let (app, service) = match target {
-        Target::Movie(_) => (App::Radarr, "movies".to_owned()),
-        Target::Series { id, .. } => (
-            App::Sonarr,
-            profiles::service::of_wanted_series(pool, id).await?,
-        ),
-    };
-    // A profile chosen in Melete; it's for this title's service (checked when chosen; one
-    // chosen before the title moved between Series and Anime is passed over).
-    if let Some(id) = wanted.profile_id
-        && let Some(profile) = profiles::load(pool, id).await?
-        && profile.profile.service == service
-    {
-        return Ok(Ok(profile));
-    }
-    let Some(profile_name) = wanted.profile.as_deref() else {
-        return Ok(Err(Refused::NoProfile(
-            "the title has no quality profile".into(),
-        )));
-    };
-    let profile_id = profiles::service::named(pool, &service, profile_name).await?;
-    Ok(match profile_id {
-        Some(id) => profiles::load(pool, id).await?,
-        None => None,
-    }
-    .ok_or_else(|| {
-        Refused::NoProfile(format!(
-            "the quality profile {profile_name:?} isn't imported; import {}'s profiles first",
-            app.name()
-        ))
-    }))
-}
-
 /// Decides on every result for a target, before anything is written: each is checked to be
 /// the wanted title and compared with what's on disk where it would go (all the episodes a
 /// multi-episode release covers).
@@ -413,7 +395,8 @@ pub(crate) async fn decide_all<'a>(
         let parsed = release::parse(&item.title);
         // Where it goes; renumbered when it's numbered from the first episode.
         let mut episodes = parsed.episodes.clone();
-        let facts = Facts::new(&item.title, &parsed, item.size, &item.flags, original);
+        let mut facts = Facts::new(&item.title, &parsed, item.size, &item.flags, original);
+        dual_audio_counts(wanted, &parsed, &mut facts);
         let mut mismatch = mismatch(&parsed, wanted, target);
         if let Some(reason) = mismatch.take() {
             mismatch = match second_look(pool, tmdb, wanted, target, &parsed, &mut looked).await? {
