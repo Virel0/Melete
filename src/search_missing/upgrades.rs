@@ -425,4 +425,104 @@ mod tests {
         replaced.sort_unstable();
         assert_eq!(replaced, [five, six]);
     }
+
+    /// Probes the library file at `name` as having audio tracks in `languages` (null for one
+    /// whose language isn't tagged).
+    pub(crate) async fn probed(pool: &SqlitePool, name: &str, languages: &[Option<&str>]) {
+        let audio: Vec<serde_json::Value> = languages
+            .iter()
+            .enumerate()
+            .map(|(index, language)| {
+                serde_json::json!({ "index": index + 1, "codec": "aac", "profile": null,
+                    "channels": 2, "channel_layout": null, "language": language, "title": null,
+                    "default": index == 0 })
+            })
+            .collect();
+        let info = serde_json::json!({ "container": "matroska,webm", "duration_seconds": 1400.0,
+            "bit_rate": null, "video": [], "audio": audio, "subtitles": [] });
+        sqlx::query(
+            "INSERT INTO media_probes (file_id, size, modified_at, probed_at, info)
+             SELECT id, size, modified_at, 1, ? FROM media_files WHERE rel_path = ?",
+        )
+        .bind(info.to_string())
+        .bind(name)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_show_with_its_own_audio_upgrades_only_files_known_to_lack_it() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'shows', 'shows', '/s');
+             INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation)
+                 VALUES (3, 1, 'Frieren', 'Frieren', 1);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let frieren = want_frieren(&pool, Some(3)).await;
+        sqlx::query(
+            "UPDATE wanted_series SET original_language = 'ja', audio_language = 'en' WHERE id = ?",
+        )
+        .bind(frieren)
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Three 4K remuxes, at the profile's cutoff, whose names don't say their audio: only
+        // episode 1's is known to lack English. Episode 2's has it; episode 3's isn't tagged.
+        let folder = ("series_id", 3);
+        let remux = |e: i64| format!("Frieren/Frieren.S01E0{e}.2160p.BluRay.REMUX.HEVC-GRP.mkv");
+        for e in 1..=3 {
+            file(&pool, folder, &remux(e), Some((1, e))).await;
+        }
+        probed(&pool, &remux(1), &[Some("jpn")]).await;
+        probed(&pool, &remux(2), &[Some("jpn"), Some("eng")]).await;
+        probed(&pool, &remux(3), &[Some("jpn"), None]).await;
+        let feed = indexer(&pool, "[5000]").await;
+        // Only the dual-audio one counts as English: the other is taken to be Japanese.
+        let dual = "Frieren.Beyond.Journeys.End.S01E01.1080p.BluRay.Dual.Audio.x264-GRP";
+        let plain = "Frieren.Beyond.Journeys.End.S01E01.1080p.BluRay.x264-OTHER";
+        feed.lock().unwrap().0 = releases(&[(plain, ""), (dual, "")]);
+        let (url, _fake) = deluge::testing::start().await;
+        let pipeline = Arc::new(Pipeline {
+            deluge: deluge::Client::new(&url, Secret::for_tests("pw")).unwrap(),
+            fetcher: Fetcher::new().unwrap(),
+            seedbox: None,
+        });
+
+        let run = start_for(
+            &pool,
+            sources(Some(pipeline)),
+            Area::Series,
+            Goal::CutoffUnmet,
+            who,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!(
+            (run.state.as_str(), run.total, run.searched, run.grabbed),
+            ("done", 1, 1, 1),
+            "{run:?}"
+        );
+        let searched: Vec<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT season, episode FROM searches")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(searched, [(1, Some(1))]);
+        let (title, replaces): (String, String) =
+            sqlx::query_as("SELECT title, replaces FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, dual);
+        let replaces: Vec<crate::upgrades::Replaced> = serde_json::from_str(&replaces).unwrap();
+        let replaced: Vec<&str> = replaces.iter().map(|r| r.rel_path.as_str()).collect();
+        assert_eq!(replaced, [remux(1)]);
+    }
 }

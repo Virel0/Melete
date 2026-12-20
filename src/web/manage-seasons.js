@@ -6,7 +6,7 @@
 // with Find styled subtitles, which fetches only the subtitles from the feed an admin set (per
 // episode, or for the whole series), kept beside the video in Melete and removable.
 
-import { confirmInline } from "/web/forms.js";
+import { confirmInline, field, form } from "/web/forms.js";
 import { SignedOut, airDate, announce, api, append, h, seasonName, size } from "/web/lib.js";
 import { emptyState, failed, placeholders, stateLabel } from "/web/page-parts.js";
 import { fileRows, monitorSwitch } from "/web/manage-parts.js";
@@ -22,6 +22,7 @@ export function seasonsPart(v) {
   return [
     h("h2", { class: "part" }, "Seasons"),
     showMissing(v),
+    showUpgrades(v),
     styledPart(v),
     sections.length
       ? sections
@@ -47,6 +48,63 @@ function showMissing(v) {
       spot.replaceChildren(h("p", { class: "error" }, `Couldn't load Search all missing: ${err.message}`));
     });
   return spot;
+}
+
+// "Search for upgrades": the show's own audio choice (a language used over its profile's, and
+// the lowest resolution a release in it may replace a file without it at), saved, then a run
+// for what of it is below its cutoff. Opened under its button; Cancel puts focus back on it.
+const LOWEST = [2160, 1080, 720, 576, 480];
+function showUpgrades(v) {
+  if (!v.t.wanted) return null;
+  const spot = h("div", {});
+  const open = h("button", { type: "button", class: "quiet", "aria-expanded": "false" }, "Search for upgrades…");
+  const room = h("div", {});
+  const close = () => {
+    room.replaceChildren();
+    open.setAttribute("aria-expanded", "false");
+    open.focus();
+  };
+  open.addEventListener("click", () => {
+    if (room.firstChild) return close();
+    open.setAttribute("aria-expanded", "true");
+    const now = v.t.audio_language ?? null;
+    const name = `audio-${v.t.wanted_id}`;
+    const option = (value, label, hint) => {
+      const id = `${name}-${value ?? "profile"}`;
+      const input = h("input", { type: "radio", name, id, value: value ?? "", checked: (now !== null) === (value !== null), "aria-describedby": `${id}-hint` });
+      return h("div", { class: "check" }, input, h("label", { for: id }, label, h("span", { class: "hint", id: `${id}-hint` }, ` · ${hint}`)));
+    };
+    const keep = option(null, "Keep the profile's choice", "its profile's audio language, as before");
+    const kinds = {
+      box: h("fieldset", { class: "choices" }, h("legend", {}, `Audio for ${v.t.title}`), keep, option("own", "This language", "used over the profile's: a file without it is replaced, within the limit below")),
+      clear() {},
+    };
+    const language = field(`${name}-code`, "Language code", h("input", { type: "text", value: now ?? "", autocomplete: "off", spellcheck: "false", size: "6" }), "Such as en or ja. A file is replaced for it only when every one of its audio tracks names its language.");
+    const lowest = field(
+      `${name}-lowest`,
+      "Lowest quality to accept for the dub",
+      h("select", {}, h("option", { value: "" }, "One step below what's on disk"), LOWEST.map((r) => h("option", { value: String(r), selected: v.t.lowest_resolution === r }, `${r}p`))),
+      "One step below means a 2160p file may be replaced by a 1080p release in the language, not a 720p one.",
+    );
+    const save = form([kinds, language, lowest], "Save and search", async () => {
+      const own = kinds.box.querySelector("input:checked")?.value === "own";
+      const code = language.input.value.trim();
+      if (own && !code) return language.fail("Give a language code, such as en.");
+      const body = { audio: own ? code : null, lowest: own && lowest.input.value ? Number(lowest.input.value) : null };
+      const run = await api(`/wanted/series/${v.t.wanted_id}/upgrade-search`, { method: "POST", body });
+      v.t.audio_language = body.audio;
+      v.t.lowest_resolution = body.lowest;
+      announce(`Searching for upgrades of ${v.t.title}`);
+      spot.replaceChildren(searchMissing(v.ctx, "series", run, { id: v.t.wanted_id, title: v.t.title }));
+      close();
+      return "Saved.";
+    });
+    const cancel = h("button", { type: "button", class: "quiet", onclick: close }, "Cancel");
+    room.replaceChildren(save, cancel);
+    room.addEventListener("keydown", (e) => e.key === "Escape" && close());
+    keep.querySelector("input").focus();
+  });
+  return h("div", { class: "row-actions" }, spot, open, room);
 }
 
 // ---------- Styled subtitles fetched for anime episodes without them ----------

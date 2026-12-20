@@ -1062,3 +1062,116 @@ async fn a_file_numbered_as_another_episode_since_the_grab_is_kept() {
     );
     assert!(files_below(&lib.root.join(TRASH)).is_empty());
 }
+
+/// Gives a file's probe audio tracks in `languages`.
+async fn with_audio(lib: &Library, id: i64, languages: &[&str]) {
+    let audio: Vec<serde_json::Value> = languages
+        .iter()
+        .enumerate()
+        .map(|(index, language)| {
+            serde_json::json!({ "index": index + 1, "codec": "aac", "profile": null,
+                "channels": 2, "channel_layout": null, "language": language, "title": null,
+                "default": index == 0 })
+        })
+        .collect();
+    sqlx::query(
+        "UPDATE media_probes SET info = json_set(info, '$.video', json('[]'),
+             '$.subtitles', json('[]'), '$.audio', json(?)) WHERE file_id = ?",
+    )
+    .bind(serde_json::to_string(&audio).unwrap())
+    .bind(id)
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_release_whose_file_lacks_the_shows_chosen_audio_is_blocklisted_and_replaces_nothing() {
+    let lib = library().await;
+    sqlx::query("UPDATE wanted_series SET audio_language = 'en' WHERE id = 1")
+        .execute(&lib.pool)
+        .await
+        .unwrap();
+    let old_path = "Show/Show.S01E01.2160p.BluRay.REMUX.mkv";
+    let old = file(&lib, old_path, Some((1, 1, None)), Some(24.0)).await;
+    with_audio(&lib, old, &["jpn"]).await;
+    let replaces = replaced_by(&lib.pool, None, Some(1), Some(1), "Show.S01E01.WEB")
+        .await
+        .unwrap();
+    assert_eq!(replaces.len(), 1);
+    let title = "[Group] Show - 01 [1080p][Dual Audio]";
+    let import = |placed: &'static str| {
+        let replaces = serde_json::to_string(&replaces).unwrap();
+        let placed = serde_json::to_string(&[lib.root.join(placed)]).unwrap();
+        let pool = lib.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "INSERT INTO downloads (infohash, title, wanted_series_id, decision, state,
+                     added_at, updated_at, replaces, placed)
+                 VALUES (lower(hex(randomblob(20))), ?, 1, '{}', 'imported', 0, ?, ?, ?)
+                 RETURNING id",
+            )
+            .bind(title)
+            .bind(unix_now())
+            .bind(replaces)
+            .bind(placed)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    // Counted as English for being dual audio, but its file is Japanese alone.
+    let new_path = "Show/[Group] Show - 01 [1080p][Dual Audio].mkv";
+    let download = import(new_path).await;
+    let new = file(&lib, new_path, Some((1, 1, None)), None).await;
+    // Not probed yet: retiring waits for the check, and the check for the probe.
+    assert_eq!(check_audio(&lib.pool).await.unwrap(), 0);
+    assert_eq!(retire(&lib.pool).await.unwrap(), RetireReport::default());
+    sqlx::query(
+        "INSERT INTO media_probes (file_id, size, modified_at, probed_at, info)
+         SELECT id, size, modified_at, 0, json_object('duration_seconds', 1440.0)
+         FROM media_files WHERE id = ?",
+    )
+    .bind(new)
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    with_audio(&lib, new, &["jpn"]).await;
+    assert_eq!(check_audio(&lib.pool).await.unwrap(), 1);
+    assert!(
+        crate::blocklist::blocks(&lib.pool, title, None)
+            .await
+            .unwrap()
+    );
+    let (retired, said) = message(&lib, download).await;
+    assert!(retired.is_some());
+    assert_eq!(
+        said.as_deref(),
+        Some(
+            "kept the old file: Show/[Group] Show - 01 [1080p][Dual Audio].mkv has no en audio \
+             (ja), so the release is blocklisted"
+        )
+    );
+    assert_eq!(retire(&lib.pool).await.unwrap(), RetireReport::default());
+    assert!(lib.root.join(old_path).exists(), "the old file stays");
+    // Checked once.
+    assert_eq!(check_audio(&lib.pool).await.unwrap(), 0);
+
+    // One whose file has English replaces the old one as any upgrade does.
+    sqlx::query("DELETE FROM blocklist")
+        .execute(&lib.pool)
+        .await
+        .unwrap();
+    with_audio(&lib, new, &["jpn", "eng"]).await;
+    let download = import(new_path).await;
+    assert_eq!(check_audio(&lib.pool).await.unwrap(), 0);
+    assert!(
+        !crate::blocklist::blocks(&lib.pool, title, None)
+            .await
+            .unwrap()
+    );
+    assert_eq!(retire(&lib.pool).await.unwrap().trashed, 1);
+    let (retired, _) = message(&lib, download).await;
+    assert!(retired.is_some());
+}

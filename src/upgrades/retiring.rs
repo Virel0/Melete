@@ -54,10 +54,13 @@ pub struct RetireReport {
 /// scanned, probed and plays about as long, or keeps it with the reason.
 pub async fn retire(pool: &SqlitePool) -> anyhow::Result<RetireReport> {
     let mut report = RetireReport::default();
-    let imported: Vec<Imported> = sqlx::query_as(
+    // One for a show with its own audio choice waits for that check first.
+    let imported: Vec<Imported> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, replaces, placed, updated_at FROM downloads
-         WHERE state = 'imported' AND retired_at IS NULL AND replaces <> '[]'",
-    )
+         WHERE state = 'imported' AND retired_at IS NULL AND replaces <> '[]'
+           AND NOT {}",
+        super::audio::AUDIO_UNCHECKED
+    )))
     .fetch_all(pool)
     .await?;
     for download in imported {

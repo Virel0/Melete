@@ -1,6 +1,7 @@
 //! Quality profiles and custom formats: which releases are acceptable and how they
 //! rank. Imported from Radarr and Sonarr, each app's kept apart.
 
+pub mod audio;
 pub mod decide;
 pub mod edit;
 pub mod formats;
@@ -319,6 +320,9 @@ pub struct Loaded {
     /// The profile itself.
     pub profile: Profile,
     formats: Vec<(Compiled, i64)>,
+    /// A show's own audio choice, used over the profile's language (set by
+    /// [`crate::search::profile_for`]).
+    pub audio: Option<audio::AudioChoice>,
 }
 
 /// A profile with its app's custom formats compiled; None when there's no such id.
@@ -344,5 +348,9 @@ pub async fn load(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Loaded>> 
             Ok((Compiled::new(app, f.name, f.conditions)?, score))
         })
         .collect::<anyhow::Result<_>>()?;
-    Ok(Some(Loaded { profile, formats }))
+    Ok(Some(Loaded {
+        profile,
+        formats,
+        audio: None,
+    }))
 }

@@ -55,12 +55,19 @@ pub(super) async fn series_cutoff(
         return Ok((None, Vec::new()));
     };
     let files: Vec<&EpisodeFile> = files.iter().collect();
+    let audio = w
+        .audio_language
+        .clone()
+        .map(|language| crate::profiles::audio::AudioChoice {
+            language,
+            lowest: w.lowest_resolution,
+        });
     let (judged, below) = cutoff::episodes_unmet(
         pool,
         profile,
         &files,
         |season, episode| rules.monitored(w.id, season, episode),
-        w.original_language.as_deref(),
+        (w.original_language.as_deref(), audio.as_ref()),
     )
     .await?;
     Ok((judged.then_some(!below.is_empty()), below))

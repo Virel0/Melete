@@ -4722,6 +4722,37 @@
         }
       }
     },
+    "/api/v1/wanted/series/{id}/upgrade-search": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Choose one wanted series' own audio and search for its upgrades",
+        "description": "Saves the series' own audio choice (its page's \"Search for upgrades\"), then starts a run for its upgrades alone in the series area: every monitored episode whose file is below its profile's cutoff, as the area's run judges them, searched for as that run searches. With an audio language chosen, it's used over the profile's for this series' releases, searches, RSS and later episodes; a file whose audio tracks all name their language and none is the chosen one counts as below the cutoff, and a release in that language replaces it when its quality is allowed and its resolution is at least `lowest` (by default one step below the file's: 2160p to 1080p, 1080p to 720p). A file whose tracks don't all name their language is never replaced for its language. A dual-audio release counts as having English when English is chosen; once imported and probed, one whose file proves to lack the chosen language is blocklisted and the file it was to replace is kept. Only downloads imported from now on are checked so. The choice is saved even when a run for series is under way already (409). Follow the run at /api/v1/missing-searches/{id}.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}, "description": "The wanted series."}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewShowUpgradeSearch"}}}
+        },
+        "responses": {
+          "202": {
+            "description": "Saved and started",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MissingSearch"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted series",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "Saved, but a run for series is under way already",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/cutoff-searches": {
       "post": {
         "tags": ["Admin"],
@@ -26080,7 +26111,9 @@
           "imdb_id",
           "series_type",
           "episodes_on_disk",
-          "episodes_monitored"
+          "episodes_monitored",
+          "audio_language",
+          "lowest_resolution"
         ],
         "properties": {
           "wanted_id": {
@@ -26117,7 +26150,7 @@
           },
           "cutoff_unmet": {
             "type": ["boolean", "null"],
-            "description": "Whether its file is below its profile's cutoff, so an upgrade is looked for: the profile upgrades, and the best of the files an upgrade would be compared with (those of the folder linked to the wanted entry) ranks below the cutoff's quality or scores below the upgrade-until score, chosen and judged exactly as searches and RSS judge upgrades. For a series, true when any monitored episode's is. Null when it isn't judged: not monitored, no file in the linked folder, no profile here, or a file whose quality can't be told yet; always null for artists, as music isn't upgraded."
+            "description": "Whether its file is below its profile's cutoff, so an upgrade is looked for: the profile upgrades, and the best of the files an upgrade would be compared with (those of the folder linked to the wanted entry) ranks below the cutoff's quality or scores below the upgrade-until score, chosen and judged exactly as searches and RSS judge upgrades. For a series, true when any monitored episode's is; with its own audio choice (`audio_language`), a file whose audio tracks all name their language and none is that one counts as below. Null when it isn't judged: not monitored, no file in the linked folder, no profile here, or a file whose quality can't be told yet; always null for artists, as music isn't upgraded."
           },
           "series_id": {
             "type": ["integer", "null"],
@@ -26138,6 +26171,15 @@
           "episodes_monitored": {
             "type": ["integer", "null"],
             "description": "Monitored episodes that have aired; null when TMDB's episode list isn't here."
+          },
+          "audio_language": {
+            "type": ["string", "null"],
+            "description": "The show's own audio choice, a language code such as `en`, used over its profile's language for its releases and upgrades (see POST /api/v1/wanted/series/{id}/upgrade-search); null for the profile's choice."
+          },
+          "lowest_resolution": {
+            "type": ["integer", "null"],
+            "enum": [480, 576, 720, 1080, 2160, null],
+            "description": "The lowest resolution a release in `audio_language` may have to replace a file without it; null for one step below the file's own (2160p to 1080p, 1080p to 720p)."
           }
         },
         "additionalProperties": false
@@ -26341,6 +26383,15 @@
         "required": ["area"],
         "properties": {
           "area": {"type": "string", "enum": ["movies", "series", "albums", "books"], "description": "What to search for."}
+        },
+        "additionalProperties": false
+      },
+      "NewShowUpgradeSearch": {
+        "type": "object",
+        "required": ["audio", "lowest"],
+        "properties": {
+          "audio": {"type": ["string", "null"], "description": "The audio language for this series, a code such as `en` or `jpn` (no region), kept as its two-letter code; null to keep its profile's choice."},
+          "lowest": {"type": ["integer", "null"], "enum": [480, 576, 720, 1080, 2160, null], "description": "The lowest resolution a release in that language may have to replace a file without it; null for one step below the file's. Ignored without `audio`."}
         },
         "additionalProperties": false
       },

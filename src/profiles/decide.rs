@@ -47,6 +47,23 @@ pub struct Existing {
     pub proper: u8,
     /// Its custom format score under the same profile.
     pub score: i64,
+    /// Its audio tracks' languages, when ffprobe named every one ([`super::audio::of_probe`]);
+    /// None when any isn't known.
+    pub languages: Option<Vec<String>>,
+}
+
+/// What a release offers against the file it would replace.
+pub struct Offer<'a> {
+    /// Its quality's rank in the profile; None when the profile doesn't list it.
+    pub rank: Option<i64>,
+    /// PROPER and REPACK count.
+    pub proper: u8,
+    /// Its custom format score.
+    pub score: i64,
+    /// Its quality, by name.
+    pub quality: &'a str,
+    /// The audio languages it's taken to have.
+    pub languages: &'a [String],
 }
 
 impl Loaded {
@@ -119,9 +136,15 @@ impl Loaded {
                 profile.min_format_score
             ));
         }
+        let offer = Offer {
+            rank,
+            proper: facts.release.proper,
+            score,
+            quality: &quality,
+            languages: &facts.languages,
+        };
         if let Some(existing) = existing
-            && let Some(reason) =
-                self.upgrade_rejection(rank, facts.release.proper, score, existing)
+            && let Some(reason) = self.upgrade_rejection(&offer, existing)
         {
             rejections.push(reason);
         }
@@ -136,21 +159,22 @@ impl Loaded {
         }
     }
 
-    /// Whether a release of this rank, revision and score is an upgrade over `existing`, as
-    /// [`Loaded::decide`] judges one: a season pack's episode is judged against its file so.
-    pub fn upgrades(&self, rank: Option<i64>, proper: u8, score: i64, existing: &Existing) -> bool {
-        self.upgrade_rejection(rank, proper, score, existing)
-            .is_none()
+    /// Whether `offer` is an upgrade over `existing`, as [`Loaded::decide`] judges one: a
+    /// season pack's episode is judged against its file so.
+    pub fn upgrades(&self, offer: &Offer, existing: &Existing) -> bool {
+        self.upgrade_rejection(offer, existing).is_none()
     }
 
-    /// Why a release isn't an upgrade over `existing`, following Radarr.
-    fn upgrade_rejection(
-        &self,
-        rank: Option<i64>,
-        proper: u8,
-        score: i64,
-        existing: &Existing,
-    ) -> Option<String> {
+    /// Why a release isn't an upgrade over `existing`, following Radarr; or, for a show with
+    /// its own audio choice, a release in that language over a file without it, by the show's
+    /// limit alone.
+    fn upgrade_rejection(&self, offer: &Offer, existing: &Existing) -> Option<String> {
+        if let Some(audio) = &self.audio
+            && audio.applies(offer.languages, existing)
+        {
+            return audio.rejection(offer.quality, existing);
+        }
+        let (rank, proper, score) = (offer.rank, offer.proper, offer.score);
         let profile = &self.profile;
         // Qualities the profile doesn't list rank below all it does.
         let new_rank = rank.unwrap_or(-1);
@@ -221,12 +245,14 @@ impl Loaded {
     }
 
     /// Whether the file on disk hasn't reached the cutoff: the profile upgrades, and the file's
-    /// quality is below the cutoff's or its score below the upgrade-until score. Exactly the
-    /// files [`Loaded::decide`] lets a better release replace (a newer revision aside).
+    /// quality is below the cutoff's or its score below the upgrade-until score; or the show's
+    /// own audio choice is a language the file is known to lack. Exactly the files
+    /// [`Loaded::decide`] lets a better release replace (a newer revision aside).
     pub fn cutoff_unmet(&self, existing: &Existing) -> bool {
-        self.profile.upgrade_allowed
+        (self.profile.upgrade_allowed
             && (self.below_cutoff(self.rank_of(&existing.quality))
-                || self.below_cutoff_score(existing.score))
+                || self.below_cutoff_score(existing.score)))
+            || self.audio.as_ref().is_some_and(|a| a.lacked_by(existing))
     }
 
     fn rank_of_item(&self, name: &str) -> Option<i64> {
@@ -275,6 +301,7 @@ mod tests {
                 quality: facts.quality.name.to_owned(),
                 proper: parsed.proper,
                 score: profile.score(&facts).unwrap().1,
+                languages: None,
             }
         });
         let parsed = release::parse(name);
