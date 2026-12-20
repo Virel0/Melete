@@ -83,6 +83,7 @@ export async function wantedComics(ctx) {
           c.follow_new ? "New volumes too" : null,
           comicHas(c),
           c.mu_volumes !== null ? `${c.mu_volumes} ${c.mu_volumes === 1 ? "volume" : "volumes"} out${c.mu_complete ? ", complete" : ""}` : null,
+          c.mu_volumes === null && c.volumes_seen !== null ? `Releases seen up to volume ${c.volumes_seen}` : null,
         ]),
         h("p", { class: "note" }, `${[COLOURS[c.colour] ?? null, c.language ? `in ${c.language}` : "any language", goesTo(libraries, c.library_id), `added ${when(c.added_at)}`].filter(Boolean).join(", ")}.`),
       ],

@@ -131,6 +131,19 @@ async fn a_soulseek_ebook_that_fits_comes_home_named_for_the_book() {
 }
 
 #[tokio::test]
+async fn a_soulseek_book_placed_is_known_for_the_very_file_placed() {
+    let r = rig(&[("Frank Herbert - Dune.epub", epub("Dune", "Frank Herbert"))]).await;
+    r.import().await;
+    let placed = r.books().join("Frank Herbert/Dune/Dune.epub");
+    // Recorded with its identity, as a torrent's files are, so "Wrong book" can tell it's the
+    // file this download put there.
+    assert_eq!(
+        crate::transfer::placed_by(&r.pool, &placed).await.unwrap(),
+        Some(4)
+    );
+}
+
+#[tokio::test]
 async fn a_soulseek_ebook_saying_its_another_is_held_and_leaves_nothing() {
     let r = rig(&[("Dune.epub", epub("Dune Messiah", "Frank Herbert"))]).await;
     r.import().await;

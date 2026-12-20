@@ -995,4 +995,65 @@ mod tests {
             .unwrap();
         assert_eq!(listed, ["Saga v01-v03"]);
     }
+
+    #[tokio::test]
+    async fn wrong_book_on_a_held_comic_trashes_only_the_volumes_it_placed() {
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        let library = tempfile::tempdir().unwrap();
+        let root = library.path();
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'comics', 'comics', ?)",
+        )
+        .bind(root.to_string_lossy())
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO wanted_comics (id, title, key, manga, monitored, wants, follow_new,
+                 added_at) VALUES (7, 'Saga', 'saga', 0, 1, 'all', 1, 0);
+             INSERT INTO downloads (id, infohash, title, wanted_comic_id, decision, state,
+                 added_at, updated_at, held)
+             VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Saga v01-v03', 7, '{}',
+                 'completed', 0, 0, 'Saga v03.cbz: it says it''s Paper Girls');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        std::fs::create_dir_all(root.join("Saga")).unwrap();
+        for rel in ["Saga/Saga v01.cbz", "Saga/Saga v02.cbz"] {
+            std::fs::write(root.join(rel), rel).unwrap();
+        }
+        // Volume 2 came from this download; volume 1 was there already.
+        crate::transfer::record_placed(&pool, 1, &root.join("Saga/Saga v02.cbz"))
+            .await
+            .unwrap();
+        let app = routes(pool.clone(), None, None);
+        let (status, body) = send(&app, "GET", "/api/v1/downloads", &token).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body[0]["placed"], 1, "{body}");
+        let (status, body) = send(&app, "POST", "/api/v1/downloads/1/wrong-book", &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "failed");
+        assert_eq!(
+            body["message"],
+            "an admin said it's the wrong book; the release is blocklisted; \
+             the volume it placed is in the library's trash"
+        );
+        assert!(
+            root.join("Saga/Saga v01.cbz").exists(),
+            "already there: kept"
+        );
+        assert!(!root.join("Saga/Saga v02.cbz").exists());
+        assert!(root.join(".melete-trash/1/Saga/Saga v02.cbz").exists());
+        let trashed: Vec<(String, String)> =
+            sqlx::query_as("SELECT rel_path, reason FROM trashed_files")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            trashed,
+            [("Saga/Saga v02.cbz".to_owned(), "wrong".to_owned())]
+        );
+    }
 }

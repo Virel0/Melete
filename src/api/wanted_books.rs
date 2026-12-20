@@ -86,6 +86,7 @@ struct ComicRow {
     mu_series_id: Option<i64>,
     mu_volumes: Option<i64>,
     mu_complete: Option<bool>,
+    volumes_seen: Option<i64>,
     /// The volumes listed, as a JSON array.
     volumes: String,
     /// The series' volumes in a comics library, as a JSON array.
@@ -116,6 +117,8 @@ struct WantedComic {
     mu_volumes: Option<i64>,
     /// Whether MangaUpdates says it's complete, once its page was read.
     mu_complete: Option<bool>,
+    /// The last volume release names for the series have shown, once one has.
+    volumes_seen: Option<i64>,
     /// The series' volumes in a comics library, in order.
     in_library: Vec<String>,
 }
@@ -124,7 +127,7 @@ async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>
     let rows: Vec<ComicRow> = sqlx::query_as(
         "SELECT w.id, w.title, w.manga, w.colour, w.language, w.library_id, w.monitored,
              w.wants, w.from_volume, w.follow_new, w.added_at, w.mu_series_id,
-             m.volumes AS mu_volumes, m.complete AS mu_complete,
+             m.volumes AS mu_volumes, m.complete AS mu_complete, w.volumes_seen,
              (SELECT coalesce(json_group_array(number), '[]') FROM
                  (SELECT number FROM wanted_comic_volumes WHERE comic_id = w.id
                   ORDER BY number_order)) AS volumes,
@@ -157,6 +160,7 @@ async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>
             mu_series_id: row.mu_series_id,
             mu_volumes: row.mu_volumes,
             mu_complete: row.mu_complete,
+            volumes_seen: row.volumes_seen,
             in_library: serde_json::from_str(&row.in_library)?,
         });
     }

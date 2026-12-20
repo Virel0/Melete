@@ -13149,7 +13149,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "What needs attention in each admin area",
-        "description": "Every area (movies, series, music, indexers, requests, system, anime), in that order (anime last, after the areas apps knew before it had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under requests for all of them, and one under each service (movies, series, anime, music) for its own, as each request's `service` places it. Book, audiobook and comic requests aren't counted. Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
+        "description": "Every area (movies, series, music, indexers, requests, system, anime), in that order (anime last, after the areas apps knew before it had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under requests for all of them, and one under each service (movies, series, anime, music) for its own, as each request's `service` places it. Book, audiobook and comic requests aren't counted. Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), from the settings kept under Outside services (setting_ignored, a note under system: a setting there that counts only while something only `.env` gives is there, ignored until then, such as HTTPS's PROXY protocol while HTTPS is off; the message names the setting and where to turn it off), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
         "responses": {
           "200": {
             "description": "OK",
@@ -13711,7 +13711,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Say a held book download is the wrong book",
-        "description": "For a book download held because its files didn't fit the wanted book: its release is blocklisted, it's marked failed, and the book is searched for again, its best result grabbed when downloads are on.",
+        "description": "For a book or comic download held because its files didn't fit what's wanted: its release is blocklisted, it's marked failed, and the book or comic is searched for again, its best result grabbed when downloads are on. A comic's volumes it already put in the library (`placed`) go to that library's trash (`.melete-trash/<download id>/`), as the wrong file's do: restorable from the trash, deleted after 30 days. A volume is moved only while it's still the very file this download put there (a regular file, not a link, with the size, last change, inode and device recorded when it was placed) and only from inside a comics library; one that isn't is left where it is and named in the download's message. Volumes the library had before are never touched.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}],
         "responses": {
           "200": {"description": "Blocklisted and failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}},
@@ -19775,7 +19775,7 @@
           "replaces",
           "import_position",
           "copied",
-          "superseded_by", "held"
+          "superseded_by", "held", "placed"
         ],
         "properties": {
           "id": {"type": "integer"},
@@ -19824,7 +19824,8 @@
             "anyOf": [{"$ref": "#/components/schemas/Copying"}, {"type": "null"}],
             "description": "While it's being copied home (transferring, before an album's tagging): how far that has got, updated at most once a second. Null otherwise."
           },
-          "held": {"type": ["string", "null"], "description": "A book download held for an admin, and why: its files didn't fit the wanted book (another title, author or language) or said nothing about themselves. Nothing of it is in the library; it waits on the download server for `POST /api/v1/downloads/{id}/import-anyway` or `POST /api/v1/downloads/{id}/wrong-book`. Null otherwise."},
+          "held": {"type": ["string", "null"], "description": "A book download held for an admin, and why: its files didn't fit the wanted book (another title, author or language) or said nothing about themselves. Nothing of an ebook or audiobook is in the library; a comic's volumes that fitted are (see `placed`). It waits on the download server for `POST /api/v1/downloads/{id}/import-anyway` or `POST /api/v1/downloads/{id}/wrong-book`. Null otherwise."},
+          "placed": {"type": "integer", "minimum": 0, "description": "How many files it has put in the library so far. For a held comic, these are the volumes that fitted, which `POST /api/v1/downloads/{id}/wrong-book` moves to the library's trash."},
           "superseded_by": {
             "type": ["integer", "null"],
             "description": "A failed download whose wanted item another download brought into the library since it was grabbed (the same movie, album or song, or every episode of the season it was for), whichever was grabbed first: that download's id. It's no longer a failure to act on: admin health doesn't count it and the progress list leaves it out, though it stays failed here until it's removed or failed ones are cleared. Null otherwise, including a failed upgrade of something that was already in the library."
@@ -20455,7 +20456,7 @@
       },
       "WantedComic": {
         "type": "object",
-        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "in_library"],
+        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "volumes_seen", "in_library"],
         "properties": {
           "id": {"type": "integer"},
           "title": {"type": "string", "description": "The series."},
@@ -20467,11 +20468,12 @@
           "wants": {"type": "string", "enum": ["all", "from", "listed"], "description": "All of it, its volumes from `from_volume` on, or only those listed; those listed are wanted whichever it is."},
           "from_volume": {"type": ["string", "null"]},
           "volumes": {"type": "array", "items": {"type": "string"}, "description": "Volumes asked for one by one, in order."},
-          "follow_new": {"type": "boolean", "description": "Whether volumes that come out later are wanted."},
+          "follow_new": {"type": "boolean", "description": "Whether volumes that come out later are wanted: as MangaUpdates lists them, else as release names show them (`volumes_seen`)."},
           "added_at": {"type": "integer", "description": "Unix seconds."},
           "mu_series_id": {"type": ["integer", "null"], "description": "MangaUpdates' series, when it was asked for by one."},
           "mu_volumes": {"type": ["integer", "null"], "description": "How many volumes MangaUpdates says it has, once its page was read."},
           "mu_complete": {"type": ["boolean", "null"], "description": "Whether MangaUpdates says it's complete, once its page was read."},
+          "volumes_seen": {"type": ["integer", "null"], "minimum": 0, "description": "The last whole volume that release names found for it (searches and RSS syncs) have shown, counted only from names that are the series' exactly before their volume (colour words left out) and in the language wanted; null until one is. While MangaUpdates gives no count, it stands for how many volumes the series has: what's missing, and which volumes are new for a comic that follows new volumes and wants only some (the first one seen is taken as the count when it was asked for)."},
           "in_library": {"type": "array", "items": {"type": "string"}, "description": "The series' volumes a comics library has, in order."}
         },
         "additionalProperties": false
@@ -24998,10 +25000,13 @@
               "auto_dj",
               "intro_detection",
               "trickplay",
+              "transcoding",
               "offline_copies",
               "discovery",
               "oidc",
               "certificates",
+              "https",
+              "tunnel",
               "openrouter",
               "opensubtitles",
               "styled_subtitles",
@@ -25669,7 +25674,8 @@
               "seedbox_not_post_quantum",
               "download_server_low",
               "download_server_leftovers",
-              "download_server_files"
+              "download_server_files",
+              "setting_ignored"
             ],
             "description": "Stable, for apps to act on."
           },

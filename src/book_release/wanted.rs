@@ -25,13 +25,15 @@ pub async fn wanted_book(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Wa
 
 /// The wanted comic series `id`, if there is one. How many volumes the series had when that
 /// was first known draws the line between the volumes asked for and new ones: a comic that
-/// follows new volumes wants those after it too, as MangaUpdates lists them, and one that
+/// follows new volumes wants those after it too, as MangaUpdates lists them or release names
+/// show them, and one that
 /// doesn't wants none of them.
 pub async fn wanted_comic(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Wanted>> {
     Ok(comic_with_count(pool, id).await?.map(|(wanted, _)| wanted))
 }
 
-/// The wanted comic series `id` with how many volumes MangaUpdates says it has now.
+/// The wanted comic series `id` with how many volumes it has now: MangaUpdates' count, else
+/// the last volume release names have shown (see [`super::series_volume`]).
 pub async fn comic_with_count(
     pool: &SqlitePool,
     id: i64,
@@ -51,7 +53,7 @@ pub async fn comic_with_count(
     }
     let row: Option<Row> = sqlx::query_as(
         "SELECT w.title, w.colour, w.language, w.wants, w.from_order, w.follow_new,
-             w.volumes_known, m.volumes AS count,
+             w.volumes_known, coalesce(m.volumes, w.volumes_seen) AS count,
              (SELECT coalesce(json_group_array(number_order), '[]')
               FROM wanted_comic_volumes WHERE comic_id = w.id) AS listed,
              (SELECT coalesce(json_group_array(DISTINCT k.series_order), '[]') FROM book_series s

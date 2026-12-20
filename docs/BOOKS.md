@@ -144,6 +144,9 @@ the app, and an admin's rules decide what's fetched:
 - **Importing** only when the file's own metadata (the EPUB's title, author and ISBN; the
   archive's ComicInfo; the audiobook's tags) fits what was asked. Otherwise it's held for an
   admin. A book is never imported to the wrong title.
+- **New volumes** learnt from MangaUpdates, or from the release names found for a series when
+  MangaUpdates is off or doesn't say: only names that are the series' exactly, in the language
+  wanted, count.
 - **Manga by chapter or by volume**, as the series is released; volumes replace the chapters
   they collect only when an admin's rule says so, through the trash like an upgrade.
 
@@ -304,6 +307,8 @@ new ones found and downloaded.
   chapters later; following authors and novel series later; a language per request; MOBI and
   AZW3 never grabbed; a manga's colour (coloured, black-and-white or either) per request, the
   requester's preference by default.
+- "Wrong book" on a held comic download moves the volumes it already placed to the library's
+  trash, each only while it's still the very file placed; volumes the library had stay.
 
 ## To decide
 

@@ -74,6 +74,10 @@ async fn health(
     if let Some(finding) = crate::downloads::server_files_finding(&state.pool).await? {
         admin_health::system_note(&mut health, finding);
     }
+    // Settings kept in the database that wait for something only .env gives.
+    for finding in crate::settings::ignored_findings(&state.pool).await? {
+        admin_health::system_note(&mut health, finding);
+    }
     // Ways a trusted proxy opens the household's parts by are known to the ways in, which
     // hand themselves to every request they let through.
     for finding in ways.map(|Extension(w)| w.findings()).unwrap_or_default() {
@@ -175,6 +179,41 @@ mod tests {
                 && message.contains("Cannot load libcuda.so.1"),
             "{message}"
         );
+    }
+
+    #[tokio::test]
+    async fn a_setting_kept_while_https_is_off_starts_and_is_a_system_note() {
+        let pool = db::open_in_memory().await;
+        sqlx::query(
+            "INSERT INTO settings (name, value, updated_at) VALUES ('MELETE_TLS_PROXY_PROTOCOL', 'on', 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // Melete starts: the stored value waits for HTTPS (no MELETE_TLS_BIND in the tests).
+        let config = crate::settings::load(&pool).await.unwrap();
+        assert!(config.tls.is_none());
+        let user = crate::auth::testing::user(&pool, "alice", true).await;
+        let token = auth::issue_token(&pool, user.id, TokenKind::Session, "t")
+            .await
+            .unwrap()
+            .1;
+        let request = Request::get("/api/v1/admin/health")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let response = routes(pool).oneshot(request).await.unwrap();
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        let findings = body["areas"][5]["findings"].as_array().unwrap();
+        let note = findings
+            .iter()
+            .find(|f| f["code"] == "setting_ignored")
+            .expect("a note on the setting");
+        assert_eq!(note["level"], "note");
+        assert!(note["message"].as_str().unwrap().contains(
+            "(MELETE_TLS_PROXY_PROTOCOL) is set in Settings but ignored until HTTPS is on"
+        ));
     }
 
     #[tokio::test]

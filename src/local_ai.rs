@@ -29,7 +29,6 @@ pub mod files;
     allow(dead_code, reason = "the rules are made only by the local AI")
 )]
 pub mod mix;
-pub mod music_search;
 pub mod on_device;
 pub mod phrase;
 pub mod search;

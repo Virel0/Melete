@@ -53,6 +53,20 @@ pub(super) const INTRO_DETECTION: Service = Service {
     )],
 };
 
+pub(super) const TRANSCODING: Service = Service {
+    key: "transcoding",
+    name: "Transcoding",
+    group: Group::Playback,
+    purpose: "How many videos are converted at once",
+    about: "When a player can't play a video as it is, Melete converts it while it plays. Each conversion takes a share of the processor (or the graphics card, with MELETE_HWACCEL in .env), so a limit keeps one more from slowing the rest: past it, a conversion nobody has asked anything of for a while gives up its place, and otherwise the player is told Melete is busy. Nothing leaves the server. Melete reads it when it starts, so a change counts from its next start.",
+    fields: &[field(
+        "MELETE_MAX_TRANSCODES",
+        "Conversions at once",
+        "1 to 32; 4 when empty. Used from Melete's next start.",
+        Input::Number,
+    )],
+};
+
 pub(super) const TRICKPLAY: Service = Service {
     key: "trickplay",
     name: "Seek-bar previews",
