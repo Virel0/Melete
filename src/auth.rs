@@ -102,6 +102,12 @@ pub fn validate_label(label: &str) -> Result<&str, &'static str> {
 
 /// A random 20-character password, for new accounts and resets made from the command line.
 pub fn generate_password() -> anyhow::Result<String> {
+    readable_random()
+}
+
+/// 20 random characters (about 116 bits) that read cleanly off a screen: new passwords, and
+/// reading keys, which are typed into an e-reader.
+fn readable_random() -> anyhow::Result<String> {
     // No 0/O or 1/l/I, so it can be read off a terminal.
     const ALPHABET: &[u8] = b"abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     let mut bytes = [0u8; 20];

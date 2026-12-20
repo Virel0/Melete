@@ -4,9 +4,10 @@ use super::*;
 
 #[tokio::test]
 async fn a_new_key_or_reading_key_is_answered_with_no_store() {
-    let (_, app) = setup().await;
-    let viewer = login_as(&app, "viewer", "viewer-password").await;
-    let bearer = format!("Bearer {viewer}");
+    let (pool, app) = setup().await;
+    let (_, password) = crate::auth::testing::user_with_password(&pool, "alice", false).await;
+    let alice = login_as(&app, "alice", &password).await;
+    let bearer = format!("Bearer {alice}");
     let signed = [("authorization", bearer.as_str())];
     for (uri, body) in [
         ("/api/v1/auth/keys", json!({ "name": "Dashboard" })),
