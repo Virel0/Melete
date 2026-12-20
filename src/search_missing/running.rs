@@ -236,6 +236,10 @@ async fn search_item(
             let slskd = music.slskd.as_deref();
             book_search::search_skipping(pool, client, slskd, *target, skipped).await?
         }
+        (Item::Show { .. }, Some(target)) => {
+            let tmdb = sources.tmdb.as_deref();
+            search::search_whole_show(pool, client, tmdb, target, skipped).await?
+        }
         (_, Some(target)) => {
             search::search_skipping(pool, client, sources.tmdb.as_deref(), target, skipped).await?
         }
@@ -714,5 +718,61 @@ mod tests {
             "{:?}",
             run.notes
         );
+    }
+
+    #[tokio::test]
+    async fn a_pack_of_the_whole_show_naming_no_season_is_asked_for_without_one() {
+        use std::collections::HashMap;
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        let pipeline = all_of_some_anime_missing(&pool, &[]).await;
+        // An indexer that answers the show asked for with no season only, as one filtering
+        // its results by the season asked for would hide a pack of them all.
+        let pack = "Some Anime S01-S03 1080p BluRay x264-GRP";
+        let answer = crate::rss::tests::releases(&[(pack, "")]);
+        let asked: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
+        let router = axum::Router::new().route(
+            "/api",
+            axum::routing::get({
+                let asked = asked.clone();
+                move |axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>| async move {
+                    let said = q.get("q").cloned().unwrap_or_default();
+                    asked.lock().unwrap().push(said.clone());
+                    if said == "Some Anime" { answer } else { crate::rss::tests::releases(&[]) }
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        sqlx::query("UPDATE indexers SET url = ?")
+            .bind(url)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let run = start_show(&pool, sources(Some(pipeline)), Goal::Missing, 1, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!((run.state.as_str(), run.grabbed), ("done", 1), "{run:?}");
+        let asked = asked.lock().unwrap().clone();
+        assert_eq!(
+            asked.iter().filter(|q| *q == "Some Anime").count(),
+            1,
+            "{asked:?}"
+        );
+        let (title, seasons): (String, String) =
+            sqlx::query_as("SELECT title, seasons FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(title, pack);
+        assert!(
+            seasons.contains("\"2\"") && seasons.contains("\"3\""),
+            "{seasons}"
+        );
+        // Only the whole show's step asks so: season 2 and 3's searches didn't.
+        assert_eq!(searched(&pool).await, [(1, None)]);
     }
 }

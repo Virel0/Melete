@@ -166,6 +166,18 @@ pub async fn search_skipping(
     search_with(pool, client, tmdb, target, skip, Narrow::None).await
 }
 
+/// [`search_skipping`] for a pack of the whole show in a season's search: it also asks each
+/// indexer for the show with no season ([`show_query`]), for packs that name none.
+pub async fn search_whole_show(
+    pool: &SqlitePool,
+    client: &torznab::Client,
+    tmdb: Option<&crate::tmdb::Client>,
+    target: Target,
+    skip: &[i64],
+) -> anyhow::Result<Result<i64, Refused>> {
+    search_with(pool, client, tmdb, target, skip, Narrow::WholeShow).await
+}
+
 /// Like [`search_skipping`], for a smaller copy of what's on disk: releases are judged by the
 /// profile without comparing them with the file there (they're meant to be smaller, not better),
 /// and any above `shrink`'s height or size is turned down.
@@ -188,6 +200,8 @@ enum Narrow<'a> {
     AvoidGroup(&'a str),
     /// Judge without the file on disk, and turn down anything not small enough.
     Shrink(Shrink),
+    /// Also ask for the show with no season.
+    WholeShow,
 }
 
 async fn search_with(
@@ -220,7 +234,9 @@ async fn search_with(
     let mut tasks = tokio::task::JoinSet::new();
     for (position, indexer) in indexers.iter().enumerate() {
         let params = by_absolute(params(indexer, &wanted, target), &wanted, absolute);
-        let packs = pack_queries(indexer, &wanted, target);
+        let mut packs = pack_queries(indexer, &wanted, target);
+        let whole = matches!(narrow, Narrow::WholeShow);
+        packs.extend(show_query(indexer, &wanted, target).filter(|_| whole));
         let client = client.through(indexer.proxy);
         let (url, api_key, kind) = (indexer.url.clone(), indexer.api_key.clone(), indexer.kind);
         tasks.spawn(async move {
@@ -271,7 +287,7 @@ async fn search_with(
     .await?;
     for (_, item, decision) in &mut decided {
         let why = match narrow {
-            Narrow::None => None,
+            Narrow::None | Narrow::WholeShow => None,
             Narrow::AvoidGroup(group) => by_group(&item.title, group),
             Narrow::Shrink(shrink) => shrink.rejection(&item.title, item.size),
         };
