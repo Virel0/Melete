@@ -13,11 +13,13 @@ use crate::config::Config;
 use crate::db::unix_now;
 
 mod catalogue;
+mod ignoring;
 mod saving;
 mod views;
 mod withholding;
 
 pub use catalogue::*;
+pub use ignoring::ignored_findings;
 pub use saving::*;
 pub use views::*;
 pub use withholding::withhold;
@@ -204,9 +206,12 @@ pub fn lookup<'a>(
     env: &'a (dyn Fn(&str) -> Option<String> + Sync),
 ) -> impl Fn(&str) -> Option<String> + 'a {
     move |name: &str| match known(name) {
-        Some(_) => env(name)
-            .filter(|v| !v.trim().is_empty())
-            .or_else(|| stored.get(name).cloned()),
+        Some(_) => env(name).filter(|v| !v.trim().is_empty()).or_else(|| {
+            match ignoring::ignored(name, env) {
+                true => None,
+                false => stored.get(name).cloned(),
+            }
+        }),
         None => env(name),
     }
 }
@@ -215,6 +220,7 @@ pub fn lookup<'a>(
 pub async fn load(pool: &SqlitePool) -> anyhow::Result<Config> {
     let stored = stored(pool).await?;
     let env = |name: &str| std::env::var(name).ok();
+    ignoring::warn_ignored(&stored, &env);
     Config::from_env_and(lookup(&stored, &env))
 }
 
@@ -281,6 +287,132 @@ mod tests {
             .map(|(name, _)| name)
             .collect();
         assert!(pinned.is_empty(), "set in .env.example: {pinned:?}");
+    }
+
+    /// What Melete reads at start beside the port compose publishes: the tunnel's address and
+    /// range, and how many transcodes run, set from the UI when `.env` is silent, and refused
+    /// when they wouldn't hold together.
+    #[tokio::test]
+    async fn what_melete_reads_at_start_is_set_in_the_ui() {
+        let pool = db::open_in_memory().await;
+        let env = env_of(&[
+            ("MELETE_TUNNEL_PORT", "51820"),
+            ("MELETE_TUNNEL_ENDPOINT", ""),
+        ]);
+        let refused = |result: anyhow::Result<Result<Config, Refused>>| match result.unwrap() {
+            Err(Refused::Invalid(why)) => why,
+            other => panic!("{other:?}"),
+        };
+        let saved = |result: anyhow::Result<Result<Config, Refused>>| result.unwrap().unwrap();
+
+        let config = saved(
+            save(
+                &pool,
+                "tunnel",
+                &change(&[
+                    ("MELETE_TUNNEL_ENDPOINT", Some("melete.example")),
+                    ("MELETE_TUNNEL_NET", Some("10.80.0.0/24")),
+                ]),
+                &env,
+            )
+            .await,
+        );
+        let tunnel = config.tunnel.unwrap();
+        assert_eq!(tunnel.endpoint, "melete.example:51820");
+        assert_eq!(tunnel.own_address().to_string(), "10.80.0.1");
+        assert!(
+            refused(
+                save(
+                    &pool,
+                    "tunnel",
+                    &change(&[("MELETE_TUNNEL_ENDPOINT", None)]),
+                    &env
+                )
+                .await
+            )
+            .contains("MELETE_TUNNEL_PORT needs MELETE_TUNNEL_ENDPOINT")
+        );
+        assert!(
+            refused(
+                save(
+                    &pool,
+                    "tunnel",
+                    &change(&[("MELETE_TUNNEL_NET", Some("the house"))]),
+                    &env
+                )
+                .await
+            )
+            .contains("MELETE_TUNNEL_NET")
+        );
+
+        // HTTPS's PROXY protocol counts while HTTPS is on; kept with HTTPS off, it waits.
+        let https = env_of(&[
+            ("MELETE_TLS_BIND", "0.0.0.0:8443"),
+            ("MELETE_TLS_CERT", "/tls/fullchain.pem"),
+            ("MELETE_TLS_KEY", "/tls/privkey.pem"),
+        ]);
+        let config = saved(
+            save(
+                &pool,
+                "https",
+                &change(&[("MELETE_TLS_PROXY_PROTOCOL", Some("on"))]),
+                &https,
+            )
+            .await,
+        );
+        assert!(config.tls.unwrap().proxy_protocol);
+        let kept = stored(&pool).await.unwrap();
+        let no_https = env_of(&[]);
+        let config = Config::from_env_and(lookup(&kept, &no_https)).unwrap();
+        assert!(config.tls.is_none(), "starts, the setting ignored");
+        let off_in_env = env_of(&[
+            ("MELETE_TLS_BIND", "0.0.0.0:8443"),
+            ("MELETE_TLS_CERT", "/tls/fullchain.pem"),
+            ("MELETE_TLS_KEY", "/tls/privkey.pem"),
+            ("MELETE_TLS_PROXY_PROTOCOL", "off"),
+        ]);
+        let config = Config::from_env_and(lookup(&kept, &off_in_env)).unwrap();
+        assert!(!config.tls.unwrap().proxy_protocol, ".env wins");
+        // Set in .env with HTTPS off, Melete still refuses to start, as it always has.
+        let on_in_env = env_of(&[("MELETE_TLS_PROXY_PROTOCOL", "on")]);
+        assert!(Config::from_env_and(lookup(&kept, &on_in_env)).is_err());
+
+        let config = saved(
+            save(
+                &pool,
+                "transcoding",
+                &change(&[("MELETE_MAX_TRANSCODES", Some("8"))]),
+                &env,
+            )
+            .await,
+        );
+        assert_eq!(config.max_transcodes, 8);
+        assert!(
+            refused(
+                save(
+                    &pool,
+                    "transcoding",
+                    &change(&[("MELETE_MAX_TRANSCODES", Some("99"))]),
+                    &env
+                )
+                .await
+            )
+            .contains("should be 1 to 32")
+        );
+        // What's saved is what the next start reads.
+        let stored = stored(&pool).await.unwrap();
+        let config = Config::from_env_and(lookup(&stored, &env)).unwrap();
+        assert_eq!(config.max_transcodes, 8);
+        assert_eq!(config.tunnel.unwrap().endpoint, "melete.example:51820");
+        // .env still wins.
+        let pinned = env_of(&[
+            ("MELETE_TUNNEL_PORT", "51820"),
+            ("MELETE_TUNNEL_ENDPOINT", "other.example"),
+            ("MELETE_MAX_TRANSCODES", "2"),
+        ]);
+        let config = Config::from_env_and(lookup(&stored, &pinned)).unwrap();
+        assert_eq!(config.tunnel.unwrap().endpoint, "other.example:51820");
+        assert_eq!(config.max_transcodes, 2);
     }
 
     #[tokio::test]

@@ -365,6 +365,7 @@ mod tests {
             "make_room",
             "offline_copies",
             "scans",
+            "transcoding",
             "trickplay",
         ];
         assert_eq!(features, own);

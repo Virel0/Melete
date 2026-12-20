@@ -94,15 +94,25 @@ function rowActions(page, d) {
     retry.addEventListener("click", () => tryAgain(page, d, retry));
     actions.append(retry);
   }
-  // A book held because its files didn't fit: an admin brings it home anyway, or says it's the
-  // wrong book (blocklisted, and the book searched for again).
+  // A book or comic held because its files didn't fit: an admin brings it home anyway, or says
+  // it's the wrong book (blocklisted, and searched for again). A comic's volumes already placed
+  // go to the trash then, so that asks first.
   if (d.held) {
     for (const [label, path, saying] of [
       ["Import anyway", "import-anyway", `Importing ${d.title} unchecked`],
       ["Wrong book", "wrong-book", `${d.title} blocklisted; searching for the book again`],
     ]) {
       const button = h("button", { type: "button", class: "quiet", "aria-label": `${label}: ${d.title}` }, label);
-      button.addEventListener("click", () => chooseHeld(page, d, button, path, saying));
+      const trashes = path === "wrong-book" && d.placed > 0;
+      button.addEventListener("click", () =>
+        trashes
+          ? confirmInline(actions, {
+              question: `${d.placed === 1 ? "The volume it already placed goes" : `The ${d.placed} volumes it already placed go`} to the library's trash and ${d.placed === 1 ? "is" : "are"} deleted after 30 days; you can restore ${d.placed === 1 ? "it" : "them"} until then.`,
+              confirm: d.placed === 1 ? "Trash it and search again" : "Trash them and search again",
+              run: () => chooseHeld(page, d, button, path, saying),
+            })
+          : chooseHeld(page, d, button, path, saying),
+      );
       actions.append(button);
     }
   }

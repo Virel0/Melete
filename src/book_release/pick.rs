@@ -238,6 +238,23 @@ pub fn names(name: &str, wanted: &Wanted) -> bool {
     }
 }
 
+/// Why release `release` isn't in the language `wanted` asks for, or None when it is: the one
+/// it names, or English when it names none, as names that say no language nearly always are.
+pub(crate) fn other_language(wanted: &Wanted, release: &BookRelease) -> Option<String> {
+    let want = wanted.language.as_deref()?;
+    let base = crate::languages::Language::parse(want).map(|l| l.base);
+    match release.language {
+        Some(says) if base.as_deref() != Some(says) => {
+            Some(format!("it's in another language ({says})"))
+        }
+        Some(_) => None,
+        None if base.as_deref() != Some("en") => Some(format!(
+            "it doesn't say it's in the language wanted ({want})"
+        )),
+        None => None,
+    }
+}
+
 /// Decides on release `name` for `wanted` under `rules`.
 pub fn decide(name: &str, wanted: &Wanted, rules: &Rules) -> Decision {
     let release: BookRelease = parse(name);
@@ -280,18 +297,7 @@ pub fn decide(name: &str, wanted: &Wanted, rules: &Rules) -> Decision {
         None if wanted.kind == "book" => reasons.push("it doesn't say its format".into()),
         None => {}
     }
-    if let (Some(want), Some(says)) = (wanted.language.as_deref(), release.language) {
-        if crate::languages::Language::parse(want).map(|l| l.base) != Some(says.to_owned()) {
-            reasons.push(format!("it's in another language ({says})"));
-        }
-    } else if let (Some(want), None) = (wanted.language.as_deref(), release.language) {
-        // Names that say no language are nearly always English.
-        if crate::languages::Language::parse(want).is_none_or(|l| l.base != "en") {
-            reasons.push(format!(
-                "it doesn't say it's in the language wanted ({want})"
-            ));
-        }
-    }
+    reasons.extend(other_language(wanted, &release));
     if wanted.kind == "audiobook" && release.abridged {
         reasons.push("it's abridged".into());
     }
