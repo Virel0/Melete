@@ -127,11 +127,13 @@ pub(crate) struct Read {
     name: String,
     facts_name: String,
     release: Release,
+    /// Its audio tracks' languages, from its probe when every one is known.
+    languages: Option<Vec<String>>,
 }
 
 impl Read {
     /// Reads a file's quality from its path, and its probe's JSON when the name doesn't say;
-    /// Unclear when neither does.
+    /// Unclear when neither does. Its audio languages come from the probe alone.
     pub(crate) fn file(path: &str, probe: Option<&str>) -> Result<Read, OnDisk> {
         let name = file_name(path);
         match judge_file(&name, probe) {
@@ -139,6 +141,7 @@ impl Read {
                 name,
                 facts_name,
                 release,
+                languages: probe.and_then(crate::profiles::audio::of_probe),
             }),
             None => Err(OnDisk::Unclear(format!(
                 "the file on disk ({name}) doesn't name its quality and hasn't been probed yet, so Melete can't tell whether this is better"
@@ -168,6 +171,7 @@ pub(crate) fn best_read<'a>(
             quality: facts.quality.name.to_owned(),
             proper: file.release.proper,
             score,
+            languages: file.languages.clone(),
         };
         if best
             .as_ref()

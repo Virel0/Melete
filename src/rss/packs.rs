@@ -206,6 +206,8 @@ async fn part_taking(
         rank: decision["rank"].as_i64(),
         proper: release.proper,
         score: decision["score"].as_i64().unwrap_or(i64::MIN),
+        quality: decision["quality"].as_str().unwrap_or_default().to_owned(),
+        languages: serde_json::from_value(decision["languages"].clone()).unwrap_or_default(),
         taking,
     };
     let files = files_in(pool, wanted, season).await?;
@@ -286,6 +288,8 @@ struct Judged<'a> {
     rank: Option<i64>,
     proper: u8,
     score: i64,
+    quality: String,
+    languages: Vec<String>,
     taking: Taking,
 }
 
@@ -324,13 +328,16 @@ impl Judged<'_> {
             Taking::Better | Taking::PartBetter => {}
         }
         let key = Some((self.season, e, e));
+        let offer = crate::profiles::decide::Offer {
+            rank: self.rank,
+            proper: self.proper,
+            score: self.score,
+            quality: &self.quality,
+            languages: &self.languages,
+        };
         Ok(
             match search::on_disk(pool, self.profile, self.wanted, key).await? {
-                search::OnDisk::File(existing)
-                    if self
-                        .profile
-                        .upgrades(self.rank, self.proper, self.score, &existing) =>
-                {
+                search::OnDisk::File(existing) if self.profile.upgrades(&offer, &existing) => {
                     Against::Upgrade(only.file.clone())
                 }
                 _ => Against::Kept,

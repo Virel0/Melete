@@ -13,6 +13,7 @@ import { input, values } from "/web/service-fields.js";
 import { certificateCard } from "/web/certificate-card.js";
 import { vpnCard } from "/web/vpn-card.js";
 import { localAiCard } from "/web/local-ai-card.js";
+import { newValuesMaker } from "/web/new-values.js";
 
 // The pages, by the name the server gives them.
 const PAGES = { services: "Outside services", features: "Features" };
@@ -157,6 +158,8 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
       extra.push(h("div", { class: "form-actions" }, make), shown);
     }
   }
+  // The keys and logins slskd and Gluetun share with Melete, made here to copy by hand.
+  if (s.key === "slskd" || s.key === "vpn") extra.push(newValuesMaker(ctx, s, inputs));
   // The VPN's state and its start, stop and restart, under its settings.
   if (s.key === "vpn") extra.push(vpnCard(ctx));
   // The certificate's state, the account's CAA records, and getting one now.
