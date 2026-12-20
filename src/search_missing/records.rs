@@ -37,6 +37,8 @@ pub struct MissingSearch {
     /// The library it searched for alone (a library's Scan and search); `None` for the whole
     /// area.
     pub library_id: Option<i64>,
+    /// The wanted series it searched for alone (from the series' page); `None` otherwise.
+    pub wanted_series_id: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -56,6 +58,7 @@ pub(super) struct Row {
     pub(super) started_at: i64,
     pub(super) finished_at: Option<i64>,
     pub(super) library_id: Option<i64>,
+    pub(super) wanted_series_id: Option<i64>,
 }
 
 impl From<Row> for MissingSearch {
@@ -77,6 +80,7 @@ impl From<Row> for MissingSearch {
             started_at: r.started_at,
             finished_at: r.finished_at,
             library_id: r.library_id,
+            wanted_series_id: r.wanted_series_id,
         }
     }
 }
@@ -84,7 +88,7 @@ impl From<Row> for MissingSearch {
 pub(super) const COLUMNS: &str =
     "SELECT s.id, s.area, s.goal, s.state, s.total, s.done, s.searched, s.grabbed,
         s.current, s.message, s.notes, u.username AS started_by, s.started_at, s.finished_at,
-        s.library_id
+        s.library_id, s.wanted_series_id
      FROM missing_searches s LEFT JOIN users u ON u.id = s.started_by";
 
 /// A run by its id; `None` when there's no such run.

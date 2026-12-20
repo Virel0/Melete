@@ -4696,6 +4696,32 @@
         }
       }
     },
+    "/api/v1/wanted/series/{id}/missing-search": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Search for everything one wanted series is missing",
+        "description": "A run for what's missing in the series area, for this wanted series alone (its page's \"Search all missing\"); follow it at /api/v1/missing-searches/{id}. When at least half the episodes TMDB lists for its monitored seasons (specials aside) are missing, from two seasons or more, its first missing season's search is used first for a pack holding the whole show (the complete series, or a batch numbering every episode TMDB lists), taken for every monitored season it adds to; when there's none, that season's own packs are tried from the same search. Then each other season still missing episodes is searched for, and each episode no pack was grabbed for on its own, each step only for what the ones before it didn't grab. Paced and limited as the area's run, whose one run at a time it is.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}, "description": "The wanted series."}],
+        "responses": {
+          "202": {
+            "description": "Started",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MissingSearch"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted series",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "409": {
+            "description": "A run for series is under way already",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/cutoff-searches": {
       "post": {
         "tags": ["Admin"],
@@ -26364,7 +26390,8 @@
           "started_by",
           "started_at",
           "finished_at",
-          "library_id"
+          "library_id",
+          "wanted_series_id"
         ],
         "properties": {
           "id": {"type": "integer"},
@@ -26404,7 +26431,8 @@
           },
           "started_at": {"type": "integer", "description": "Unix seconds."},
           "finished_at": {"type": ["integer", "null"], "description": "Unix seconds."},
-          "library_id": {"type": ["integer", "null"], "description": "The library it searched for alone (its Scan and search); null for the whole area."}
+          "library_id": {"type": ["integer", "null"], "description": "The library it searched for alone (its Scan and search); null for the whole area."},
+          "wanted_series_id": {"type": ["integer", "null"], "description": "The wanted series it searched for alone (from its page); null otherwise."}
         },
         "additionalProperties": false
       },

@@ -12,6 +12,7 @@ import { emptyState, failed, placeholders, stateLabel } from "/web/page-parts.js
 import { fileRows, monitorSwitch } from "/web/manage-parts.js";
 import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
 import { hasOrder, seasonCount } from "/web/season-count.js";
+import { searchMissing } from "/web/wanted-missing.js";
 
 export function seasonsPart(v) {
   const wanted = new Map((v.wanted?.seasons ?? []).map((s) => [s.season, s.monitored]));
@@ -20,6 +21,7 @@ export function seasonsPart(v) {
   const sections = numbers.map((n) => season(v, n, wanted.get(n) ?? false, here.get(n)));
   return [
     h("h2", { class: "part" }, "Seasons"),
+    showMissing(v),
     styledPart(v),
     sections.length
       ? sections
@@ -29,6 +31,23 @@ export function seasonsPart(v) {
 }
 
 const now = () => new Date().toISOString().slice(0, 10);
+
+// "Search all missing" for this series alone, once the series area's latest run is known: it
+// follows that run when it's this series'.
+function showMissing(v) {
+  if (!v.t.wanted) return null;
+  const spot = h("div", {});
+  api("/missing-searches")
+    .then((runs) => {
+      const latest = runs.find((r) => r.area === "series" && r.wanted_series_id === v.t.wanted_id) ?? null;
+      spot.replaceChildren(searchMissing(v.ctx, "series", latest, { id: v.t.wanted_id, title: v.t.title }));
+    })
+    .catch((err) => {
+      if (err instanceof SignedOut) return v.ctx.signedOut();
+      spot.replaceChildren(h("p", { class: "error" }, `Couldn't load Search all missing: ${err.message}`));
+    });
+  return spot;
+}
 
 // ---------- Styled subtitles fetched for anime episodes without them ----------
 
