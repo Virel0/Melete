@@ -311,6 +311,7 @@ new ones found and downloaded.
   progress sync is at `/api/v1/koreader`; a CBZ's or PDF's page moves both ways with the reader
   app's place, an EPUB's place stays KOReader's. OPDS 2.0 catalogues are at
   `/api/v1/books/opds/v2/catalog.json`: only files a reader opens (EPUB, PDF, CBZ), relative links.
+  OPDS 1.2 (Atom) lists the same at `/api/v1/books/opds/v1.2/catalog.xml`.
 
 ## To decide
 
