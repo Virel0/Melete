@@ -22,7 +22,7 @@ use sqlx::SqlitePool;
 
 use super::auth::{AppState, Reader, require_reader};
 use super::{ApiError, bad_request};
-use crate::koreader::{edition_named, is_document};
+use crate::koreader::{Naming, edition_named, is_document};
 
 /// Longest a position and a device's name or id may be, in characters.
 const LONGEST_PROGRESS: usize = 500;
@@ -41,6 +41,7 @@ pub fn routes(pool: SqlitePool, limiter: Arc<crate::auth::LoginLimiter>) -> Rout
         .route("/api/v1/koreader/syncs/progress", put(keep))
         .route("/api/v1/koreader/syncs/progress/{document}", get(read))
         .route_layer(middleware::from_fn_with_state(auth, require_reader))
+        .layer(Extension(Naming::default()))
         .with_state(pool)
 }
 
@@ -63,6 +64,7 @@ struct Place {
 /// person may see, that's their place there too.
 async fn keep(
     State(pool): State<SqlitePool>,
+    Extension(naming): Extension<Naming>,
     Extension(reader): Extension<Reader>,
     Json(place): Json<Place>,
 ) -> Result<Json<Value>, ApiError> {
@@ -100,7 +102,8 @@ async fn keep(
     .bind(now)
     .execute(&pool)
     .await?;
-    if let Some((edition, format)) = edition_named(&pool, &reader.access, &document).await?
+    if let Some((edition, format)) =
+        edition_named(&pool, &naming, &reader.access, &document).await?
         && format != "epub"
     {
         place_page(&pool, reader.user.id, edition, &place, now).await?;
@@ -174,6 +177,7 @@ async fn place_page(
 /// reader app's page in a CBZ or PDF when that's newer; `{}` when there's none.
 async fn read(
     State(pool): State<SqlitePool>,
+    Extension(naming): Extension<Naming>,
     Extension(reader): Extension<Reader>,
     Path(document): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
@@ -190,7 +194,8 @@ async fn read(
     .fetch_optional(&pool)
     .await?;
     let mut answer = kept;
-    if let Some((edition, format)) = edition_named(&pool, &reader.access, &document).await?
+    if let Some((edition, format)) =
+        edition_named(&pool, &naming, &reader.access, &document).await?
         && format != "epub"
     {
         let app: Option<(String, f64, Option<String>, i64)> = sqlx::query_as(

@@ -15624,7 +15624,7 @@
           }
         ],
         "summary": "KOReader: keep a document's place",
-        "description": "KOReader's place, kept per person and document as it's given, for their other KOReader devices. A document is named by KOReader's partial MD5 of the file; when it's a comic's CBZ or a PDF the person may see and the page exists, the page also becomes their place in that edition (`PUT /api/v1/books/editions/{id}/progress`'s), unless a newer one is kept there. A place in an EPUB stays KOReader's own: its position in the text has no Locator to match.",
+        "description": "KOReader's place, kept per person and document as it's given, for their other KOReader devices. A document is named by KOReader's partial MD5 of the file; when it's a comic's CBZ or a PDF the person may see and the page exists, the page also becomes their place in that edition (`PUT /api/v1/books/editions/{id}/progress`'s), unless a newer one is kept there. A place in an EPUB stays KOReader's own: its position in the text has no Locator to match. Files are named in the background, one fill at a time: a document not named yet starts a fill and is kept as KOReader's alone this once, so a sync never waits on reading files.",
         "requestBody": {
           "required": true,
           "content": {

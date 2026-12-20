@@ -79,6 +79,8 @@ async fn fixture() -> Fixture {
     let (_, key) = auth::make_reading_key(&pool, alice.id, "Kobo")
         .await
         .unwrap();
+    // Named already, as a fill started by an earlier sync would have.
+    crate::koreader::fill(&pool).await.unwrap();
     let saga = partial_md5(&dir.path().join("comics/Saga v01.cbz")).unwrap();
     let dune = partial_md5(&dir.path().join("books/Dune.epub")).unwrap();
     Fixture {
