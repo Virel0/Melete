@@ -162,10 +162,11 @@ pub fn turn_on(key: &str) -> Option<TurnOn> {
 }
 
 /// The service a feature only works with, by key: trending and similar titles and trailers
-/// online ask TMDB for what they show.
+/// online ask TMDB for what they show, and music titles' English is LibreTranslate's.
 pub fn needs(key: &str) -> Option<&'static str> {
     match key {
         "discovery" => Some("tmdb"),
+        "title_translation" => Some("translation"),
         _ => None,
     }
 }
@@ -182,6 +183,8 @@ pub(super) fn on(config: &Config, key: &str) -> bool {
         "lyrics" => config.lyrics,
         "translation" => config.translation.is_some(),
         "romanisation" => config.romanisation,
+        "title_readings" => config.titles.readings,
+        "title_translation" => config.titles.translation,
         "slskd" => config.slskd.is_some(),
         "downloads" => config.downloads.is_some(),
         "seedbox" => config

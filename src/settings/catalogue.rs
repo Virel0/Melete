@@ -13,6 +13,7 @@ mod musicbrainz;
 mod party;
 mod proxy;
 mod reach;
+mod titles;
 mod trailers;
 mod vpn;
 
@@ -246,6 +247,8 @@ pub const SERVICES: &[Service] = &[
             Input::Toggle { on: "on" },
         )],
     },
+    titles::TITLE_TRANSLATION,
+    titles::TITLE_READINGS,
     Service {
         key: "slskd",
         name: "Soulseek (slskd)",

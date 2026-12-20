@@ -23,7 +23,7 @@ pub struct Task {
 }
 
 /// Every background task, in the order the System page lists them.
-pub const TASKS: [Task; 25] = [
+pub const TASKS: [Task; 27] = [
     Task {
         name: "library",
         what: "scans the libraries on their schedule and imported folders at once, probes files, deals with replaced files and the trash, and runs TMDB matching (run now: a whole scan)",
@@ -68,6 +68,16 @@ pub const TASKS: [Task; 25] = [
         name: "lyrics",
         what: "reads lyrics beside tracks and in their tags",
         wake: Some(|| jobs::LYRICS.notify_one()),
+    },
+    Task {
+        name: "title-readings",
+        what: "works out music titles' and names' readings in Latin letters, after each scan, while title readings are on",
+        wake: Some(|| jobs::TITLE_READINGS.notify_one()),
+    },
+    Task {
+        name: "title-translations",
+        what: "translates music titles and names in other scripts into English through LibreTranslate, one a second, after each scan and hourly, while title translation is on",
+        wake: Some(|| jobs::TITLE_TRANSLATIONS.notify_one()),
     },
     Task {
         name: "cover-colours",

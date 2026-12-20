@@ -129,6 +129,8 @@ pub struct Config {
     pub translation: Option<Translation>,
     /// Lyrics' pronunciation in Latin letters (`MELETE_LYRICS_ROMANISATION=on`; off by default).
     pub romanisation: bool,
+    /// Music titles' and names' readings in Latin letters and English.
+    pub titles: Titles,
     /// Signing in through an outside identity provider (`MELETE_OIDC_*`; off unless set).
     pub oidc: Option<Oidc>,
     /// AI features through OpenRouter (`MELETE_OPENROUTER_KEY`; off unless set).
@@ -221,7 +223,6 @@ impl Config {
         let trailer_jobs = get("MELETE_TRAILER_JOBS")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
-        let romanisation = switch(&get, "MELETE_LYRICS_ROMANISATION")?;
         let intro_detection = switch(&get, "MELETE_INTRO_DETECTION")?;
         let discovery = switch(&get, "MELETE_DISCOVERY")?;
         let metadata_language = metadata_language(&get)?;
@@ -296,7 +297,8 @@ impl Config {
             downloads,
             slskd,
             translation,
-            romanisation,
+            romanisation: switch(&get, "MELETE_LYRICS_ROMANISATION")?,
+            titles: titles(&get)?,
             oidc,
             openrouter,
             opensubtitles: opensubtitles(&get)?,
@@ -334,6 +336,24 @@ fn book_lookups(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<BookLoo
     Ok(BookLookups {
         open_library: switch(get, "MELETE_OPEN_LIBRARY")?,
         mangaupdates: switch(get, "MELETE_MANGAUPDATES")?,
+    })
+}
+
+/// Music titles' and names' readings and English, each read where it's used through its
+/// switch here; kept for Settings to say whether it's on.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Titles {
+    /// Readings in Latin letters (`MELETE_TITLE_READINGS=on`; off by default).
+    pub readings: bool,
+    /// English through LibreTranslate (`MELETE_TITLE_TRANSLATION=on`; off by default, and only
+    /// with LibreTranslate set up).
+    pub translation: bool,
+}
+
+fn titles(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Titles> {
+    Ok(Titles {
+        readings: switch(get, "MELETE_TITLE_READINGS")?,
+        translation: switch(get, "MELETE_TITLE_TRANSLATION")?,
     })
 }
 
