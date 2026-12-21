@@ -115,6 +115,107 @@ fn meletes_own_image_is_built_with_no_features_and_the_ai_image_with_the_local_a
     assert!(workflow.contains(r#"features=(--build-arg "MELETE_FEATURES=$FEATURES")"#));
 }
 
+/// The `.rs` files under `dir`, at any depth.
+fn rust_files(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, found);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn every_file_the_build_compiles_in_is_copied_into_the_image() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let dockerfile = read("Dockerfile");
+    // What the build stage copies: each COPY's sources, its last word being where they go.
+    let copied: Vec<&str> = dockerfile
+        .lines()
+        .take_while(|l| !l.starts_with("FROM ") || l.contains("AS build"))
+        .filter_map(|l| l.strip_prefix("COPY "))
+        .flat_map(|l| {
+            let words: Vec<&str> = l.split_whitespace().collect();
+            words[..words.len() - 1].to_vec()
+        })
+        .map(|w| w.trim_start_matches("./").trim_end_matches('/'))
+        .collect();
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    // Modules declared only for tests (`#[cfg(test)]` then `mod name;`), as files.
+    let mut test_only = Vec::new();
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
+        for after in text.split("#[cfg(test)]").skip(1) {
+            let line = after.trim_start().lines().next().unwrap_or("");
+            let Some(name) = line
+                .trim_start_matches("pub(crate) ")
+                .trim_start_matches("pub ")
+                .strip_prefix("mod ")
+                .and_then(|n| n.strip_suffix(';'))
+            else {
+                continue;
+            };
+            let dir = match file.file_stem().unwrap().to_str().unwrap() {
+                "mod" | "main" | "lib" => file.parent().unwrap().to_path_buf(),
+                stem => file.parent().unwrap().join(stem),
+            };
+            test_only.push(dir.join(format!("{name}.rs")));
+            test_only.push(dir.join(name));
+        }
+    }
+    let mut missing = Vec::new();
+    for file in files {
+        // Tests aren't built into the image: test files and modules, and a file's tests after
+        // `#[cfg(test)]`.
+        if file.iter().any(|c| c == "tests")
+            || file.ends_with("tests.rs")
+            || test_only.iter().any(|t| file.starts_with(t))
+        {
+            continue;
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        let text = text.split("#[cfg(test)]").next().unwrap();
+        for part in text.split("include_").skip(1) {
+            let Some(rest) = part
+                .strip_prefix("str!(\"")
+                .or_else(|| part.strip_prefix("bytes!(\""))
+            else {
+                continue;
+            };
+            let relative = &rest[..rest.find('"').unwrap()];
+            // Where it is from the repository's root, `..` taken away.
+            let mut path: Vec<&str> = file
+                .parent()
+                .unwrap()
+                .strip_prefix(root)
+                .unwrap()
+                .iter()
+                .map(|c| c.to_str().unwrap())
+                .collect();
+            for part in relative.split('/') {
+                match part {
+                    ".." => {
+                        path.pop();
+                    }
+                    "." => {}
+                    part => path.push(part),
+                }
+            }
+            let top = path[0];
+            if !copied.contains(&top) {
+                missing.push(format!("{} ({})", path.join("/"), file.display()));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "compiled in but not copied by the Dockerfile: {missing:?}"
+    );
+}
+
 #[test]
 fn building_from_source_is_an_override() {
     let build = read("compose.build.yaml");
