@@ -123,7 +123,7 @@ fn routes_limited(
         .merge(opds)
 }
 
-/// The OPDS catalogues' feeds (2.0 and 1.2), and each edition's file and cover.
+/// The OPDS catalogues' feeds (2.0 and 1.2), and each edition's file, cover and pages.
 fn opds_routes(pool: SqlitePool, pages: pages::Pages) -> Router {
     Router::new()
         .route("/api/v1/books/opds/v2/catalog.json", get(opds::catalog))
@@ -150,6 +150,10 @@ fn opds_routes(pool: SqlitePool, pages: pages::Pages) -> Router {
                 .route(
                     "/api/v1/books/opds/editions/{id}/cover.jpg",
                     get(pages::cover),
+                )
+                .route(
+                    "/api/v1/books/opds/editions/{id}/pages/{number}",
+                    get(pages::stream_page),
                 )
                 .with_state(pages),
         )

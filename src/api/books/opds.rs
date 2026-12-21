@@ -64,7 +64,7 @@ pub(super) async fn catalog(
     State(pool): State<SqlitePool>,
     Extension(reader): Extension<Reader>,
 ) -> Result<Response, ApiError> {
-    let kinds = shelf::kinds(&pool, &reader.access).await?;
+    let kinds = shelf::kinds(&pool, &reader.access, false).await?;
     let mut navigation = vec![link(
         "http://opds-spec.org/sort/new",
         "publications.json?kind=new",
@@ -97,7 +97,7 @@ pub(super) async fn publications(
     Extension(reader): Extension<Reader>,
     Query(asked): Query<FeedQuery>,
 ) -> Result<Response, ApiError> {
-    let shelf = shelf::shelf(&pool, &reader.access, asked).await?;
+    let shelf = shelf::shelf(&pool, &reader, asked, false).await?;
     let href = |page: u32| shelf.href("publications.json", page);
     let mut links = vec![
         link("self", &href(shelf.page), None),

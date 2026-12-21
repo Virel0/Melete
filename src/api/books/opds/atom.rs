@@ -1,7 +1,8 @@
 //! OPDS 1.2 catalogues, the Atom feeds many e-readers still speak alone (and the one OPDS-PSE
 //! is defined for): the same shelves, search and files as the 2.0 catalogues, at
 //! `/api/v1/books/opds/v1.2/`, with search described by an OpenSearch document and offered as a
-//! template too.
+//! template too. A comic's pages are also offered one at a time (OPDS-PSE), with the person's
+//! last page read, so folders of images are listed here as well.
 
 use std::fmt::Write;
 
@@ -24,7 +25,7 @@ const OPENSEARCH: &str = "application/opensearchdescription+xml";
 
 /// A feed's opening, up to its links.
 const FEED: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
-<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/">
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:opds="http://opds-spec.org/2010/catalog" xmlns:dc="http://purl.org/dc/terms/" xmlns:opensearch="http://a9.com/-/spec/opensearch/1.1/" xmlns:pse="http://vaemendis.net/opds-pse/ns">
 "#;
 
 /// An answer of `media_type`.
@@ -74,7 +75,7 @@ pub(in crate::api::books) async fn catalog_xml(
     State(pool): State<SqlitePool>,
     Extension(reader): Extension<Reader>,
 ) -> Result<Response, ApiError> {
-    let kinds = shelf::kinds(&pool, &reader.access).await?;
+    let kinds = shelf::kinds(&pool, &reader.access, true).await?;
     let updated = now(&pool).await?;
     let mut out = String::from(FEED);
     let _ = writeln!(
@@ -120,7 +121,7 @@ pub(in crate::api::books) async fn publications_xml(
     Extension(reader): Extension<Reader>,
     Query(asked): Query<FeedQuery>,
 ) -> Result<Response, ApiError> {
-    let shelf = shelf::shelf(&pool, &reader.access, asked).await?;
+    let shelf = shelf::shelf(&pool, &reader, asked, true).await?;
     let updated = now(&pool).await?;
     let href = |page: u32| shelf.href("publications.xml", page);
     let mut out = String::from(FEED);
@@ -205,14 +206,15 @@ fn entry(out: &mut String, row: Listed) -> Result<(), ApiError> {
             escape(description.as_str())
         );
     }
-    let file = media_type(&row.format).unwrap_or("application/octet-stream");
     let base = format!("../editions/{}", row.id);
-    link(
-        out,
-        "http://opds-spec.org/acquisition",
-        &format!("{base}/download"),
-        file,
-    );
+    // A folder of images has no one file to download; its pages are streamed.
+    if let Some(file) = media_type(&row.format) {
+        let download = format!("{base}/download");
+        link(out, "http://opds-spec.org/acquisition", &download, file);
+    }
+    if let Some(count) = row.streamable {
+        stream_link(out, &base, count, row.last_read.zip(row.last_read_at));
+    }
     if row.covered {
         let cover = format!("{base}/cover.jpg");
         link(out, "http://opds-spec.org/image", &cover, "image/jpeg");
@@ -225,6 +227,19 @@ fn entry(out: &mut String, row: Listed) -> Result<(), ApiError> {
     }
     out.push_str("  </entry>\n");
     Ok(())
+}
+
+/// A comic's OPDS-PSE link: its `count` pages one at a time, at the width the reader asks, with
+/// the person's last page read (from 1) and when, if they've read it.
+fn stream_link(out: &mut String, base: &str, count: i64, last: Option<(i64, String)>) {
+    let _ = write!(
+        out,
+        r#"    <link rel="http://vaemendis.net/opds-pse/stream" type="image/jpeg" href="{base}/pages/{{pageNumber}}?width={{maxWidth}}" pse:count="{count}""#
+    );
+    if let Some((page, at)) = last {
+        let _ = write!(out, r#" pse:lastRead="{page}" pse:lastReadDate="{at}""#);
+    }
+    out.push_str("/>\n");
 }
 
 /// `GET /api/v1/books/opds/v1.2/search.xml`: how to search, as OpenSearch describes it.
