@@ -14,21 +14,45 @@ use sqlx::SqlitePool;
 use tokio::sync::Semaphore;
 
 use super::ApiError;
-use super::auth::{AppState, CurrentUser, require_playback, require_user};
+use super::auth::{AppState, CurrentUser, require_playback, require_reader, require_user};
 
-/// The routes, for signed-in users: pages are cached under `cache` and drawn by `ffmpeg`, a
-/// PDF's by Melete itself in a process of its own.
-pub fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
+/// The routes, for signed-in users, and the OPDS catalogues for reading keys too (wrong keys
+/// counted in `limiter`, as other sign-ins are): pages are cached under `data_dir`'s `books`
+/// and drawn by `ffmpeg`, a PDF's by Melete itself in a process of its own.
+pub fn routes_counting(
+    pool: SqlitePool,
+    data_dir: &std::path::Path,
+    ffmpeg: PathBuf,
+    limiter: Arc<crate::auth::LoginLimiter>,
+) -> Router {
     let renderer = crate::books::pdf::renderer().cloned();
-    routes_with(pool, cache, ffmpeg, renderer)
+    routes_limited(pool, data_dir.join("books"), ffmpeg, renderer, limiter)
+}
+
+/// [`routes_counting`], with wrong reading keys counted apart.
+#[cfg(test)]
+pub(super) fn routes(pool: SqlitePool, cache: PathBuf, ffmpeg: PathBuf) -> Router {
+    let renderer = crate::books::pdf::renderer().cloned();
+    routes_limited(pool, cache, ffmpeg, renderer, Arc::default())
 }
 
 /// [`routes`], with PDFs drawn by `renderer` (none draws no PDF page).
+#[cfg(test)]
 pub(super) fn routes_with(
     pool: SqlitePool,
     cache: PathBuf,
     ffmpeg: PathBuf,
     renderer: Option<PathBuf>,
+) -> Router {
+    routes_limited(pool, cache, ffmpeg, renderer, Arc::default())
+}
+
+fn routes_limited(
+    pool: SqlitePool,
+    cache: PathBuf,
+    ffmpeg: PathBuf,
+    renderer: Option<PathBuf>,
+    limiter: Arc<crate::auth::LoginLimiter>,
 ) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -78,6 +102,12 @@ pub(super) fn routes_with(
             auth.clone(),
             require_playback,
         ));
+    let reading = AppState {
+        pool: pool.clone(),
+        limiter,
+    };
+    let opds = opds_routes(pool.clone(), pages.clone())
+        .route_layer(middleware::from_fn_with_state(reading, require_reader));
     Router::new()
         .route("/api/v1/books/library", get(library))
         .with_state(pool)
@@ -88,6 +118,43 @@ pub(super) fn routes_with(
         .merge(
             Router::new()
                 .route("/api/v1/books/stream/{token}", get(pages::stream))
+                .with_state(pages),
+        )
+        .merge(opds)
+}
+
+/// The OPDS catalogues' feeds (2.0 and 1.2), and each edition's file, cover and pages.
+fn opds_routes(pool: SqlitePool, pages: pages::Pages) -> Router {
+    Router::new()
+        .route("/api/v1/books/opds/v2/catalog.json", get(opds::catalog))
+        .route(
+            "/api/v1/books/opds/v2/publications.json",
+            get(opds::publications),
+        )
+        .route(
+            "/api/v1/books/opds/v1.2/catalog.xml",
+            get(opds::catalog_xml),
+        )
+        .route(
+            "/api/v1/books/opds/v1.2/publications.xml",
+            get(opds::publications_xml),
+        )
+        .route("/api/v1/books/opds/v1.2/search.xml", get(opds::search_xml))
+        .with_state(pool)
+        .merge(
+            Router::new()
+                .route(
+                    "/api/v1/books/opds/editions/{id}/download",
+                    get(pages::download),
+                )
+                .route(
+                    "/api/v1/books/opds/editions/{id}/cover.jpg",
+                    get(pages::cover),
+                )
+                .route(
+                    "/api/v1/books/opds/editions/{id}/pages/{number}",
+                    get(pages::stream_page),
+                )
                 .with_state(pages),
         )
 }
@@ -229,6 +296,7 @@ fn entry(row: Row) -> Result<LibraryEntry, ApiError> {
     })
 }
 
+mod opds;
 mod pages;
 #[cfg(test)]
 mod tests;

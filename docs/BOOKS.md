@@ -310,7 +310,13 @@ new ones found and downloaded.
 - "Wrong book" on a held comic download moves the volumes it already placed to the library's
   trash, each only while it's still the very file placed; volumes the library had stay.
 - Step 3: e-readers sign in with the user name and a per-device reading key, never the
-  password, on the reading routes alone (HTTP Basic, or KOReader's own headers).
+  password, on the reading routes alone (HTTP Basic, or KOReader's own headers). KOReader's
+  progress sync is at `/api/v1/koreader`; a CBZ's or PDF's page moves both ways with the reader
+  app's place, an EPUB's place stays KOReader's. OPDS 2.0 catalogues are at
+  `/api/v1/books/opds/v2/catalog.json`: only files a reader opens (EPUB, PDF, CBZ), relative links.
+  OPDS 1.2 (Atom) lists the same at `/api/v1/books/opds/v1.2/catalog.xml`, with OPDS-PSE page
+  streaming for comics (and folders of images, listed there only), the last page read from the
+  reader app's place.
 
 ## To decide
 

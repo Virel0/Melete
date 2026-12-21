@@ -15683,6 +15683,14 @@
         }
       }
     },
+    "/api/v1/books/opds/v2/catalog.json": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 2.0: the catalogue's start", "description": "An OPDS 2.0 navigation feed for e-readers and reading apps: a shelf of the newest, one for books and one for comics when the person may see something there, and a search link (`publications.json{?query}`, templated). Links are relative to the feed. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [], "responses": {"200": {"description": "The start page", "content": {"application/opds+json": {"schema": {"$ref": "#/components/schemas/OpdsCatalog"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
+    "/api/v1/books/opds/v2/publications.json": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 2.0: a shelf, or what a search found", "description": "An OPDS 2.0 feed of the editions the person may see that download as one file a reader opens (a book's EPUB or PDF, a comic's CBZ or PDF), 50 to a page, with `numberOfItems`, `itemsPerPage` and `currentPage`, and `first`, `last`, `previous` and `next` links. Each publication has its metadata (title, authors, series and place in it, ISBN, language, publisher, published, description: each only when known), an acquisition link to its file and, when it has a cover, the cover. Copy-protected files, files that couldn't be read, folders of images and audiobooks aren't listed. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "kind", "in": "query", "required": false, "description": "`new` (the default: the most recently added first), `books` or `comics` (by series, then title).", "schema": {"type": "string", "enum": ["new", "books", "comics"]}}, {"name": "query", "in": "query", "required": false, "description": "Words found in a title, a series or an author's name, any case, taken as they are (`%` and `_` aren't wildcards).", "schema": {"type": "string"}}, {"name": "page", "in": "query", "required": false, "description": "From 1.", "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "The feed", "content": {"application/opds+json": {"schema": {"$ref": "#/components/schemas/OpdsFeed"}}}}, "400": {"description": "A kind that isn't one of those", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
+    "/api/v1/books/opds/editions/{id}/download": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS: an edition's file", "description": "The file as it is in the library, with byte ranges so a download can resume, named for its title (an ASCII name, and the exact title as `filename*`). Only an edition the person may see that a catalogue lists. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from a catalogue's feed.", "schema": {"type": "integer"}}], "responses": {"200": {"description": "The file", "content": {"application/epub+zip": {"schema": {"type": "string", "format": "binary"}}, "application/pdf": {"schema": {"type": "string", "format": "binary"}}, "application/vnd.comicbook+zip": {"schema": {"type": "string", "format": "binary"}}}}, "206": {"description": "The part asked for"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such edition you may see, one a catalogue doesn't list, or a file that isn't on disk", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
+    "/api/v1/books/opds/editions/{id}/cover.jpg": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS: an edition's cover", "description": "The cover the reader apps get (`GET /api/v1/books/editions/{id}/cover.jpg`, 600 pixels wide at most), for an edition the person may see. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from a catalogue's feed.", "schema": {"type": "integer"}}], "responses": {"200": {"description": "The image", "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such edition you may see, or one without a cover", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
+    "/api/v1/books/opds/v1.2/catalog.xml": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 1.2: the catalogue's start", "description": "An OPDS 1.2 (Atom) navigation feed, for e-readers that speak only 1.2: the same shelves as the 2.0 catalogue (the newest, and books and comics when the person may see something there), and search, both as an OpenSearch description (`search.xml`) and as a template (`publications.xml?query={searchTerms}`). Links are relative to the feed. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [], "responses": {"200": {"description": "The start page", "content": {"application/atom+xml;profile=opds-catalog;kind=navigation": {"schema": {"type": "string"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
+    "/api/v1/books/opds/v1.2/publications.xml": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 1.2: a shelf, or what a search found", "description": "An OPDS 1.2 (Atom) acquisition feed of the same editions, in the same order and pages, as `GET /api/v1/books/opds/v2/publications.json`, with `opensearch:totalResults`, `itemsPerPage` and `startIndex`, and `first`, `last`, `previous` and `next` links. Each entry has its title, id (`urn:isbn:…` when known), updated (when its file last changed), authors, `dc:language`, `dc:issued`, `dc:publisher`, its series as a category, its description as the summary, its acquisition link, its cover as image and thumbnail when it has one, and for a comic whose pages all have their size an OPDS-PSE stream link (`../editions/{id}/pages/{pageNumber}?width={maxWidth}`) with `pse:count`, and `pse:lastRead` (from 1) and `pse:lastReadDate` when the person has a place in it. A comic's folder of images is listed here too, with its pages and no file to download. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "kind", "in": "query", "required": false, "description": "`new` (the default), `books` or `comics`.", "schema": {"type": "string", "enum": ["new", "books", "comics"]}}, {"name": "query", "in": "query", "required": false, "description": "Words found in a title, a series or an author's name, any case, taken as they are.", "schema": {"type": "string"}}, {"name": "page", "in": "query", "required": false, "description": "From 1.", "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "The feed", "content": {"application/atom+xml;profile=opds-catalog;kind=acquisition": {"schema": {"type": "string"}}}}, "400": {"description": "A kind that isn't one of those", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
+    "/api/v1/books/opds/v1.2/search.xml": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 1.2: how to search", "description": "An OpenSearch 1.1 description whose template is `publications.xml?query={searchTerms}`, relative to it. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [], "responses": {"200": {"description": "The description", "content": {"application/opensearchdescription+xml": {"schema": {"type": "string"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
+    "/api/v1/books/opds/editions/{id}/pages/{number}": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS-PSE: a comic's page", "description": "A page of a comic the person may see, numbered from 0 as OPDS-PSE numbers them, drawn and cached as `GET /api/v1/books/editions/{id}/{file}` draws pages (the same JPEG for the same size). The 1.2 catalogues link it from each comic whose pages all have their size, with `pse:count`, and `pse:lastRead` (from 1) and `pse:lastReadDate` from the person's place in the reader app. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from a catalogue's feed.", "schema": {"type": "integer"}}, {"name": "number", "in": "path", "required": true, "description": "The page, from 0.", "schema": {"type": "integer", "minimum": 0}}, {"name": "width", "in": "query", "required": false, "description": "At most this wide, rounded up to a multiple of 100 between 200 and 4,000.", "schema": {"type": "integer", "minimum": 1}}, {"name": "height", "in": "query", "required": false, "description": "At most this tall, the same way.", "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "The image", "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}, "400": {"description": "A page or size that isn't a number", "content": {"text/plain": {"schema": {"type": "string"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such page you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "503": {"description": "The library isn't responding, or a PDF's page couldn't be drawn just now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/koreader/users/auth": {
       "get": {
         "tags": [
@@ -15740,6 +15748,126 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/koreader/syncs/progress": {
+      "put": {
+        "tags": [
+          "Books"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "readingKey": []
+          },
+          {
+            "koreader": []
+          }
+        ],
+        "summary": "KOReader: keep a document's place",
+        "description": "KOReader's place, kept per person and document as it's given, for their other KOReader devices. A document is named by KOReader's partial MD5 of the file; when it's a comic's CBZ or a PDF the person may see and the page exists, the page also becomes their place in that edition (`PUT /api/v1/books/editions/{id}/progress`'s), unless a newer one is kept there. A place in an EPUB stays KOReader's own: its position in the text has no Locator to match. Files are named in the background, one fill at a time: a document not named yet starts a fill and is kept as KOReader's alone this once, so a sync never waits on reading files.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KoreaderPlace"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "document",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "document": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "integer",
+                      "description": "When it was kept, in Unix seconds."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/v1/koreader/syncs/progress/{document}": {
+      "get": {
+        "tags": [
+          "Books"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "readingKey": []
+          },
+          {
+            "koreader": []
+          }
+        ],
+        "summary": "KOReader: a document's place",
+        "description": "The newest place: KOReader's, or, for a comic's CBZ or a PDF the person may see, their place in the reader app when that's newer, as a page from 1 with `device_id` \"Melete\". An empty object when there's none.",
+        "parameters": [
+          {
+            "name": "document",
+            "in": "path",
+            "required": true,
+            "description": "KOReader's partial MD5 of the file, 32 hex digits.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The place, or `{}`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KoreaderPlaceKept"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -16781,6 +16909,89 @@
           "key": {
             "type": "string",
             "description": "The key, 20 characters, shown this once."
+          }
+        }
+      },
+      "OpdsCatalog": {"type": "object", "description": "An OPDS 2.0 navigation feed (https://drafts.opds.io/opds-2.0).", "required": ["metadata", "links", "navigation"], "properties": {"metadata": {"type": "object", "description": "Its `title`."}, "links": {"type": "array", "description": "`self`, `start` and `search`.", "items": {"type": "object"}}, "navigation": {"type": "array", "description": "The shelves: `title`, `href`, `type` and `rel`.", "items": {"type": "object"}}}},
+      "OpdsFeed": {"type": "object", "description": "An OPDS 2.0 feed of publications (https://drafts.opds.io/opds-2.0).", "required": ["metadata", "links", "publications"], "properties": {"metadata": {"type": "object", "description": "`title`, `numberOfItems`, `itemsPerPage` and `currentPage`."}, "links": {"type": "array", "description": "`self`, `start`, `first`, `last`, `search`, and `previous` and `next` when there are such pages.", "items": {"type": "object"}}, "publications": {"type": "array", "items": {"$ref": "#/components/schemas/OpdsPublication"}}}},
+      "OpdsPublication": {"type": "object", "description": "An edition, as OPDS 2.0 lists it.", "required": ["metadata", "links", "images"], "properties": {"metadata": {"type": "object", "description": "`@type` and `title`; `identifier` (`urn:isbn:…`), `author`, `publisher`, `belongsTo.series`, `language`, `published` and `description` when known."}, "links": {"type": "array", "description": "Its acquisition link: `../editions/{id}/download`, with the file's type.", "items": {"type": "object"}}, "images": {"type": "array", "description": "Its cover, when it has one.", "items": {"type": "object"}}}},
+      "KoreaderPlace": {
+        "type": "object",
+        "required": [
+          "document",
+          "progress",
+          "percentage",
+          "device",
+          "device_id"
+        ],
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "KOReader's partial MD5 of the file, 32 hex digits."
+          },
+          "progress": {
+            "type": "string",
+            "description": "KOReader's position: a page number from 1 for a paged document, or a place in the text. 1-500 characters."
+          },
+          "percentage": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1,
+            "description": "Through the whole document."
+          },
+          "device": {
+            "type": "string",
+            "description": "The device's name, at most 100 characters."
+          },
+          "device_id": {
+            "type": "string",
+            "description": "KOReader's id for the device, at most 100 characters."
+          }
+        }
+      },
+      "KoreaderPlaceKept": {
+        "description": "The place kept, or an empty object when there's none.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/KoreaderPlaceSynced"
+          },
+          {
+            "type": "object",
+            "maxProperties": 0
+          }
+        ]
+      },
+      "KoreaderPlaceSynced": {
+        "type": "object",
+        "required": [
+          "document",
+          "progress",
+          "percentage",
+          "device",
+          "device_id",
+          "timestamp"
+        ],
+        "properties": {
+          "document": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "string",
+            "description": "KOReader's position, or a page from 1."
+          },
+          "percentage": {
+            "type": "number"
+          },
+          "device": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string",
+            "description": "KOReader's id for the device, or \"Melete\" for a place written in the reader app."
+          },
+          "timestamp": {
+            "type": "integer",
+            "description": "When it was kept, in Unix seconds."
           }
         }
       },

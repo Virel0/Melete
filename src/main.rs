@@ -60,6 +60,7 @@ mod indexers;
 mod jellyfin;
 mod jellyfin_import;
 mod jobs;
+mod koreader;
 mod languages;
 mod library;
 mod libretranslate;

@@ -24,10 +24,14 @@ mod listen;
 mod progress;
 mod source;
 mod text;
+mod whole;
 use cache::Tally;
 pub(super) use listen::{audio, play, stream};
 pub(super) use progress::{list as progress_list, one as progress, put as put_progress};
 pub(super) use text::{chapter, image};
+#[cfg(test)]
+pub(super) use whole::disposition;
+pub(super) use whole::{cover, download, stream_page};
 
 /// SQL: whether the edition `e`, in the library `l`, is of a kind the apps are served: a
 /// book's EPUB or PDF, a comic's archive, folder or PDF, an audiobook.
