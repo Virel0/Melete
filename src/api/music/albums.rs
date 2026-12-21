@@ -22,7 +22,10 @@ pub(in super::super) const ALBUM_COLUMNS: &str =
         (SELECT json_extract(c.artist_credit, '$[0].id') FROM mb_releases c
          WHERE c.id = a.match_release_id AND json_array_length(c.artist_credit) = 1))
         AS mb_artist_id,
-    a.match_status, r.primary_type, coalesce(r.secondary_types, '[]') AS secondary_types";
+    a.match_status, r.primary_type, coalesce(r.secondary_types, '[]') AS secondary_types,
+    nullif(a.title_reading, '') AS title_reading, nullif(a.title_english, '') AS title_english,
+    nullif(a.artist_reading, '') AS artist_reading,
+    nullif(a.artist_english, '') AS artist_english";
 
 #[derive(sqlx::FromRow)]
 pub(in super::super) struct AlbumRow {
@@ -50,6 +53,11 @@ pub(in super::super) struct AlbumRow {
     /// The matched release group's type (Album, Single, EP…), and its secondary types as JSON.
     pub(super) primary_type: Option<String>,
     pub(super) secondary_types: String,
+    /// Readings in Latin letters and English, when there are any ([`crate::title_readings`]).
+    pub(super) title_reading: Option<String>,
+    pub(super) title_english: Option<String>,
+    pub(super) artist_reading: Option<String>,
+    pub(super) artist_english: Option<String>,
 }
 
 /// What a caller sees of an album: the Cover Art Archive's covers (with MusicBrainz matching
@@ -65,8 +73,12 @@ impl AlbumRow {
         json!({
             "id": self.id,
             "title": self.title,
+            "title_reading": self.title_reading,
+            "title_english": self.title_english,
             "artist_id": self.artist_id,
             "artist": self.artist_name,
+            "artist_reading": self.artist_reading,
+            "artist_english": self.artist_english,
             "year": self.year,
             "compilation": self.compilation,
             "tracks": self.tracks,
@@ -115,7 +127,8 @@ pub(in super::super) async fn albums_by_id(
 
 #[derive(Deserialize)]
 pub(super) struct AlbumQuery {
-    /// Part of the title or artist; case, accents, spaces and punctuation aside.
+    /// Part of the title or artist, or of their readings in Latin letters or English; case,
+    /// accents, spaces and punctuation aside.
     pub(super) q: Option<String>,
     /// Comma-separated artist ids.
     pub(super) artist_id: Option<String>,
@@ -171,7 +184,7 @@ pub(super) async fn list_albums(
         "FROM music_albums a LEFT JOIN mb_releases r ON r.id = a.match_release_id
          WHERE a.missing_since IS NULL AND {}
            AND (?1 IS NULL OR a.title LIKE ?1 ESCAPE '\\' OR a.artist_name LIKE ?1 ESCAPE '\\'
-                OR a.search_key LIKE ?4)
+                OR a.search_key LIKE ?4 OR a.reading_key LIKE ?4)
            AND (?2 IS NULL OR a.artist_id IN (SELECT value FROM json_each(?2)))
            AND (?3 IS NULL OR EXISTS (SELECT 1 FROM music_tracks t, json_each(t.genres) g
                WHERE t.album_id = a.id AND t.missing_since IS NULL AND g.value = ?3 COLLATE NOCASE))

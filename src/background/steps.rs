@@ -4,7 +4,7 @@
 use super::*;
 
 /// Wakes the loops that work on what a scan found: music matching, analysis, cover colours,
-/// composers and works, and lyrics.
+/// composers and works, lyrics, and music titles' readings and English.
 pub(super) fn wake_after_scanning() {
     // New albums are matched in their own loop: MusicBrainz's pace mustn't hold this one up.
     jobs::MUSIC.notify_one();
@@ -12,6 +12,8 @@ pub(super) fn wake_after_scanning() {
     jobs::COVERS.notify_one();
     jobs::WORKS.notify_one();
     jobs::LYRICS.notify_one();
+    jobs::TITLE_READINGS.notify_one();
+    jobs::TITLE_TRANSLATIONS.notify_one();
 }
 
 /// Cleans the subtitle cache, fetched subtitles and seek-bar previews of what the scan found

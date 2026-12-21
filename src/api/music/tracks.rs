@@ -54,6 +54,13 @@ pub(in super::super) struct TrackRow {
     pub(super) artists: String,
     pub(super) encoder_delay: Option<i64>,
     pub(super) padding: Option<i64>,
+    /// Readings in Latin letters and English, when there are any ([`crate::title_readings`]).
+    pub(super) title_reading: Option<String>,
+    pub(super) title_english: Option<String>,
+    pub(super) artist_reading: Option<String>,
+    pub(super) artist_english: Option<String>,
+    pub(super) album_reading: Option<String>,
+    pub(super) album_english: Option<String>,
 }
 
 impl TrackRow {
@@ -62,9 +69,15 @@ impl TrackRow {
         json!({
             "id": self.id,
             "title": self.title,
+            "title_reading": self.title_reading,
+            "title_english": self.title_english,
             "artist": self.artist.as_deref().unwrap_or(&self.album_artist),
+            "artist_reading": self.artist_reading,
+            "artist_english": self.artist_english,
             "album_id": self.album_id,
             "album": self.album,
+            "album_reading": self.album_reading,
+            "album_english": self.album_english,
             "album_artist": self.album_artist,
             "track_number": self.track_number,
             "disc_number": self.disc_number,
@@ -125,7 +138,13 @@ pub(in super::super) const TRACK_COLUMNS: &str =
             'mb_artist_id', ar.mb_artist_id) ORDER BY ta.position)
         FROM music_track_artists ta JOIN music_artists ar ON ar.id = ta.artist_id
         WHERE ta.track_id = t.id) AS artists,
-    t.encoder_delay, t.padding";
+    t.encoder_delay, t.padding,
+    nullif(t.title_reading, '') AS title_reading, nullif(t.title_english, '') AS title_english,
+    nullif(CASE WHEN t.artist IS NULL THEN a.artist_reading ELSE t.artist_reading END, '')
+        AS artist_reading,
+    nullif(CASE WHEN t.artist IS NULL THEN a.artist_english ELSE t.artist_english END, '')
+        AS artist_english,
+    nullif(a.title_reading, '') AS album_reading, nullif(a.title_english, '') AS album_english";
 pub(super) const TRACK_ORDER: &str =
     "coalesce(a.artist_sort_key, a.artist_name) COLLATE NOCASE, a.year,
     coalesce(a.sort_key, a.title) COLLATE NOCASE, a.id,
@@ -190,7 +209,8 @@ pub(in super::super) async fn track_values(
 
 #[derive(Deserialize)]
 pub(super) struct TrackQuery {
-    /// Part of the title, artist or album, case-insensitive.
+    /// Part of the title, artist or album, case-insensitive, or of their readings in Latin
+    /// letters or English (spaces, punctuation and accents aside).
     pub(super) q: Option<String>,
     /// What `q` is matched against: `all` (default) or `track`, the track's own title and
     /// artists only, so an album's name doesn't bring every track on it.
@@ -257,13 +277,15 @@ pub(super) async fn list_tracks(
     let text = match query.q_in.as_deref().unwrap_or("all") {
         "all" => {
             "t.title LIKE ?1 ESCAPE '\\' OR t.artist LIKE ?1 ESCAPE '\\'
-             OR a.title LIKE ?1 ESCAPE '\\' OR t.search_key LIKE ?5 OR a.search_key LIKE ?5"
+             OR a.title LIKE ?1 ESCAPE '\\' OR t.search_key LIKE ?5 OR a.search_key LIKE ?5
+             OR t.reading_key LIKE ?5 OR a.reading_key LIKE ?5"
         }
         "track" => {
             "t.title LIKE ?1 ESCAPE '\\' OR t.artist LIKE ?1 ESCAPE '\\'
              OR t.album_artist LIKE ?1 ESCAPE '\\' OR a.artist_name LIKE ?1 ESCAPE '\\'
-             OR t.search_key LIKE ?5 OR EXISTS (SELECT 1 FROM music_artists ar
-                 WHERE ar.id = a.artist_id AND ar.search_key LIKE ?5)"
+             OR t.search_key LIKE ?5 OR t.reading_key LIKE ?5
+             OR EXISTS (SELECT 1 FROM music_artists ar WHERE ar.id = a.artist_id
+                 AND (ar.search_key LIKE ?5 OR ar.reading_key LIKE ?5))"
         }
         _ => return Err(bad_request("q_in is all or track")),
     };

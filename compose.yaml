@@ -37,6 +37,11 @@ services:
       MELETE_LIBRETRANSLATE_API_KEY: ${MELETE_LIBRETRANSLATE_API_KEY:-}
       # Lyrics' pronunciation in Latin letters: off unless MELETE_LYRICS_ROMANISATION=on.
       MELETE_LYRICS_ROMANISATION: ${MELETE_LYRICS_ROMANISATION:-}
+      # Music titles' readings in Latin letters: off unless MELETE_TITLE_READINGS=on.
+      MELETE_TITLE_READINGS: ${MELETE_TITLE_READINGS:-}
+      # Music titles in English through the LibreTranslate above: off unless
+      # MELETE_TITLE_TRANSLATION=on.
+      MELETE_TITLE_TRANSLATION: ${MELETE_TITLE_TRANSLATION:-}
       # Once a requested song is in, want its album too: off unless MELETE_SONG_ALBUMS=on.
       MELETE_SONG_ALBUMS: ${MELETE_SONG_ALBUMS:-}
       # Which parts each way of reaching Melete opens, and the proxies trusted to name their

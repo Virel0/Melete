@@ -74,6 +74,8 @@ struct Built {
     lyrics: Option<Arc<lrclib::Client>>,
     /// LibreTranslate for translating lyrics, when it's set up.
     translator: Option<Arc<libretranslate::Client>>,
+    /// Music titles' readings and English, as they're set up.
+    titles: crate::title_readings::Setup,
     song_albums: bool,
     oidc: Option<Arc<oidc::Client>>,
     ai: Option<Arc<ai::Client>>,
@@ -181,6 +183,7 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
             None => None,
         },
         song_albums: config.song_albums,
+        titles: crate::title_readings::Setup::of(config)?,
     })
 }
 
@@ -345,6 +348,7 @@ fn spawn(fixed: &Fixed, built: &Built) -> Vec<JoinHandle<()>> {
             fixed.data_dir.join("artwork").join("music"),
         )));
     }
+    built.titles.spawn(pool, &mut tasks);
     if built.song_albums {
         tracing::info!("a requested song's album is wanted once the song is in");
         tasks.push(tokio::spawn(fulfil::albums_after_songs(

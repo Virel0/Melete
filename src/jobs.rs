@@ -68,6 +68,14 @@ pub static SOUND_VECTORS: Notify = Notify::const_new();
 /// Tasks).
 pub static MACHINE_TRANSLATIONS: Notify = Notify::const_new();
 
+/// Wakes the working out of music titles' readings in Latin letters (after a scan, or an admin
+/// running it from Tasks).
+pub static TITLE_READINGS: Notify = Notify::const_new();
+
+/// Wakes the translating of music titles into English (after a scan, or an admin running it
+/// from Tasks).
+pub static TITLE_TRANSLATIONS: Notify = Notify::const_new();
+
 /// Wakes the library scan now rather than at its next run, every library whole.
 pub fn request_rescan() {
     scans::ask_whole();

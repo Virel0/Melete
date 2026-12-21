@@ -45,7 +45,8 @@ or share material you don't have the rights to.
 **Listening**
 - Music libraries with tags read in-process, optional MusicBrainz matching, covers, cover
   colours, classical music by composer and work, lyrics (local `.lrc` files or LRCLIB), lyrics
-  search, translation and pronunciation.
+  search, translation and pronunciation, and optional readings in Latin letters and English
+  for titles and names in other scripts, found by search too.
 - Streaming with conversion for the device and gapless information, play history, likes,
   playlists and pins kept the same on every device, listening together, and ambient mixes.
 - Audio analysis in the background (loudness, tempo, beat grid, key, arrangement) for the
@@ -423,7 +424,7 @@ with what leaves the server.
 | MangaUpdates | Finding manga to request; a series' volume count, whether it's complete, and its coloured edition | The words typed in a search, and the id of a series asked for (its page read once a week at most), to api.mangaupdates.com. Off unless `MELETE_MANGAUPDATES` is on |
 | Wikidata and Wikimedia Commons | Artists' portraits in music searches and for the library's artists (looked up in the background), with their author and licence | An artist's Wikidata item id (found through its MusicBrainz id, sent to MusicBrainz) and its image's file name, once per artist; the portrait is fetched once and cached |
 | LRCLIB | Synced lyrics | Each track's title, artist, album and length, once per track |
-| LibreTranslate | Translating lyrics | The lines of each song translated, to the server you set (you can run your own) |
+| LibreTranslate | Translating lyrics, and music titles and names into English | The lines of each song translated, and, with title translation on (`MELETE_TITLE_TRANSLATION`), each title or name in a script other than Latin, once, to the server you set (you can run your own) |
 | OpenSubtitles | Missing subtitles | A video's OpenSubtitles hash (from its size and first and last 64 KB), its TMDB or IMDb id, season and episode, and the language; nothing about who asked |
 | A styled subtitles feed you choose (AnimeTosho-style JSON; none built in) | Styled (ASS) subtitles and their fonts for anime episodes that have none, only when an admin asks | The series' title and the episode's number, the ids of the releases found, and the attachments downloaded, to the address you enter and the public hosts its answers name for attachments (never an address on your own network); that address's operator sees them and the server's address. Off while `MELETE_STYLED_SUBTITLES_FEED` is empty; nothing runs on a schedule, and subtitles already fetched stay until removed |
 | GitHub (Helicon's releases) | The local AI's model files, downloaded when an admin presses Download on the Local AI page | A request for each file's public name in the one Helicon release this version names; GitHub sees the server's address and which files. Off unless `MELETE_LOCAL_AI_DOWNLOAD` is on; can go through the proxy |

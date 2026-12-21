@@ -24,6 +24,10 @@ pub(super) struct ArtistRow {
     pub(super) appears_on: i64,
     /// Whether their albums the user may see give them a picture of their own.
     pub(super) own_picture: bool,
+    /// The name's reading in Latin letters and English, when there are any
+    /// ([`crate::title_readings`]).
+    pub(super) name_reading: Option<String>,
+    pub(super) name_english: Option<String>,
 }
 
 impl ArtistRow {
@@ -33,7 +37,8 @@ impl ArtistRow {
         let credit = commons.filter(|_| !self.own_picture);
         let portrait = (self.own_picture || credit.is_some())
             .then(|| crate::artist_portraits::library_url(self.id));
-        json!({ "id": self.id, "name": self.name, "mb_artist_id": self.mb_artist_id,
+        json!({ "id": self.id, "name": self.name, "name_reading": self.name_reading,
+                "name_english": self.name_english, "mb_artist_id": self.mb_artist_id,
                 "albums": self.albums, "appears_on": self.appears_on,
                 "portrait": portrait, "portrait_credit": credit })
     }
@@ -71,7 +76,8 @@ pub(super) fn artist_columns(access: &Access) -> String {
     format!(
         "ar.id, ar.name, {ARTIST_MBID}, count(a.id) AS albums,
          (SELECT count(*) FROM music_albums a3 WHERE {}) AS appears_on,
-         EXISTS (SELECT 1 {}) AS own_picture",
+         EXISTS (SELECT 1 {}) AS own_picture,
+         nullif(ar.name_reading, '') AS name_reading, nullif(ar.name_english, '') AS name_english",
         appears_on(access),
         crate::artist_portraits::own_picture("ar.id", &access.album_sql("a5"))
     )
@@ -169,7 +175,8 @@ pub(super) async fn list_artists(
     };
     let q = pattern(query.q.as_deref());
     let folded = crate::search_keys::pattern(query.q.as_deref());
-    let filter = "AND (?1 IS NULL OR ar.name LIKE ?1 ESCAPE '\\' OR ar.search_key LIKE ?2)";
+    let filter = "AND (?1 IS NULL OR ar.name LIKE ?1 ESCAPE '\\' OR ar.search_key LIKE ?2
+        OR ar.reading_key LIKE ?2)";
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(DISTINCT ar.id) {from} {filter}"
     )))

@@ -6322,7 +6322,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Part of the name; case, accents, spaces and punctuation aside.",
+            "description": "Part of the name, or of its reading in Latin letters or English where there are any (`name_reading`, `name_english`); case, accents, spaces and punctuation aside.",
             "schema": {"type": "string"}
           },
           {
@@ -6576,7 +6576,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Part of the title or artist; case, accents, spaces and punctuation aside.",
+            "description": "Part of the title or artist, or of their readings in Latin letters or English where there are any (`title_reading`, `artist_english`…); case, accents, spaces and punctuation aside, so \"aonosumika\" and \"ao no sumika\" find 青のすみか by its reading.",
             "schema": {"type": "string"}
           },
           {
@@ -6826,14 +6826,14 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "Part of the title, artist, album or album artist; case, accents, spaces and punctuation aside.",
+            "description": "Part of the title, artist, album or album artist, or of their readings in Latin letters or English where there are any (`title_reading`, `album_english`…); case, accents, spaces and punctuation aside, so \"aonosumika\" and \"ao no sumika\" find 青のすみか by its reading.",
             "schema": {"type": "string"}
           },
           {
             "name": "q_in",
             "in": "query",
             "required": false,
-            "description": "What `q` is matched against: all (default: the title, artist, album or album artist), or track (the track's own title, its artist or its album's artist, not the album's title, so an album's name doesn't bring every track on it).",
+            "description": "What `q` is matched against: all (default: the title, artist, album or album artist), or track (the track's own title, its artist or its album's artist, and their readings and English, not the album's title, so an album's name doesn't bring every track on it).",
             "schema": {"enum": ["all", "track"], "default": "all"}
           },
           {
@@ -21499,10 +21499,12 @@
       },
       "MusicArtist": {
         "type": "object",
-        "required": ["id", "name", "mb_artist_id", "albums", "appears_on", "portrait", "portrait_credit"],
+        "required": ["id", "name", "name_reading", "name_english", "mb_artist_id", "albums", "appears_on", "portrait", "portrait_credit"],
         "properties": {
           "id": {"type": "integer"},
           "name": {"type": "string"},
+          "name_reading": {"type": ["string", "null"], "description": "The name's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "name_english": {"type": ["string", "null"], "description": "The name in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "mb_artist_id": {
             "type": ["string", "null"],
             "description": "MusicBrainz artist id, when known: the tags', else the one their matched albums' releases credit alone."
@@ -21680,8 +21682,12 @@
         "required": [
           "id",
           "title",
+          "title_reading",
+          "title_english",
           "artist_id",
           "artist",
+          "artist_reading",
+          "artist_english",
           "year",
           "compilation",
           "tracks",
@@ -21699,8 +21705,12 @@
         "properties": {
           "id": {"type": "integer"},
           "title": {"type": "string"},
+          "title_reading": {"type": ["string", "null"], "description": "The title's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "title_english": {"type": ["string", "null"], "description": "The title in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "artist_id": {"type": ["integer", "null"], "description": "null for a compilation of several artists."},
           "artist": {"type": "string", "description": "The album artist, or Various Artists."},
+          "artist_reading": {"type": ["string", "null"], "description": "The artist's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "artist_english": {"type": ["string", "null"], "description": "The artist in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "year": {"type": ["integer", "null"]},
           "compilation": {"type": "boolean"},
           "tracks": {"type": "integer"},
@@ -21775,9 +21785,15 @@
         "required": [
           "id",
           "title",
+          "title_reading",
+          "title_english",
           "artist",
+          "artist_reading",
+          "artist_english",
           "album_id",
           "album",
+          "album_reading",
+          "album_english",
           "album_artist",
           "track_number",
           "disc_number",
@@ -21803,12 +21819,18 @@
         "properties": {
           "id": {"type": "integer"},
           "title": {"type": "string"},
+          "title_reading": {"type": ["string", "null"], "description": "The title's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "title_english": {"type": ["string", "null"], "description": "The title in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "artist": {
             "type": "string",
             "description": "The track's artist as tagged, to show (several artist values joined with \"; \"), else the album's."
           },
+          "artist_reading": {"type": ["string", "null"], "description": "The artist's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "artist_english": {"type": ["string", "null"], "description": "The artist in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "album_id": {"type": "integer"},
           "album": {"type": "string"},
+          "album_reading": {"type": ["string", "null"], "description": "The album's title's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "album_english": {"type": ["string", "null"], "description": "The album's title in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "album_artist": {"type": "string"},
           "track_number": {"type": ["integer", "null"]},
           "disc_number": {"type": ["integer", "null"]},
@@ -22249,8 +22271,12 @@
         "required": [
           "id",
           "title",
+          "title_reading",
+          "title_english",
           "artist_id",
           "artist",
+          "artist_reading",
+          "artist_english",
           "year",
           "compilation",
           "tracks",
@@ -22273,12 +22299,16 @@
         "properties": {
           "id": {"type": "integer"},
           "title": {"type": "string"},
+          "title_reading": {"type": ["string", "null"], "description": "The title's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "title_english": {"type": ["string", "null"], "description": "The title in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "artist_id": {"type": ["integer", "null"], "description": "null for a compilation of several artists."},
           "liked": {
             "type": "boolean",
             "description": "Whether you like the album, as your Aoide sync log has it (`/music/albums/{id}/like`), the album found as `GET /music/likes` finds it. Liking an album likes none of its tracks."
           },
           "artist": {"type": "string", "description": "The album artist, or Various Artists."},
+          "artist_reading": {"type": ["string", "null"], "description": "The artist's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "artist_english": {"type": ["string", "null"], "description": "The artist in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "year": {"type": ["integer", "null"]},
           "compilation": {"type": "boolean"},
           "tracks": {"type": "integer"},
@@ -22324,10 +22354,12 @@
       },
       "MusicArtistDetail": {
         "type": "object",
-        "required": ["id", "name", "mb_artist_id", "albums", "appears_on", "portrait", "portrait_credit", "album_list", "appears_on_list"],
+        "required": ["id", "name", "name_reading", "name_english", "mb_artist_id", "albums", "appears_on", "portrait", "portrait_credit", "album_list", "appears_on_list"],
         "properties": {
           "id": {"type": "integer"},
           "name": {"type": "string"},
+          "name_reading": {"type": ["string", "null"], "description": "The name's reading in Latin letters (Japanese in Hepburn, Korean in the Revised Romanization, Cyrillic letter by letter), while title readings are on (`MELETE_TITLE_READINGS`); null when there's none: Latin text, readings off, or not worked out yet."},
+          "name_english": {"type": ["string", "null"], "description": "The name in English, through the household's LibreTranslate while title translation is on (`MELETE_TITLE_TRANSLATION`), for text in a script other than Latin; null when there's none: Latin text, translation off, LibreTranslate added nothing, or not done yet."},
           "mb_artist_id": {"type": ["string", "null"], "description": "MusicBrainz artist id, when known."},
           "albums": {"type": "integer", "description": "Their own albums in the library now."},
           "appears_on": {

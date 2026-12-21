@@ -329,6 +329,28 @@ fn romanisation_is_off_unless_turned_on() {
 }
 
 #[test]
+fn title_readings_and_translation_are_off_unless_turned_on() {
+    let config = |pairs: &'static [(&'static str, &'static str)]| {
+        Config::from_lookup(|k| {
+            pairs
+                .iter()
+                .find(|(key, _)| *key == k)
+                .map(|(_, v)| v.to_string())
+        })
+    };
+    let off = config(&[]).unwrap();
+    assert!(!off.titles.readings && !off.titles.translation);
+    let on = config(&[
+        ("MELETE_TITLE_READINGS", "on"),
+        ("MELETE_TITLE_TRANSLATION", "on"),
+    ])
+    .unwrap();
+    assert!(on.titles.readings && on.titles.translation);
+    assert!(config(&[("MELETE_TITLE_READINGS", "yes")]).is_err());
+    assert!(config(&[("MELETE_TITLE_TRANSLATION", "yes")]).is_err());
+}
+
+#[test]
 fn translation_is_off_unless_libretranslate_is_set() {
     let config = |pairs: &'static [(&'static str, &'static str)]| {
         Config::from_lookup(|k| {

@@ -133,6 +133,7 @@ mod styled_subtitles;
 mod subtitles;
 mod sweep;
 mod tasks;
+mod title_readings;
 mod tls;
 mod tmdb;
 mod tmdb_status;
