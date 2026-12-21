@@ -14,8 +14,9 @@ RUN mkdir src && echo 'fn main() {}' > src/main.rs \
 # Migrations are compiled into the binary.
 COPY migrations ./migrations
 COPY src ./src
-# The filler data is compiled in too.
+# The filler data is compiled in too, and the example Gluetun roles file new VPN keys go into.
 COPY data ./data
+COPY gluetun-roles.example.toml ./
 RUN touch src/main.rs && cargo build --release --locked ${MELETE_FEATURES:+--features "$MELETE_FEATURES"}
 
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad
