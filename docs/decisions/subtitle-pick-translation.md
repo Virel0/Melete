@@ -1,5 +1,0 @@
-Decision: The automatic subtitle pick takes a machine translation the local AI already made for the file, and still keeps, only when full subtitles are wanted and no subtitle a person or release made is in any of the viewer's subtitle languages: inside the file, beside it, or fetched for it (OpenSubtitles or styled, which picking doesn't otherwise see). It then answers `subtitle_reason: machine_translation`. Full subtitles last chosen by hand in a series take a translation into that language when an episode has none a person made in it. Subtitles turned off, in the series or by the viewer's mode, and forced-only mode never take one. Playing never asks for a translation.
-
-Why: A viewer whose language a file lacks was left with no subtitles even after a translation into it had been made. A person's or a release's subtitles are better than a machine's, so they win in any of the viewer's languages, not only the first, and the reason names the machine translation so apps can say so.
-
-Date: 2026-12-18

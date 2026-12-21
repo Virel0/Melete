@@ -7,6 +7,379 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-21
+
+### Added
+
+- `GET /api/v1/ai` gains `features`: for finding movies and series by description, music by a
+  sentence, mixes from a mood, "Featured for you" and titles like one, music by its sound,
+  subtitle translation (with the language pairs it can do now) and subtitles from speech,
+  whether each can be asked for now and which engine answers it, `local` or `openrouter`. A
+  feature is said to be on only when it will answer, so apps can show each one only where it
+  works. `enabled` and `sound_search` keep their meaning.
+- Music by a sentence (`POST /api/v1/ai/music/search`) is answered by the local AI wherever it
+  answers mixes from a mood, in the same shape as OpenRouter's filters, with nothing sent and
+  no hourly limit. Plain rules in English and French read the genres named, years, favourites,
+  an order and an artist named in full; the mix-rules model reads which genres fit otherwise.
+  Decades written in words ("the nineties", "les années quatre-vingt") are now read by search
+  by description and mixes as well, and "rap", "électro" and "classique" name Hip-Hop,
+  Electronic and Classical.
+- With `MELETE_LOCAL_AI_ON_DEVICE` on (off by default), the apps may keep the text encoder and
+  the mix-rules model on a device, so mixes from a mood and music by a sentence answer there
+  without a connection: `GET /api/v1/ai/device` lists what a device may keep, with each file's
+  size and SHA-256, and `GET /api/v1/ai/device/files/{name}` serves those files, checked before
+  they're sent, with byte ranges to resume and the SHA-256 as ETag, two at once per person;
+  both open through ways in that open music.
+  `GET /api/v1/ai` says per feature whether a device may answer it (`device`), and the event
+  stream sends `ai_device_changed` when that changes.
+- An AI page under System's settings puts every AI setting in one place: first what each AI
+  feature uses now (the local AI, OpenRouter or neither) and what leaves the server for it,
+  then the local AI's settings and state, then OpenRouter's, with Turn off and Turn on
+  buttons. `GET /api/v1/admin/local-ai` gives the same list as `features`. The
+  settings keep their names and meanings, so `.env` files and saved settings work as before.
+- OpenRouter has a switch of its own, `MELETE_OPENROUTER` (on or off). Turned off, nothing is
+  sent to OpenRouter and the features it answered stop unless the local AI answers them,
+  while its key stays stored, so turning it on again needs nothing re-entered. A setup with only a key stays on.
+- Requests for books, audiobooks and comics (`POST /api/v1/requests/books`): a book or an
+  audiobook by its title and author, a comic or manga series whole, from a volume on, or some
+  volumes, each in the requester's language unless they name one. A manga is wanted coloured,
+  black-and-white or either: as asked, else the requester's own preference, else the admins'
+  default. Approved ones join the wanted lists for books and comics; what's in a library the
+  requester may see already is refused.
+- Downloaded ebooks and audiobooks are brought home into `Author/Title/` in their library,
+  after their files are checked against the wanted book by their title, author, ISBN and
+  language. One that doesn't fit is held on the download server, with the reason in the
+  download's new `held` field, until an admin chooses Import anyway or Wrong book on the
+  downloads page (`POST /api/v1/downloads/{id}/import-anyway`,
+  `POST /api/v1/downloads/{id}/wrong-book`). Wrong book blocklists the release and searches
+  for the book again.
+- Wanted books, audiobooks and comics are searched for on the indexers in their own categories
+  (ebooks 7000 and 7020, comics 7030, audiobooks 3030; The Pirate Bay's books, comics and
+  audiobooks and Nyaa's translated literature are mapped to those), and an approved book
+  request is searched for at once with its best result grabbed. Admins can search for a wanted
+  book or comic and see every result with its reasons (`POST /api/v1/wanted/books/{id}/search`,
+  `POST /api/v1/wanted/comics/{id}/search`). Book and comic downloads wait on the download
+  server until books are imported.
+- Book, audiobook and comic release names are read and judged against what's wanted: format,
+  language, a comic's volumes, chapters, abridged audiobooks and colour. MOBI and AZW3 are never
+  taken; chapters aren't either. A manga wanted in colour takes only coloured releases unless
+  black and white is allowed as a fallback, and one wanted in black and white never takes a
+  coloured one. Admins rank the formats each kind takes
+  (`/api/v1/requests/settings/book-releases`) and can see why a release name would or wouldn't
+  be taken for a wanted book or comic (`GET /api/v1/wanted/books/{id}/release`,
+  `GET /api/v1/wanted/comics/{id}/release`).
+- Admin health has a Books area: book, audiobook, comic and manga requests waiting for a
+  decision are counted there, as each other kind is under its own area. The Books service in
+  Manage shows them, and `GET /api/v1/admin/health` gains the `books` area, last. The Requests
+  area's total still counts only the kinds apps list there.
+- Wanted ebooks and audiobooks are searched for on Soulseek too when slskd is set up. An ebook
+  is one file and an audiobook is a folder or a single M4B. The best accepted result is grabbed
+  from either source, and Soulseek downloads of books are checked and imported like torrents.
+- Wanted books, audiobooks and comics for admins (`/api/v1/wanted/books`,
+  `/api/v1/wanted/comics`): each with what of it a library has, and taking one off the list,
+  after which it can be asked for again. Where approved book requests go
+  (`/api/v1/requests/settings/books`), with manga's default colour, and each person's own
+  colour for manga they ask for (`/api/v1/me/reading`).
+- Audiobooks libraries (`MELETE_LIBRARY_<NAME>=audiobooks:<path>`): each M4B, and each folder
+  of audio files (MP3, M4A, Ogg, Opus, FLAC; disc folders included), is an audiobook, with its
+  length, chapters, authors and narrators read by ffprobe. An audiobook and its ebook are one
+  work when the author and title match, and each one's manifest links the other. Parts are
+  served as they are, with ranges, or through stream links like music's, and listening places
+  are kept like reading places. Audiobooks aren't listed for the reader app until it plays them.
+- A comics library scan reads each CBZ's and image folder's ComicInfo.xml (series, number,
+  people, year, language, manga direction, age rating, page types and double pages) and lists
+  its pages in natural order, with the chapter each is in.
+- `GET /api/v1/books/library`: the EPUBs and comics a person may see, in the reader apps'
+  library shape.
+- A books library scan reads each EPUB's own details: title, authors and other people with
+  their roles, series (Calibre's or EPUB 3's), ISBN, language, publisher, date, description,
+  subjects, page direction and cover. What it doesn't say still comes from its folders. A
+  copy-protected EPUB is listed and noted as such; one that can't be read is listed with why.
+- Books and comics libraries (`MELETE_LIBRARY_<NAME>=books:<path>` and `comics:<path>`, with
+  the category `manga` for a comics library of manga). A scan lists each book and comic,
+  named from its folders for now: EPUB, PDF, MOBI and AZW3 in a books library; CBZ, CBR, CB7,
+  PDF and folders of images in a comics library. MOBI, AZW3, CBR and CB7 are listed with a
+  note that they aren't read. Editions of the same book, or the same volume of a series, are
+  one work.
+- RSS syncs look out for wanted books, audiobooks and comics. When any are wanted, each
+  indexer is also asked for its newest releases in the categories of the kinds wanted. A new
+  release that names a wanted book (its author and title) or comic (its series) of its kind is
+  decided on with the book release rules, and the best one is grabbed when nothing is on its
+  way.
+- "Search all missing" for books, on the Wanted books and Wanted comics pages: every
+  monitored wanted book or audiobook no library has, and every comic with a wanted volume no
+  comics library has, searched for one at a time (`"area": "books"` on
+  `POST /api/v1/missing-searches`).
+- A comic that follows new volumes wants them as MangaUpdates lists them. Its MangaUpdates
+  page is read again once a week at most, before an RSS sync or a run, when MangaUpdates is
+  on. A comic that doesn't follow new volumes wants only those its series had when it was
+  asked for.
+- RSS sync searches name the wanted book or comic they were for (`wanted_book_id`,
+  `wanted_comic_id`).
+- Comics can be read in the reader app: `GET /api/v1/books/editions/{id}/manifest.json` gives
+  a comic's pages in the Readium Divina shape (each page's size, spreads, which way it reads,
+  chapters), and `GET /api/v1/books/editions/{id}/{file}` its pages (`p000.jpg`…) and cover
+  (`cover.jpg`, `cover-large.jpg`, for EPUBs too) as JPEGs sized for the device and cached.
+  A scan now reads each page's size from its image's header; comics scanned before are read
+  again.
+- PDFs are read: a scan measures each PDF's pages, and their pages and covers are served as
+  JPEGs like a comic's, drawn by Melete itself (with `hayro`, in a process of its own limited
+  in time and memory). PDFs in a comics library are listed for the reader app; PDFs in a books
+  library get a manifest and pages but aren't listed until the app shows them.
+  An encrypted PDF is listed as copy protected and never served.
+- The reader app keeps each person's place in a book or comic on the server:
+  `GET` and `PUT /api/v1/books/editions/{id}/progress` read and write it as a Readium Locator
+  (the chapter or page, the progression through it and the whole edition, its title, a few
+  words of text, the device and when), and `GET /api/v1/books/progress` lists every place,
+  newest first. The newest place wins; a device writing an older one is told the newer.
+- Asking for a book, an audiobook, or a comic or manga series by its name on Requests' Ask for
+  something: a series all of it, from a volume on ("5+"), or some volumes ("1-3, 7"), with or
+  without its new volumes, and a manga in colour, black and white, or either. Your requests
+  lists and follows them with the rest.
+- A Books service in Manage: Wanted books and Wanted comics, each taken off the list from
+  there, and its own To decide and Where they go, with manga's default colour. Your account
+  has a Reading group for the colour your manga requests ask for.
+- A simple reader in the web UI: Books under Watch (once there's anything to read) shows your
+  books and comics with your place in each, and opens them in a reader: comics, manga (right
+  to left when the comic says so) and PDFs a page at a time, books a chapter at a time. Your
+  place is kept as the reader app keeps it, and when another device has a newer one, the
+  reader offers to go there.
+- `GET /api/v1/books/library?limit=N` returns only the first N editions, so an app can ask
+  whether there's anything to read without loading the whole library.
+- Books can be read in the reader app: `GET /api/v1/books/editions/{id}/manifest.json` gives
+  an EPUB's manifest in the Readium WebPub shape (its chapters with their words and images),
+  `GET /api/v1/books/editions/{id}/chapters/{file}` each chapter as clean blocks (headings,
+  paragraphs, images, breaks; a very long chapter is cut and says so), and `GET /api/v1/books/editions/{id}/images/{file}` the book's
+  own images as JPEGs sized for the device. The library list now gives each book's words and
+  chapters. A scan now reads each EPUB's chapters; books scanned before are read again.
+- Play a chosen file when a movie or an episode has several: each row of its file list has
+  Play, and an episode's files are listed for everyone once it has more than one. The play
+  button still picks one by itself.
+- `POST /files/{id}/play` takes what the file is played as (`movie`, `series`, or `series`
+  with `season` and `episode`) and answers 409 (`not_its_file`) for a file that isn't one of
+  its files. The web player says it with every play.
+- Downloaded comics and manga come home one volume at a time into `Series/Volume NN.ext` in
+  their library (the series' own folder when the library has some of it). Each volume is
+  checked by its ComicInfo (series, number, language, black and white) or, without one, by its
+  name. The volumes that fit are put in place, and the download is held with the others for an
+  admin to import anyway or call wrong.
+- Wanted comics and manga are searched for on Soulseek too when slskd is set up, by the
+  series' name. Each comic file is a result, and a folder holding two or more accepted volumes
+  is offered whole as well, with only those volumes in it. A Soulseek download of comics comes
+  home one volume at a time, each checked as a torrent's volumes are.
+- A wanted comic or manga can follow its new volumes without MangaUpdates: the last volume
+  that release names for it show, in searches and RSS syncs, stands for how many volumes the
+  series has while MangaUpdates gives no count. Only names that are the series' exactly, in
+  the language wanted, count. Wanted comics show it as "Releases seen up to volume N", and
+  `GET /api/v1/wanted/comics` gains `volumes_seen`.
+- KOReader's progress sync at `/api/v1/koreader` (set it as KOReader's custom sync server, and
+  sign in with a reading key). KOReader's place in each book is kept for the person's other
+  KOReader devices; in a comic's CBZ or a PDF, the page also becomes their place in the reader
+  app, and a newer place there is sent back to KOReader. A place in an EPUB stays KOReader's
+  own, as its position in the text doesn't match the reader app's.
+- Finding manga series to request on MangaUpdates (off by default; Outside services,
+  MangaUpdates). The ask form's "Find it on MangaUpdates" lists series by the title typed, with
+  how many of their volumes are in your library; asking for one takes its title from
+  MangaUpdates, follows new volumes only while the series isn't complete, and asks for a
+  coloured edition listed as its own series when the request is for colour
+  (`GET /api/v1/requests/search/manga`, `mu_series_id` on `POST /api/v1/requests/books`).
+  Wanted comics show MangaUpdates' volume count and whether the series is complete.
+- OPDS 1.2 catalogues at `/api/v1/books/opds/v1.2/catalog.xml`, for e-readers that speak only
+  the older Atom catalogues: the same shelves, search, covers and downloads
+  as the 2.0 catalogues, signed in with a reading key.
+- OPDS 2.0 catalogues for e-readers and reading apps at `/api/v1/books/opds/v2/catalog.json`,
+  signed in with a reading key: shelves for the newest, books and comics, search by title,
+  series or author, covers, and downloads of each EPUB, PDF or CBZ the person may see (with
+  byte ranges, so a download can resume). The account page's E-readers section gives the
+  address.
+- OPDS-PSE in the OPDS 1.2 catalogues: readers that support it (Panels, KOReader and others)
+  read a comic page by page at their screen's width, starting at the last page read in the
+  reader app. Comics kept as folders of images are listed there too.
+- Finding books and audiobooks to request on Open Library (off by default; Outside services,
+  Open Library). The ask form's "Find it on Open Library" lists works by the title and author
+  typed, marked in your library, wanted or asked for by you; asking for one takes its title,
+  author and editions' ISBNs from Open Library (`GET /api/v1/requests/search/books`,
+  `ol_work_id` on `POST /api/v1/requests/books`). Wanted books keep those ISBNs, and a book
+  is in the library when an edition has one of them.
+- Reading keys: each person makes a key per e-reader on their account page (E-readers), and
+  the e-reader signs in with their user name and that key, never their password, over HTTP
+  Basic or KOReader's own headers. A key reaches only the reading routes, sees only what its
+  person may see, and is revoked on its own; changing the password revokes them all. Wrong
+  keys are slowed down as sign-ins are. KOReader can check its key at `/api/v1/koreader`; its
+  progress sync follows.
+- Settings for what Melete reads when it starts, beside the ports compose publishes: the
+  tunnel's outside address and range (a new "Melete's own tunnel" page), HTTPS's PROXY
+  protocol (a new "HTTPS" page) and how many videos are converted at once (Transcoding, under
+  Features). `.env` still wins when it sets them, and a change counts from Melete's next start.
+  The tunnel and HTTPS pages say which compose file to add and what to set in `.env` first.
+- The PROXY protocol kept in Settings is ignored while HTTPS is off, rather than stopping
+  Melete from starting; System status says so (`setting_ignored`), and where to turn it off.
+- A series or anime page has "Search for upgrades…": choose the show's own audio language
+  (or keep its profile's choice, the default) and the lowest quality to accept for it, then
+  search for that show's upgrades (`POST /api/v1/wanted/series/{id}/upgrade-search`). The
+  chosen language is used over the profile's for the show's releases, RSS and later episodes.
+  A file whose audio tracks all name their language and none is the chosen one counts as below
+  the cutoff, and a release in that language replaces it when its quality is allowed and its
+  resolution is at least the limit: by default one step below the file's (a 2160p file may go
+  to 1080p, not 720p), or a resolution chosen for the show. A file whose tracks don't all name
+  their language is never replaced for its language. The managed series list gives each
+  show's `audio_language` and `lowest_resolution`.
+- With English chosen, a dual-audio release counts as having English. Once imported and
+  probed, a release whose file proves to lack the chosen language is blocklisted, and the file
+  it was to replace is kept.
+- A series or anime page has its own "Search all missing" (`POST
+  /api/v1/wanted/series/{id}/missing-search`), for that show alone: the series area's one run,
+  paced as the area's, and followed and stopped as it is.
+- Machine-made subtitles, made from speech or translated, can now be shown styled: the
+  subtitle list marks them `ass` with an `ass_url`, so players that draw ASS, the web player
+  among them, get them as ASS made from their lines on request
+  (`GET /api/v1/stream/{token}/subtitles/{track}.ass`). White letters in Source Sans 3
+  Semibold with a dark outline and a soft shadow, sized to the video, bottom centre inside safe
+  margins, two lines at most (long lines split into two of even width), italics kept. The font
+  comes with the video's fonts (id 80000), its licence on the Licences page. Text in a script
+  the font doesn't cover, such as Japanese, stays plain, listed without `ass_url`. The WebVTT is still served, and the
+  track is still marked machine-made. Nothing new is stored.
+- Music titles' readings in Latin letters (Settings → Title readings, beside Lyrics
+  pronunciation, `MELETE_TITLE_READINGS`, off by default): track titles and artists, album
+  titles and artists, and artists' names in Japanese, Korean or Cyrillic come with their
+  reading, romanised as lyrics are (青のすみか as "Ao no Sumika"), in `title_reading`,
+  `artist_reading`, `album_reading` and `name_reading`. Kanji are read as Japanese when the
+  text or the text beside it has kana, such as a kanji-only title by an artist whose name has
+  kana. Worked out on the server after each scan, and for the whole library when turned on;
+  nothing leaves the server.
+- Music titles in English (Settings → Title translation, `MELETE_TITLE_TRANSLATION`, off by
+  default, and only with LibreTranslate set up): the same text in a script other than
+  Latin translated through the household's LibreTranslate in the background, one text a
+  second, each once, in `title_english`, `artist_english`, `album_english` and `name_english`.
+  A failed one is tried again an hour later, then later after each failure; a changed title is
+  translated afresh. Latin text is never sent.
+- Music search (`q` on tracks, albums and artists, and `q_in=track`) also finds titles and
+  names by their reading and English, case, spaces, hyphens and accents aside: "aonosumika"
+  and "ao no sumika" both find 青のすみか.
+- `GET /api/v1/files/{id}/subtitles/translations`: a file's subtitle translations as they
+  stand (`waiting` with lines done out of the total, `made` with its track, or `failed` with
+  why), without asking for or starting any.
+- The event stream sends `translations`: the translations the user asked for that are waiting,
+  with their progress, and once more when each is made or fails, so an app knows when to read
+  the subtitle list again.
+- The Soulseek and VPN (Gluetun) pages under Outside services can make new keys and logins:
+  "Make new keys and logins" shows the `.env` lines to paste, Gluetun's whole roles file with
+  both keys filled in, and the values for Melete's own settings (filled in on the page, to
+  save). They're made fresh each time, shown once and kept nowhere; Melete still writes neither
+  slskd's nor Gluetun's files (`POST /api/v1/settings/services/{key}/new-values`).
+- Wanted books show their cover from Open Library, when they were asked for by an Open
+  Library work that has one. The cover is fetched once by its cover id while Open Library is
+  on, kept on the server, and still shown after Open Library is turned off
+  (`GET /api/v1/wanted/books/{id}/cover`; `cover` on `GET /api/v1/wanted/books`).
+
+### Changed
+
+- Local AI and OpenRouter are set up on the AI page: their lines on Features and Outside
+  services link there. "AI features (OpenRouter)" is now called OpenRouter.
+- Request lists and streams (`GET /api/v1/requests`, `/api/v1/requests/events`, the `requests`
+  event of `/api/v1/events`) take the kinds to give (`kinds`, `request_kinds`); left out, they
+  give movies, series and music only, as before, so apps that don't know book requests never
+  meet one. Book, audiobook and comic requests answer with what only they have (author,
+  language, a comic's volumes, a manga's colour).
+- "Wrong book" on a held comic download now also moves the volumes that download had already
+  put in the library to the library's trash, where they can be restored for 30 days. Only files
+  the download placed are moved, and only while each is still the very file placed; volumes the
+  library had already are never touched, and any file left in place is named in the download's
+  message. The downloads list asks first when there are such volumes.
+- A book or comic brought home from Soulseek is now recorded by which file it is (size, last
+  change, inode and device), as a torrent's files are.
+- A backdrop's focus, a title's own poster and backdrop, album covers' colours, and album
+  covers and artists' portraits at the sizes apps ask for, are worked out by Melete itself
+  instead of ffmpeg: no process is started for them, and they keep working without ffmpeg.
+  Images are read under limits set before decoding (no side over 16,384 pixels, no more than
+  256 MiB for the pixels), two at a time, on threads of their own. JPEGs are made at quality 86
+  with full colour resolution (4:4:4): for a photo within about a dB of ffmpeg's `-q:v 3`, at
+  1.2 to 1.6 times the bytes. An image with an EXIF orientation is turned upright.
+- `GET /api/v1/settings/services` gives each field `clears`: for a secret saved there, the
+  settings that removing it clears too.
+- `compose.tunnel.yaml` no longer needs `MELETE_TUNNEL_ENDPOINT` in `.env`: it can be set in
+  Settings instead. Melete still refuses to start with the tunnel's port set and no address.
+- "Search all missing" for series looks for a pack of the whole show first (the complete series,
+  or a batch numbering every episode TMDB lists) when at least half of a show's monitored
+  episodes are missing, from two seasons or more. It uses the first missing season's search, so
+  no indexer is asked more often; when there's no such pack, that season's own packs are tried
+  from the same search, then the other seasons and single episodes, as before.
+- When "Search all missing" looks for a pack of the whole show, the season search it uses also
+  asks each indexer for the show with no season, so a pack named for all its seasons ("Show
+  S01-S05") that an indexer filtering by season would hide is found too. Only that step asks so,
+  paced with the rest of its search.
+- "Search for upgrades" for series, and a show's own from its page, looks for a pack of the
+  whole show first when at least half of a show's monitored episodes on disk are below the
+  cutoff, from two seasons or more, as "Search all missing" does for a show mostly missing:
+  in its first such season's search, before that season's own packs and its episodes. A
+  season whose episodes a pack of several seasons is already bringing isn't searched again.
+- For an anime show with its own audio choice, dual-audio releases are tried first within each
+  quality rank (in searches, runs and RSS syncs), keeping the original language beside the
+  chosen one.
+- When full subtitles are wanted and the file has none a person or release made in any of the
+  viewer's subtitle languages, playing now picks a subtitle the local AI already translated
+  into one of them, with `subtitle_reason` `machine_translation`, so apps can say it's
+  machine-translated. Subtitles beside the file, inside it or fetched for it in that language
+  always win, and a choice made in the series or subtitles turned off still decide. Playing
+  never asks for a translation to be made.
+
+### Fixed
+
+- The AI settings page now shows finding music by description on the local AI wherever mixes
+  from a mood run there, as music by a sentence is answered there too. It used to say
+  OpenRouter, or off, whatever the local AI did.
+- A music file whose content isn't what its name says is no longer read or tagged on a guess.
+  The tag reader took some FLAC-in-Ogg files named `.flac` for MP3 or AAC, read nonsense from
+  them and, when an album was fixed at import, wrote an MP3's tag into them. Now a kind the
+  reader only guessed at counts only when the name says the same and the file doesn't start as
+  another container does; otherwise ffprobe says what the file is, as for formats the reader
+  doesn't know. An album fix tags each track only as the kind ffprobe finds it to be, and its
+  note says what a file is when that isn't what its name says: "couldn't tag 02.flac (it's Ogg
+  FLAC, not FLAC)".
+- A file whose name gives its episode's title in another numbering than TMDB's is recognised
+  when the title differs from TMDB's only by "the", "a" or "an" ("The Power of the Uchiha" for
+  "The Power of Uchiha"). It used to show as an extra untitled episode, and the episode it is
+  as missing.
+- A file whose name gives the title of another episode than its season and episode make it
+  (a show kept in several numberings, "S02E36 - <the 36th's title>" under an order whose S02E36
+  is the 88th) is counted as the episode its title names, or as none when the order followed
+  leaves that one out, rather than listed and played as the episode its numbers say. Underscores
+  for spaces no longer hide a name's title. Files counted wrongly before are put right when the
+  server starts, and meanwhile such a file is never offered to play: not in an episode's
+  file list, next up (a member's or a watch party's), continue watching or a preview clip.
+- The Watch home's hero clip plays the audio track picked for the viewer (their audio
+  languages, or what they chose earlier in the series), as the player does, instead of the
+  file's default track. A clip whose picked track isn't the default goes through a
+  conversion, so away from home it isn't played.
+- A manga's coloured edition is found on MangaUpdates when it's listed as a spin-off of the
+  series, as MangaUpdates mostly lists one ("Maken-ki! - Full Color"), not only as an alternate
+  version. An alternate version whose name says it's coloured still comes first.
+- Removing a secret under Settings now turns its service off in the same save, instead of
+  being refused because another of its settings needs it. Removing OpenRouter's API key clears
+  its model too, so AI features stop and nothing more is sent to OpenRouter. The same goes for
+  slskd's API key (its address), Deluge's password (Download torrents), the download server's
+  password (its host, user, host key and folders), the sign-in provider's client secret (its
+  issuer, client id and callback address), OpenSubtitles' key (its login) and password (the
+  username), the deSEC token under the DNS challenge (the domain), the email password (the
+  username) and the VPN's key (its control server). Under Remove it, the page says what goes
+  with it. Saving says when a service is off, and a service with only switches left on shows
+  Off rather than what it needs.
+- A request to an outside service that fails before any answer now says why underneath, such
+  as "DNS couldn't find the name", "the connection was refused", "it didn't answer in time"
+  or "the TLS connection failed", instead of only "error sending request". An indexer that
+  can't be reached shows the same. The service's address and key still aren't shown.
+- A Soulseek download whose track isn't what its name says (an MP3 or FLAC-in-Ogg named
+  `.flac`) is checked with ffprobe before anything is imported. When what the track really is
+  still meets the music profile and the rest of the album's quality, it's imported named for
+  what it is (`02.mp3`, `02.oga`), and the download's message says so; otherwise the download
+  isn't put in the library, and its result is blocklisted, as other unsuitable downloads are.
+- ffprobe's bit depth is kept with each audio stream (`bit_depth` in a file's media info), so
+  a mislabelled 24-bit FLAC counts as FLAC 24bit against the music profile.
+- A FLAC or ALAC track named right whose bit depth isn't what its result was taken at (a
+  "FLAC 24bit" result that is 16-bit) is checked against the music profile and the rest of the
+  album the same way. It keeps its name, and the download is recorded at the quality its
+  tracks really are.
+
 ## [0.15.0] - 2026-12-15
 
 ### Added
@@ -2171,7 +2544,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Virel0/Melete/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Virel0/Melete/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/Virel0/Melete/compare/v0.13.1...v0.14.0
 [0.13.1]: https://github.com/Virel0/Melete/compare/v0.13.0...v0.13.1

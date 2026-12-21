@@ -1,5 +1,0 @@
-Decision: a run for upgrades looks for a pack of the whole show first when at least half of a show's monitored episodes on disk are below its cutoff, in two seasons or more: its first such season's search is made for the whole show, and only a pack holding every season is taken from it in that step, each episode it holds replacing a file only where it's better (or has the show's chosen audio). Its other seasons and episodes follow, each only when nothing on its way covers it; a multi-season pack counts as on its way for each season it holds. For an anime show with its own audio choice, accepted releases of the same quality rank are tried dual audio first.
-
-Why: a show mostly below its cutoff is best upgraded as one pack in one search, as a show mostly missing is fetched, rather than season by season. Dual audio keeps the original language beside the chosen one, which anime viewers often switch between; only anime with a choice is reordered, so no other title's grabs change.
-
-Date: 2026-12-19

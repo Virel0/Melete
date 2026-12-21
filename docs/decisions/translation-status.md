@@ -1,5 +1,0 @@
-Decision: Who asked for each subtitle translation is kept beside it (`machine_translation_asks`), and goes with the translation when the file changes or goes, and with the person when their account is deleted; a translation's progress is kept as lines done out of the subtitle's lines, written after each batch of 25 and cleared when it's asked for afresh. `GET /api/v1/files/{id}/subtitles/translations` shows a file's translations to anyone who may play it, whoever asked; the event stream's `translations` shows a person only the ones they asked for, of files they may still see, that are waiting or settled since the stream opened.
-
-Why: Asking again was the only way to read a translation's state, and for a failed one it started it over, so a player had no read-only way to show progress or failure. Telling only the person who asked keeps what someone watches off other people's streams, while the file's own list is no more than its subtitle list already shows. Counting lines per batch costs one small write every 25 lines.
-
-Date: 2026-12-17
