@@ -13,4 +13,4 @@ services:
   melete:
     # This version's release; .env can name another, such as one built with
     #   docker build --build-arg MELETE_FEATURES=local-ai -t melete:ai-dev .
-    image: ${MELETE_AI_IMAGE:-ghcr.io/virel0/melete:0.16.0-ai}
+    image: ${MELETE_AI_IMAGE:-ghcr.io/virel0/melete:0.16.1-ai}

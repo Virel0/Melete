@@ -7,6 +7,15 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.16.1] - 2026-12-21
+
+### Fixed
+
+- The image builds again: the Dockerfile copies `gluetun-roles.example.toml`, which the VPN's new
+  values are made from, and a test checks that every file the build compiles in is copied.
+  0.16.0's build stopped there, so no 0.16.0 images were published; 0.16.1 is 0.16.0 with this
+  fix.
+
 ## [0.16.0] - 2026-12-21
 
 ### Added
@@ -2544,7 +2553,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.16.1...HEAD
+[0.16.1]: https://github.com/Virel0/Melete/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/Virel0/Melete/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Virel0/Melete/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/Virel0/Melete/compare/v0.13.1...v0.14.0
