@@ -224,7 +224,7 @@ one-piece,222,Get Back the Memories! The Pirates Land,2005-02-20,filler,Ocean's 
 one-piece,223,Zoro Sharpens His Fangs! A Fight with a Wild Animal,2005-02-27,filler,Ocean's Dream and Foxy's Return,256347
 one-piece,224,The Real Memory Thief's Final Counterattack!,2005-03-06,filler,Ocean's Dream and Foxy's Return,256348
 one-piece,225,The Man of Pride! Foxy the Silver Fox,2005-03-13,filler,Ocean's Dream and Foxy's Return,256349
-one-piece,226,The Unbeatable Power Draws Near? A Very Dangerous Man!,2005-03-20,filler,Ocean's Dream and Foxy's Return,256350
+one-piece,226,The Unbeatable Power Draws Near? A Very Dangerous Man!,2005-03-20,mixed,Aokiji meets the crew,256350
 one-piece,227,Marine High Admiral Aokiji! The Threat of the Greatest Power,2005-03-27,canon,Aokiji meets the crew,256351
 one-piece,228,Rubber and Ice One-On-One Fight! Luffy vs Aokiji!,2005-03-27,canon,Aokiji meets the crew,256352
 one-piece,229,"Running Sea Train! The City of Water, Water 7",2005-04-17,canon,Water 7,256353
@@ -626,7 +626,7 @@ one-piece,624,The G-5 Wiped Out! Doflamingo's Sudden Attack!,2013-12-08,canon,Pu
 one-piece,625,Intense! Aokiji Vs. Doflamingo!,2013-12-15,canon,Punk Hazard,256748
 one-piece,626,Caesar Goes Missing! The Pirate Alliance Makes A Sortie!,2013-12-22,filler,Caesar Retrieval,256749
 one-piece,627,Luffy Dies At Sea! The Pirate Alliance Comes Apart!,2014-01-05,filler,Caesar Retrieval,256750
-one-piece,628,A Major Turnaround! Luffy's Angry Iron Fist Strikes!,2014-01-12,filler,Caesar Retrieval,256751
+one-piece,628,A Major Turnaround! Luffy's Angry Iron Fist Strikes!,2014-01-12,mixed,Caesar Retrieval: the way out,256751
 one-piece,629,Startling! The Big News Shakes Up The New World!,2014-01-19,canon,Dressrosa,256752
 one-piece,630,Explore! A Kingdom Of Love And Passion - Dresrosa!,2014-01-26,canon,Dressrosa,256753
 one-piece,631,Full Of Enthusiasm! The Corrida Colosseum!,2014-02-02,canon,Dressrosa,256754
@@ -2266,15 +2266,15 @@ naruto,218,The Counterattack!,2007-01-25,filler,Sunagakure Support Mission,45223
 naruto,219,The Ultimate Weapon Reborn,2007-02-01,filler,Sunagakure Support Mission,45224
 naruto,220,Departure,2007-02-08,mixed,Departure,45225
 black-clover,1,Asta and Yuno,2017-10-03,canon,Magic Knights Entrance,1281341
-black-clover,2,A Young Man's Vow,2017-10-10,canon,Magic Knights Entrance,1281342
-black-clover,3,To the Royal Capital!,2017-10-17,canon,Magic Knights Entrance,1281343
+black-clover,2,The Boys' Promise,2017-10-10,canon,Magic Knights Entrance,1281342
+black-clover,3,To the Royal Capital of the Clover Kingdom!,2017-10-17,canon,Magic Knights Entrance,1281343
 black-clover,4,The Magic Knights Entrance Exam,2017-10-24,canon,Magic Knights Entrance,1281344
-black-clover,5,The Road to the Wizard King,2017-10-31,canon,Magic Knights Entrance,1281345
+black-clover,5,The Path to the Wizard King,2017-10-31,canon,Magic Knights Entrance,1281345
 black-clover,6,The Black Bulls,2017-11-07,canon,Magic Knights Entrance,1324779
-black-clover,7,Another New Member,2017-11-14,canon,Magic Knights Entrance,1324780
-black-clover,8,Go! Go! My First Mission,2017-11-21,canon,Magic Knights Entrance,1324781
+black-clover,7,The Other New Recruit,2017-11-14,canon,Magic Knights Entrance,1324780
+black-clover,8,Go! Go! First Mission,2017-11-21,canon,Magic Knights Entrance,1324781
 black-clover,9,Beasts,2017-11-28,canon,Magic Knights Entrance,1324782
-black-clover,10,Guardians,2017-12-05,canon,Magic Knights Entrance,1324783
+black-clover,10,Those Who Protect,2017-12-05,canon,Magic Knights Entrance,1324783
 black-clover,11,What Happened on a Certain Day in the Castle Town,2017-12-12,canon,Magic Knights Entrance,1347464
 black-clover,12,The Wizard King Saw,2017-12-19,mixed,Magic Knights Entrance,1347465
 black-clover,13,"The Wizard King Saw, Continued!",2017-12-26,filler,Magic Knights Entrance,1347466
@@ -2287,7 +2287,7 @@ black-clover,19,Destruction and Salvation,2018-02-13,canon,Dungeon Exploration,1
 black-clover,20,Assembly at the Royal Capital,2018-02-20,canon,Royal Capital,1405553
 black-clover,21,Capital Riot,2018-02-27,canon,Royal Capital,1414083
 black-clover,22,Wild Magic Dance,2018-03-06,canon,Royal Capital,1415591
-black-clover,23,The King of the Crimson Lions,2018-03-13,canon,Royal Capital,1415592
+black-clover,23,The Crimson Lion King,2018-03-13,canon,Royal Capital,1415592
 black-clover,24,Blackout,2018-03-20,canon,Royal Capital,1415593
 black-clover,25,Adversity,2018-03-27,canon,Royal Capital,1430090
 black-clover,26,Wounded Beasts,2018-04-03,canon,Royal Capital,1439772
@@ -2322,21 +2322,21 @@ black-clover,54,Never Again,2018-10-16,canon,Witches' Forest,1536536
 black-clover,55,The Man Named Fanzell,2018-10-23,anime-canon,Witches' Forest,1536537
 black-clover,56,"The Man Named Fanzell, Continued",2018-10-30,mixed,Witches' Forest,1536538
 black-clover,57,Infiltration,2018-11-06,canon,Witches' Forest,1536539
-black-clover,58,The Battlefield Decision,2018-11-13,canon,Witches' Forest,1536540
+black-clover,58,Battlefield Decision,2018-11-13,canon,Witches' Forest,1536540
 black-clover,59,Flames of Hatred,2018-11-20,canon,Witches' Forest,1536541
 black-clover,60,Defectors' Atonement,2018-11-27,canon,Witches' Forest,1536542
 black-clover,61,The Promised World,2018-12-04,canon,Witches' Forest,1536543
-black-clover,62,Bettering One Another,2018-12-11,canon,Witches' Forest,1536544
+black-clover,62,Those Who Boost Each Other Up,2018-12-11,canon,Witches' Forest,1536544
 black-clover,63,Not in the Slightest,2018-12-18,canon,Witches' Forest,1536545
 black-clover,64,The Red Thread of Fate,2018-12-25,canon,Witches' Forest,1536546
 black-clover,65,I'm Home,2019-01-08,canon,Witches' Forest,1585438
-black-clover,66,The Secret of the Eye of the Midnight Sun,2019-01-15,filler,Royal Knights,1588845
+black-clover,66,The Eye of the Midnight Sun's Secret,2019-01-15,filler,Royal Knights,1588845
 black-clover,67,A Fun Festival Double Date,2019-01-22,canon,Royal Knights,1592257
 black-clover,68,Battle to the Death?! Yami vs. Jack,2019-01-29,canon,Royal Knights,1595383
 black-clover,69,The Briar Maiden's Melancholy,2019-02-05,canon,Royal Knights,1595384
 black-clover,70,Two New Stars,2019-02-12,canon,Royal Knights,1595385
 black-clover,71,"The Uncrowned, Undefeated Lioness",2019-02-19,canon,Royal Knights,1595386
-black-clover,72,St. Elmo's Fire,2019-02-26,canon,Royal Knights,1595387
+black-clover,72,Saint Elmo's Fire,2019-02-26,canon,Royal Knights,1595387
 black-clover,73,The Royal Knights Selection Test,2019-03-05,canon,Royal Knights,1616379
 black-clover,74,Flower of Resolution,2019-03-12,canon,Royal Knights,1616380
 black-clover,75,Fierce Battle,2019-03-19,canon,Royal Knights,1616381
@@ -2346,7 +2346,7 @@ black-clover,78,Peasant Trap,2019-04-09,canon,Royal Knights,1626131
 black-clover,79,Mister Delinquent vs. Muscle Brains,2019-04-16,canon,Royal Knights,1626132
 black-clover,80,Special Little Brother vs. Failed Big Brother,2019-04-23,canon,Royal Knights,1626133
 black-clover,81,The Life of a Certain Man,2019-04-30,canon,Royal Knights,1645259
-black-clover,82,Clover Clips: The Nightmarish Charmy Special!,2019-05-07,filler,Royal Knights,1645260
+black-clover,82,Petit Clover! The Nightmarish Charmy SP!,2019-05-07,filler,Royal Knights,1645260
 black-clover,83,Burn It into You,2019-05-14,canon,Royal Knights,1648334
 black-clover,84,The Victors,2019-05-21,canon,Royal Knights,1655991
 black-clover,85,Together in the Bath,2019-05-28,canon,Royal Knights,1659820
@@ -2387,14 +2387,14 @@ black-clover,119,The Final Attack,2020-01-28,canon,Elf Reincarnation,1794248
 black-clover,120,Dawn,2020-02-04,canon,Elf Reincarnation,1795656
 black-clover,121,Three Problems,2020-02-11,canon,Elf Reincarnation,1800813
 black-clover,122,As Pitch Black as It Gets,2020-02-18,canon,Elf Reincarnation,1800814
-black-clover,123,Nero Reminiscences Part 1,2020-02-25,filler,Elf Reincarnation,1805031
-black-clover,124,Nero Reminiscences Part 2,2020-03-03,filler,Elf Reincarnation,1809594
+black-clover,123,Nero Reminisces... Part One,2020-02-25,filler,Elf Reincarnation,1805031
+black-clover,124,Nero Reminisces... Part Two,2020-03-03,filler,Elf Reincarnation,1809594
 black-clover,125,Return,2020-03-10,filler,Elf Reincarnation,1813316
 black-clover,126,The Blue Rose's Confession,2020-03-17,canon,Elf Reincarnation,1815718
 black-clover,127,Clues,2020-03-24,canon,Elf Reincarnation,1817938
 black-clover,128,To the Heart Kingdom!,2020-03-31,canon,Elf Reincarnation,1817939
-black-clover,129,Devil Megicula,2020-04-07,canon,Elf Reincarnation,1833363
-black-clover,130,The New Magic Knight Squad Captains' Meeting,2020-04-14,filler,Six-Month Training and the Devil Banishers,1835164
+black-clover,129,The Devil Megicula,2020-04-07,canon,Elf Reincarnation,1833363
+black-clover,130,The New Magic Knights Captain Conference,2020-04-14,filler,Six-Month Training and the Devil Banishers,1835164
 black-clover,131,A New Resolve,2020-04-21,filler,Six-Month Training and the Devil Banishers,1835165
 black-clover,132,The Lion Awakens,2020-04-28,filler,Six-Month Training and the Devil Banishers,1835166
 black-clover,133,"The Lion Awakens, Continued",2020-07-07,filler,Six-Month Training and the Devil Banishers,1868023
@@ -2408,7 +2408,7 @@ black-clover,140,A Favor for Julius,2020-08-25,filler,Six-Month Training and the
 black-clover,141,The Golden Family,2020-09-01,filler,Six-Month Training and the Devil Banishers,1902410
 black-clover,142,Those Remaining,2020-09-08,filler,Six-Month Training and the Devil Banishers,1902411
 black-clover,143,The Tilted Scale,2020-09-15,filler,Six-Month Training and the Devil Banishers,1902412
-black-clover,144,Those Who Wish to Destroy Devils,2020-09-22,filler,Six-Month Training and the Devil Banishers,1902413
+black-clover,144,Those Who Wish for the Devil's Demise,2020-09-22,filler,Six-Month Training and the Devil Banishers,1902413
 black-clover,145,Rescue,2020-09-29,filler,Six-Month Training and the Devil Banishers,1902414
 black-clover,146,Those Who Worship the Devil,2020-10-06,filler,Six-Month Training and the Devil Banishers,1902415
 black-clover,147,Prepared to Die,2020-10-13,filler,Six-Month Training and the Devil Banishers,1949250
@@ -2420,14 +2420,14 @@ black-clover,152,To Tomorrow!,2020-11-17,filler,Six-Month Training and the Devil
 black-clover,153,The Chosen Ones,2020-11-24,filler,Six-Month Training and the Devil Banishers,1964635
 black-clover,154,Vice Captain Langris Vaude,2020-12-01,filler,Six-Month Training and the Devil Banishers,1977961
 black-clover,155,The 5 Spirit Guardians,2020-12-08,filler,Six-Month Training and the Devil Banishers,1980380
-black-clover,156,Awakening Power,2020-12-15,filler,Six-Month Training and the Devil Banishers,1980381
+black-clover,156,Awakening Powers,2020-12-15,filler,Six-Month Training and the Devil Banishers,1980381
 black-clover,157,Five-Leaf Clover,2020-12-22,filler,Six-Month Training and the Devil Banishers,1980382
 black-clover,158,The Beginning of Hope and Despair,2021-01-05,canon,Heart Kingdom Joint Struggle,1987441
 black-clover,159,Quiet Lakes and Forest Shadows,2021-01-12,canon,Heart Kingdom Joint Struggle,1987442
 black-clover,160,The Messenger from the Spade Kingdom,2021-01-19,canon,Heart Kingdom Joint Struggle,1987443
 black-clover,161,Zenon's Power,2021-01-26,canon,Heart Kingdom Joint Struggle,1987444
 black-clover,162,The Great War Breaks Out,2021-02-02,canon,Heart Kingdom Joint Struggle,2016840
-black-clover,163,Dante vs. The Captain of the Black Bulls Squad,2021-02-09,canon,Heart Kingdom Joint Struggle,2016841
+black-clover,163,Dante VS The Captain of the Black Bulls,2021-02-09,canon,Heart Kingdom Joint Struggle,2016841
 black-clover,164,Battlefield: Heart Kingdom,2021-02-16,canon,Heart Kingdom Joint Struggle,2016842
 black-clover,165,Water Crusade,2021-02-23,canon,Heart Kingdom Joint Struggle,2016843
 black-clover,166,Captain Yami Sukehiro,2021-03-02,canon,Heart Kingdom Joint Struggle,2030832
@@ -2442,6 +2442,10 @@ black-clover,174,Day of Atonement,2026-10-24,canon,Spade Kingdom Raid,3780611
 black-clover,175,The Highest vs. The Lowest,2026-10-31,canon,Spade Kingdom Raid,3780612
 black-clover,176,The Sacred Valkyrie,2026-11-07,canon,Spade Kingdom Raid,3780613
 black-clover,177,Beyond Tenacity,2026-11-14,canon,Spade Kingdom Raid,3780614
+black-clover,178,A Devil's Heart,2026-11-21,canon,Spade Kingdom Raid,3808539
+black-clover,179,Yuno Grinberryall,2026-11-28,canon,Spade Kingdom Raid,3820740
+black-clover,180,Slash of the Unchosen,2026-12-05,canon,Spade Kingdom Raid,3827480
+black-clover,181,Partner,2026-12-12,canon,Spade Kingdom Raid,3839569
 boruto,1,Boruto Uzumaki!,2017-04-05,mixed,Cold open,1081648
 boruto,2,The Hokage's Son!,2017-04-12,filler,Academy Entrance,1102135
 boruto,3,Metal Lee Goes Wild!,2017-04-19,filler,Academy Entrance,1102136

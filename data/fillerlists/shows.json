@@ -6,7 +6,7 @@
   "url": "https://creativecommons.org/licenses/by-sa/4.0/"
  },
  "credit": "Anime filler data from FillerLists (https://fillerlists.com/data) and its sources, under CC BY-SA 4.0.",
- "updated": "2026-11-30",
+ "updated": "2026-12-18",
  "fields": [
   {
    "key": "n",
@@ -47,18 +47,18 @@
    },
    "url": "https://fillerlists.com/one-piece",
    "status": "paused",
-   "lastChecked": "2026-11-03",
+   "lastChecked": "2026-12-17",
    "lastAired": "2026-09-27",
    "episodeCount": 1180,
    "counts": {
     "canon": 1070,
-    "mixed": 7,
+    "mixed": 9,
     "anime-canon": 1,
     "unknown": 0,
-    "filler": 102
+    "filler": 100
    },
-   "fillerPct": 8.6,
-   "fillerEpisodes": "50, 54-60, 99, 101-102, 131-142, 196-206, 213-214, 216, 220-226, 279-283, 291-292, 303, 317-319, 326-336, 382-384, 406-407, 426-429, 457-458, 492, 499, 506, 542, 575-578, 590, 626-628, 747-750, 775, 780-782, 895-896, 1029-1030, 1084",
+   "fillerPct": 8.5,
+   "fillerEpisodes": "50, 54-60, 99, 101-102, 131-142, 196-206, 213-214, 216, 220-225, 279-283, 291-292, 303, 317-319, 326-336, 382-384, 406-407, 426-429, 457-458, 492, 499, 506, 542, 575-578, 590, 626-627, 747-750, 775, 780-782, 895-896, 1029-1030, 1084",
    "json": "https://fillerlists.com/data/one-piece.json",
    "csv": "https://fillerlists.com/data/one-piece.csv"
   },
@@ -155,17 +155,17 @@
    },
    "url": "https://fillerlists.com/black-clover",
    "status": "ongoing",
-   "lastChecked": "2026-11-18",
-   "lastAired": "2026-11-14",
-   "episodeCount": 177,
+   "lastChecked": "2026-12-18",
+   "lastAired": "2026-12-12",
+   "episodeCount": 181,
    "counts": {
-    "canon": 139,
+    "canon": 143,
     "mixed": 2,
     "anime-canon": 1,
     "unknown": 0,
     "filler": 35
    },
-   "fillerPct": 19.8,
+   "fillerPct": 19.3,
    "fillerEpisodes": "13, 29, 66, 82, 123-125, 130-157",
    "json": "https://fillerlists.com/data/black-clover.json",
    "csv": "https://fillerlists.com/data/black-clover.csv"
