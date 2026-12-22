@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::admin_health::{Finding, Level};
 use crate::config;
 
+pub(crate) mod folders;
 mod tidy;
 
 /// Key exchanges that stay private even against a quantum computer later: traffic recorded

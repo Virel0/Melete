@@ -17,6 +17,7 @@ use tokio::sync::Mutex;
 
 use crate::config::Secret;
 
+pub(crate) mod folders;
 mod labels;
 mod status;
 
@@ -672,6 +673,10 @@ pub mod testing {
             return error(1, "Not authenticated");
         }
         match method.as_str() {
+            "auth.delete_session" => {
+                fake.sessions.retain(|s| s != session);
+                reply(json!(true))
+            }
             "web.connected" => reply(json!(fake.connected)),
             "web.get_hosts" => reply(json!([["c43373b0", "127.0.0.1", 58846, "localclient"]])),
             "web.connect" => {
@@ -687,6 +692,15 @@ pub mod testing {
             _ if !fake.connected => error(2, "Unknown method"),
             "core.get_enabled_plugins" | "core.enable_plugin" => {
                 plugins(&mut fake, &method, &params)
+            }
+            "core.get_config_values"
+                if params
+                    == json!([["download_location", "move_completed", "move_completed_path"]]) =>
+            {
+                reply(
+                    json!({"download_location":"/home/user/Downloads", "move_completed":true,
+                "move_completed_path":"/home/user/Downloads/Completed"}),
+                )
             }
             "core.get_free_space" => {
                 fake.free_space_asked.push(params.clone());
