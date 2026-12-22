@@ -46,3 +46,13 @@ The plugin needs Python bindings with both `set_piece_deadline` and
 `reset_piece_deadline`. Unsupported calls return false. These hints cannot
 supply missing peers. The offline tests use fakes and do not certify a
 particular host's Deluge, libtorrent or plugin policy.
+
+## Checking the installed bindings
+
+In a fresh network-disabled container with Deluge and libtorrent installed,
+run `python3 -B check_bindings.py` from this directory. The script uses
+a temporary configuration and a trackerless synthetic torrent. It registers
+the method on a non-listening Deluge RPC server, checks its authorization
+level and calls it directly for two playback positions and a release. It
+doesn't exercise the Web proxy or connect to an existing daemon. The test
+was run with Debian 13's `deluge-common` and `python3-libtorrent`.

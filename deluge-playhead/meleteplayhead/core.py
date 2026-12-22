@@ -22,7 +22,8 @@ def window(torrent, folder, index, piece):
         return None
 
     handle = torrent.handle
-    info = handle.get_torrent_info()
+    torrent_file = getattr(handle, "torrent_file", None)
+    info = torrent_file() if callable(torrent_file) else handle.get_torrent_info()
     files = info.files()
     size = info.piece_length()
     if (not 16384 <= size <= 8 * 1024 * 1024 or index >= files.num_files()

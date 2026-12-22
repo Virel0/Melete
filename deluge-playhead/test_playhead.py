@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
             handle=self.handle, get_status=lambda fields: self.status)
         self.handle.have_piece.side_effect = lambda i: i == 3
         self.handle.piece_priority.side_effect = lambda i: 0 if i == 4 else 4
-        info = self.handle.get_torrent_info.return_value
+        info = self.handle.torrent_file.return_value
         info.piece_length.return_value = 16384
         files = info.files.return_value
         files.num_files.return_value = 2
@@ -79,7 +79,7 @@ class Tests(unittest.TestCase):
         self.handle.set_piece_deadline.assert_not_called()
 
     def test_large_pieces_and_unsupported_bindings(self):
-        info = self.handle.get_torrent_info.return_value
+        info = self.handle.torrent_file.return_value
         size = 8 * 1024 * 1024
         info.piece_length.return_value = size
         info.files.return_value.file_offset.return_value = 0
