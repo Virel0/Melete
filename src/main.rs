@@ -75,6 +75,8 @@ mod lyrics;
 mod make_room;
 mod manage;
 mod mangaupdates;
+#[cfg(feature = "pieria")]
+mod media_source;
 mod metadata;
 mod mixes;
 mod music_convert;
