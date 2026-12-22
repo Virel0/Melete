@@ -5,6 +5,8 @@ use super::*;
 use crate::media_source::{self, MAX_READ, MediaSource};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub(crate) mod library_text;
+
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_REQUESTS: u32 = 4096;
 
@@ -68,7 +70,7 @@ pub(crate) async fn report(
 }
 
 pub(crate) async fn run(
-    mut command: Command,
+    command: Command,
     path: &Path,
     budget: Duration,
     limit: u64,
@@ -83,29 +85,37 @@ pub(crate) async fn run(
                 std::io::ErrorKind::InvalidInput => Failure::Invalid,
                 _ => Failure::Read,
             })?;
-        let mut child = command
-            .env_clear()
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|_| Failure::Unavailable)?;
-        let send = child.stdin.take().ok_or(Failure::Read)?;
-        let receive = child.stdout.take().ok_or(Failure::Read)?;
-        let answer = exchange(file.as_ref(), send, receive, limit).await;
-        if matches!(answer, Err(Failure::Invalid | Failure::TooLarge)) {
-            return answer;
-        }
-        let status = child.wait().await.map_err(|_| Failure::Read)?;
-        if !status.success() {
-            return Err(Failure::from_code(status.code()));
-        }
-        answer
+        invoke(command, file.as_ref(), limit).await
     };
     tokio::time::timeout(budget, task)
         .await
         .map_err(|_| Failure::TimedOut)?
+}
+
+async fn invoke(
+    mut command: Command,
+    file: &dyn MediaSource,
+    limit: u64,
+) -> Result<Vec<u8>, Failure> {
+    let mut child = command
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| Failure::Unavailable)?;
+    let send = child.stdin.take().ok_or(Failure::Read)?;
+    let receive = child.stdout.take().ok_or(Failure::Read)?;
+    let answer = exchange(file, send, receive, limit).await;
+    if matches!(answer, Err(Failure::Invalid | Failure::TooLarge)) {
+        return answer;
+    }
+    let status = child.wait().await.map_err(|_| Failure::Read)?;
+    if !status.success() {
+        return Err(Failure::from_code(status.code()));
+    }
+    answer
 }
 
 #[cfg(test)]
