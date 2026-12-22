@@ -46,7 +46,8 @@ fn valid(bytes: &[u8]) -> bool {
     };
     // Pieria writes cue timings directly after the header, without identifiers or settings.
     static TIME: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
-        regex::Regex::new(r"^(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3}$").unwrap()
+        regex::Regex::new(r"^(?:[0-9]{2,}:)?[0-5][0-9]:[0-5][0-9]\.[0-9]{3}$")
+            .expect("valid WebVTT timestamp pattern")
     });
     let mut lines = text.lines();
     !text.contains('\0')
