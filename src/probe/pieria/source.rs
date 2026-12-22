@@ -5,6 +5,7 @@ use super::*;
 use crate::media_source::{self, MAX_READ, MediaSource};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub(crate) mod hls;
 pub(crate) mod library_text;
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
