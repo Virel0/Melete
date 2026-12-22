@@ -78,6 +78,25 @@ class Tests(unittest.TestCase):
                 self.assertFalse(self.seek(2))
         self.handle.set_piece_deadline.assert_not_called()
 
+    def test_large_pieces_and_unsupported_bindings(self):
+        info = self.handle.get_torrent_info.return_value
+        size = 8 * 1024 * 1024
+        info.piece_length.return_value = size
+        info.files.return_value.file_offset.return_value = 0
+        info.files.return_value.file_size.return_value = 12 * size
+        self.assertTrue(self.seek(0))
+        self.assertEqual([c.args for c in self.handle.set_piece_deadline.call_args_list],
+                         [(0, 0), (1, 500)])
+        self.assertTrue(self.seek(None))
+        self.handle.reset_piece_deadline = None
+        self.assertFalse(self.seek(0))
+        self.assertFalse(self.core.leases)
+
+    def test_another_reserved_folder_does_not_match_the_request(self):
+        self.status["save_path"] = "/box/melete-watch-" + "b" * 32
+        self.assertFalse(self.seek(2))
+        self.handle.set_piece_deadline.assert_not_called()
+
     def test_cancel_disable_and_binding_failure(self):
         self.assertTrue(self.seek(22))
         self.assertTrue(self.seek(None))
