@@ -2614,8 +2614,8 @@
       "get": {
         "tags": ["Playback"],
         "x-melete-access": "public",
-        "summary": "The HLS playlist (main.m3u8), one of its segments ({n}.ts or {n}.m4s), or the init section (init.mp4)",
-        "description": "Use the playlist URL as is; segment URLs in it are relative. A segment ffmpeg hasn't made yet is waited for, up to a minute. The viewers of one watch party whose conversions come out the same (the file, its audio, the picture's size and bitrate) share one ffmpeg run, each through their own link. Fragmented MP4 segments (hevc, or copied HEVC) start from the init section the playlist names in EXT-X-MAP.",
+        "summary": "An HLS playlist, media segment or initialization section",
+        "description": "Use the playlist URL as issued. Follow relative segment and map URLs exactly, including any numeric generation prefix. The optional Pieria route checks access and the file identity again on every request. A segment ffmpeg hasn't made yet is waited for, up to a minute. The viewers of one watch party whose conversions come out the same (the file, its audio, the picture's size and bitrate) share one ffmpeg run, each through their own link. Fragmented MP4 segments (hevc, or copied HEVC) start from the init section the playlist names in EXT-X-MAP.",
         "security": [],
         "parameters": [
           {
@@ -2629,8 +2629,8 @@
             "name": "name",
             "in": "path",
             "required": true,
-            "description": "main.m3u8, a segment like 0.ts or 0.m4s, or init.mp4.",
-            "schema": {"type": "string", "pattern": "^(main\\.m3u8|init\\.mp4|[0-9]+\\.(ts|m4s))$"}
+            "description": "main.m3u8 or a name from that playlist, such as 0.ts, init.mp4, 42-0.ts, 42-init.mp4 or 42-0.m4s.",
+            "schema": {"type": "string", "pattern": "^(main\\.m3u8|([0-9]+-)?(init\\.mp4|[0-9]+\\.(ts|m4s)))$"}
           }
         ],
         "responses": {
@@ -2655,7 +2655,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "502": {
-            "description": "Transcoding or rendering the burned-in subtitles failed",
+            "description": "Transcoding, rendering subtitles or remuxing failed. Reopen the playlist after a remux failure.",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "503": {

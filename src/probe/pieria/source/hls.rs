@@ -1,6 +1,7 @@
-//! Preflight one H.264 library rendition and remux only requested cuts.
+//! Preflight a copied H.264 or HEVC library rendition and remux only requested cuts.
 //! The caller owns authorization, the open reader and the playlist deadline.
 use super::*;
+use axum::body::Bytes;
 use std::fmt::Write;
 
 const SECOND: i64 = 1_000_000_000;
@@ -12,6 +13,7 @@ pub(crate) struct Plan {
     video: i64,
     audio: Option<i64>,
     boundaries: Vec<i64>,
+    init: Option<Bytes>,
 }
 
 pub(crate) async fn prepare(
@@ -31,10 +33,19 @@ pub(crate) async fn prepare(
     let duration = info.duration_seconds?;
     if video.index != copy.video
         || video.index != expected.index
-        || video.codec != "h264"
+        || (video.codec == "hevc") != copy.fmp4
+        || !matches!(video.codec.as_str(), "h264" | "hevc")
+        || video.parameter_sets_in_stream_only
+        || expected.parameter_sets_in_stream_only
         || expected.codec != video.codec
-        || video.hdr.is_some()
-        || expected.hdr.is_some()
+        || expected.hdr != video.hdr
+        || !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG"))
+        || (video.hdr.is_some() && !copy.fmp4)
+        || (copy.fmp4
+            && (video.width != expected.width
+                || video.height != expected.height
+                || video.pixel_format != expected.pixel_format))
+        || expected.dolby_vision.is_some()
         || video.dolby_vision.is_some()
         || info.audio != stored.audio
         || (duration - copy.duration).abs() > 0.001
@@ -43,9 +54,11 @@ pub(crate) async fn prepare(
     }
     match copy.audio {
         Some(index) => {
-            info.audio
-                .iter()
-                .find(|a| a.index == index && a.codec == "aac")?;
+            info.audio.iter().find(|a| {
+                a.index == index
+                    && (a.codec == "aac"
+                        || (copy.fmp4 && matches!(a.codec.as_str(), "ac3" | "eac3")))
+            })?;
         }
         None if !info.audio.is_empty() => return None,
         None => {}
@@ -61,16 +74,42 @@ pub(crate) async fn prepare(
     {
         return None;
     }
-    let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration).ok()?;
-    Some(Plan {
+    let target = if copy.fmp4 {
+        fragment_target(file.size(), duration)
+    } else {
+        6 * SECOND
+    };
+    let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration, target).ok()?;
+    let mut plan = Plan {
         generation: getrandom::u64().ok()?,
         video: video.index,
         audio: copy.audio,
         boundaries,
-    })
+        init: None,
+    };
+    if copy.fmp4 {
+        let command = plan.command(program, "init-source");
+        let init = invoke(command, file, 1024 * 1024).await.ok()?;
+        if !valid_init(&init) {
+            return None;
+        }
+        plan.init = Some(Bytes::from(init));
+    }
+    Some(plan)
 }
 
-fn cuts(mut frames: impl Iterator<Item = i64>, duration: f64) -> Result<Vec<i64>, Failure> {
+// Aim for 8 MiB with room for bitrate spikes and keyframe alignment.
+// The hard byte limits still apply even when one GOP exceeds the target.
+fn fragment_target(size: u64, duration: f64) -> i64 {
+    ((8.0 * 1024.0 * 1024.0 * duration * 1e9 / size.max(1) as f64) as i64)
+        .clamp(SECOND / 2, 6 * SECOND)
+}
+
+fn cuts(
+    mut frames: impl Iterator<Item = i64>,
+    duration: f64,
+    target: i64,
+) -> Result<Vec<i64>, Failure> {
     let first = frames.next().ok_or(Failure::Unsupported)?;
     // Preserve short audio lead-in (e.g. 23 ms of AAC priming). Subsequent
     // cuts use absolute timestamps, so never shift the keyframe index.
@@ -87,12 +126,18 @@ fn cuts(mut frames: impl Iterator<Item = i64>, duration: f64) -> Result<Vec<i64>
     let mut starts = vec![0];
     let mut last = 0;
     let mut prev = first;
-    for pts in frames {
+    let mut frames = frames.peekable();
+    while let Some(pts) = frames.next() {
         if pts <= prev || pts >= end {
             return Err(Failure::Invalid);
         }
         prev = pts;
-        if pts - last >= 6 * SECOND && end - pts >= SECOND / 2 {
+        // On a high bitrate file prefer the last keyframe within the estimated
+        // budget. Waiting for the following one can almost double the bytes.
+        // Always permit a single group, subject to the hard span and byte caps.
+        let near_budget =
+            target < 6 * SECOND && frames.peek().copied().unwrap_or(end) > last + target;
+        if (pts - last >= target || near_budget) && end - pts >= SECOND / 2 {
             if pts - last > MAX_SPAN {
                 return Err(Failure::Unsupported);
             }
@@ -107,7 +152,73 @@ fn cuts(mut frames: impl Iterator<Item = i64>, duration: f64) -> Result<Vec<i64>
     Ok(starts)
 }
 
+// Pieria emits short, explicit box lengths. Accept only the known resource
+// shape and confirm the requested sequence before handing it to a player.
+fn take_box<'a>(bytes: &mut &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+    let [a, b, c, d, ..] = *bytes.first_chunk::<8>()?;
+    let length = u32::from_be_bytes([a, b, c, d]) as usize;
+    if length <= 8 || length > bytes.len() || &bytes[4..8] != kind {
+        return None;
+    }
+    let (head, tail) = bytes.split_at(length);
+    *bytes = tail;
+    Some(&head[8..])
+}
+
+fn valid_init(mut data: &[u8]) -> bool {
+    take_box(&mut data, b"ftyp").is_some()
+        && take_box(&mut data, b"moov").is_some()
+        && data.is_empty()
+}
+
+fn valid_fragment(mut data: &[u8], seq: u32) -> Option<()> {
+    take_box(&mut data, b"styp")?;
+    let mut moof = take_box(&mut data, b"moof")?;
+    let header = take_box(&mut moof, b"mfhd")?;
+    if header.len() != 8 || header[..4] != [0; 4] || header[4..] != seq.to_be_bytes() {
+        return None;
+    }
+    take_box(&mut moof, b"traf")?;
+    // A second run can carry the selected audio track.
+    if !moof.is_empty() {
+        take_box(&mut moof, b"traf")?;
+    }
+    if !moof.is_empty() {
+        return None;
+    }
+    take_box(&mut data, b"mdat")?;
+    data.is_empty().then_some(())
+}
+
 impl Plan {
+    fn command(&self, program: &Path, name: &str) -> Command {
+        let mut command = Command::new(program);
+        command.arg(name).arg(self.video.to_string()).arg(
+            self.audio
+                .map_or_else(|| "none".to_owned(), |a| a.to_string()),
+        );
+        command
+    }
+
+    /// Return the checked initialization map only to its own playlist generation.
+    pub(crate) fn initialization(&self, part: &str) -> Option<Bytes> {
+        let init = self.init.as_ref()?;
+        (part == format!("{}-init.mp4", self.generation)).then(|| init.clone())
+    }
+
+    /// Media type shared by all segments in this rendition.
+    pub(crate) fn mime(&self) -> &'static str {
+        if self.init.is_some() {
+            "video/mp4"
+        } else {
+            "video/mp2t"
+        }
+    }
+
+    fn suffix(&self) -> &'static str {
+        if self.init.is_some() { ".m4s" } else { ".ts" }
+    }
+
     pub(crate) fn playlist(&self) -> String {
         let longest = self
             .boundaries
@@ -116,23 +227,32 @@ impl Plan {
             .max()
             .unwrap_or_default();
         let target = (longest + SECOND - 1) / SECOND;
+        let version = if self.init.is_some() { 7 } else { 3 };
         let mut text = format!(
-            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n"
+            "#EXTM3U\n#EXT-X-VERSION:{version}\n#EXT-X-TARGETDURATION:{target}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-PLAYLIST-TYPE:VOD\n"
         );
+        if self.init.is_some() {
+            let _ = writeln!(text, "#EXT-X-MAP:URI=\"{}-init.mp4\"", self.generation);
+        }
         for (i, w) in self.boundaries.windows(2).enumerate() {
             // Each TS muxer restarts its continuity counters.
-            if i > 0 {
+            if i > 0 && self.init.is_none() {
                 text.push_str("#EXT-X-DISCONTINUITY\n");
             }
             let seconds = (w[1] - w[0]) as f64 / 1e9;
-            let _ = writeln!(text, "#EXTINF:{seconds:.6},\n{}-{i}.ts", self.generation);
+            let _ = writeln!(
+                text,
+                "#EXTINF:{seconds:.6},\n{}-{i}{}",
+                self.generation,
+                self.suffix()
+            );
         }
         text.push_str("#EXT-X-ENDLIST\n");
         text
     }
 
     pub(crate) fn index(&self, part: &str) -> Option<usize> {
-        let (generation, index) = part.strip_suffix(".ts")?.split_once('-')?;
+        let (generation, index) = part.strip_suffix(self.suffix())?.split_once('-')?;
         let n = index.parse::<usize>().ok()?;
         (generation.parse::<u64>().ok()? == self.generation && n < self.boundaries.len() - 1)
             .then_some(n)
@@ -146,14 +266,13 @@ impl Plan {
     ) -> Option<Vec<u8>> {
         let start = self.boundaries.get(index)?;
         let end = self.boundaries.get(index + 1)?;
-        let mut command = Command::new(program);
+        let name = if self.init.is_some() {
+            "fragment-source"
+        } else {
+            "segment-source"
+        };
+        let mut command = self.command(program, name);
         command
-            .arg("segment-source")
-            .arg(self.video.to_string())
-            .arg(
-                self.audio
-                    .map_or_else(|| "none".to_owned(), |a| a.to_string()),
-            )
             .arg(if index == 0 {
                 "first".into()
             } else {
@@ -164,6 +283,10 @@ impl Plan {
             } else {
                 end.to_string()
             });
+        let sequence = u32::try_from(index + 1).ok()?;
+        if self.init.is_some() {
+            command.arg(sequence.to_string());
+        }
         let data = tokio::time::timeout(
             Duration::from_secs(15),
             invoke(command, file, 16 * 1024 * 1024),
@@ -171,6 +294,10 @@ impl Plan {
         .await
         .ok()?
         .ok()?;
+        if self.init.is_some() {
+            valid_fragment(&data, sequence)?;
+            return Some(data);
+        }
         valid(&data).then_some(data)
     }
 }
@@ -196,7 +323,7 @@ mod tests {
 
     #[test]
     fn reject_bad_indexes_and_keep_absolute_cuts() {
-        let cuts_at = |points: &[i64]| cuts(points.iter().copied(), 20.);
+        let cuts_at = |points: &[i64]| cuts(points.iter().copied(), 20., 6 * SECOND);
         let boundaries = cuts_at(&[23_000_000, 10 * SECOND]).unwrap();
         assert_eq!(boundaries, [0, 10 * SECOND, 20 * SECOND]);
         for bad in [
@@ -213,10 +340,40 @@ mod tests {
             video: 0,
             audio: None,
             boundaries,
+            init: None,
         };
         assert_eq!(plan.index("7-1.ts"), Some(1));
         for invalid in ["7-2.ts", "6-1.ts", "1.ts", "7-1.m4s"] {
             assert_eq!(plan.index(invalid), None);
         }
+    }
+
+    #[test]
+    fn only_the_expected_fragment_can_satisfy_a_request() {
+        fn atom(kind: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+            let n = u32::try_from(payload.len() + 8).unwrap();
+            [&n.to_be_bytes()[..], kind, payload].concat()
+        }
+        let map = [atom(b"ftyp", b"iso6"), atom(b"moov", b"test")].concat();
+        assert!(valid_init(&map));
+        assert!(!valid_init(&map[1..]));
+        let header = atom(b"mfhd", &[0, 0, 0, 0, 0, 0, 0, 4]);
+        let frame = atom(b"moof", &[header, atom(b"traf", b"test")].concat());
+        let data = [atom(b"styp", b"msdh"), frame, atom(b"mdat", b"video")].concat();
+        assert_eq!(valid_fragment(&data, 4), Some(()));
+        assert!(valid_fragment(&data, 5).is_none());
+        assert!(valid_fragment(&data[..data.len() - 1], 4).is_none());
+        assert!(!valid_init(&data));
+        assert!(valid_fragment(&[data, map].concat(), 4).is_none());
+    }
+
+    #[test]
+    fn high_bitrate_uses_the_previous_keyframe_within_budget() {
+        let target = fragment_target(80 * 1024 * 1024, 20.);
+        assert_eq!(target, 2 * SECOND);
+        assert_eq!(
+            cuts([0, SECOND, 3 * SECOND, 4 * SECOND].into_iter(), 5., target).unwrap(),
+            [0, SECOND, 3 * SECOND, 5 * SECOND]
+        );
     }
 }
