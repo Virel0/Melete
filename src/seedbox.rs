@@ -162,6 +162,9 @@ const WINDOW: u32 = 32 * 1024 * 1024;
 /// SFTP reads asked for at once, enough to keep the window full (OpenSSH answers at most
 /// 255 KiB a read).
 const READS_AHEAD: usize = (WINDOW as usize).div_ceil(255 * 1024);
+/// SFTP reads asked for at once while playing a file: about 2 MiB a round trip, 160 Mbit/s at
+/// 100 ms. One at a time would hold a film to 20 Mbit/s there.
+const STREAM_READS: usize = 8;
 
 fn ssh_config() -> Arc<client::Config> {
     Arc::new(client::Config {
@@ -270,10 +273,11 @@ impl Seedbox {
         self.connect_with(sftp_config()).await
     }
 
-    /// A short range must not start a full transfer's read-ahead queue.
+    /// A short range must not start a full transfer's read-ahead queue: [`STREAM_READS`] at
+    /// once, after a first read on its own.
     pub(crate) async fn connect_stream(&self) -> Result<Connection, Error> {
         self.connect_with(russh_sftp::client::Config {
-            max_concurrent_reads: 1,
+            max_concurrent_reads: STREAM_READS,
             ..Default::default()
         })
         .await

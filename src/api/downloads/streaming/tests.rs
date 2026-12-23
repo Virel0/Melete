@@ -188,3 +188,25 @@ async fn listing_offers_a_preview_only_on_eligible_rows_and_connections() {
         .unwrap();
     assert_eq!(first(&app, &admin).await["preview"], false);
 }
+
+#[tokio::test]
+async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let disk = dir.path().join("disk");
+    std::fs::create_dir_all(disk.join("hidden")).unwrap();
+    std::os::unix::fs::symlink(&disk, dir.path().join("Completed")).unwrap();
+    let clip = disk.join("hidden/clip.mp4");
+    std::fs::write(&clip, b"example").unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, _fake, _server, _hash) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let data: serde_json::Value =
+        serde_json::from_slice(&bytes(call(&app, POST, &admin, None).await).await).unwrap();
+    let path = format!("/api/v1/watch/{}", data["items"][0]["id"].as_str().unwrap());
+    let r = call(&app, &path, &admin, None).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(bytes(r).await, b"example");
+    std::fs::rename(&clip, disk.join("elsewhere.mp4")).unwrap();
+    std::os::unix::fs::symlink(disk.join("elsewhere.mp4"), &clip).unwrap();
+    assert_eq!(call(&app, &path, &admin, None).await.status(), 502);
+}
