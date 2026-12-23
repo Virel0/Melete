@@ -938,3 +938,49 @@ async fn a_batch_across_seasons_brought_home_for_one_is_opened_again_for_the_nex
         "then season 3"
     );
 }
+
+#[tokio::test]
+async fn a_release_being_streamed_leaves_the_grab_to_the_next_best() {
+    let pool = setup().await;
+    want_dune(&pool).await;
+    let feed = indexer(&pool, "[2000]").await;
+    let best = "Dune.Part.Two.2024.2160p.WEB-DL.DDP5.1.H.265-FLUX";
+    let next = "Dune.Part.Two.2024.1080p.WEB-DL.DDP5.1.H.264-FLUX";
+    feed.lock().unwrap().0 = releases(&[(best, ""), (next, "")]);
+    let (url, fake) = testing::start().await;
+    let hash = |title: &str| -> String {
+        Sha256::digest(title.as_bytes())[..20]
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    };
+    let mut streamed = testing::status(best, "Downloading", 30.0, false);
+    streamed["save_path"] = "/data/melete-watch-0123456789abcdef0123456789abcdef".into();
+    fake.lock().unwrap().torrents.insert(hash(best), streamed);
+    let mut deluge = crate::deluge::Client::new(&url, Secret::for_tests("pw")).unwrap();
+    deluge.previews = true;
+    let pipeline = Pipeline {
+        deluge,
+        fetcher: downloads::Fetcher::new().unwrap(),
+        seedbox: None,
+    };
+    let client = torznab::Client::new().unwrap();
+    let view = sync(&pool, &client, None, Some(&pipeline))
+        .await
+        .unwrap()
+        .unwrap();
+    let grabbed: Vec<(&str, bool)> = view
+        .grabbed
+        .iter()
+        .map(|g| (g.title.as_str(), g.download_id.is_some()))
+        .collect();
+    assert_eq!(grabbed, [(best, false), (next, true)]);
+    let fake = fake.lock().unwrap();
+    assert!(fake.torrents.contains_key(&hash(next)));
+    assert_eq!(
+        fake.torrents[&hash(best)]["save_path"],
+        "/data/melete-watch-0123456789abcdef0123456789abcdef",
+        "the streamed one is left as it was"
+    );
+    assert!(fake.data_removed.is_empty());
+}
