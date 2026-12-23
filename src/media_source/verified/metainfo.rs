@@ -46,7 +46,7 @@ impl<'a> Reader<'a> {
         }
         let (size, piece_len, hashes, name) = (size?, piece_len?, hashes?, name?);
         if size == 0
-            || !(16384..=8 * 1024 * 1024).contains(&piece_len)
+            || !(16384..=16 * 1024 * 1024).contains(&piece_len)
             || name.is_empty()
             || name.len() > 512
             || name.contains(&b'/')
