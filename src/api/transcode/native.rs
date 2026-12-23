@@ -92,7 +92,7 @@ impl Library {
         copy: &transcode::Plan,
     ) -> Result<(), ApiError> {
         let unsupported =
-            || unprocessable("could not rebuild Dolby Vision headers; ask for hevc or h264");
+            || unprocessable("native Dolby Vision copy unavailable, request hevc or h264");
         let program = self
             .program
             .as_ref()

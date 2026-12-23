@@ -414,14 +414,14 @@ async fn hls(
         && settings.burn_subtitle.is_none()
         // The planner marks Profile 5 for DV signalling even for unknown
         // players. Only use native DV when the client opted in to it.
-        && (!plan.dolby_vision || settings.dolby_vision == Some(true))
+        && (plan.dual_layer || !plan.dolby_vision || settings.dolby_vision == Some(true))
         && let Some(response) = state.remux.serve(&key, &name, &file, &plan).await?
     {
         return Ok(response);
     }
     if native_only {
         return Err(unprocessable(
-            "could not rebuild Dolby Vision headers; ask for hevc or h264",
+            "native Dolby Vision copy unavailable, request hevc or h264",
         ));
     }
     if name == "main.m3u8" {

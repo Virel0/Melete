@@ -34,6 +34,8 @@ pub struct Plan {
     /// always, which players without Dolby Vision refuse rather than show with wrong colours,
     /// and profile 8 for players that show it.
     pub dolby_vision: bool,
+    /// Only native-only playback with explicit Profile 7 support may carry both layers.
+    pub dual_layer: bool,
     /// For copied video, where segments start; set by the caller from [`keyframes`].
     pub keyframes: Option<Arc<Keyframes>>,
     /// The video bit rate to encode at, in bits per second.
@@ -131,6 +133,36 @@ pub fn plan(
     hw: Hardware,
 ) -> Result<Plan, &'static str> {
     make_plan(input, info, settings, hw, false)
+}
+
+/// Only delivery's native-only branch can request a two-layer copy.
+/// An ordinary plan must always keep Profile 7 on its HDR10 path.
+#[cfg(feature = "pieria")]
+pub(crate) fn dual_layer_copy(
+    input: PathBuf,
+    info: &MediaInfo,
+    settings: &Settings,
+    hw: Hardware,
+) -> Result<Plan, &'static str> {
+    let [video] = info.video.as_slice() else {
+        return Err("dual-layer copy requires a single video track");
+    };
+    if settings.video_codec != Some(VideoCodec::Copy)
+        || settings.dolby_vision_profile_7 != Some(true)
+        || settings.burn_subtitle.is_some()
+        || video.codec != "hevc"
+        || video.hdr.as_deref() != Some("Dolby Vision")
+        || !video
+            .dolby_vision
+            .as_ref()
+            .is_some_and(|v| v.profile == Some(7) && v.fallback.as_deref() == Some("hdr10"))
+    {
+        return Err("dual-layer Dolby Vision copy unavailable");
+    }
+    let mut plan = make_plan(input, info, settings, hw, true)?;
+    plan.dolby_vision = true;
+    plan.dual_layer = true;
+    Ok(plan)
 }
 
 /// Only a native Dolby Vision copy may rebuild an empty hvcC. Never
@@ -244,6 +276,7 @@ fn make_plan(
         fmp4,
         dolby_vision_only: picture == Picture::DolbyVisionOnly,
         dolby_vision,
+        dual_layer: false,
         keyframes: None,
         bitrate,
         audio: audio.map(|a| a.index),

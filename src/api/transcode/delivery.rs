@@ -10,6 +10,23 @@ pub(super) fn plan(
     settings: &Settings,
 ) -> Result<(transcode::Plan, bool), ApiError> {
     let hw = state.transcoder.hardware();
+    if settings.video_codec == Some(VideoCodec::Copy)
+        && settings.dolby_vision_profile_7 == Some(true)
+        && media
+            .video
+            .first()
+            .and_then(|v| v.dolby_vision.as_ref()?.profile)
+            == Some(7)
+    {
+        #[cfg(feature = "pieria")]
+        return transcode::dual_layer_copy(path, media, settings, hw)
+            .map(|p| (p, true))
+            .map_err(unprocessable);
+        #[cfg(not(feature = "pieria"))]
+        return Err(unprocessable(
+            "dual-layer Dolby Vision requires native remux",
+        ));
+    }
     #[cfg(feature = "pieria")]
     if settings.video_codec == Some(VideoCodec::Copy)
         && settings.dolby_vision == Some(true)
@@ -29,7 +46,7 @@ pub(super) fn plan(
 }
 
 // Check the actual native map and first cut before issuing a link when
-// the ordinary muxer cannot supply the required parameter sets.
+// a native-only plan requires both layers or rebuilt parameter sets.
 pub(super) async fn check(
     state: &TranscodeState,
     file: &LoadedFile,

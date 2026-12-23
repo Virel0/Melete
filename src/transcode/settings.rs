@@ -25,6 +25,9 @@ pub struct Settings {
     pub audio_codecs: Option<Vec<String>>,
     /// For copied video: the player shows Dolby Vision profiles 5 and 8.
     pub dolby_vision: Option<bool>,
+    /// The player can decode both layers of single-track Dolby Vision Profile 7.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dolby_vision_profile_7: Option<bool>,
 }
 
 /// The audio codecs a player can say it takes in HLS: MPEG-TS carries the first three, fMP4

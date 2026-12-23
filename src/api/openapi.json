@@ -19145,7 +19145,12 @@
           "dolby_vision": {
             "type": "boolean",
             "default": false,
-            "description": "For copy: the player shows Dolby Vision profiles 5 and 8, so a profile 8 file's video is labelled Dolby Vision (dvh1, with its configuration record) rather than as its HDR10, HLG or SDR picture. Profile 5 is labelled Dolby Vision whatever this says, as it has no other picture; profile 7 is copied as its HDR10 picture. Ignored for offline copies."
+            "description": "For copy: the player shows Dolby Vision profiles 5 and 8, so a profile 8 file's video is labelled Dolby Vision (dvh1, with its configuration record) rather than as its HDR10, HLG or SDR picture. Profile 5 is labelled Dolby Vision whatever this says, as it has no other picture; profile 7 uses its HDR10 picture unless dolby_vision_profile_7 is set. Ignored for offline copies."
+          },
+          "dolby_vision_profile_7": {
+            "type": "boolean",
+            "default": false,
+            "description": "For copy, the player accepts both layers of single-track HEVC Dolby Vision Profile 7 in fragmented MP4. Independent of dolby_vision. For a Profile 7 source this requires successful Pieria preflight. If unavailable, request a new link without this setting for the usual HDR10 behavior. Ignored for offline copies."
           }
         }
       },

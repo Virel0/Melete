@@ -153,6 +153,7 @@ async fn ask(
     // played on another device.
     asked.settings.audio_codecs = None;
     asked.settings.dolby_vision = None;
+    asked.settings.dolby_vision_profile_7 = None;
     let bad = |why: &str| ApiError::new(StatusCode::BAD_REQUEST, why);
     asked.settings.validate().map_err(bad)?;
     if asked.settings.burn_subtitle.is_some() {
