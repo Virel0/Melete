@@ -1,6 +1,7 @@
 use super::*;
 
 mod master_audio;
+mod sessions;
 
 #[tokio::test]
 async fn remux_uses_the_requested_track_and_requires_the_same_live_link() {
