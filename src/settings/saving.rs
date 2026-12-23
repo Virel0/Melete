@@ -86,7 +86,7 @@ async fn made(
     };
     let mut next = stored(pool).await?;
     if service.key == "seedbox"
-        && let Err(why) = check_seedbox_identity(changes, &lookup(&next, env))
+        && let Err(why) = check_seedbox_identity(changes, &lookup(&next, env), env)
     {
         return Ok(Err(Refused::Invalid(why)));
     }
@@ -183,7 +183,7 @@ pub async fn save(
         .await?
         .into_iter()
         .collect();
-        if let Err(why) = check_seedbox_identity(changes, &lookup(&current, env)) {
+        if let Err(why) = check_seedbox_identity(changes, &lookup(&current, env), env) {
             return Ok(Err(Refused::Invalid(why)));
         }
         if withholding::IDENTITY.iter().any(|&name| {

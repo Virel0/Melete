@@ -51,7 +51,7 @@ fn connection_settings(
     };
     // One snapshot supplies both the comparison and the configuration. A
     // concurrent settings save cannot swap in another account's credentials.
-    settings::check_seedbox_identity(&request.values, &saved)
+    settings::check_seedbox_identity(&request.values, &saved, env)
         .map_err(|why| ApiError::new(StatusCode::CONFLICT, why))?;
     let own = saved(downloads::FOLDER_SETTING).filter(|s| !s.trim().is_empty());
     let config = config::Config::from_env_and(|name| match name {

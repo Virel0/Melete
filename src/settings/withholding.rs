@@ -12,12 +12,16 @@ pub(super) const IDENTITY: [&str; 4] = [
 ];
 
 /// A different SSH key or account changes who receives a password, even if the
-/// address stays the same. Apply this to connection tests and saves.
+/// address stays the same. Apply this to connection tests and saves. `saved` is what
+/// applies now, `env` what's set in `.env`: that can't be given here, so a user or host key
+/// from there stays as it is, and a password from there is never sent to another server.
 pub(crate) fn check_seedbox_identity(
     changes: &HashMap<String, Option<String>>,
     saved: &dyn Fn(&str) -> Option<String>,
+    env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<(), String> {
     const PASSWORD: &str = "MELETE_SEEDBOX_PASSWORD";
+    let in_env = |name: &str| env(name).is_some_and(|v| !v.trim().is_empty());
     let changed = IDENTITY.iter().any(|&name| {
         let Some(value) = changes.get(name) else {
             return false;
@@ -33,11 +37,18 @@ pub(crate) fn check_seedbox_identity(
     let clearing = changes
         .get(PASSWORD)
         .is_some_and(|v| v.as_deref().is_none_or(|v| v.trim().is_empty()));
-    if changed
-        && !clearing
-        && ["MELETE_SEEDBOX_USER", "MELETE_SEEDBOX_HOST_KEY", PASSWORD]
-            .iter()
-            .any(|&name| !changes.contains_key(name) && saved(name).is_some())
+    if !changed || clearing {
+        return Ok(());
+    }
+    if in_env(PASSWORD) {
+        return Err(
+            "The SFTP password is set in .env, so it isn't sent to a different server or account. Change the whole connection in .env, or remove the password there and restart Melete to set it here."
+                .into(),
+        );
+    }
+    if ["MELETE_SEEDBOX_USER", "MELETE_SEEDBOX_HOST_KEY", PASSWORD]
+        .iter()
+        .any(|&name| !changes.contains_key(name) && !in_env(name) && saved(name).is_some())
     {
         return Err(
             "For a new SFTP connection, supply the user, verified host key and password together."
@@ -82,7 +93,7 @@ pub fn withhold(
             .or_else(|| stored.get(name).cloned())
     };
     if key == "seedbox" {
-        check_seedbox_identity(changes, &now)?;
+        check_seedbox_identity(changes, &now, env)?;
         return Ok(Vec::new());
     }
     let moved = changes.iter().any(|(name, value)| {
@@ -277,5 +288,63 @@ mod tests {
                 .unwrap()
                 .contains_key("MELETE_SEEDBOX_HOST")
         );
+    }
+
+    #[tokio::test]
+    async fn a_seedbox_login_partly_in_env_can_still_move_with_a_new_password() {
+        const KEY: &str = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        let pool = crate::db::open_in_memory().await;
+        let env = |name: &str| match name {
+            "MELETE_DOWNLOADS" => Some("on".into()),
+            "MELETE_DELUGE_URL" => Some("https://deluge.example".into()),
+            "MELETE_DELUGE_PASSWORD" => Some("pw".into()),
+            "MELETE_SEEDBOX_USER" => Some("user".into()),
+            "MELETE_SEEDBOX_HOST_KEY" => Some(KEY.into()),
+            _ => None,
+        };
+        let original = changes(&[
+            ("MELETE_SEEDBOX_HOST", "first.example"),
+            ("MELETE_SEEDBOX_PASSWORD", "old-password"),
+            ("MELETE_SEEDBOX_PATHS", "/downloads=/downloads"),
+        ]);
+        save(&pool, "seedbox", &original, &env)
+            .await
+            .unwrap()
+            .unwrap();
+        // The stored password still never follows the host on its own.
+        let host_only = changes(&[("MELETE_SEEDBOX_HOST", "second.example")]);
+        assert!(
+            save(&pool, "seedbox", &host_only, &env)
+                .await
+                .unwrap()
+                .is_err()
+        );
+        let moved = changes(&[
+            ("MELETE_SEEDBOX_HOST", "second.example"),
+            ("MELETE_SEEDBOX_PASSWORD", "new-password"),
+        ]);
+        let before = crate::settings::stored(&pool).await.unwrap();
+        assert!(
+            withhold("seedbox", &mut moved.clone(), &before, &env)
+                .unwrap()
+                .is_empty()
+        );
+        save(&pool, "seedbox", &moved, &env).await.unwrap().unwrap();
+        let after = crate::settings::stored(&pool).await.unwrap();
+        assert_eq!(after["MELETE_SEEDBOX_HOST"], "second.example");
+        assert_eq!(after["MELETE_SEEDBOX_PASSWORD"], "new-password");
+    }
+
+    #[test]
+    fn a_seedbox_password_in_env_is_not_sent_to_another_server() {
+        let env = |name: &str| (name == "MELETE_SEEDBOX_PASSWORD").then(|| "from-env".to_owned());
+        let stored =
+            HashMap::from([("MELETE_SEEDBOX_HOST".to_owned(), "first.example".to_owned())]);
+        let mut moved = changes(&[("MELETE_SEEDBOX_HOST", "second.example")]);
+        let refused = withhold("seedbox", &mut moved, &stored, &env).unwrap_err();
+        assert!(refused.contains("set in .env"), "{refused}");
+        assert!(!refused.contains("from-env"));
+        let mut same = changes(&[("MELETE_SEEDBOX_HOST", "first.example")]);
+        assert!(withhold("seedbox", &mut same, &stored, &env).is_ok());
     }
 }
