@@ -376,9 +376,7 @@ async fn hls(
             "this playlist link is unknown or has expired; ask to transcode again",
         )
     };
-    let Some((file_id, settings, token_id, guest_id)) = row else {
-        return Err(gone());
-    };
+    let (file_id, settings, token_id, guest_id) = row.ok_or_else(gone)?;
     if !link_sees(&state.pool, (token_id, guest_id), file_id).await? {
         return Err(gone());
     }
