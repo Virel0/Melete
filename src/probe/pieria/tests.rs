@@ -184,3 +184,143 @@ async fn reads_a_real_report_when_the_cli_is_available() {
     assert_eq!(result.info.video[0].codec, reference.info.video[0].codec);
     assert_eq!(result.info.audio[0].index, reference.info.audio[0].index);
 }
+
+#[test]
+fn layouts_and_pixels_are_named_as_ffprobe_names_them() {
+    use pieria_probe::speakers::{C, CS, L, LFE1, LS, R, RS};
+    let mut r = report();
+    r["streams"] = json!([{"index":0,"id":1,"codec":"ac3","default":true,"forced":false,
+        "details":{"kind":"audio","channels":0,"speakers":0}}]);
+    let front = L | R;
+    for (codec, mask, name) in [
+        ("ac3", front | LFE1, "2.1"),
+        ("ac3", front | C | LFE1, "3.1"),
+        ("ac3", front | LS | RS, "quad(side)"),
+        ("eac3", front | C | LS | RS | LFE1, "5.1(side)"),
+        ("opus", front | LS | RS, "quad"),
+        ("opus", front | C | LS | RS, "5.0"),
+        ("vorbis", front | C | LS | RS | LFE1, "5.1"),
+        ("vorbis", front | C | LS | RS | LFE1 | CS, "6.1"),
+        ("aac", front | LS | RS, "quad"),
+        ("aac", front | C | LS | RS | LFE1 | CS, "6.1(back)"),
+    ] {
+        r["streams"][0]["codec"] = json!(codec);
+        r["streams"][0]["details"]["speakers"] = json!(mask);
+        r["streams"][0]["details"]["channels"] = json!(mask.count_ones());
+        let found = from(&r).unwrap().info.audio[0].channel_layout.clone();
+        assert_eq!(found.as_deref(), Some(name), "{codec}");
+    }
+
+    let colour = |matrix: u8, full: bool| json!({"primaries":1,"transfer":1,"matrix":matrix,"full_range":full});
+    for (codec, depth, chroma, colour, name) in [
+        ("mpeg2video", Value::Null, "yuv420", Value::Null, "yuv420p"),
+        ("h264", json!(8), "yuv420", colour(1, true), "yuvj420p"),
+        ("h264", json!(8), "yuv420", colour(1, false), "yuv420p"),
+        ("hevc", json!(10), "yuv420", colour(9, true), "yuv420p10le"),
+        ("h264", json!(8), "yuv444", colour(0, true), "gbrp"),
+        ("h264", json!(10), "yuv444", colour(0, true), "gbrp10le"),
+    ] {
+        r["streams"] = json!([{"index":0,"id":1,"codec":codec,"default":true,"forced":false,
+            "details":{"kind":"video","width":64,"height":48,"profile_name":null,
+            "bit_depth":depth,"chroma":chroma,"colour":colour,
+            "parameter_sets_in_stream_only":false}}]);
+        let found = from(&r).unwrap().info.video[0].pixel_format.clone();
+        assert_eq!(found.as_deref(), Some(name), "{codec}");
+    }
+}
+
+#[test]
+fn a_chapter_without_an_end_lasts_until_the_next_one_or_the_end() {
+    let mut r = report();
+    r["duration_ns"] = json!(1_000_000_000);
+    r["chapters"] = json!([{"start_ns":0},{"start_ns":500_000_000}]);
+    let chapters = from(&r).unwrap().chapters.unwrap();
+    let times: Vec<_> = chapters.iter().map(|c| (c.start, c.end)).collect();
+    assert_eq!(times, [(0., 0.5), (0.5, 1.)]);
+}
+
+#[test]
+fn a_codec_without_a_name_here_is_told_from_a_broken_reply() {
+    let mut r = report();
+    r["streams"] = json!([{"index":0,"id":1,"codec":"pcm","default":true,"forced":false,
+        "details":{"kind":"audio","channels":2,"bit_depth":16}}]);
+    assert!(from(&r).unwrap_err().is::<adapter::Unmapped>());
+    r["schema"] = json!(2);
+    assert!(!from(&r).unwrap_err().is::<adapter::Unmapped>());
+}
+
+/// The clips' differences from ffprobe by a real CLI, where a wrong name would log one.
+#[tokio::test]
+async fn a_real_report_names_layouts_and_pixels_as_ffprobe_does() {
+    let Some(program) = std::env::var_os("MELETE_TEST_PIERIA") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let audio = [
+        ("ac3", "2.1"),
+        ("ac3", "3.1"),
+        ("ac3", "quad(side)"),
+        ("ac3", "5.1(side)"),
+        ("aac", "quad"),
+        ("aac", "5.1"),
+        ("aac", "6.1(back)"),
+        ("libopus", "quad"),
+        ("libopus", "5.1"),
+        ("libvorbis", "5.0"),
+        ("libvorbis", "6.1"),
+    ];
+    let video = [
+        ("mpeg2video", "yuv420p"),
+        ("libx264", "yuvj420p"),
+        ("libx264", "yuv420p10le"),
+        ("libx264rgb", "bgr0"),
+    ];
+    let clips = audio
+        .iter()
+        .map(|(codec, layout)| {
+            let filter = format!("anullsrc=r=48000:d=1,aformat=channel_layouts={layout}");
+            (codec, ["-c:a", codec], filter, None)
+        })
+        .chain(video.iter().map(|(codec, pixels)| {
+            let filter = "testsrc2=size=160x90:rate=24:duration=1".to_owned();
+            (codec, ["-c:v", codec], filter, Some(*pixels))
+        }));
+    for (n, (codec, encode, filter, pixels)) in clips.enumerate() {
+        let file = dir.path().join(format!("{n}.mkv"));
+        let mut ffmpeg = Command::new("ffmpeg");
+        ffmpeg.args(["-v", "error", "-f", "lavfi", "-i", &filter]);
+        ffmpeg.args(encode);
+        if let Some(pixels) = pixels {
+            ffmpeg.args(["-pix_fmt", pixels]);
+        }
+        assert!(ffmpeg.arg(&file).status().await.unwrap().success());
+        let reference = probe_with_chapters(Path::new("ffprobe"), &file)
+            .await
+            .unwrap();
+        let other = candidate(Path::new(&program), &file, PROBE_TIMEOUT)
+            .await
+            .unwrap();
+        let wrong: Vec<_> = differences(&reference, &other)
+            .unwrap()
+            .into_iter()
+            .filter(|f| f.ends_with("channel_layout") || f.ends_with("pixel_format"))
+            .collect();
+        assert!(wrong.is_empty(), "{n} {codec} {filter}: {wrong:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_link_inside_the_library_is_read_through() {
+    let Some(program) = std::env::var_os("MELETE_TEST_PIERIA") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = testing::make_clip(dir.path());
+    let link = dir.path().join("link.mkv");
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    assert!(
+        candidate(Path::new(&program), &link, PROBE_TIMEOUT)
+            .await
+            .is_ok()
+    );
+}

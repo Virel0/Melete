@@ -5,8 +5,11 @@ use super::*;
 use crate::media_source::{self, MAX_READ, MediaSource};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-const MAX_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_REQUESTS: u32 = 4096;
+// A long MP4's index is read several times over, and a fragmented one takes about three
+// requests a fragment, so a film can need far more than its headers. The deadline bounds a probe
+// long before these do on ordinary files.
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_REQUESTS: u32 = 64 * 1024;
 
 async fn exchange(
     file: &dyn MediaSource,
@@ -77,7 +80,11 @@ pub(crate) async fn run(
         return Err(Failure::TimedOut);
     }
     let task = async {
-        let file = media_source::local(path)
+        // The scan already vetted a link inside the library: open what it leads to.
+        let path = tokio::fs::canonicalize(path)
+            .await
+            .map_err(|_| Failure::Read)?;
+        let file = media_source::local(&path)
             .await
             .map_err(|error| match error.kind() {
                 std::io::ErrorKind::InvalidInput => Failure::Invalid,
