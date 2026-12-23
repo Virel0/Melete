@@ -1,5 +1,7 @@
 use super::*;
 
+mod sessions;
+
 #[tokio::test]
 async fn remux_uses_the_requested_track_and_requires_the_same_live_link() {
     if std::env::var_os("MELETE_PIERIA_REMUX").is_none() {

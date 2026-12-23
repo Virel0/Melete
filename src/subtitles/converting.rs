@@ -89,12 +89,15 @@ pub(super) async fn run(
         #[cfg(feature = "pieria")]
         Source::LibraryText {
             video,
+            media,
             track,
             program,
         } => {
             if matches!(format, Format::WebVtt)
-                && let Some(vtt) =
-                    crate::probe::pieria::source::library_text::extract(program, video, track).await
+                && let Some(vtt) = crate::probe::pieria::source::library_text::extract(
+                    program, video, media, track,
+                )
+                .await
             {
                 save_atomically(cached, &vtt).await?;
                 return Ok(cached.to_path_buf());
@@ -226,11 +229,10 @@ mod tests {
         };
         let dir = tempfile::tempdir().unwrap();
         let video = crate::probe::testing::make_clip(dir.path());
-        let mut track = crate::probe::probe(Path::new("ffprobe"), &video)
+        let media = crate::probe::probe(Path::new("ffprobe"), &video)
             .await
-            .unwrap()
-            .subtitles
-            .remove(0);
+            .unwrap();
+        let mut track = media.subtitles[0].clone();
         let cache = dir.path().join("cache");
         let native = webvtt(
             Path::new("/missing/ffmpeg"),
@@ -238,6 +240,7 @@ mod tests {
             "1-sp2",
             Source::LibraryText {
                 video: &video,
+                media: &media,
                 track: &track,
                 program: &program,
             },
@@ -247,7 +250,7 @@ mod tests {
         assert!(std::str::from_utf8(&native).unwrap().contains("Hello"));
         track.title = Some("different".to_owned());
         assert!(
-            crate::probe::pieria::source::library_text::extract(&program, &video, &track)
+            crate::probe::pieria::source::library_text::extract(&program, &video, &media, &track)
                 .await
                 .is_none()
         );
@@ -257,6 +260,7 @@ mod tests {
             "2-sp2",
             Source::LibraryText {
                 video: &video,
+                media: &media,
                 track: &track,
                 program: &program,
             },
