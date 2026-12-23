@@ -19235,6 +19235,10 @@
             "type": "boolean",
             "default": false,
             "description": "The viewer chose to start over (say so with every report of that play), so a position near the start replaces a later saved one."
+          },
+          "audio_language": {
+            "type": ["string", "null"],
+            "description": "The language of the audio playing, as the file's `media.audio` names it (\"jpn\"), kept with the viewing for the person's own stats. Anything that isn't a language code is left out."
           }
         }
       },
