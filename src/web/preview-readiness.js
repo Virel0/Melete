@@ -19,10 +19,12 @@ export function watchReadiness(video, signal, current, wanted) {
   const build = h("button", { type: "button", class: "quiet" }, "Build startup buffer");
   const stop = h("button", { type: "button", class: "quiet", hidden: true }, "Stop check");
   const hint = "Both checks can load video. For uneven streams, aim for 24–45 s. Your browser controls how much it downloads.";
-  const message = h("span", { class: "note", role: "status" }, hint);
-  const row = h("div", { class: "form-actions" }, check, build, stop, message);
+  const message = h("span", { class: "note" }, hint);
+  // The message counts every second. A screen reader hears only when what's happening changes.
+  const spoken = h("span", { class: "visually-hidden", role: "status" });
+  const row = h("div", { class: "form-actions" }, check, build, stop, message, spoken);
   let probe, offer, samples = [];
-  function display(text) {
+  function display(text, say = text || "") {
     const idle = !wanted() && video.paused && !video.error && !video.ended && !video.seeking;
     check.hidden = !idle || !!probe;
     build.hidden = check.hidden;
@@ -30,6 +32,7 @@ export function watchReadiness(video, signal, current, wanted) {
     const label = text || (idle ? hint : "");
     row.hidden = check.hidden && stop.hidden && !label;
     if (message.textContent !== label) message.textContent = label;
+    if (spoken.textContent !== say) spoken.textContent = say;
   }
   function finish(text, next) {
     const back = document.activeElement === stop && probe?.button;
@@ -120,7 +123,8 @@ export function watchReadiness(video, signal, current, wanted) {
       return finish(`${reason} ${progress} ${advice}`, retry);
     }
     if (cushion >= probe.target) return display("Buffer loaded. Waiting for the browser to confirm playback…");
-    display(`Building startup buffer · ${Math.floor(cushion)} of ${probe.target} s at this speed. You can press Play now.`);
+    display(`Building startup buffer · ${Math.floor(cushion)} of ${probe.target} s at this speed. You can press Play now.`,
+      "Building startup buffer. You can press Play now.");
   }
   // Preload is only a hint. Drop the offer if the paused browser evicts
   // the reserve or fills it on its own. This never requests more data.

@@ -101,6 +101,8 @@ struct Video {
     title: String,
     mime: &'static str,
     mapped: String,
+    /// How much of `mapped` is the folder Deluge saves the download in.
+    folder: usize,
     size: u64,
     index: usize,
     fingerprint: [u8; 32],
@@ -197,6 +199,7 @@ fn videos(
             title: title.to_owned(),
             mime,
             mapped: format!("{root}/{}", file.path),
+            folder: root.len(),
             size: file.size,
             index: file.index,
             fingerprint: Sha256::digest(format!("{saved}\0{}\0{}", file.path, file.size)).into(),
@@ -323,6 +326,7 @@ pub(super) async fn play(
         crate::media_source::remote(
             connection,
             &video.mapped,
+            video.folder,
             video.size,
             video.mapping.map(|m| (m, video.index)),
         )
