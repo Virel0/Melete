@@ -1,18 +1,28 @@
 //! Probe and extract the selected library track from one open file.
 use super::*;
 
+/// Part of the cache key of what this trial writes. Raise it with a change to what comes out,
+/// so tracks cached before are made again.
+const TRIAL: u32 = 2;
+
+/// The cache key of a track read by this trial, from its ordinary one.
+pub(crate) fn key(ordinary: &str) -> String {
+    ordinary.replacen("-s", &format!("-sp{TRIAL}."), 1)
+}
+
+/// MP4's own text tracks (`mov_text`) are left to ffmpeg: Pieria reads their times without the
+/// track's edit list, so a delayed track would come out early.
 pub(crate) fn supported(program: &Path, track: &SubtitleStream) -> bool {
-    program.is_absolute()
-        && track.text
-        && matches!(track.codec.as_str(), "subrip" | "webvtt" | "mov_text")
+    program.is_absolute() && track.text && matches!(track.codec.as_str(), "subrip" | "webvtt")
 }
 
 pub(crate) async fn extract(
     program: &Path,
     video: &Path,
+    media: &MediaInfo,
     track: &SubtitleStream,
 ) -> Option<Vec<u8>> {
-    if !supported(program, track) {
+    if !supported(program, track) || !media.subtitles.contains(track) {
         return None;
     }
     let index = u32::try_from(track.index).ok()?;
@@ -23,7 +33,7 @@ pub(crate) async fn extract(
         let bytes = invoke(probe, file.as_ref(), MAX_REPORT).await.ok()?;
         let report = serde_json::from_slice(&bytes).ok()?;
         let probed = adapter::decode(&report).ok()?;
-        if !probed.info.subtitles.contains(track) {
+        if !same_tracks(media, &probed.info) {
             return None;
         }
 
@@ -38,6 +48,40 @@ pub(crate) async fn extract(
     tokio::time::timeout(Duration::from_secs(5), work)
         .await
         .ok()?
+}
+
+/// Whether both list the same tracks at the same places. One track matching isn't enough: cover
+/// art counted at another place shifts the numbers, and two tracks can be tagged alike.
+fn same_tracks(stored: &MediaInfo, found: &MediaInfo) -> bool {
+    let places = |m: &MediaInfo| {
+        let video = m.video.iter().map(|v| (v.index, v.codec.clone()));
+        let audio = m.audio.iter().map(|a| (a.index, a.codec.clone()));
+        video.chain(audio).collect::<Vec<_>>()
+    };
+    places(stored) == places(found)
+        && stored.subtitles.len() == found.subtitles.len()
+        && stored.subtitles.iter().zip(&found.subtitles).all(|(a, b)| {
+            let tags = |s: &SubtitleStream| {
+                (
+                    s.index,
+                    s.codec.clone(),
+                    s.title.clone(),
+                    s.default,
+                    s.forced,
+                )
+            };
+            tags(a) == tags(b) && same_language(a.language.as_deref(), b.language.as_deref())
+        })
+}
+
+/// A Matroska track can carry its language twice, "eng" and the newer "en-US". ffprobe gives
+/// the first and Pieria the second.
+fn same_language(a: Option<&str>, b: Option<&str>) -> bool {
+    let base = |code: Option<&str>| {
+        let code = crate::languages::Language::parse(code?)?.code();
+        Some(code.split('-').next().unwrap_or_default().to_owned())
+    };
+    a == b || (base(a).is_some() && base(a) == base(b))
 }
 
 fn valid(bytes: &[u8]) -> bool {
@@ -78,5 +122,52 @@ mod tests {
         ] {
             assert!(!valid(data));
         }
+    }
+
+    #[test]
+    fn every_track_has_to_be_where_ffprobe_found_it() {
+        let track = |index: i64, language: &str| {
+            serde_json::json!({"index":index,"codec":"subrip","language":language,"title":null,
+                "default":false,"forced":false,"text":true})
+        };
+        let media = |subtitles: Value| -> MediaInfo {
+            serde_json::from_value(serde_json::json!({"container":null,"duration_seconds":null,
+                "bit_rate":null,"video":[],"audio":[],"subtitles":subtitles}))
+            .unwrap()
+        };
+        let stored = media(serde_json::json!([track(3, "eng"), track(4, "eng")]));
+        assert!(same_tracks(
+            &stored,
+            &media(serde_json::json!([track(3, "en"), track(4, "en-US")]))
+        ));
+        for other in [
+            serde_json::json!([track(2, "eng"), track(3, "eng"), track(4, "eng")]),
+            serde_json::json!([track(3, "eng")]),
+            serde_json::json!([track(3, "eng"), track(4, "fra")]),
+        ] {
+            assert!(!same_tracks(&stored, &media(other)));
+        }
+    }
+
+    #[test]
+    fn mp4_text_stays_with_ffmpeg_and_keys_name_the_trial() {
+        let mut track = SubtitleStream {
+            index: 2,
+            codec: "subrip".into(),
+            language: None,
+            title: None,
+            default: false,
+            forced: false,
+            text: true,
+        };
+        let program = Path::new("/usr/bin/pieria");
+        assert!(supported(program, &track));
+        track.codec = "mov_text".into();
+        assert!(!supported(program, &track));
+        // Still a key of the file's version, for the cache's cleanup.
+        let ordinary = crate::subtitles::embedded_key(7, 2, 100, 5);
+        let trial = key(&ordinary);
+        assert_ne!(trial, ordinary);
+        assert!(trial.starts_with("7-s") && trial.ends_with("-100-5"));
     }
 }

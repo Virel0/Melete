@@ -6,11 +6,11 @@ conversions, filters and subtitle burn-in on existing paths.
 
 The host opens the source and serves bounded reads to init-source and
 fragment-source. Store only a plan and up to 1 MiB of initialization data
-for each of the 16 links. Key the map and fragments to the playlist
+for each of the 64 links. Key the map and fragments to the playlist
 generation and recheck link access and the opened file on every request.
 A fragment carries its one-based sequence even after a seek. Require the
 expected box order, lengths and sequence. Keep the 16 MiB output cap.
-On a failed cut, reopen the playlist for ordinary FFmpeg delivery.
+After three failed cuts in a row, reopen the playlist for ordinary FFmpeg delivery.
 
 Why: HEVC needs an initialization map and a continuous decode timeline.
 Targeting about 8 MiB per cut leaves room for bitrate peaks. Choosing a
