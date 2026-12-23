@@ -22,6 +22,7 @@ struct Part {
 }
 
 pub(crate) struct Manifest {
+    pub(crate) private: bool,
     name: [u8; 32],
     size: u64,
     files: Vec<Part>,
@@ -289,6 +290,7 @@ mod tests {
         changed[piece + 4] ^= 1;
         std::fs::write(&file, &changed).unwrap();
         let manifest = Manifest {
+            private: false,
             name: [0; 32],
             files: vec![Part {
                 offset: 0,

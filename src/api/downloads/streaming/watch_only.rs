@@ -1,7 +1,6 @@
-//! One explicit POST can start one torrent. Listing, playback and closing
-//! only consult a session-bound ticket and never submit or remove a torrent.
+//! Only an explicit POST can authorize cleanup of a fresh watch torrent.
 use super::*;
-use tokio::time::Instant;
+use tokio::{sync::Notify, time::Instant};
 
 const LIFETIME: Duration = Duration::from_secs(6 * 3600);
 const MAX: usize = 4;
@@ -9,8 +8,21 @@ const MAX: usize = 4;
 struct Ticket {
     stream: Arc<downloads::Stream>,
     until: Instant,
+    used: Instant,
+    closed: bool,
+    wake: Arc<Notify>,
     timer: tokio::task::AbortHandle,
 }
+impl Ticket {
+    // The registry and, during a final check, the cleanup task itself are
+    // the only permitted references. Every live response holds its own.
+    fn ready(&self, references: usize) -> bool {
+        self.until > Instant::now()
+            && (self.closed || self.used.elapsed() >= Duration::from_secs(30 * 60))
+            && Arc::strong_count(&self.stream) == references
+    }
+}
+
 impl Drop for Ticket {
     fn drop(&mut self) {
         self.timer.abort();
@@ -28,18 +40,93 @@ impl Streams {
         self.tickets
             .lock()
             .expect("stream tickets")
-            .get(key)
-            .filter(|t| t.until > Instant::now())
-            .map(|t| t.stream.clone())
+            .get_mut(key)
+            .filter(|t| !t.closed && t.until > Instant::now())
+            .map(|t| {
+                t.used = Instant::now();
+                t.stream.clone()
+            })
             .ok_or_else(missing)
     }
 
-    fn remember(self: &Arc<Self>, key: Session, stream: downloads::Stream) {
+    pub(super) fn released(&self, key: &Session, reader: Arc<downloads::Stream>) {
+        let mut tickets = self.tickets.lock().expect("stream tickets");
+        if let Some(t) = tickets.get_mut(key) {
+            drop(reader);
+            t.used = Instant::now();
+            if t.closed && t.ready(1) {
+                t.wake.notify_one();
+            }
+        }
+    }
+
+    async fn attempt(
+        &self,
+        key: &Session,
+        login: &Lease,
+        pool: &SqlitePool,
+        p: &Pipeline,
+    ) -> Option<()> {
+        let target = {
+            let tickets = self.tickets.lock().expect("stream tickets");
+            tickets.get(key).filter(|t| t.ready(1))?.stream.clone()
+        };
+        login.check().await.ok()?;
+        target
+            .cleanup(pool, p, async {
+                if login.check().await.is_err() {
+                    return false;
+                }
+                let mut tickets = self.tickets.lock().expect("stream tickets");
+                let Some(t) = tickets.get_mut(key) else {
+                    return false;
+                };
+                if !Arc::ptr_eq(&target, &t.stream) || !t.ready(2) {
+                    return false;
+                }
+                // Block new readers before handing the single removal to Deluge.
+                t.closed = true;
+                true
+            })
+            .await
+    }
+
+    fn remember(
+        self: &Arc<Self>,
+        key: Session,
+        stream: downloads::Stream,
+        state: &DownloadState,
+        login: Lease,
+    ) {
         let until = Instant::now() + LIFETIME;
         let weak = Arc::downgrade(self);
         let expire = key.clone();
+        let wake = Arc::new(Notify::new());
+        let signal = wake.clone();
+        let cleanup = stream.cleanup_enabled();
+        let pool = state.pool.clone();
+        let pipeline = state.pipeline.as_ref().map(Arc::downgrade);
         let timer = tokio::spawn(async move {
-            tokio::time::sleep_until(until).await;
+            if cleanup {
+                let worker = async {
+                    loop {
+                        tokio::select! {
+                            _ = signal.notified() => {},
+                            _ = tokio::time::sleep(Duration::from_secs(60)) => {},
+                        }
+                        let Some(streams) = weak.upgrade() else { break };
+                        let Some(p) = pipeline.as_ref().and_then(|w| w.upgrade()) else {
+                            break;
+                        };
+                        if streams.attempt(&expire, &login, &pool, &p).await.is_some() {
+                            break;
+                        }
+                    }
+                };
+                let _ = tokio::time::timeout_at(until, worker).await;
+            } else {
+                tokio::time::sleep_until(until).await;
+            }
             if let Some(streams) = weak.upgrade() {
                 streams
                     .tickets
@@ -54,6 +141,9 @@ impl Streams {
             Ticket {
                 stream: Arc::new(stream),
                 until,
+                used: Instant::now(),
+                closed: false,
+                wake,
                 timer,
             },
         );
@@ -80,12 +170,16 @@ pub(in crate::api::downloads) async fn start(
 ) -> Result<Response, ApiError> {
     let (p, _permit) = permit(&state, limit)?;
     let login = Lease::new(&state, &current, &request)?;
-    if request.uri().query().is_some() {
-        return Err(ApiError::new(
-            StatusCode::BAD_REQUEST,
-            "unexpected stream options",
-        ));
-    }
+    let cleanup = match request.uri().query() {
+        None | Some("cleanup=false") => false,
+        Some("cleanup=true") => true,
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "unexpected stream options",
+            ));
+        }
+    };
     drop(request);
     let streams = &state.watch.streams;
     let busy = || ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "no free stream slot");
@@ -98,9 +192,9 @@ pub(in crate::api::downloads) async fn start(
     getrandom::fill(&mut random).map_err(|_| unavailable())?;
     let key = format!("{:032x}", u128::from_be_bytes(random));
     let _order = crate::episode_order::SWITCHING.read().await;
-    let (target, bytes) = tokio::time::timeout(
+    let (mut target, bytes) = tokio::time::timeout(
         Duration::from_secs(60),
-        downloads::prepare_stream(&state.pool, p, id),
+        downloads::prepare_stream(&state.pool, p, id, cleanup),
     )
     .await
     .map_err(|_| unavailable())?
@@ -121,9 +215,14 @@ pub(in crate::api::downloads) async fn start(
         .start_stream(&target, &bytes)
         .await
         .map_err(|_| unavailable())?;
+    drop(bytes);
+    if cleanup {
+        target.enable_cleanup(p).await;
+    }
     login.check().await?;
-    streams.remember(login.key(&key), target);
-    Ok(private(json!({"id":key,"cleanup":false})))
+    let enabled = target.cleanup_enabled();
+    streams.remember(login.key(&key), target, &state, login);
+    Ok(private(json!({"id":key,"cleanup":enabled})))
 }
 
 pub(in crate::api::downloads) async fn list(
@@ -141,10 +240,12 @@ pub(in crate::api::downloads) async fn list(
     let tickets = state.watch.streams.tickets.lock().expect("stream tickets");
     let items: Vec<_> = tickets
         .iter()
-        .filter(|((owner, _), t)| enabled && login.owns(owner) && t.until > Instant::now())
-        .map(|((_, key), t)| json!({"id":key,"title":t.stream.title,"cleanup":false}))
+        .filter(|((owner, _), t)| enabled && !t.closed && login.owns(owner) && t.until > Instant::now())
+        .map(|((_, key), t)| json!({"id":key,"title":t.stream.title,"cleanup":t.stream.cleanup_enabled()}))
         .collect();
-    Ok(private(json!({"enabled":enabled,"items":items})))
+    Ok(private(
+        json!({"enabled":enabled,"cleanup":enabled,"items":items}),
+    ))
 }
 
 pub(in crate::api::downloads) async fn close(
@@ -156,15 +257,18 @@ pub(in crate::api::downloads) async fn close(
 ) -> Result<StatusCode, ApiError> {
     uncapped(limit)?;
     let login = Lease::new(&state, &current, &request)?;
-    state
-        .watch
-        .streams
-        .tickets
-        .lock()
-        .expect("stream tickets")
-        .remove(&login.key(&id))
-        .filter(|t| t.until > Instant::now())
+    let key = login.key(&id);
+    let mut tickets = state.watch.streams.tickets.lock().expect("stream tickets");
+    let t = tickets
+        .get_mut(&key)
+        .filter(|t| !t.closed && t.until > Instant::now())
         .ok_or_else(missing)?;
+    if t.stream.cleanup_enabled() {
+        t.closed = true;
+        t.wake.notify_one();
+    } else {
+        tickets.remove(&key);
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -175,7 +279,7 @@ pub(super) async fn lookup(
     key: &str,
 ) -> Result<(String, Vec<Video>), ApiError> {
     let target = state.watch.streams.get(&login.key(key))?;
-    login.bind(key);
+    login.bind(key, target.clone());
     let managed: bool =
         sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM downloads WHERE infohash=?)")
             .bind(&target.hash)

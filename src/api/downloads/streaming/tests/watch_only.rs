@@ -78,9 +78,14 @@ async fn only_an_uncapped_admin_can_submit_a_new_verified_torrent() {
         assert_eq!(request(app, "POST", START, key).await.status(), code);
     }
     assert_eq!(
-        request(&app, "POST", &format!("{START}?cleanup=true"), &admin)
-            .await
-            .status(),
+        request(
+            &app,
+            "POST",
+            &format!("{START}?cleanup=true&cleanup=false"),
+            &admin
+        )
+        .await
+        .status(),
         400
     );
     assert!(fake.lock().unwrap().calls.is_empty());
@@ -137,7 +142,7 @@ async fn owner_can_stream_verified_bytes_and_revoke_even_an_open_response() {
     let listed = json_response(call(&app, LIST, &admin, None).await).await;
     assert_eq!(
         listed,
-        json!({"enabled":true,"items":[{"title":"Example","id":id,"cleanup":false}]})
+        json!({"enabled":true,"cleanup":true,"items":[{"title":"Example","id":id,"cleanup":false}]})
     );
     assert_eq!(
         json_response(call(&app, LIST, &other, None).await).await["items"],
@@ -224,4 +229,212 @@ async fn unexpected_deluge_identity_never_grants_a_ticket_or_triggers_removal() 
     );
     let fake = fake.lock().unwrap();
     assert!(fake.torrents.contains_key(&"2".repeat(40)) && fake.data_removed.is_empty());
+}
+
+fn seeded() -> Value {
+    json!({"state":"Seeding","is_finished":true,"time_added":500.0,"label":"",
+        "files":[{"path":"clip.mp4","size":7,"index":0}],"progress":100.0,
+        "seeding_time":40,"ratio":1.2,"file_progress":[1.0],"file_priorities":[1],
+        "move_completed":false,"stop_at_ratio":false,"stop_ratio":2.0})
+}
+
+#[tokio::test]
+async fn cleanup_is_opt_in_and_bound_to_the_owner_and_original_file_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _, _) = setup(dir.path(), &pool).await;
+    let hash = release(&pool, false).await;
+    let admin = login(&pool, "alice", true).await;
+    let other = login(&pool, "bob", true).await;
+    let start = format!("{START}?cleanup=true");
+    fake.lock().unwrap().torrents.clear();
+    for (option, status) in [
+        (START, seeded()),
+        (start.as_str(), {
+            let mut row = seeded();
+            row["files"][0]["path"] = json!("other.mp4");
+            row
+        }),
+    ] {
+        fake.lock().unwrap().watch_next = Some(status);
+        let ticket = json_response(request(&app, "POST", option, &admin).await).await;
+        assert_eq!(ticket["cleanup"], false);
+        let path = format!("{LIST}/{}", ticket["id"].as_str().unwrap());
+        assert_eq!(request(&app, "DELETE", &path, &admin).await.status(), 204);
+        assert!(fake.lock().unwrap().torrents.remove(&hash).is_some());
+    }
+    fake.lock().unwrap().watch_next = Some(seeded());
+    let ticket = json_response(request(&app, "POST", &start, &admin).await).await;
+    let id = ticket["id"].as_str().unwrap();
+    let path = format!("{LIST}/{id}");
+    assert_eq!(ticket, json!({"id":id,"cleanup":true}));
+    let listed = json_response(call(&app, LIST, &admin, None).await).await;
+    assert_eq!(listed["items"][0]["cleanup"], true);
+    let folder = fake.lock().unwrap().torrents[&hash]["save_path"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let temp = root.join(folder.strip_prefix("/downloads/").unwrap());
+    std::fs::create_dir(&temp).unwrap();
+    let file = temp.join("clip.mp4");
+    std::fs::write(&file, b"example").unwrap();
+    let choices = json_response(call(&app, &path, &admin, None).await).await;
+    let watch = format!(
+        "/api/v1/watch/{}",
+        choices["items"][0]["id"].as_str().unwrap()
+    );
+    let pending = call(&app, &watch, &admin, Some("bytes=1-2")).await;
+    assert_eq!(pending.status(), 206);
+    assert_eq!(request(&app, "DELETE", &path, &other).await.status(), 404);
+    assert!(fake.lock().unwrap().data_removed.is_empty());
+    assert_eq!(request(&app, "DELETE", &path, &admin).await.status(), 204);
+    assert_eq!(request(&app, "DELETE", &path, &admin).await.status(), 404);
+    assert_eq!(
+        json_response(call(&app, LIST, &admin, None).await).await["items"],
+        json!([])
+    );
+    assert!(fake.lock().unwrap().data_removed.is_empty());
+    assert!(pending.into_body().collect().await.is_err());
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while fake.lock().unwrap().data_removed.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let fake = fake.lock().unwrap();
+    assert_eq!(fake.data_removed, [hash]);
+    assert_eq!(
+        fake.calls
+            .iter()
+            .filter(|s| *s == "core.remove_torrent")
+            .count(),
+        1
+    );
+    assert_eq!(
+        std::fs::read(file).unwrap(),
+        b"example",
+        "SFTP is read-only"
+    );
+}
+
+#[tokio::test]
+async fn cleanup_refuses_changed_shared_unseeded_or_adopted_downloads() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let pool = db::open_in_memory().await;
+    let (_app, fake, _server, _, p) = setup(dir.path(), &pool).await;
+    let hash = release(&pool, false).await;
+    sqlx::query(
+        "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, added_at, tracker, seed_ratio, seed_hours)
+         VALUES (2, 'Closed', 'u', '', 1, '[]', '[]', '[]', 'melete', 0, 'private', 1.0, 10.0);
+         UPDATE release_decisions SET indexer_id=2",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (mut target, bytes) = downloads::prepare_stream(&pool, &p, 7, true)
+        .await
+        .unwrap()
+        .unwrap();
+    fake.lock().unwrap().watch_next = Some(seeded());
+    p.deluge.start_stream(&target, &bytes).await.unwrap();
+    target.enable_cleanup(&p).await;
+    assert!(target.cleanup_enabled());
+    let temp = root.join(target.folder.strip_prefix("/downloads/").unwrap());
+    std::fs::create_dir(&temp).unwrap();
+    let file = temp.join("clip.mp4");
+    let other = root.join("other");
+    std::fs::write(&other, b"example").unwrap();
+    std::os::unix::fs::symlink(&other, &file).unwrap();
+    let denied = || target.cleanup(&pool, &p, async { panic!("unexpected cleanup claim") });
+    assert!(denied().await.is_none());
+    std::fs::remove_file(&file).unwrap();
+    std::fs::write(&file, b"short").unwrap();
+    assert!(denied().await.is_none());
+    std::fs::write(&file, b"example").unwrap();
+    let extra = temp.join("extra");
+    std::fs::write(&extra, b"private").unwrap();
+    assert!(denied().await.is_none());
+    std::fs::remove_file(extra).unwrap();
+    let status = fake.lock().unwrap().torrents[&hash].clone();
+    let set = |row| {
+        fake.lock().unwrap().torrents.insert(hash.clone(), row);
+    };
+    for (field, value) in [
+        ("save_path", json!("/elsewhere")),
+        ("time_added", json!(501.0)),
+        ("move_completed", json!(true)),
+        ("label", json!("melete")),
+        ("state", json!("Paused")),
+        ("is_finished", json!(false)),
+        ("stop_at_ratio", json!(true)),
+        ("ratio", json!(0.2)),
+        ("seeding_time", json!(null)),
+        ("file_progress", json!([0.99])),
+        ("file_priorities", json!([0])),
+        ("files", json!([{"index":0,"path":"../other","size":7}])),
+        ("files", json!([{"index":1,"path":"clip.mp4","size":7}])),
+    ] {
+        let mut row = status.clone();
+        row[field] = value;
+        set(row);
+        assert!(denied().await.is_none());
+    }
+    set(status);
+    let second = "1".repeat(40);
+    for path in [
+        "/downloads".to_owned(),
+        target.folder.clone(),
+        format!("{}/child", target.folder),
+        "/elsewhere/../downloads".into(),
+    ] {
+        fake.lock().unwrap().torrents.get_mut(&second).unwrap()["save_path"] = json!(path);
+        assert!(denied().await.is_none());
+    }
+    fake.lock().unwrap().torrents.get_mut(&second).unwrap()["save_path"] = json!("/elsewhere");
+    fake.lock().unwrap().ignores_filters = true;
+    assert!(denied().await.is_none());
+    fake.lock().unwrap().ignores_filters = false;
+    for hosts in [
+        json!([]),
+        json!([["another", "127.0.0.1", 58846, "localclient"]]),
+        json!([
+            ["c43373b0", "127.0.0.1", 58846, "localclient"],
+            ["other", "host", 58846, "user"]
+        ]),
+    ] {
+        fake.lock().unwrap().hosts = Some(hosts);
+        assert!(denied().await.is_none());
+    }
+    fake.lock().unwrap().hosts = None;
+    sqlx::query("UPDATE downloads SET infohash=upper(?)")
+        .bind(&hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(denied().await.is_none());
+    sqlx::query("UPDATE downloads SET infohash=?")
+        .bind(&second)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE indexers SET seed_ratio=2.0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(denied().await.is_none());
+    sqlx::query("UPDATE indexers SET seed_ratio=1.0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(target.cleanup(&pool, &p, async { false }).await.is_none());
+    assert!(fake.lock().unwrap().data_removed.is_empty());
+    assert!(target.cleanup(&pool, &p, async { true }).await.is_some());
+    assert_eq!(fake.lock().unwrap().data_removed, [hash]);
+    assert_eq!(std::fs::read(other).unwrap(), b"example");
 }

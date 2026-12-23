@@ -13727,17 +13727,18 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Start one accepted video release in Deluge without importing it",
-        "description": "Requires download previews, pinned SFTP and an uncapped admin. Fetches a stored result through its configured indexer route. Accepts only a new verifiable v1 torrent file. Deluge downloads into a fresh reserved child of the mapped folder and may seed or retain the entire release. The ticket is private to this login and expires after six hours or on restart. No automatic removal. An interrupted request may leave a torrent in Deluge.",
+        "description": "Requires download previews, pinned SFTP and an uncapped admin. Fetches a stored result through its configured indexer route. Accepts only a new verifiable v1 torrent file. Deluge downloads into a fresh reserved child of the mapped folder and may seed or retain the entire release. The ticket is private to this login and expires after six hours or on restart. The default keeps the data. Explicit cleanup can remove the entire torrent and its data once seeding rules allow, after closing or 30 idle minutes and before expiry. An interrupted request may leave a torrent in Deluge.",
         "parameters": [
-          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}},
+          {"name": "cleanup", "in": "query", "description": "Opt in for this submission only. Send exactly cleanup=true or omit.", "schema": {"type": "boolean", "default": false}}
         ],
         "responses": {
           "200": {
-            "description": "Use this ticket with GET /api/v1/streams/{id}.",
+            "description": "Use this ticket with GET /api/v1/streams/{id}. Check cleanup in the response. Missing ownership evidence leaves it false even if requested. True enables an attempt without guaranteeing removal.",
             "content": {"application/json": {"schema": {
               "type": "object",
               "required": ["id", "cleanup"],
-              "properties": {"id": {"type": "string"}, "cleanup": {"type": "boolean", "const": false}}
+              "properties": {"id": {"type": "string"}, "cleanup": {"type": "boolean"}}
             }}}
           },
           "400": {"description": "Unexpected stream options."},
@@ -13762,13 +13763,14 @@
             "description": "Local tickets and availability of watch-only playback.",
             "content": {"application/json": {"schema": {
               "type": "object",
-              "required": ["enabled", "items"],
+              "required": ["enabled", "cleanup", "items"],
               "properties": {
                 "enabled": {"type": "boolean"},
+                "cleanup": {"type": "boolean", "description": "Whether a new submission can request cleanup. Each item reports its own setting."},
                 "items": {"type": "array", "maxItems": 4, "items": {
                   "type": "object",
                   "required": ["id", "title", "cleanup"],
-                  "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "cleanup": {"type": "boolean", "const": false}}
+                  "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "cleanup": {"type": "boolean"}}
                 }}
               }
             }}}
@@ -13803,7 +13805,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Close a watch-only ticket for this uncapped admin login",
-        "description": "Revokes file selectors and stops delivering further chunks. Leaves Deluge, seeding and remote files alone.",
+        "description": "Revokes file selectors and stops delivering further chunks. If this ticket opted into cleanup, it becomes eligible for checks once live readers exit. Closing alone never grants permission to remove data.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
         ],
