@@ -1,4 +1,4 @@
-//! Seekable reads for a completed, mapped file on an authenticated connection.
+//! Seekable reads for a mapped file on an authenticated connection.
 use super::*;
 use crate::seedbox::Connection;
 use std::io::{ErrorKind, SeekFrom};
@@ -26,7 +26,12 @@ struct Cursor {
 
 /// Open a file mapped into the seedbox's allowed folder by the caller. Check each component
 /// without following links, then check the open file against Deluge's declared size.
-pub(crate) async fn remote(connection: Connection, path: &str, size: u64) -> io::Result<Shared> {
+pub(crate) async fn remote(
+    connection: Connection,
+    path: &str,
+    size: u64,
+    manifest: Option<Arc<verified::Manifest>>,
+) -> io::Result<Shared> {
     let parts = path.strip_prefix('/').ok_or(ErrorKind::InvalidInput)?;
     if parts
         .split('/')
@@ -41,23 +46,30 @@ pub(crate) async fn remote(connection: Connection, path: &str, size: u64) -> io:
             return Err(ErrorKind::InvalidData.into());
         }
     }
+    // Only a source that verifies each piece may expose a growing file.
+    let valid =
+        |length: Option<u64>| length.is_some_and(|n| n == size || (manifest.is_some() && n < size));
     let before = sftp.symlink_metadata(path).await?;
-    if !before.file_type().is_file() || before.size != Some(size) {
+    if !before.file_type().is_file() || !valid(before.size) {
         return Err(ErrorKind::InvalidData.into());
     }
     let file = sftp.open(path).await?;
     let opened = file.metadata().await?;
-    if !opened.file_type().is_file() || opened.size != Some(size) {
+    if !opened.file_type().is_file() || !valid(opened.size) {
         return Err(ErrorKind::InvalidData.into());
     }
-    Ok(Arc::new(Remote {
+    let source: Shared = Arc::new(Remote {
         size,
         reader: Mutex::new(Cursor {
             file,
             next: Some(0),
             _connection: connection,
         }),
-    }))
+    });
+    match manifest {
+        Some(table) => verified::verify(source, table),
+        None => Ok(source),
+    }
 }
 
 impl MediaSource for Remote {

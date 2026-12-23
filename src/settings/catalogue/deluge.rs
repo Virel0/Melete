@@ -18,8 +18,8 @@ pub(super) const DELUGE: Service = Service {
         ),
         field(
             "MELETE_DOWNLOAD_PREVIEWS",
-            "Preview completed videos",
-            "Off by default. Admins can ask Deluge for the files of one download and play a completed video over the download server's pinned SFTP connection. The browser receives the video name and bytes. Imports and seeding continue as usual.",
+            "Preview video downloads",
+            "Off by default. Admins can ask Deluge for the files of one download and play a video over pinned SFTP. Melete can also verify pieces while a recent single-file torrent downloads. It keeps up to four piece tables in memory for up to six hours. The browser receives the video name and bytes. Imports and seeding continue as usual.",
             Input::Toggle { on: "on" },
         ),
         field(
