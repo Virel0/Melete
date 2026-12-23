@@ -123,3 +123,52 @@ test("navigating away aborts the list and music never asks for one", async () =>
   assert.ok(view.panel.hidden);
   assert.equal(view.panel.childNodes.at(-1).childNodes.length, 0);
 });
+
+test("remote deletion needs advertised support and a fresh choice on every start", async () => {
+  for (const support of [true, "true", undefined]) {
+    const p = page();
+    const start = p.streamActions(ctx, { wanted_movie_id: 1 })(release);
+    const actions = h("div", {}, start);
+    p.calls[0].resolve({ enabled: true, cleanup: support });
+    await tick();
+    start.onclick();
+    const question = actions.childNodes[0].childNodes[0];
+    if (support === true) {
+      const input = question.childNodes[1].childNodes[0];
+      assert.equal(input.checked, false);
+      input.checked = true;
+      actions.childNodes[2].onclick();
+      start.onclick();
+      assert.equal(actions.childNodes[0].childNodes[0].childNodes[1].childNodes[0].checked, false);
+    } else assert.equal(typeof question, "string");
+    const pending = actions.childNodes[1].onclick();
+    assert.equal(p.calls[1].path, "/releases/14/stream");
+    p.calls[1].resolve({ id, cleanup: false });
+    await pending;
+  }
+});
+
+test("only the server can confirm remote deletion permission", async () => {
+  for (const cleanup of [true, false]) {
+    const p = page();
+    const start = p.streamActions(ctx, { wanted_movie_id: 1 })(release);
+    const actions = h("div", {}, start);
+    p.calls[0].resolve({ enabled: true, cleanup: true });
+    await tick();
+    start.onclick();
+    const question = actions.childNodes[0].childNodes[0];
+    assert.match(question.childNodes[2].childNodes[0], /30 minutes.*seeding rules.*six hours/);
+    question.childNodes[1].childNodes[0].checked = true;
+    const pending = actions.childNodes[1].onclick();
+    assert.equal(p.calls[1].path, "/releases/14/stream?cleanup=true");
+    p.calls[1].resolve({ id, cleanup });
+    await pending;
+    assert.match(actions.childNodes[0].childNodes[0], cleanup ? /authorized/ : /declined/);
+    const view = p.privateStreams(ctx, { refreshStreams() {} });
+    p.calls[2].resolve({ enabled: true, cleanup: true, items: [{ id, title: "Example", cleanup }] });
+    await tick();
+    const end = view.panel.childNodes.at(-1).childNodes[0].childNodes[1];
+    end.childNodes[1].onclick();
+    assert.equal(end.childNodes[0].childNodes[0].includes("delete the entire torrent"), cleanup);
+  }
+});

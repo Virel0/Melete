@@ -5,35 +5,52 @@ import { SignedOut, api, h } from "/web/lib.js";
 
 const ticket = (id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id);
 
+const cleanupTerms = "After you end access or 30 minutes without video requests, Melete can delete the entire torrent and its files from Deluge. This requires a complete download and satisfied seeding rules within six hours of starting. Check Deluge for anything left behind.";
+
 // Both result views share one capability check per displayed search.
 export function streamActions(ctx, search) {
   const area = search.wanted_movie_id ? "movies" : search.wanted_series_id ? (ctx.service?.key === "anime" ? "anime" : "series") : null;
-  let enabled;
+  let capability;
   return (release) => {
     if (!area || release.source !== "torrent" || !release.accepted || release.blocklisted || !Number.isSafeInteger(release.id)) return null;
     const button = h("button", {
       type: "button", class: "quiet", hidden: true,
       "aria-label": `Stream ${release.title} without importing`,
     }, "Stream without importing");
-    enabled ??= api("/streams").then(data => data.enabled === true).catch(err => {
+    let canClean = false;
+    capability ??= api("/streams").then(data => data.enabled === true ? { cleanup: data.cleanup === true } : null).catch(err => {
       if (ctx.current() && err instanceof SignedOut) ctx.signedOut();
-      return false;
+      return null;
     });
-    enabled.then(ok => { if (ok && ctx.current()) button.hidden = false; });
+    capability.then(options => {
+      if (!options || !ctx.current()) return;
+      canClean = options.cleanup;
+      button.hidden = false;
+    });
     button.addEventListener("click", () => {
       const actions = button.parentNode;
       if (button.hidden || !ctx.current() || actions.querySelector("button:disabled")) return;
+      const question = "Start this torrent in Deluge without importing it into the library? Deluge can download the whole torrent and keep seeding after you close the stream. Manage its files in Deluge.";
+      const cleanup = canClean ? h("input", { type: "checkbox" }) : null;
+      if (cleanup) cleanup.checked = false;
       confirmInline(actions, {
-        question: "Start this torrent in Deluge without importing it into the library? Deluge can download the whole torrent and keep seeding after you close the stream. Manage its files in Deluge.",
+        question: cleanup ? h("span", {}, question,
+          h("label", { class: "check" }, cleanup, "Allow remote deletion"),
+          h("span", { class: "note" }, cleanupTerms, " Melete may decline this request.")) : question,
         confirm: "Start stream",
         run: async () => {
           if (!ctx.current()) return;
+          const requested = cleanup?.checked === true;
           actions.replaceChildren(h("span", { role: "status" }, "Starting stream in Deluge…"));
           let message;
           try {
-            const result = await api(`/releases/${release.id}/stream`, { method: "POST" });
+            const path = `/releases/${release.id}/stream`;
+            const result = await api(requested ? path + "?cleanup=true" : path, { method: "POST" });
             if (!ticket(result.id)) throw new Error();
             message = "Stream started. Choose a video in the Queue.";
+            if (requested) message += result.cleanup === true
+              ? " Remote deletion authorized under the seeding rules."
+              : " Remote deletion was declined. Manage the torrent and files in Deluge.";
           } catch (err) {
             if (!ctx.current()) return;
             if (err instanceof SignedOut) return ctx.signedOut();
@@ -90,11 +107,14 @@ export function privateStreams(ctx, preview) {
     }
   }
   function row(item) {
+    const cleanup = item.cleanup === true;
     const open = h("button", { type: "button", "aria-label": `Choose video for ${item.title}`, onclick: () => preview.openStream(item) }, "Choose video");
     const end = h("button", { type: "button", class: "quiet", "aria-label": `End stream for ${item.title}` }, "End stream");
     const actions = h("div", { class: "row-actions" }, open, end);
     end.addEventListener("click", () => confirmInline(actions, {
-      question: "End access for this login, including other tabs? The torrent may still be seeding in Deluge.",
+      question: cleanup
+        ? "End access for this login, including other tabs? This may delete the entire torrent and its files in Deluge once seeding rules allow."
+        : "End access for this login, including other tabs? The torrent may still be seeding in Deluge.",
       confirm: "End access",
       run: async () => {
         if (!ctx.current()) return;
@@ -109,7 +129,8 @@ export function privateStreams(ctx, preview) {
         await show();
       },
     }));
-    return h("li", {}, h("span", { class: "path" }, item.title), actions);
+    const note = cleanup ? "Remote deletion authorized. " + cleanupTerms : "Manage the torrent and files in Deluge.";
+    return h("li", {}, h("div", {}, h("span", { class: "path" }, item.title), h("p", { class: "note" }, note)), actions);
   }
   async function show() {
     await load();

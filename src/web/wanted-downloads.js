@@ -374,10 +374,11 @@ export function previewPanel(ctx) {
     stop();
     const request = new AbortController();
     const current = () => !request.signal.aborted && ctx.current();
-    active = { id: row.id, request, stream };
+    active = { id: row.id, request };
     const status = h("p", { role: "status" }, "Looking for videos…");
     const choices = h("div", { class: "form-actions" });
     const close = h("button", { type: "button", class: "quiet", onclick: stop }, "Close preview");
+    active.stream = stream;
     panel.replaceChildren(close, status, choices);
     panel.hidden = false;
     panel.focus();
@@ -432,11 +433,12 @@ export function previewPanel(ctx) {
     }
   }
   const refresh = (items) => {
-    if (active && !active.stream && !items.some((row) => row.id === active.id && row.preview)) stop();
+    if (active && !items.some((row) => row.id === active.id && row.preview)) stop();
   };
   ctx.onLeave(stop);
   return {
-    panel, open, refresh,
+    panel, open,
+    refresh(items) { if (!active?.stream) refresh(items); },
     openStream: (item) => open(item, true),
     endStream(id) { if (active?.stream && active.id === id) stop(); },
     refreshStreams(items) {
