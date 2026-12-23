@@ -44,6 +44,16 @@ pub(in crate::probe) async fn prefer(
         .map_err(|_| ProbeError::TimedOut)?
 }
 
+/// Whether ffprobe would read the track's tags the same way. Pieria prefers MP4's extended
+/// language ("en-US", where ffprobe gives "eng") and gives a track its name, which ffprobe
+/// leaves out: stored, either would change which track a viewer gets.
+fn tagged_alike(s: &pieria_probe::Stream) -> bool {
+    s.title.as_deref().is_none_or(str::is_empty)
+        && s.language
+            .as_deref()
+            .is_none_or(|l| l.len() == 3 && l.bytes().all(|b| b.is_ascii_lowercase()))
+}
+
 fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
     let raw: Report = serde_json::from_slice(bytes).map_err(|_| Failure::Invalid)?;
     if raw.schema != pieria_probe::SCHEMA
@@ -53,6 +63,7 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
         || raw.duration_ns.is_none_or(|d| d < 1000)
         || raw.bit_rate.is_none_or(|r| r == 0)
         || !raw.streams.iter().all(|s| s.duration_ns == raw.duration_ns)
+        || !raw.streams.iter().all(tagged_alike)
     {
         return Err(Failure::Unsupported);
     }

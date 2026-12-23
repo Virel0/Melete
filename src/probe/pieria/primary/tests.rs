@@ -17,7 +17,7 @@ fn incomplete_and_ambiguous_reports_are_declined() {
     let raw = json!({"schema":1,"container":"flac","duration_ns":2000000000,"start_ns":0,
         "bit_rate":166664,"chapters":[],"attachments":[],"tags":{},
         "streams":[{"index":0,"id":0,"codec":"flac","default":false,"forced":false,
-        "duration_ns":2000000000,"details":{"kind":"audio","channels":2,"sample_rate":48000,"speakers":6,"bit_depth":16}}]});
+        "language":"eng","title":null,"duration_ns":2000000000,"details":{"kind":"audio","channels":2,"sample_rate":48000,"speakers":6,"bit_depth":16}}]});
     assert!(accept(&serde_json::to_vec(&raw).unwrap()).is_ok());
     for (field, value) in [
         ("/schema", json!(2)),
@@ -28,6 +28,9 @@ fn incomplete_and_ambiguous_reports_are_declined() {
         ("/streams/0/details/speakers", Value::Null),
         ("/streams/0/details/sample_rate", json!(0)),
         ("/streams/0/codec", json!("aac")),
+        ("/streams/0/language", json!("en-US")),
+        ("/streams/0/language", json!("en")),
+        ("/streams/0/title", json!("Commentary")),
     ] {
         let mut changed = raw.clone();
         *changed.pointer_mut(field).unwrap() = value;
