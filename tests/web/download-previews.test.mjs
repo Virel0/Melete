@@ -436,3 +436,69 @@ test("a shrinking reserve warns during playback without pausing or reporting pos
   assert.equal(p.timers.size, 0);
   assert.equal(p.checks.length, 0);
 });
+
+test("a preview that closes on its own says why", async () => {
+  for (const [rows, reason] of [
+    [[{ ...row, preview: false, state: "imported" }], /in your library/],
+    [[], /no longer available/],
+  ]) {
+    const p = page();
+    const opened = p.open(row);
+    p.calls[0].resolve({ items: [item] });
+    await opened;
+    p.panel.children.at(-1).children[0].onclick();
+    p.refresh([row]);
+    assert.ok(!p.closed.textContent);
+    p.refresh(rows);
+    assert.equal(p.panel.hidden, true);
+    assert.match(p.closed.textContent, reason);
+    p.open(row);
+    assert.equal(p.closed.textContent, "");
+  }
+});
+
+test("a recovery keeps the viewer's playback speed", async () => {
+  const { video, fireAfter, events } = await playing();
+  video.advance(5);
+  video.playbackRate = 1.5;
+  const load = video.load;
+  // As a browser does, loading goes back to the default speed.
+  video.load = function () { load.call(this); this.playbackRate = 1; };
+  video.fail();
+  await fireAfter(2000);
+  assert.equal(events.filter(e => e === "load").length, 1);
+  assert.equal(video.playbackRate, 1.5);
+});
+
+test("a seek while refilling carries on playing", async () => {
+  const { video, events } = await playing();
+  video.buffered = { length: 1, start: () => 0, end: () => 8 };
+  video.advance(5.1);
+  video.advance(8);
+  video.readyState = 2;
+  video.fire("waiting");
+  assert.equal(video.paused, true);
+  video.currentTime = 40;
+  video.fire("seeking");
+  assert.equal(video.paused, false);
+  assert.equal(video.preload, "none");
+  assert.equal(events.filter(e => e === "play").length, 2);
+});
+
+test("a screen reader hears a check start and finish, not every second of it", async () => {
+  const p = await prepared();
+  const spoken = p.panel.children.at(-3).children[4];
+  assert.equal(p.message.role, undefined);
+  assert.equal(spoken.role, "status");
+  const heard = new Set();
+  p.build.fire("click");
+  for (let second = 1; second <= 20; second++) {
+    p.elapsed(1000);
+    p.buffer(second);
+    heard.add(spoken.textContent);
+  }
+  assert.match(p.message.textContent, /20 of \d+ s/);
+  assert.equal(heard.size, 1);
+  p.buffer(90);
+  assert.match(spoken.textContent, /Startup buffer ready/);
+});
