@@ -42,7 +42,11 @@ async fn source(asset: &std::path::Path, hevc: bool, audio_seconds: &str) -> Fix
 #[ignore = "requires the Pieria DTS fixtures and MELETE_PIERIA_REMUX"]
 async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
     let root = std::path::PathBuf::from(std::env::var_os("MELETE_TEST_DTS_FIXTURES").unwrap());
-    for (name, channels) in [("xll-stereo.dtshd", 2), ("xll-prediction.dtshd", 6)] {
+    for (name, channels) in [
+        ("xll-stereo.dtshd", 2),
+        ("xll-prediction.dtshd", 6),
+        ("xll-71.dtshd", 8),
+    ] {
         for hevc in [false, true] {
             let f = source(&root.join(name), hevc, "12").await;
             let settings = json!({"video_codec":"copy","audio_stream":1,"audio_channels":channels});
@@ -52,7 +56,7 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
             let text =
                 String::from_utf8(get_bytes(&f, &url, "application/vnd.apple.mpegurl").await)
                     .unwrap();
-            if std::env::var_os("MELETE_PIERIA_REMUX").is_none() {
+            if std::env::var_os("MELETE_PIERIA_REMUX").is_none() || (!hevc && channels == 8) {
                 assert!(!text.contains("-init.mp4") && !text.contains("-0.ts"));
                 continue;
             }
@@ -87,6 +91,9 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
                 assert_eq!(info.audio.len(), 1);
                 assert_eq!(info.audio[0].codec, "aac");
                 assert_eq!(info.audio[0].channels, Some(channels));
+                if channels == 8 {
+                    assert_eq!(info.audio[0].channel_layout.as_deref(), Some("7.1"));
+                }
                 assert!(
                     tokio::process::Command::new("ffmpeg")
                         .args(["-nostdin", "-v", "error", "-xerror", "-i"])
