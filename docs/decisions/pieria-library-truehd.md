@@ -10,7 +10,8 @@ Pass only aac:INDEX in the audio argument of each host command. Check
 the AAC codec, 48 kHz rate and two channels in each transport segment
 or in the initialization map. Require two runs in each converted MP4
 fragment. Keep the original authorization, source identity, work limits
-and first-cut checks. An older helper or a disagreement during preflight
+and first-cut checks, and convert the last cut too before handing out a
+playlist, as a later passage can fail where a quiet opening doesn't. An older helper or a disagreement during preflight
 leaves the ordinary playlist available. After playback starts a failed
 cut still requires reopening the playlist.
 
