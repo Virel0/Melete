@@ -64,6 +64,7 @@ pub enum Source<'a> {
     #[cfg(feature = "pieria")]
     LibraryText {
         video: &'a Path,
+        media: &'a crate::probe::MediaInfo,
         track: &'a crate::probe::SubtitleStream,
         program: &'a Path,
     },
