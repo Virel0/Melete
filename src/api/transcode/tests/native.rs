@@ -229,3 +229,49 @@ async fn dolby_vision_requires_a_capable_player_and_survives_seeks() {
         );
     }
 }
+
+#[tokio::test]
+#[ignore = "requires a DV MP4 with in-band-only parameter sets and MELETE_PIERIA_REMUX"]
+async fn in_band_vision_never_falls_through_to_ordinary_copy() {
+    let sample = std::env::var_os("MELETE_TEST_IN_BAND").expect("in-band Dolby Vision fixture");
+    let f = fixture().await;
+    let path = f._dir.path().join("library/inband.mp4");
+    let size = std::fs::copy(sample, &path).unwrap();
+    sqlx::query("UPDATE media_files SET rel_path='inband.mp4',size=? WHERE id=1")
+        .bind(i64::try_from(size).unwrap())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let settings = json!({"video_codec":"copy","audio_codecs":["eac3"],"audio_channels":8});
+    let (status, _) = transcode_answer(&f, &settings).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let mut enabled = settings;
+    enabled["dolby_vision"] = json!(true);
+    let (status, result) = transcode_answer(&f, &enabled).await;
+    assert_eq!(status, StatusCode::OK);
+    let url = result["playlist_url"].as_str().unwrap();
+    let text =
+        String::from_utf8(get_bytes(&f, url, "application/vnd.apple.mpegurl").await).unwrap();
+    let map = text
+        .lines()
+        .find_map(|line| line.strip_prefix("#EXT-X-MAP:URI=\"")?.strip_suffix('"'))
+        .unwrap();
+    assert!(map.ends_with("-init.mp4"));
+    let data = get_bytes(&f, &url.replace("main.m3u8", map), "video/mp4").await;
+    assert!(data.windows(4).any(|w| w == b"dvh1"));
+    let cuts: Vec<_> = text.lines().filter(|s| s.ends_with(".m4s")).collect();
+    assert!(!cuts.is_empty());
+    for part in cuts.iter().rev() {
+        let bytes = get_bytes(&f, &url.replace("main.m3u8", part), "video/mp4").await;
+        assert!(bytes.windows(4).any(|w| w == b"mdat"));
+    }
+    for name in ["init.mp4", "0.m4s"] {
+        assert!(
+            !call(&f, "GET", &url.replace("main.m3u8", name), None)
+                .await
+                .status()
+                .is_success()
+        );
+    }
+    assert_eq!(f.transcoder.running_count(), 0);
+}

@@ -77,6 +77,60 @@ impl Library {
         Some(session)
     }
 
+    fn can_copy(copy: &transcode::Plan) -> bool {
+        !(copy.burn.is_some()
+            || copy.audio_filter.is_some()
+            || copy.height.is_some()
+            || copy.tonemap
+            || (copy.dolby_vision_only && !copy.dolby_vision)
+            || (copy.audio.is_some() && copy.audio_codec != transcode::AudioCodec::Copy))
+    }
+
+    pub(super) async fn check_headers(
+        &self,
+        file: &LoadedFile,
+        copy: &transcode::Plan,
+    ) -> Result<(), ApiError> {
+        let unsupported =
+            || unprocessable("could not rebuild Dolby Vision headers; ask for hevc or h264");
+        let program = self
+            .program
+            .as_ref()
+            .filter(|_| Self::can_copy(copy))
+            .ok_or_else(unsupported)?;
+        let _permit = self
+            .work
+            .try_acquire()
+            .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "remux busy"))?;
+        let (source, meta) = media_source::open_local(&copy.input)
+            .await
+            .map_err(|_| missing())?;
+        if i64::try_from(meta.len()).ok() != Some(file.size) {
+            return Err(missing());
+        }
+        Self::preflight(program, source.as_ref(), file, copy)
+            .await
+            .ok_or_else(unsupported)?;
+        Ok(())
+    }
+
+    async fn preflight(
+        program: &std::path::Path,
+        source: &dyn media_source::MediaSource,
+        file: &LoadedFile,
+        copy: &transcode::Plan,
+    ) -> Option<hls::Plan> {
+        let check = async {
+            let plan = hls::prepare(program, source, file.media.as_ref()?, copy).await?;
+            plan.segment(program, source, 0).await?;
+            Some(plan)
+        };
+        tokio::time::timeout(Duration::from_secs(8), check)
+            .await
+            .ok()
+            .flatten()
+    }
+
     pub(super) async fn serve(
         &self,
         key: &[u8],
@@ -88,14 +142,7 @@ impl Library {
         let Some(program) = &self.program else {
             return Ok(None);
         };
-        if (!playlist && !name.contains('-'))
-            || copy.burn.is_some()
-            || copy.audio_filter.is_some()
-            || copy.height.is_some()
-            || copy.tonemap
-            || (copy.dolby_vision_only && !copy.dolby_vision)
-            || (copy.audio.is_some() && copy.audio_codec != transcode::AudioCodec::Copy)
-        {
+        if (!playlist && !name.contains('-')) || !Self::can_copy(copy) {
             return Ok(None);
         }
         let Some(session) = self.session(key, playlist) else {
@@ -129,18 +176,7 @@ impl Library {
             session
                 .opened
                 .get_or_init(|| async {
-                    let check = async {
-                        let plan =
-                            hls::prepare(program, source.as_ref(), file.media.as_ref()?, copy)
-                                .await?;
-                        // Verify a real cut before committing the player to this muxer.
-                        plan.segment(program, source.as_ref(), 0).await?;
-                        Some(plan)
-                    };
-                    let plan = tokio::time::timeout(Duration::from_secs(8), check)
-                        .await
-                        .ok()
-                        .flatten();
+                    let plan = Self::preflight(program, source.as_ref(), file, copy).await;
                     Some((version, plan?))
                 })
                 .await;

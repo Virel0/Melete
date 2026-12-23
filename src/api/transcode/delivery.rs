@@ -1,0 +1,55 @@
+//! Share copy eligibility between link creation and every authenticated request.
+use super::*;
+
+// The second result forbids all fallback paths, including ordinary
+// segment names requested directly without first opening a playlist.
+pub(super) fn plan(
+    state: &TranscodeState,
+    path: PathBuf,
+    media: &MediaInfo,
+    settings: &Settings,
+) -> Result<(transcode::Plan, bool), ApiError> {
+    let hw = state.transcoder.hardware();
+    #[cfg(feature = "pieria")]
+    if settings.video_codec == Some(VideoCodec::Copy)
+        && settings.dolby_vision == Some(true)
+        && settings.burn_subtitle.is_none()
+        && media
+            .video
+            .first()
+            .is_some_and(|v| v.parameter_sets_in_stream_only)
+    {
+        return transcode::rebuilding_headers(path, media, settings, hw)
+            .map(|p| (p, true))
+            .map_err(unprocessable);
+    }
+    transcode::plan(path, media, settings, hw)
+        .map(|p| (p, false))
+        .map_err(unprocessable)
+}
+
+// Check the actual native map and first cut before issuing a link when
+// the ordinary muxer cannot supply the required parameter sets.
+pub(super) async fn check(
+    state: &TranscodeState,
+    file: &LoadedFile,
+    media: &MediaInfo,
+    settings: &Settings,
+) -> Result<(), ApiError> {
+    let (copy, native_only) = plan(state, PathBuf::new(), media, settings)?;
+    if copy.codec == VideoCodec::Copy {
+        let video = resolve(&file.root, &file.rel_path).await?;
+        keyframes_of(state, file, &video, media).await?;
+        if native_only {
+            #[cfg(feature = "pieria")]
+            {
+                let mut copy = copy;
+                copy.input = video;
+                state.remux.check_headers(file, &copy).await?;
+            }
+            #[cfg(not(feature = "pieria"))]
+            return Err(unprocessable("native remux is disabled"));
+        }
+    }
+    Ok(())
+}
