@@ -67,7 +67,7 @@ export async function downloads(ctx) {
 
   return [
     page.streams?.panel,
-    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.preview.panel, page.list),
+    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.preview.closed, page.preview.panel, page.list),
     group("Download server", ...seedboxTest(ctx)),
   ];
 }
@@ -356,6 +356,8 @@ function seedboxTest(ctx) {
 // decides which rows are eligible, then resolves the files only on request.
 export function previewPanel(ctx) {
   const panel = h("div", { class: "download-preview", hidden: true, tabindex: "-1" });
+  // Says why a preview closed on its own. Outside the panel, which closes with it.
+  const closed = h("p", { class: "note", role: "status" });
   let active;
   function stop() {
     if (!active) return;
@@ -372,6 +374,7 @@ export function previewPanel(ctx) {
   }
   async function open(row, stream = false) {
     stop();
+    closed.textContent = "";
     const request = new AbortController();
     const current = () => !request.signal.aborted && ctx.current();
     active = { id: row.id, request };
@@ -412,6 +415,7 @@ export function previewPanel(ctx) {
             if (!current()) return;
             stop();
             if (code === 401) return ctx.signedOut();
+            closed.textContent = "The preview closed because this download is no longer available to stream.";
             announce("This preview is no longer available.");
           };
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
@@ -433,11 +437,16 @@ export function previewPanel(ctx) {
     }
   }
   const refresh = (items) => {
-    if (active && !items.some((row) => row.id === active.id && row.preview)) stop();
+    if (!active || items.some((row) => row.id === active.id && row.preview)) return;
+    const row = items.find((row) => row.id === active.id);
+    stop();
+    closed.textContent = row?.state === "imported"
+      ? "The preview closed because this download is now in your library. Play it from there."
+      : "The preview closed because this download is no longer available to stream.";
   };
   ctx.onLeave(stop);
   return {
-    panel, open,
+    panel, closed, open,
     refresh(items) { if (!active?.stream) refresh(items); },
     openStream: (item) => open(item, true),
     endStream(id) { if (active?.stream && active.id === id) stop(); },

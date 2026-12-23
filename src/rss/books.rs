@@ -192,7 +192,8 @@ pub(super) async fn grab_books(
                     refused @ (Refused::Fetch(_)
                     | Refused::Deluge(_)
                     | Refused::NoLink
-                    | Refused::Blocklisted),
+                    | Refused::Blocklisted
+                    | Refused::NotAccepted(_)),
                 ) => (None, Some(refused.to_string()), true),
                 Err(refused) => (None, Some(refused.to_string()), false),
             };

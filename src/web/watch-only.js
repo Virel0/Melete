@@ -54,6 +54,8 @@ export function streamActions(ctx, search) {
           } catch (err) {
             if (!ctx.current()) return;
             if (err instanceof SignedOut) return ctx.signedOut();
+            // These are only answered before anything reaches Deluge: say why, and allow another try.
+            if ([403, 409, 503].includes(err.status)) throw new Error(`The stream wasn't started: ${err.message}.`);
             // A lost reply can still mean Deluge accepted it. Never submit again here.
             message = "Couldn't confirm the stream. Check the Queue and Deluge before trying again.";
           }

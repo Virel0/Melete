@@ -74,6 +74,30 @@ test("only confirmation submits, and a lost response exposes no details or retry
   assert.equal(actions.childNodes[1].href, "#/admin/movies/activity");
 });
 
+test("a clear refusal says why and can be tried again, an unclear one never can", async () => {
+  for (const [status, clear] of [[403, true], [409, true], [503, true], [404, false], [500, false], [502, false]]) {
+    const p = page();
+    const start = p.streamActions(ctx, { wanted_movie_id: 1 })(release);
+    const actions = h("div", {}, start);
+    p.calls[0].resolve({ enabled: true });
+    await tick();
+    start.onclick();
+    const pending = actions.childNodes[1].onclick();
+    p.calls[1].reject(Object.assign(new Error("the download server is low on room"), { status }));
+    await pending;
+    assert.equal(p.calls.length, 2);
+    const said = actions.childNodes[0].childNodes[0];
+    if (clear) {
+      assert.equal(said, "The stream wasn't started: the download server is low on room.");
+      actions.childNodes[2].onclick();
+      assert.equal(actions.childNodes[0], start);
+    } else {
+      assert.match(said, /^Couldn't confirm the stream\./);
+      assert.ok(!actions.childNodes.includes(start));
+    }
+  }
+});
+
 test("listing never opens media, and only a confirmed close deletes a ticket", async () => {
   const p = page(), ended = [];
   const view = p.privateStreams(ctx, { refreshStreams() {}, endStream: key => ended.push(key) });
