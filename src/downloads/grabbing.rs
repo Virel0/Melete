@@ -265,7 +265,8 @@ async fn add_to_deluge(
         match deluge.destination(hash).await {
             Ok(None) => {}
             Ok(Some(path)) if !reserved(&path) => {}
-            _ => return Ok(Err(refused())),
+            Ok(Some(_)) => return Ok(Err(refused())),
+            Err(err) => return Ok(Err(Refused::Deluge(err.to_string()))),
         }
     }
     let added = match torrent {
@@ -283,8 +284,10 @@ async fn add_to_deluge(
         // Added before (by Radarr, say): follow that one.
         Err(err) => match deluge::already_added(&err) {
             Some(named) => {
-                if !matches!(deluge.destination(&named).await, Ok(Some(path)) if !reserved(&path)) {
-                    return Ok(Err(refused()));
+                match deluge.destination(&named).await {
+                    Ok(Some(path)) if !reserved(&path) => {}
+                    Ok(_) => return Ok(Err(refused())),
+                    Err(err) => return Ok(Err(Refused::Deluge(err.to_string()))),
                 }
                 (named, Some("it was already in Deluge".to_owned()))
             }
