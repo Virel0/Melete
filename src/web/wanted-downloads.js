@@ -43,6 +43,7 @@ export async function downloads(ctx) {
     asking: new Map(),
     found: new Map(),
     current: all,
+    preview: previewPanel(ctx),
     // Clearing every failed download at once, asked first.
     clearBox: h("div", { class: "form-actions" }),
   };
@@ -62,7 +63,7 @@ export async function downloads(ctx) {
   ctx.onLeave(() => clearInterval(timer));
 
   return [
-    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.list),
+    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.preview.panel, page.list),
     group("Download server", ...seedboxTest(ctx)),
   ];
 }
@@ -75,6 +76,7 @@ async function refresh(page) {
 // Draws the list: each download, keeping a row's open question and search results.
 function draw(page, items) {
   page.current = items;
+  page.preview.refresh(items);
   page.list.replaceChildren(...items.map((d) => downloadRow(d, page.asking.get(d.id) ?? rowActions(page, d), page.found.get(d.id) ?? null)));
   page.clearBox.hidden = !items.some((d) => d.state === "failed");
 }
@@ -83,6 +85,10 @@ function draw(page, items) {
 // for one that can be. A failure another download made up for has nothing left to fetch.
 function rowActions(page, d) {
   const actions = h("div", { class: "row-actions" });
+  if (d.preview) {
+    actions.append(h("button", { type: "button", class: "quiet", onclick: () => page.preview.open(d),
+      "aria-label": `Stream ${d.title} without importing` }, "Stream without importing"));
+  }
   const needed = d.state === "failed" && !d.superseded_by;
   if (needed && (d.wanted_movie_id || (d.wanted_series_id && d.season !== null))) {
     const again = h("button", { type: "button", class: "quiet", "aria-label": `Search again for ${d.title}` }, "Search again");
@@ -340,4 +346,73 @@ function seedboxTest(ctx) {
     }
   });
   return [h("p", { class: "note" }, "Connects over SFTP only if the download server shows the pinned host key, then checks the folders downloads are copied from."), h("div", { class: "form-actions" }, test), testResult];
+}
+
+// Keep the player outside the rows which refresh every ten seconds. The server
+// decides which rows are eligible, then resolves the files only on request.
+export function previewPanel(ctx) {
+  const panel = h("div", { class: "download-preview", hidden: true, tabindex: "-1" });
+  let active;
+  function stop() {
+    if (!active) return;
+    active.request.abort();
+    const video = active.video;
+    active = null;
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+    panel.replaceChildren();
+    panel.hidden = true;
+  }
+  async function open(row) {
+    stop();
+    const request = new AbortController();
+    const current = () => !request.signal.aborted && ctx.current();
+    active = { id: row.id, request };
+    const status = h("p", { role: "status" }, "Looking for completed videos…");
+    const choices = h("div", { class: "form-actions" });
+    const close = h("button", { type: "button", class: "quiet", onclick: stop }, "Close preview");
+    panel.replaceChildren(close, status, choices);
+    panel.hidden = false;
+    panel.focus();
+    try {
+      const result = await api(`/downloads/${row.id}/preview`, { method: "POST", signal: request.signal });
+      if (!current()) return;
+      const files = result.items.filter((file) => /^grab\.[0-9a-f]{32}$/.test(file.id));
+      if (!files.length) throw new Error();
+      status.textContent = "Choose a video to play directly in this browser. Scheduled imports still run.";
+      for (const file of files) {
+        const play = () => {
+          if (!current()) return;
+          choices.replaceChildren();
+          status.textContent = file.title;
+          const video = h("video", { controls: true, playsinline: true, preload: "none", "aria-label": file.title });
+          video.addEventListener("error", () => {
+            if (current()) status.textContent = "The video is unavailable or this browser cannot play its format.";
+          });
+          active.video = video;
+          video.src = `/api/v1/watch/${file.id}`;
+          panel.append(video);
+          video.focus();
+          // Some browsers still require a press on the player's own controls.
+          video.play().catch(() => {});
+        };
+        choices.append(h("button", { type: "button", class: "quiet", onclick: play }, file.title));
+      }
+    } catch (err) {
+      if (!current()) return;
+      if (err instanceof SignedOut) {
+        stop();
+        return ctx.signedOut();
+      }
+      status.textContent = "No completed video is available to stream right now.";
+    }
+  }
+  const refresh = (items) => {
+    if (active && !items.some((row) => row.id === active.id && row.preview)) stop();
+  };
+  ctx.onLeave(stop);
+  return { panel, open, refresh };
 }

@@ -161,3 +161,30 @@ async fn an_sftp_symlink_or_a_changed_file_length_fails_without_a_path() {
     tokio::time::sleep(Duration::from_millis(1050)).await;
     assert!(r.into_body().collect().await.is_err());
 }
+
+#[tokio::test]
+async fn listing_offers_a_preview_only_on_eligible_rows_and_connections() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _hash) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    async fn first(app: &Router, key: &str) -> serde_json::Value {
+        let result = call(app, "/api/v1/downloads", key, None).await;
+        assert_eq!(result.status(), 200);
+        let list: Vec<serde_json::Value> = serde_json::from_slice(&bytes(result).await).unwrap();
+        list[0].clone()
+    }
+    fake.lock().unwrap().torrents.clear();
+    let mut row = first(&app, &admin).await;
+    assert_eq!(row["id"], 1);
+    assert_eq!(row["preview"], true);
+    row["preview"] = json!(false);
+    let limited = app.clone().layer(Extension(VideoLimit(Some(1))));
+    assert_eq!(first(&limited, &admin).await, row);
+    assert_eq!(first(&routes(pool.clone(), None, None), &admin).await, row);
+    sqlx::query("UPDATE downloads SET state='downloading' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(first(&app, &admin).await["preview"], false);
+}

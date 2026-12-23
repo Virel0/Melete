@@ -20380,6 +20380,7 @@
         "type": "object",
         "required": [
           "id",
+          "preview",
           "source",
           "infohash",
           "title",
@@ -20402,6 +20403,10 @@
           "superseded_by", "held", "placed"
         ],
         "properties": {
+          "preview": {
+            "type": "boolean",
+            "description": "True in the downloads list when the administrator can ask for video choices. File availability is checked on request."
+          },
           "id": {"type": "integer"},
           "source": {
             "type": "string",
