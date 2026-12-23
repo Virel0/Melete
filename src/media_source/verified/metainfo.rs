@@ -66,7 +66,7 @@ impl<'a> Reader<'a> {
             _ => return None,
         };
         if size == 0
-            || !(16384..=8 * 1024 * 1024).contains(&piece_len)
+            || !(16384..=16 * 1024 * 1024).contains(&piece_len)
             || size.div_ceil(piece_len) > 200_000
             || hashes.len() as u64 != size.div_ceil(piece_len) * 20
         {

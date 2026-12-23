@@ -83,6 +83,32 @@ test("a refresh never starts a preview and a file needs an explicit choice", asy
   assert.equal(p.panel.hidden, true);
 });
 
+test("watch-only files open paused and survive managed Queue refreshes until revoked", async () => {
+  const p = page();
+  const session = { id: "a".repeat(32) };
+  const opened = p.openStream(session);
+  assert.equal(p.calls[0].path, "/streams/" + session.id);
+  assert.equal(p.calls[0].method, undefined);
+  p.calls[0].resolve({ items: [item] });
+  await opened;
+  p.panel.children.at(-1).children[0].onclick();
+  const video = p.panel.children.at(-1);
+  p.refresh([]);
+  p.refreshStreams([session]);
+  p.endStream("c".repeat(32));
+  assert.equal(video.src, "/api/v1/watch/" + item.id);
+  assert.deepEqual(p.events, []);
+  p.endStream(session.id);
+  assert.equal(video.src, undefined);
+  assert.deepEqual(p.events, ["pause", "load"]);
+  const pending = p.openStream(session);
+  p.refreshStreams([]);
+  assert.ok(p.calls[1].signal.aborted);
+  p.calls[1].resolve({ items: [item] });
+  await pending;
+  assert.equal(p.panel.hidden, true);
+});
+
 test("another choice, closing and navigating away cancel pending lookups", async () => {
   const p = page();
   const one = p.open(row);
@@ -468,4 +494,70 @@ test("a viewer can choose to play a download in progress immediately", async () 
   p.panel.children[2].children[0].checked = false;
   p.panel.children.at(-1).children[0].onclick();
   assert.deepEqual(p.events, ["play"]);
+});
+
+test("a preview that closes on its own says why", async () => {
+  for (const [rows, reason] of [
+    [[{ ...row, preview: false, state: "imported" }], /in your library/],
+    [[], /no longer available/],
+  ]) {
+    const p = page();
+    const opened = p.open(row);
+    p.calls[0].resolve({ items: [item] });
+    await opened;
+    p.panel.children.at(-1).children[0].onclick();
+    p.refresh([row]);
+    assert.ok(!p.closed.textContent);
+    p.refresh(rows);
+    assert.equal(p.panel.hidden, true);
+    assert.match(p.closed.textContent, reason);
+    p.open(row);
+    assert.equal(p.closed.textContent, "");
+  }
+});
+
+test("a recovery keeps the viewer's playback speed", async () => {
+  const { video, fireAfter, events } = await playing();
+  video.advance(5);
+  video.playbackRate = 1.5;
+  const load = video.load;
+  // As a browser does, loading goes back to the default speed.
+  video.load = function () { load.call(this); this.playbackRate = 1; };
+  video.fail();
+  await fireAfter(2000);
+  assert.equal(events.filter(e => e === "load").length, 1);
+  assert.equal(video.playbackRate, 1.5);
+});
+
+test("a seek while refilling carries on playing", async () => {
+  const { video, events } = await playing();
+  video.buffered = { length: 1, start: () => 0, end: () => 8 };
+  video.advance(5.1);
+  video.advance(8);
+  video.readyState = 2;
+  video.fire("waiting");
+  assert.equal(video.paused, true);
+  video.currentTime = 40;
+  video.fire("seeking");
+  assert.equal(video.paused, false);
+  assert.equal(video.preload, "none");
+  assert.equal(events.filter(e => e === "play").length, 2);
+});
+
+test("a screen reader hears a check start and finish, not every second of it", async () => {
+  const p = await prepared();
+  const spoken = p.panel.children.at(-3).children[4];
+  assert.equal(p.message.role, undefined);
+  assert.equal(spoken.role, "status");
+  const heard = new Set();
+  p.build.fire("click");
+  for (let second = 1; second <= 20; second++) {
+    p.elapsed(1000);
+    p.buffer(second);
+    heard.add(spoken.textContent);
+  }
+  assert.match(p.message.textContent, /20 of \d+ s/);
+  assert.equal(heard.size, 1);
+  p.buffer(90);
+  assert.match(spoken.textContent, /Startup buffer ready/);
 });

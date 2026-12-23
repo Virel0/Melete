@@ -687,6 +687,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_destination_deluge_cannot_say_is_its_failure_and_adds_nothing() {
+        let pool = db::open_in_memory().await;
+        let ids = releases(&pool, &[format!("{}/t", indexer().await), String::new()]).await;
+        let (mut p, fake) = pipeline().await;
+        p.deluge.previews = true;
+        let mut row = testing::status("Some.Movie", "Downloading", 30.0, false);
+        row["save_path"] = serde_json::json!("relative");
+        fake.lock().unwrap().torrents.insert(MOVIE_HASH.into(), row);
+        // Asked before adding, then for the duplicate Deluge reports.
+        for previews in [true, false] {
+            p.deluge.previews = previews;
+            let result = grab(&pool, &p.deluge, &p.fetcher, ids[0]).await.unwrap();
+            assert!(matches!(result, Err(Refused::Deluge(_))), "{result:?}");
+        }
+        assert!(list(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn follows_a_torrent_already_in_deluge() {
         let pool = db::open_in_memory().await;
         let ids = releases(&pool, &[format!("{}/t", indexer().await), String::new()]).await;
