@@ -10,6 +10,17 @@ pub(super) fn plan(
     settings: &Settings,
 ) -> Result<(transcode::Plan, bool), ApiError> {
     let hw = state.transcoder.hardware();
+    if let Some(mode) = settings.dolby_vision_fallback {
+        #[cfg(feature = "pieria")]
+        return transcode::vision_copy(path, media, settings, hw, mode)
+            .map(|p| (p, true))
+            .map_err(unprocessable);
+        #[cfg(not(feature = "pieria"))]
+        {
+            let _ = mode;
+            return Err(unprocessable("Dolby Vision fallback requires native remux"));
+        }
+    }
     if settings.video_codec == Some(VideoCodec::Copy)
         && settings.dolby_vision_profile_7 == Some(true)
         && media
@@ -46,7 +57,7 @@ pub(super) fn plan(
 }
 
 // Check the actual native map and first cut before issuing a link when
-// a native-only plan requires both layers or rebuilt parameter sets.
+// delivery requires a specific native picture or rebuilt parameter sets.
 pub(super) async fn check(
     state: &TranscodeState,
     file: &LoadedFile,

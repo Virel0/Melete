@@ -19145,7 +19145,12 @@
           "dolby_vision": {
             "type": "boolean",
             "default": false,
-            "description": "For copy: the player shows Dolby Vision profiles 5 and 8, so a profile 8 file's video is labelled Dolby Vision (dvh1, with its configuration record) rather than as its HDR10, HLG or SDR picture. Profile 5 is labelled Dolby Vision whatever this says, as it has no other picture; profile 7 uses its HDR10 picture unless dolby_vision_profile_7 is set. Ignored for offline copies."
+            "description": "For copy: the player shows Dolby Vision profiles 5 and 8, so a profile 8 file's video is labelled Dolby Vision (dvh1, with its configuration record) rather than as its HDR10, HLG or SDR picture. Profile 5 is labelled Dolby Vision whatever this says, as it has no other picture; profile 7 uses its HDR10 picture unless dolby_vision_profile_7 or dolby_vision_fallback is set. Ignored for offline copies."
+          },
+          "dolby_vision_fallback": {
+            "type": "string",
+            "enum": ["profile_8_1", "base"],
+            "description": "Explicit native library video copy. profile_8_1 converts single-track Profile 7 to Profile 8.1 and requires dolby_vision true. base keeps just compatible HDR10 or HLG from Profile 7 or 8. Both discard enhancement detail. Incompatible with dolby_vision_profile_7 true. Requires Pieria preflight. Ignored for offline copies."
           },
           "dolby_vision_profile_7": {
             "type": "boolean",

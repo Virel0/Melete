@@ -53,6 +53,7 @@ pub fn gpu_check_args() -> Vec<OsString> {
         dolby_vision_only: false,
         dolby_vision: false,
         dual_layer: false,
+        vision_fallback: None,
         keyframes: None,
         bitrate: 500_000,
         audio: None,

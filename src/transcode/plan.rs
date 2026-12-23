@@ -36,6 +36,8 @@ pub struct Plan {
     pub dolby_vision: bool,
     /// Only native-only playback with explicit Profile 7 support may carry both layers.
     pub dual_layer: bool,
+    /// Only native HLS delivery may change or remove Dolby Vision metadata.
+    pub vision_fallback: Option<VisionFallback>,
     /// For copied video, where segments start; set by the caller from [`keyframes`].
     pub keyframes: Option<Arc<Keyframes>>,
     /// The video bit rate to encode at, in bits per second.
@@ -133,6 +135,43 @@ pub fn plan(
     hw: Hardware,
 ) -> Result<Plan, &'static str> {
     make_plan(input, info, settings, hw, false)
+}
+
+/// Explicit single-layer output must never reach an ordinary muxer.
+#[cfg(feature = "pieria")]
+pub(crate) fn vision_copy(
+    input: PathBuf,
+    info: &MediaInfo,
+    settings: &Settings,
+    hw: Hardware,
+    mode: VisionFallback,
+) -> Result<Plan, &'static str> {
+    let [video] = info.video.as_slice() else {
+        return Err("Dolby Vision requires a single video track");
+    };
+    let source = video
+        .dolby_vision
+        .as_ref()
+        .and_then(|v| Some((v.profile?, v.fallback.as_deref()?)));
+    let compatible = match mode {
+        VisionFallback::Profile81 => {
+            settings.dolby_vision == Some(true) && source == Some((7, "hdr10"))
+        }
+        VisionFallback::Base => matches!(source, Some((7 | 8, "hdr10") | (8, "hlg"))),
+    };
+    if !compatible
+        || settings.video_codec != Some(VideoCodec::Copy)
+        || settings.dolby_vision_profile_7 == Some(true)
+        || settings.burn_subtitle.is_some()
+        || video.codec != "hevc"
+        || video.hdr.as_deref() != Some("Dolby Vision")
+    {
+        return Err("requested Dolby Vision fallback unavailable");
+    }
+    let mut plan = make_plan(input, info, settings, hw, true)?;
+    plan.dolby_vision = mode == VisionFallback::Profile81;
+    plan.vision_fallback = Some(mode);
+    Ok(plan)
 }
 
 /// Only delivery's native-only branch can request a two-layer copy.
@@ -277,6 +316,7 @@ fn make_plan(
         dolby_vision_only: picture == Picture::DolbyVisionOnly,
         dolby_vision,
         dual_layer: false,
+        vision_fallback: None,
         keyframes: None,
         bitrate,
         audio: audio.map(|a| a.index),
