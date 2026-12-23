@@ -61,12 +61,6 @@ pub enum Source<'a> {
         video: &'a Path,
         index: i64,
     },
-    #[cfg(feature = "pieria")]
-    LibraryText {
-        video: &'a Path,
-        track: &'a crate::probe::SubtitleStream,
-        program: &'a Path,
-    },
     Sidecar(&'a Path),
 }
 
