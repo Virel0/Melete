@@ -4,12 +4,15 @@ use super::*;
 use axum::body::Bytes;
 use std::fmt::Write;
 
+mod vision;
+
 const SECOND: i64 = 1_000_000_000;
 const MAX_SPAN: i64 = 15 * SECOND;
 const MAX_DURATION: f64 = 24.0 * 3600.0;
 
 pub(crate) struct Plan {
     generation: u64,
+    vision: Option<vision::Signal>,
     video: i64,
     audio: Option<i64>,
     boundaries: Vec<i64>,
@@ -31,6 +34,14 @@ pub(crate) async fn prepare(
         return None;
     };
     let duration = info.duration_seconds?;
+    let vision = if copy.dolby_vision {
+        Some(vision::signal(video, expected)?)
+    } else {
+        if expected.dolby_vision.is_some() || video.dolby_vision.is_some() {
+            return None;
+        }
+        None
+    };
     if video.index != copy.video
         || video.index != expected.index
         || (video.codec == "hevc") != copy.fmp4
@@ -39,14 +50,12 @@ pub(crate) async fn prepare(
         || expected.parameter_sets_in_stream_only
         || expected.codec != video.codec
         || expected.hdr != video.hdr
-        || !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG"))
+        || (vision.is_none() && !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG")))
         || (video.hdr.is_some() && !copy.fmp4)
         || (copy.fmp4
             && (video.width != expected.width
                 || video.height != expected.height
                 || video.pixel_format != expected.pixel_format))
-        || expected.dolby_vision.is_some()
-        || video.dolby_vision.is_some()
         || info.audio != stored.audio
         || (duration - copy.duration).abs() > 0.001
     {
@@ -81,6 +90,7 @@ pub(crate) async fn prepare(
     };
     let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration, target).ok()?;
     let mut plan = Plan {
+        vision,
         generation: getrandom::u64().ok()?,
         video: video.index,
         audio: copy.audio,
@@ -88,9 +98,10 @@ pub(crate) async fn prepare(
         init: None,
     };
     if copy.fmp4 {
-        let command = plan.command(program, "init-source");
+        let mut command = plan.command(program, "init-source");
+        plan.finish(&mut command);
         let init = invoke(command, file, 1024 * 1024).await.ok()?;
-        if !valid_init(&init) {
+        if !valid_init(&init) || vision.is_some_and(|v| !v.accepts(&init)) {
             return None;
         }
         plan.init = Some(Bytes::from(init));
@@ -191,6 +202,13 @@ fn valid_fragment(mut data: &[u8], seq: u32) -> Option<()> {
 }
 
 impl Plan {
+    // Pieria requires this flag last, after any boundaries and sequence.
+    fn finish(&self, command: &mut Command) {
+        if self.vision.is_some() {
+            command.arg("--dolby-vision");
+        }
+    }
+
     fn command(&self, program: &Path, name: &str) -> Command {
         let mut command = Command::new(program);
         command.arg(name).arg(self.video.to_string()).arg(
@@ -287,9 +305,11 @@ impl Plan {
         if self.init.is_some() {
             command.arg(sequence.to_string());
         }
+        self.finish(&mut command);
+        let limit = if self.vision.is_some() { 24 } else { 16 };
         let data = tokio::time::timeout(
             Duration::from_secs(15),
-            invoke(command, file, 16 * 1024 * 1024),
+            invoke(command, file, limit * 1024 * 1024),
         )
         .await
         .ok()?
@@ -336,6 +356,7 @@ mod tests {
             assert!(cuts_at(bad).is_err());
         }
         let plan = Plan {
+            vision: None,
             generation: 7,
             video: 0,
             audio: None,
