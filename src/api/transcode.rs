@@ -29,8 +29,6 @@ use crate::subtitles::{self, Format, Source};
 use crate::transcode::{self, Burn, Keyframes, Settings, TranscodeError, Transcoder, VideoCodec};
 
 mod ass_burn;
-#[cfg(feature = "pieria")]
-mod native;
 mod shared;
 use ass_burn::TextTrack;
 
@@ -46,8 +44,6 @@ struct TranscodeState {
     ffprobe: Arc<PathBuf>,
     transcoder: Arc<Transcoder>,
     subtitle_cache: Arc<PathBuf>,
-    #[cfg(feature = "pieria")]
-    remux: Arc<native::Library>,
     keyframes: Arc<Mutex<HashMap<FileVersion, Arc<Keyframes>>>>,
     /// Whether each ASS/SSA track looked at is styled, by its subtitle cache key.
     styled: Arc<Mutex<HashMap<String, bool>>>,
@@ -95,8 +91,6 @@ pub fn routes(
             ffprobe: Arc::new(ffprobe),
             transcoder,
             subtitle_cache: Arc::new(subtitle_cache),
-            #[cfg(feature = "pieria")]
-            remux: Arc::default(),
             keyframes: Arc::default(),
             styled: Arc::default(),
         })
@@ -128,8 +122,6 @@ async fn keyframes_of(
             )
         })?;
     let found = Arc::new(found);
-    #[cfg(feature = "pieria")]
-    transcode::compare_keyframes(video, stream, duration, &found);
     let mut kept = state.keyframes.lock().expect("no holder panics");
     if kept.len() >= KEYFRAMES_KEPT {
         kept.clear();
@@ -419,19 +411,23 @@ async fn hls(
     }
     plan.about.source_bitrate = overall_bitrate(file.size, Some(&media));
 
-    // Native parts go through the same link, library and bitrate checks.
-    #[cfg(feature = "pieria")]
-    if plan.codec == VideoCodec::Copy
-        && settings.burn_subtitle.is_none()
-        && let Some(response) = state.remux.serve(&key, &name, &file, &plan).await?
-    {
-        return Ok(response);
-    }
     if name == "main.m3u8" {
         let headers = [(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")];
         return Ok((headers, plan.playlist()).into_response());
     }
-    let ask = resource(&name, &plan)?;
+    let ask = if name == "init.mp4" && plan.fmp4 {
+        Ask::Init
+    } else {
+        let segment = name
+            .strip_suffix(plan.extension())
+            .and_then(|n| n.strip_suffix('.'))
+            .and_then(|n| n.parse::<i64>().ok())
+            .filter(|n| (0..plan.segment_count()).contains(n));
+        let Some(n) = segment else {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "no such segment"));
+        };
+        Ask::Segment(n)
+    };
     if plan.burn.is_none() {
         plan.burn = text_burn(&state, &file, path, &settings).await?;
     }
@@ -466,22 +462,6 @@ async fn hls(
     Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
 }
 
-fn resource(name: &str, plan: &transcode::Plan) -> Result<Ask, ApiError> {
-    Ok(if name == "init.mp4" && plan.fmp4 {
-        Ask::Init
-    } else {
-        let segment = name
-            .strip_suffix(plan.extension())
-            .and_then(|n| n.strip_suffix('.'))
-            .and_then(|n| n.parse::<i64>().ok())
-            .filter(|n| (0..plan.segment_count()).contains(n));
-        let Some(n) = segment else {
-            return Err(ApiError::new(StatusCode::NOT_FOUND, "no such segment"));
-        };
-        Ask::Segment(n)
-    })
-}
-
 enum Ask {
     Init,
     Segment(i64),
@@ -490,8 +470,6 @@ enum Ask {
 #[cfg(test)]
 mod tests {
     mod guests;
-    #[cfg(feature = "pieria")]
-    mod native;
 
     use axum::body::Body;
     use axum::extract::Request;
