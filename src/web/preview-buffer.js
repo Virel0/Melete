@@ -161,7 +161,10 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
     retry.hidden = true;
     since = null;
     ahead.textContent = "";
+    // Loading again goes back to the default speed.
+    const speed = video.playbackRate;
     video.load();
+    video.playbackRate = speed;
     wanted = true;
     resume();
   }
@@ -270,14 +273,16 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
   });
   on("seeking", () => {
     if (restore) return;
-    if (refill) wanted = false;
+    // Only the refill paused the video: the viewer still wants it playing.
+    const held = Boolean(refill);
     cancel();
     plan.clear();
     show();
     since = null;
     position = video.currentTime;
     meter();
-    waiting();
+    if (held) resume();
+    else waiting();
   });
   on("seeked", meter);
   on("loadedmetadata", () => {
