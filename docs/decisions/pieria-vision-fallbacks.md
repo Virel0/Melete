@@ -1,6 +1,6 @@
 Decision: Accept dolby_vision_fallback on a library video copy.
-Keep existing requests unchanged. Ignore this preference for offline
-copies. Reject a simultaneous request to preserve both layers and reject
+Keep existing requests unchanged. Ignore this preference for converted
+video and offline copies. Reject a simultaneous request to preserve both layers and reject
 incompatible source and player combinations.
 
 - profile_8_1 requires dolby_vision true and single-track Profile 7 with

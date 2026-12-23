@@ -70,6 +70,47 @@ fn child<'a>(mut boxes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     }
 }
 
+fn description(mut data: &[u8]) -> Option<&[u8]> {
+    for kind in [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"] {
+        data = child(data, kind)?;
+    }
+    let mut entries = data.strip_prefix(&[0, 0, 0, 0, 0, 0, 0, 1])?;
+    let kind: &[u8; 4] = entries.get(4..8)?.try_into().ok()?;
+    if !matches!(kind, b"dvh1" | b"hvc1") {
+        return None;
+    }
+    let description = super::take_box(&mut entries, kind)?.get(78..)?;
+    entries.is_empty().then_some(description)
+}
+
+/// Whether the map lists the headers a decoder needs: the video, sequence and picture parameter
+/// sets. A map without them plays as a black picture or not at all.
+pub(super) fn has_headers(map: &[u8]) -> bool {
+    let kinds = description(map)
+        .and_then(|d| child(d, b"hvcC"))
+        .and_then(header_kinds);
+    kinds.is_some_and(|kinds| [32, 33, 34].iter().all(|k| kinds.contains(k)))
+}
+
+/// The kinds of header an `hvcC` record holds at least one of.
+fn header_kinds(record: &[u8]) -> Option<Vec<u8>> {
+    let (&arrays, mut rest) = record.get(22..)?.split_first()?;
+    let mut kinds = Vec::new();
+    for _ in 0..arrays {
+        let (&[kind, a, b], tail) = rest.split_first_chunk()?;
+        rest = tail;
+        for _ in 0..u16::from_be_bytes([a, b]) {
+            let (&length, tail) = rest.split_first_chunk()?;
+            let (header, tail) = tail.split_at_checked(u16::from_be_bytes(length).into())?;
+            rest = tail;
+            if !header.is_empty() {
+                kinds.push(kind & 0x3f);
+            }
+        }
+    }
+    Some(kinds)
+}
+
 impl Signal {
     pub(super) fn flag(self) -> &'static str {
         match self.mode {
@@ -243,5 +284,36 @@ mod tests {
             );
             assert!(signal(&fresh, &fresh, true).is_none());
         }
+    }
+
+    #[test]
+    fn a_map_must_list_all_three_kinds_of_header() {
+        let map_as = |entry: &[u8; 4], kinds: &[u8], header: &[u8]| {
+            let mut record = vec![0; 22];
+            record.push(kinds.len() as u8);
+            for kind in kinds {
+                record.extend([0x80 | kind, 0, 1, 0, header.len() as u8]);
+                record.extend(header);
+            }
+            let description = [vec![0; 78], atom(b"hvcC", &record)].concat();
+            let entry = atom(entry, &description);
+            let mut data = [vec![0, 0, 0, 0, 0, 0, 0, 1], entry].concat();
+            for kind in [b"stsd", b"stbl", b"minf", b"mdia", b"trak", b"moov"] {
+                data = atom(kind, &data);
+            }
+            data
+        };
+        let map = |kinds: &[u8], header: &[u8]| map_as(b"dvh1", kinds, header);
+        assert!(has_headers(&map(&[32, 33, 34], &[1, 2])));
+        assert!(has_headers(&map_as(b"hvc1", &[32, 33, 34], &[1, 2])));
+        assert!(!has_headers(&map_as(b"avc1", &[32, 33, 34], &[1, 2])));
+        assert!(!has_headers(&map(&[], &[1, 2])));
+        assert!(!has_headers(&map(&[32, 33], &[1, 2])));
+        assert!(!has_headers(&map(&[32, 33, 34], &[])));
+        assert_eq!(header_kinds(&[0; 22]), None);
+        assert_eq!(
+            header_kinds(&[&[0; 22][..], &[1, 32, 0, 1, 0, 9]].concat()),
+            None
+        );
     }
 }

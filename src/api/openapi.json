@@ -19150,7 +19150,7 @@
           "dolby_vision_fallback": {
             "type": "string",
             "enum": ["profile_8_1", "base"],
-            "description": "Explicit native library video copy. profile_8_1 converts single-track Profile 7 to Profile 8.1 and requires dolby_vision true. base keeps just compatible HDR10 or HLG from Profile 7 or 8. Both discard enhancement detail. Incompatible with dolby_vision_profile_7 true. Requires Pieria preflight. Ignored for offline copies."
+            "description": "Explicit native library video copy. profile_8_1 converts single-track Profile 7 to Profile 8.1 and requires dolby_vision true. base keeps just compatible HDR10 or HLG from Profile 7 or 8. Both discard enhancement detail. Incompatible with dolby_vision_profile_7 true. Requires Pieria preflight. Ignored when the video is converted and for offline copies."
           },
           "dolby_vision_profile_7": {
             "type": "boolean",

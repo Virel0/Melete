@@ -10,7 +10,10 @@ pub(super) fn plan(
     settings: &Settings,
 ) -> Result<(transcode::Plan, bool), ApiError> {
     let hw = state.transcoder.hardware();
-    if let Some(mode) = settings.dolby_vision_fallback {
+    // Like the other Dolby Vision settings, it says nothing about converted video.
+    if settings.video_codec == Some(VideoCodec::Copy)
+        && let Some(mode) = settings.dolby_vision_fallback
+    {
         #[cfg(feature = "pieria")]
         return transcode::vision_copy(path, media, settings, hw, mode)
             .map(|p| (p, true))
