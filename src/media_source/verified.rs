@@ -258,6 +258,10 @@ mod tests {
                 .matches(0, "clip.mp4", 7)
         );
         assert!(Manifest::parse(bytes.as_bytes(), &"0".repeat(40)).is_none());
+        // Large films often use the largest piece allowed.
+        let largest = torrent(&good.replace("16384", "16777216"));
+        let largest_hash = crate::deluge::torrent_hash(largest.as_bytes()).unwrap();
+        assert!(Manifest::parse(largest.as_bytes(), &largest_hash).is_some());
         for info in [
             format!("4:attr1:l{good}"),
             format!("5:filesle{good}"),
@@ -265,7 +269,7 @@ mod tests {
             good.replace("i7e", "i07e"),
             good.replace("i7e", "i16385e"),
             good.replace("16384", "8192"),
-            good.replace("16384", "8388609"),
+            good.replace("16384", "16777217"),
             good.replace("clip.mp4", "dir/.mp4"),
             good.replace("4:name", "12:meta versioni2e4:name"),
             format!("{good}1:z{}{}", "l".repeat(40), "e".repeat(40)),
