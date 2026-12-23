@@ -47,7 +47,10 @@ impl Failure {
 async fn candidate(program: &Path, file: &Path, budget: Duration) -> Result<Probed, Failure> {
     let bytes = source::report(program, file, budget).await?;
     let report = serde_json::from_slice(&bytes).map_err(|_| Failure::Invalid)?;
-    adapter::decode(&report).map_err(|_| Failure::Invalid)
+    adapter::decode(&report).map_err(|err| match err.is::<adapter::Unmapped>() {
+        true => Failure::Unsupported,
+        false => Failure::Invalid,
+    })
 }
 
 // Only traverse Melete's own serialized structs. Map keys in raw file tags are arbitrary text.
