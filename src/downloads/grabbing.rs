@@ -1,6 +1,8 @@
 //! Sending an accepted search result to Deluge, grabbing each torrent hash at most once.
 
 use super::*;
+mod watch_only;
+pub(crate) use watch_only::{Stream, prepare_stream};
 
 #[derive(sqlx::FromRow)]
 pub(super) struct ReleaseRow {

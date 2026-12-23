@@ -437,3 +437,5 @@ async fn shared_pieces_require_their_neighbors_but_serve_only_the_selected_file(
         json!("set/private");
     assert_eq!(tail().await.status(), 404);
 }
+
+mod watch_only;

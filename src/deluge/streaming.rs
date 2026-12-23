@@ -49,6 +49,30 @@ impl Client {
         Ok(client)
     }
 
+    /// Only issue per-torrent options, without changing labels or global defaults.
+    pub(crate) async fn start_stream(
+        &self,
+        stream: &crate::downloads::Stream,
+        bytes: &[u8],
+    ) -> Result<(), Error> {
+        use base64::Engine;
+        let options = json!({"download_location":stream.folder, "move_completed":false,
+            "move_completed_path":stream.folder, "sequential_download":true, "prioritize_first_last_pieces":true});
+        let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let result = self
+            .call(
+                "core.add_torrent_file",
+                json!(["watch.torrent", data, options]),
+            )
+            .await?;
+        if hash(result)? != stream.hash
+            || self.destination(&stream.hash).await?.as_ref() != Some(&stream.folder)
+        {
+            return Err(Error::Malformed("unexpected watch torrent".into()));
+        }
+        Ok(())
+    }
+
     /// Never substitute another torrent if the server ignores the requested filter.
     pub(crate) async fn watch_files(&self, hash: &str) -> Result<Option<WatchStatus>, Error> {
         if !self.previews || !is_hash(hash) {

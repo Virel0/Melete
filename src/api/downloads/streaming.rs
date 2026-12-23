@@ -26,14 +26,20 @@ use activity::Activity;
 mod ranges;
 #[cfg(test)]
 mod tests;
+pub(super) mod watch_only;
 use access::Lease;
 
 const MAX_CHOICES: usize = 512;
 
 #[derive(Clone)]
+enum Origin {
+    Download { id: i64, added: i64 },
+    Stream(String),
+}
+
+#[derive(Clone)]
 struct Selection {
-    download: i64,
-    added: i64,
+    origin: Origin,
     hash: String,
     index: usize,
     fingerprint: [u8; 32],
@@ -44,12 +50,14 @@ type Session = (Vec<u8>, String);
 
 /// The router owns this state. Replacing the download settings drops all selectors.
 pub(super) struct Shelf {
+    streams: Arc<watch_only::Streams>,
     entries: std::sync::Mutex<HashMap<Session, Selection>>,
     requests: Arc<Semaphore>,
 }
 impl Default for Shelf {
     fn default() -> Self {
         Self {
+            streams: Default::default(),
             entries: Default::default(),
             requests: Arc::new(Semaphore::new(4)),
         }
@@ -67,16 +75,20 @@ fn missing() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "no such preview")
 }
 
-fn permit(
-    state: &DownloadState,
-    limit: Option<Extension<VideoLimit>>,
-) -> Result<(&Pipeline, OwnedSemaphorePermit), ApiError> {
+fn uncapped(limit: Option<Extension<VideoLimit>>) -> Result<(), ApiError> {
     if matches!(limit, Some(Extension(VideoLimit(Some(_))))) {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "preview requires an uncapped connection",
         ));
     }
+    Ok(())
+}
+fn permit(
+    state: &DownloadState,
+    limit: Option<Extension<VideoLimit>>,
+) -> Result<(&Pipeline, OwnedSemaphorePermit), ApiError> {
+    uncapped(limit)?;
     let p = state
         .pipeline
         .as_deref()
@@ -143,15 +155,22 @@ fn videos(
     p: &Pipeline,
     status: WatchStatus,
     manifest: Option<Arc<Manifest>>,
+    watch_folder: Option<&str>,
 ) -> Result<Vec<Video>, ApiError> {
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
     let saved = status.save_path.trim_end_matches('/');
     let root = seed.sftp_path(saved).ok_or_else(missing)?;
     let root = root.trim_end_matches('/');
-    if !saved.strip_prefix('/').is_some_and(valid)
-        || (!root.is_empty() && !root.strip_prefix('/').is_some_and(valid))
-        || status.files.len() > 32768
-    {
+    // Only a live session can name its own reserved root. The mapping
+    // was checked before submission and belongs to this router.
+    let allowed = match watch_folder {
+        Some(folder) => saved == folder && manifest.is_some(),
+        None => {
+            saved.strip_prefix('/').is_some_and(valid)
+                && (root.is_empty() || root.strip_prefix('/').is_some_and(valid))
+        }
+    };
+    if !allowed || status.files.len() > 32768 {
         return Err(missing());
     }
     let mut seen = HashSet::new();
@@ -229,12 +248,15 @@ async fn lookup(
     } else {
         None
     };
-    let status = tokio::time::timeout(Duration::from_secs(15), p.deluge.watch_files(&hash))
+    let status = watch_status(p, &hash).await?;
+    Ok((hash, added, videos(p, status, manifest, None)?))
+}
+async fn watch_status(p: &Pipeline, hash: &str) -> Result<WatchStatus, ApiError> {
+    tokio::time::timeout(Duration::from_secs(15), p.deluge.watch_files(hash))
         .await
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())?
-        .ok_or_else(missing)?;
-    Ok((hash, added, videos(p, status, manifest)?))
+        .ok_or_else(missing)
 }
 
 /// Return just the base filename, type and a fresh selector. No SFTP read on listing.
@@ -253,6 +275,16 @@ pub(super) async fn prepare(
         return Err(ApiError::new(StatusCode::CONFLICT, "no video available"));
     }
     login.check().await?;
+    selectors(&state, &login, Origin::Download { id, added }, hash, files)
+}
+
+fn selectors(
+    state: &DownloadState,
+    login: &Lease,
+    origin: Origin,
+    hash: String,
+    files: Vec<Video>,
+) -> Result<Response, ApiError> {
     let mut entries = state.watch.entries.lock().expect("preview choices");
     entries.retain(|_, s| s.activity.live());
     let mut rows = Vec::new();
@@ -271,8 +303,7 @@ pub(super) async fn prepare(
         entries.insert(
             login.key(&key),
             Selection {
-                download: id,
-                added,
+                origin: origin.clone(),
                 hash: hash.clone(),
                 index: f.index,
                 fingerprint: f.fingerprint,
@@ -301,7 +332,7 @@ pub(super) async fn play(
     request: Request,
 ) -> Result<Response, ApiError> {
     let (p, permit) = permit(&state, limit)?;
-    let login = Lease::new(&state, &current, &request)?;
+    let mut login = Lease::new(&state, &current, &request)?;
     let selection = {
         let mut entries = state.watch.entries.lock().expect("preview choices");
         entries.retain(|_, s| s.activity.live());
@@ -309,9 +340,17 @@ pub(super) async fn play(
         s.activity.touch();
         s.clone()
     };
-    let (hash, added, files) =
-        lookup(&state.pool, p, selection.download, Some(selection.verified)).await?;
-    if hash != selection.hash || added != selection.added {
+    let (hash, files) = match &selection.origin {
+        Origin::Download { id, added } => {
+            let (hash, when, files) = lookup(&state.pool, p, *id, Some(selection.verified)).await?;
+            if *added != when {
+                return Err(missing());
+            }
+            (hash, files)
+        }
+        Origin::Stream(key) => watch_only::lookup(&state, p, &mut login, key).await?,
+    };
+    if hash != selection.hash {
         return Err(missing());
     }
     let video = files

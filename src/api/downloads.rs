@@ -49,6 +49,15 @@ pub fn routes(
             get(whole_series::preview).post(whole_series::replace),
         )
         .route("/api/v1/downloads", get(list))
+        .route(
+            "/api/v1/releases/{id}/stream",
+            post(streaming::watch_only::start),
+        )
+        .route("/api/v1/streams", get(streaming::watch_only::list))
+        .route(
+            "/api/v1/streams/{id}",
+            get(streaming::watch_only::files).delete(streaming::watch_only::close),
+        )
         .route("/api/v1/downloads/{id}/preview", post(streaming::prepare))
         .route("/api/v1/watch/{id}", get(streaming::play))
         .route("/api/v1/downloads/{id}", delete(remove))

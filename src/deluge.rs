@@ -739,9 +739,12 @@ pub mod testing {
                     1
                 }]
                 .clone();
+                let mut row = status("Added", "Downloading", 0.0, false);
+                if options["move_completed"] == false {
+                    row["save_path"] = options["download_location"].clone();
+                }
                 fake.added_options.insert(hash.clone(), options);
-                fake.torrents
-                    .insert(hash.clone(), status("Added", "Downloading", 0.0, false));
+                fake.torrents.insert(hash.clone(), row);
                 reply(json!(hash))
             }
             "core.remove_torrent" => {
