@@ -24,16 +24,19 @@ struct Cursor {
     _connection: Arc<Connection>,
 }
 
-/// Open a file mapped into the seedbox's allowed folder by the caller. Check each component
-/// without following links, then check the open file against Deluge's declared size.
+/// Open a file mapped into the seedbox's allowed folder by the caller. The first `folder`
+/// bytes of `path` are where Deluge saves the download: the server's owner may link that
+/// elsewhere, as imports follow it too. Check each component inside the download without
+/// following links, then check the open file against Deluge's declared size.
 pub(crate) async fn remote(
     connection: Connection,
     path: &str,
+    folder: usize,
     size: u64,
     mapping: Option<(Arc<verified::Mapping>, usize)>,
 ) -> io::Result<Shared> {
     let connection = Arc::new(connection);
-    let source = open(connection.clone(), path, size, mapping.is_some()).await?;
+    let source = open(connection.clone(), path, folder, size, mapping.is_some()).await?;
     match mapping {
         Some((set, index)) => verified::verify(
             source,
@@ -59,13 +62,21 @@ impl Neighbors {
             .and_then(Option::as_ref)
             .ok_or(ErrorKind::WouldBlock)?;
         let path = format!("{}/{}", self.set.root, relative);
-        open(self.connection.clone(), &path, size, true).await
+        open(
+            self.connection.clone(),
+            &path,
+            self.set.root.len(),
+            size,
+            true,
+        )
+        .await
     }
 }
 
 async fn open(
     connection: Arc<Connection>,
     path: &str,
+    folder: usize,
     size: u64,
     growing: bool,
 ) -> io::Result<Shared> {
@@ -77,7 +88,7 @@ async fn open(
         return Err(ErrorKind::InvalidInput.into());
     }
     let sftp = &connection.sftp;
-    for (slash, _) in path.match_indices('/').skip(1) {
+    for (slash, _) in path.match_indices('/').filter(|&(at, _)| at > folder) {
         let dir = sftp.symlink_metadata(&path[..slash]).await?;
         if !dir.file_type().is_dir() {
             return Err(ErrorKind::InvalidData.into());
