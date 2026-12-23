@@ -4,8 +4,11 @@
 use super::*;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
-const MAX_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_REQUESTS: u32 = 4096;
+// A long MP4's index is read several times over, and a fragmented one takes about three
+// requests a fragment, so a film can need far more than its headers. The deadline bounds a probe
+// long before these do on ordinary files.
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_REQUESTS: u32 = 64 * 1024;
 const MAX_READ: u32 = 256 * 1024;
 
 async fn exchange(
@@ -68,6 +71,10 @@ pub(crate) async fn report(
         return Err(Failure::TimedOut);
     }
     let task = async {
+        // The scan already vetted a link inside the library: open what it leads to.
+        let path = tokio::fs::canonicalize(path)
+            .await
+            .map_err(|_| Failure::Read)?;
         let file = tokio::fs::File::options()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
