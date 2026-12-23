@@ -330,5 +330,5 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
   }, { signal });
   signal.addEventListener("abort", reset, { once: true });
   const readiness = watchReadiness(video, signal, current, () => wanted);
-  return { panel, readiness: readiness.row };
+  return { panel, readiness: readiness.row, observeDownload: readiness.observeDownload };
 }

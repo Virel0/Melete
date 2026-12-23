@@ -371,7 +371,7 @@ export function previewPanel(ctx) {
     stop();
     const request = new AbortController();
     const current = () => !request.signal.aborted && ctx.current();
-    active = { id: row.id, request };
+    active = { id: row.id, request, latest: row };
     const status = h("p", { role: "status" }, "Looking for videos…");
     const choices = h("div", { class: "form-actions" });
     const close = h("button", { type: "button", class: "quiet", onclick: stop }, "Close preview");
@@ -407,6 +407,8 @@ export function previewPanel(ctx) {
             announce("This preview is no longer available.");
           };
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
+          active.observe = buffer.observeDownload;
+          active.observe(active.latest);
           video.src = `/api/v1${path}`;
           panel.append(buffer.readiness, buffer.panel, video);
           video.focus();
@@ -425,7 +427,11 @@ export function previewPanel(ctx) {
     }
   }
   const refresh = (items) => {
-    if (active && !items.some((row) => row.id === active.id && row.preview)) stop();
+    if (!active) return;
+    const row = items.find(row => row.id === active.id && row.preview);
+    if (!row) return stop();
+    active.latest = row;
+    active.observe?.(row);
   };
   ctx.onLeave(stop);
   return { panel, open, refresh };
