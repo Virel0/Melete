@@ -6,6 +6,8 @@ use std::fmt::Write;
 const SECOND: i64 = 1_000_000_000;
 const MAX_SPAN: i64 = 15 * SECOND;
 const MAX_DURATION: f64 = 24.0 * 3600.0;
+/// The most one part may hold, which is also the most the helper will make.
+const MAX_PART: u64 = 16 * 1024 * 1024;
 
 pub(crate) struct Plan {
     generation: u64,
@@ -61,16 +63,40 @@ pub(crate) async fn prepare(
     {
         return None;
     }
-    let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration).ok()?;
+    let target = fragment_target(file.size(), duration);
+    let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration, target).ok()?;
+    if !fits(&boundaries, file.size(), duration) {
+        return None;
+    }
     Some(Plan {
-        generation: getrandom::u64().ok()?,
+        generation: 0,
         video: video.index,
         audio: copy.audio,
         boundaries,
     })
 }
 
-fn cuts(mut frames: impl Iterator<Item = i64>, duration: f64) -> Result<Vec<i64>, Failure> {
+// Aim for 8 MiB with room for bitrate spikes and keyframe alignment.
+// The hard byte limits still apply even when one GOP exceeds the target.
+fn fragment_target(size: u64, duration: f64) -> i64 {
+    ((8.0 * 1024.0 * 1024.0 * duration * 1e9 / size.max(1) as f64) as i64)
+        .clamp(SECOND / 2, 6 * SECOND)
+}
+
+/// Whether every part is likely to stay under the limit, if none runs at more than one and a half
+/// times the file's average rate. FFmpeg serves the rest: a part that's too big would stop playback
+/// halfway through a film.
+fn fits(boundaries: &[i64], size: u64, duration: f64) -> bool {
+    let longest = boundaries.windows(2).map(|w| w[1] - w[0]).max();
+    let seconds = longest.unwrap_or(0) as f64 / 1e9;
+    size as f64 / duration * seconds * 1.5 <= MAX_PART as f64
+}
+
+fn cuts(
+    mut frames: impl Iterator<Item = i64>,
+    duration: f64,
+    target: i64,
+) -> Result<Vec<i64>, Failure> {
     let first = frames.next().ok_or(Failure::Unsupported)?;
     // Preserve short audio lead-in (e.g. 23 ms of AAC priming). Subsequent
     // cuts use absolute timestamps, so never shift the keyframe index.
@@ -87,12 +113,18 @@ fn cuts(mut frames: impl Iterator<Item = i64>, duration: f64) -> Result<Vec<i64>
     let mut starts = vec![0];
     let mut last = 0;
     let mut prev = first;
-    for pts in frames {
+    let mut frames = frames.peekable();
+    while let Some(pts) = frames.next() {
         if pts <= prev || pts >= end {
             return Err(Failure::Invalid);
         }
         prev = pts;
-        if pts - last >= 6 * SECOND && end - pts >= SECOND / 2 {
+        // On a high bitrate file prefer the last keyframe within the estimated
+        // budget. Waiting for the following one can almost double the bytes.
+        // Always permit a single group, subject to the hard span and byte caps.
+        let near_budget =
+            target < 6 * SECOND && frames.peek().copied().unwrap_or(end) > last + target;
+        if (pts - last >= target || near_budget) && end - pts >= SECOND / 2 {
             if pts - last > MAX_SPAN {
                 return Err(Failure::Unsupported);
             }
@@ -108,6 +140,23 @@ fn cuts(mut frames: impl Iterator<Item = i64>, duration: f64) -> Result<Vec<i64>
 }
 
 impl Plan {
+    /// Names the parts after `seed` and the cuts themselves. The same link, file and cuts always
+    /// give the same names, so a plan that was dropped can be made again for a paused player,
+    /// and a part from any other plan is never taken for one of these.
+    pub(crate) fn named(mut self, seed: &[u8]) -> Self {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update((seed.len() as u64).to_be_bytes());
+        hash.update(seed);
+        hash.update(self.video.to_be_bytes());
+        for cut in &self.boundaries {
+            hash.update(cut.to_be_bytes());
+        }
+        let digest = hash.finalize();
+        self.generation = u64::from_be_bytes(*digest.first_chunk().expect("32 bytes"));
+        self
+    }
+
     pub(crate) fn playlist(&self) -> String {
         let longest = self
             .boundaries
@@ -164,13 +213,10 @@ impl Plan {
             } else {
                 end.to_string()
             });
-        let data = tokio::time::timeout(
-            Duration::from_secs(15),
-            invoke(command, file, 16 * 1024 * 1024),
-        )
-        .await
-        .ok()?
-        .ok()?;
+        let data = tokio::time::timeout(Duration::from_secs(15), invoke(command, file, MAX_PART))
+            .await
+            .ok()?
+            .ok()?;
         valid(&data).then_some(data)
     }
 }
@@ -196,7 +242,7 @@ mod tests {
 
     #[test]
     fn reject_bad_indexes_and_keep_absolute_cuts() {
-        let cuts_at = |points: &[i64]| cuts(points.iter().copied(), 20.);
+        let cuts_at = |points: &[i64]| cuts(points.iter().copied(), 20., 6 * SECOND);
         let boundaries = cuts_at(&[23_000_000, 10 * SECOND]).unwrap();
         assert_eq!(boundaries, [0, 10 * SECOND, 20 * SECOND]);
         for bad in [
@@ -218,5 +264,38 @@ mod tests {
         for invalid in ["7-2.ts", "6-1.ts", "1.ts", "7-1.m4s"] {
             assert_eq!(plan.index(invalid), None);
         }
+    }
+
+    #[test]
+    fn names_follow_the_link_the_file_and_the_cuts() {
+        let plan = |seed: &[u8], boundaries: &[i64]| {
+            Plan {
+                generation: 0,
+                video: 0,
+                audio: None,
+                boundaries: boundaries.to_vec(),
+            }
+            .named(seed)
+            .generation
+        };
+        let first = plan(b"link", &[0, 10]);
+        assert_eq!(first, plan(b"link", &[0, 10]));
+        assert_ne!(first, plan(b"other", &[0, 10]));
+        assert_ne!(first, plan(b"link", &[0, 11]));
+    }
+
+    #[test]
+    fn heavy_files_get_shorter_parts_or_none() {
+        let megabits = |rate: u64| rate * 1_000_000 / 8 * 60;
+        let parts = |rate: u64, gop: i64| {
+            let size = megabits(rate);
+            let frames = (0..60 / gop).map(|n| n * gop * SECOND);
+            let cuts = cuts(frames, 60., fragment_target(size, 60.)).unwrap();
+            (cuts[1] / SECOND, fits(&cuts, size, 60.))
+        };
+        assert_eq!(parts(8, 2), (6, true));
+        assert_eq!(parts(20, 1), (3, true));
+        assert_eq!(parts(40, 2), (2, true));
+        assert_eq!(parts(40, 5), (5, false));
     }
 }
