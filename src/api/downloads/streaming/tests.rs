@@ -115,6 +115,10 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
     assert_eq!(bytes(r).await, b"mpl");
     for (field, value) in [
         ("save_path", json!("/downloads2")),
+        (
+            "save_path",
+            json!("/downloads/melete-watch-0123456789abcdef0123456789abcdef"),
+        ),
         ("state", json!("Checking")),
         ("file_progress", json!([0.9])),
         ("file_priorities", json!([0])),

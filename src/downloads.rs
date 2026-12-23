@@ -642,6 +642,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_normal_grab_never_adopts_a_watch_torrent_even_after_previews_are_off() {
+        let pool = db::open_in_memory().await;
+        let ids = releases(&pool, &[format!("{}/t", indexer().await), String::new()]).await;
+        let (mut p, fake) = pipeline().await;
+        let mut row = testing::status("Private", "Downloading", 30.0, false);
+        row["save_path"] =
+            serde_json::json!("/data/melete-watch-0123456789abcdef0123456789abcdef/sub");
+        fake.lock()
+            .unwrap()
+            .torrents
+            .insert(MOVIE_HASH.into(), row.clone());
+        p.deluge.previews = true;
+        let result = grab(&pool, &p.deluge, &p.fetcher, ids[0]).await.unwrap();
+        assert!(matches!(result, Err(Refused::NotAccepted(_))));
+        assert!(
+            !fake
+                .lock()
+                .unwrap()
+                .calls
+                .iter()
+                .any(|m| m.starts_with("core.add_"))
+        );
+        p.deluge.previews = false;
+        // A duplicate may be reported under Deluge's own hash, not the v1 request.
+        let named = "b".repeat(40);
+        {
+            let mut fake = fake.lock().unwrap();
+            fake.torrents.clear();
+            fake.torrents.insert(named.clone(), row);
+            fake.named.insert(MOVIE_HASH.into(), named.clone());
+        }
+        let result = grab(&pool, &p.deluge, &p.fetcher, ids[0]).await.unwrap();
+        assert!(matches!(result, Err(Refused::NotAccepted(_))));
+        assert!(list(&pool).await.unwrap().is_empty());
+        let fake = fake.lock().unwrap();
+        assert!(fake.torrents.contains_key(&named));
+        assert!(
+            !fake
+                .calls
+                .iter()
+                .any(|m| m == "label.set_torrent" || m == "core.remove_torrent")
+        );
+    }
+
+    #[tokio::test]
     async fn follows_a_torrent_already_in_deluge() {
         let pool = db::open_in_memory().await;
         let ids = releases(&pool, &[format!("{}/t", indexer().await), String::new()]).await;

@@ -5,6 +5,17 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::*;
 
+/// Recheck stored downloads before any transfer, including books and comics.
+pub(super) fn reserved(row: &Row, seedbox: &Seedbox) -> bool {
+    row.save_path.as_deref().is_some_and(|path| {
+        crate::deluge::streaming::reserved(path)
+            || seedbox
+                .sftp_path(path)
+                .as_deref()
+                .is_some_and(crate::deluge::streaming::reserved)
+    })
+}
+
 /// Works out where a download goes and which of its files are fetched.
 pub(super) async fn plan(
     pool: &SqlitePool,
@@ -38,21 +49,13 @@ pub(super) async fn plan(
         ))));
     };
     let files: Vec<TorrentFile> = serde_json::from_str(files)?;
-    let mut paths: Vec<(&TorrentFile, Vec<&str>)> = Vec::new();
-    for file in &files {
-        let parts: Vec<&str> = file.path.split('/').collect();
-        if file.path.starts_with('/')
-            || parts
-                .iter()
-                .any(|p| p.is_empty() || *p == "." || *p == "..")
-        {
-            return Ok(Err(Stop::Fail(format!(
-                "Deluge lists a file with an odd path: {:?}",
-                file.path
-            ))));
-        }
-        paths.push((file, parts));
+    if let Err(stop) = super::books::odd_paths(&files) {
+        return Ok(Err(stop));
     }
+    let paths: Vec<(&TorrentFile, Vec<&str>)> = files
+        .iter()
+        .map(|file| (file, file.path.split('/').collect()))
+        .collect();
     if let Some(stop) = parts::numbered_within(pool, row, &paths).await? {
         return Ok(Err(stop));
     }
