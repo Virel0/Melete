@@ -308,7 +308,7 @@ impl Plan {
         .ok()?
         .ok()?;
         if self.init.is_some() {
-            valid_fragment(&data, sequence, matches!(self.audio, Selection::Stereo(_)))?;
+            valid_fragment(&data, sequence, self.audio.converted_channels().is_some())?;
             return Some(data);
         }
         valid(&data).then_some(())?;
