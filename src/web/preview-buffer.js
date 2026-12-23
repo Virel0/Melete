@@ -1,0 +1,342 @@
+import { clock, h } from "/web/lib.js";
+
+// TimeRanges can contain an earlier and a later island after a seek. Only
+// report media the browser can play from the current position without a gap.
+function secondsAhead(video) {
+  const ranges = video.buffered;
+  for (let i = 0; i < ranges.length; ++i) {
+    if (ranges.start(i) <= video.currentTime && video.currentTime < ranges.end(i)) {
+      return ranges.end(i) - video.currentTime;
+    }
+  }
+  return 0;
+}
+
+// Compare new playable media with media consumed, so a bitrate change
+// affects the next refill without sending a playhead or estimating file size.
+function refillPlan() {
+  let sample, extra = 0, stalls = 0;
+  function clear() {
+    sample = null;
+    extra = stalls = 0;
+  }
+  function observe(time, ahead, played, speed) {
+    if (!Number.isFinite(speed) || speed <= 0) return clear();
+    if (played >= 20 * speed) stalls = 0;
+    if (sample) {
+      const consumed = time - sample.time;
+      if (consumed < 2 * speed) return;
+      const ratio = (time + ahead - sample.edge) / consumed;
+      extra = ratio <= 0.5 ? 2 : ratio < 0.9 ? 1 : 0;
+    }
+    sample = { time, edge: time + ahead };
+  }
+  function target() {
+    if (!sample) return 0;
+    const seconds = Math.min(9, 3 + 2 * stalls + extra);
+    stalls = Math.min(3, stalls + 1);
+    sample = null;
+    extra = 0;
+    return seconds;
+  }
+  return { observe, target, clear };
+}
+
+// Retry-After can be a delay in seconds or an HTTP date. A longer wait
+// than we can honor automatically must leave the decision to the viewer.
+function retryDelay(headers) {
+  const value = headers?.get("Retry-After")?.trim();
+  if (!value) return 0;
+  if (/^\d+$/.test(value)) return Number(value);
+  const date = Date.parse(value);
+  return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1000)) : 0;
+}
+
+// No progress reports or persisted position. The browser owns the media
+// buffer. Reopen its current source only after a failure or a prolonged stall.
+export function previewBuffer(ctx, video, path, signal, revoke) {
+  const ahead = h("span", { class: "note" });
+  const notice = h("span", { role: "status" });
+  const stop = h("button", { type: "button", class: "quiet", hidden: true }, "Stop retries");
+  const retry = h("button", { type: "button", class: "quiet", hidden: true }, "Retry playback");
+  const stay = h("button", { type: "button", class: "quiet", hidden: true }, "Stay paused");
+  const panel = h("div", { class: "form-actions", hidden: true }, ahead, notice, stay, stop, retry);
+  const plan = refillPlan();
+  let refill;
+  const delays = [2, 4, 8, 16, 30, 45];
+  let played = false, expedited = false, reconnect;
+  let wanted = false, attempts = 0, position = 0, restore = false, since = null;
+  let timer, checking, scheduled = false, generation = 0;
+  const current = () => !signal.aborted && ctx.current();
+  const on = (event, fn) => video.addEventListener(event, fn, { signal });
+  function show(text = "") {
+    notice.textContent = text;
+    panel.hidden = !text && !ahead.textContent;
+  }
+  function release() {
+    if (!refill) return;
+    clearTimeout(refill.timer);
+    video.preload = refill.preload;
+    refill = null;
+    stay.hidden = true;
+  }
+  function resume() {
+    const load = ++generation;
+    video.play().catch(error => {
+      if (!current() || load !== generation || error.name === "AbortError" || video.error) return;
+      halt("Playback needs a click to resume.");
+    });
+    waiting();
+  }
+  function finishRefill() {
+    if (!refill || !current() || !wanted || video.error || video.ended || video.seeking) return;
+    release();
+    show("Buffering…");
+    if (video.paused) resume();
+  }
+  function remaining() {
+    return Number.isFinite(video.duration) ? Math.max(0, video.duration - video.currentTime) : Infinity;
+  }
+  function setTarget() {
+    // Convert seconds at the viewer's speed to media seconds. Even at
+    // high speed, keep the same upper limit and original refill deadline.
+    refill.target = Math.min(9, Math.ceil(refill.seconds * video.playbackRate));
+    show(`Refilling to ${Math.min(refill.target, Math.ceil(remaining()))} s before resuming…`);
+  }
+  on("ratechange", () => {
+    plan.clear();
+    if (!refill) return;
+    if (!Number.isFinite(video.playbackRate) || video.playbackRate <= 0) return paused();
+    setTarget();
+    meter();
+  });
+  function starved() {
+    waiting();
+    if (!current() || !wanted || scheduled || restore || video.paused || video.seeking ||
+        video.ended || video.error || video.readyState >= 3 || secondsAhead(video) >= 1) return;
+    if (!Number.isFinite(video.playbackRate) || video.playbackRate <= 0) return;
+    const seconds = plan.target();
+    since = null;
+    if (!seconds || remaining() <= 1) return;
+    // Only hold a player that has actually run out. Keep the original stall
+    // deadline and release even if the browser suspends loading while paused.
+    refill = { seconds, ownPause: true, preload: video.preload, timer: setTimeout(finishRefill, 6000) };
+    stay.hidden = false;
+    setTarget();
+    video.preload = "auto";
+    video.pause();
+  }
+  function meter() {
+    const seconds = video.readyState && !video.ended ? secondsAhead(video) : null;
+    const text = seconds == null ? "" : `Buffered ahead · ${Math.floor(seconds)} s`;
+    if (ahead.textContent !== text) ahead.textContent = text;
+    panel.hidden = !text && !notice.textContent;
+    if (refill && seconds != null && seconds >= Math.min(refill.target, remaining())) finishRefill();
+    return seconds;
+  }
+  function cancel() {
+    release();
+    if (timer != null) clearTimeout(timer);
+    timer = reconnect = null;
+    checking?.abort();
+    checking = null;
+    stop.hidden = true;
+    scheduled = false;
+  }
+  function reset() {
+    generation++;
+    cancel();
+    plan.clear();
+    wanted = restore = played = expedited = false;
+    position = attempts = 0;
+    since = null;
+    retry.hidden = true;
+    ahead.textContent = "";
+    show();
+  }
+  function halt(message) {
+    generation++;
+    cancel();
+    plan.clear();
+    wanted = false;
+    video.pause();
+    retry.hidden = false;
+    show(message);
+  }
+  function reload() {
+    cancel();
+    plan.clear();
+    wanted = false;
+    restore = true;
+    retry.hidden = true;
+    since = null;
+    ahead.textContent = "";
+    video.load();
+    wanted = true;
+    resume();
+  }
+  // Even a browser "source unsupported" error can mean the first block
+  // was unavailable. Ask for just its first byte in that case. For later
+  // stalls use HEAD to recheck the viewer's access without a media read.
+  async function check(firstByte) {
+    if (!current() || !wanted) return;
+    attempts++;
+    show(`Checking video at ${clock(position)}…`);
+    const job = checking = new AbortController();
+    const timeout = setTimeout(() => job.abort(), 15000);
+    job.signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
+    let status = 0, minimum = 0;
+    try {
+      const response = await fetch(`/api/v1${path}`, {
+        method: firstByte ? "GET" : "HEAD",
+        headers: firstByte ? { Range: "bytes=0-0" } : {},
+        credentials: "same-origin", mode: "same-origin", redirect: "error",
+        cache: "no-store", signal: job.signal,
+      });
+      status = response.status;
+      minimum = retryDelay(response.headers);
+      response.body?.cancel().catch(() => {});
+    } catch { /* A timeout or offline connection costs one attempt. */ }
+    finally { clearTimeout(timeout); }
+    if (checking !== job || !current() || !wanted) return;
+    checking = null;
+    scheduled = false;
+    if ([401, 403, 404, 409, 410].includes(status)) return revoke(status);
+    if (status === 200 || status === 206) return reload();
+    if (status && ![408, 429, 502, 503, 504].includes(status)) return halt("This preview is unavailable.");
+    schedule(firstByte, minimum, !status);
+  }
+  function schedule(firstByte = false, minimum = 0, disconnected = false) {
+    if (!current() || !wanted || scheduled) return;
+    cancel();
+    // A failed startup might be an unsupported format. Only extend the
+    // retry window after actual forward progress on this source.
+    const limit = played ? delays.length : 3;
+    if (attempts >= limit || minimum > 60) return halt("Playback is still waiting for data. Try again later.");
+    const delay = Math.max(delays[attempts], minimum);
+    scheduled = true;
+    stop.hidden = false;
+    show(`Waiting for video at ${clock(position)}. Retry ${attempts + 1} of ${limit} in ${delay} s.`);
+    const run = () => {
+      if (timer !== id) return;
+      clearTimeout(id);
+      timer = reconnect = null;
+      check(firstByte);
+    };
+    const id = timer = setTimeout(run, delay * 1000);
+    // A browser's online event says nothing about the server. It can
+    // advance one long wait after a transport failure, never a server
+    // backoff, and still costs a normal authenticated check.
+    if (disconnected && played && attempts >= 3 && !expedited) {
+      reconnect = () => { expedited = true; run(); };
+    }
+  }
+  globalThis.addEventListener?.("online", () => reconnect?.(), { signal });
+  function waiting() {
+    if (!wanted || scheduled || timer != null || !current()) return;
+    stop.hidden = attempts === 0;
+    show(video.seeking ? `Buffering at ${clock(position)}…` : "Buffering…");
+    // Allow a slow server read before attempting to reconnect.
+    timer = setTimeout(() => schedule(), 32000);
+  }
+  function moving() {
+    if (!wanted || video.paused || video.seeking || video.error || restore) return;
+    if (timer != null || notice.textContent) {
+      cancel();
+      show();
+    }
+    since ??= video.currentTime;
+    // A reload can emit 'playing' and fail again immediately. That must
+    // not renew the budget. Require sustained forward playback.
+    if (video.currentTime - since >= 10) {
+      attempts = 0;
+      expedited = false;
+    }
+  }
+  on("play", () => {
+    if (video.paused && !video.error) return;
+    if (refill) {
+      release();
+      show("Buffering…");
+    }
+    wanted = true;
+    retry.hidden = true;
+    waiting();
+  });
+  on("playing", moving);
+  on("progress", meter);
+  on("canplay", meter);
+  on("waiting", starved);
+  on("stalled", () => { if (video.readyState < 3) waiting(); });
+  on("timeupdate", () => {
+    const seconds = meter();
+    if (restore || video.error || video.seeking) return;
+    if (wanted && !video.paused && video.currentTime > position && video.readyState >= 3) {
+      played = true;
+      moving();
+      plan.observe(video.currentTime, seconds, video.currentTime - since, video.playbackRate);
+    }
+    position = video.currentTime;
+  });
+  on("seeking", () => {
+    if (restore) return;
+    if (refill) wanted = false;
+    cancel();
+    plan.clear();
+    show();
+    since = null;
+    position = video.currentTime;
+    meter();
+    waiting();
+  });
+  on("seeked", meter);
+  on("loadedmetadata", () => {
+    if (restore) {
+      restore = false;
+      if (position > 0) video.currentTime = position;
+    }
+    meter();
+  });
+  function paused() {
+    generation++;
+    wanted = false;
+    since = null;
+    cancel();
+    plan.clear();
+    show();
+  }
+  on("pause", () => {
+    if (refill?.ownPause) {
+      refill.ownPause = false;
+      return;
+    }
+    // A failed media request may pause the element before firing 'error'.
+    if (video.paused && !video.error && wanted) paused();
+  });
+  stay.addEventListener("click", () => {
+    if (refill) paused();
+  }, { signal });
+  on("ended", reset);
+  on("error", () => {
+    if (!video.error) return;
+    if (!wanted) {
+      // A paused seek can fail too. Offer a retry without starting playback.
+      if (retry.hidden) halt("This preview could not load. Retry when the video is available.");
+      return;
+    }
+    // A failed reopen can surface as "source unsupported" before the
+    // new metadata arrives, even for a source that was already playing.
+    if (video.error.code === 2 || (video.error.code === 4 && restore && played)) return schedule();
+    if (video.error.code === 4 && !position && attempts === 0) return schedule(true);
+    halt("The browser could not play this video. Check the format or try again later.");
+  });
+  stop.addEventListener("click", () => halt("Automatic retries stopped."), { signal });
+  retry.addEventListener("click", () => {
+    if (!current()) return;
+    attempts = 0;
+    expedited = false;
+    reload();
+  }, { signal });
+  signal.addEventListener("abort", reset, { once: true });
+  return panel;
+}
