@@ -372,7 +372,7 @@ export function previewPanel(ctx) {
     const request = new AbortController();
     const current = () => !request.signal.aborted && ctx.current();
     active = { id: row.id, request };
-    const status = h("p", { role: "status" }, "Looking for completed videos…");
+    const status = h("p", { role: "status" }, "Looking for videos…");
     const choices = h("div", { class: "form-actions" });
     const close = h("button", { type: "button", class: "quiet", onclick: stop }, "Close preview");
     panel.replaceChildren(close, status, choices);
@@ -383,8 +383,12 @@ export function previewPanel(ctx) {
       if (!current()) return;
       const files = result.items.filter((file) => /^grab\.[0-9a-f]{32}$/.test(file.id));
       if (!files.length) throw new Error();
-      status.textContent = "Choose a video to play directly in this browser. Scheduled imports still run.";
+      const downloading = row.state === "downloading";
+      status.textContent = downloading
+        ? "Still downloading. Melete verifies each piece before playback. Missing pieces can interrupt the stream. Scheduled imports still run."
+        : "Choose a video to play directly in this browser. Scheduled imports still run.";
       const paused = h("input", { type: "checkbox" });
+      paused.checked = downloading;
       const option = h("label", { class: "check" }, paused, "Open paused to check buffering before playing");
       panel.replaceChildren(close, status, option, choices);
       for (const file of files) {
@@ -417,7 +421,7 @@ export function previewPanel(ctx) {
         stop();
         return ctx.signedOut();
       }
-      status.textContent = "No completed video is available to stream right now.";
+      status.textContent = "No video is available to stream right now.";
     }
   }
   const refresh = (items) => {

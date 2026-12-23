@@ -436,3 +436,36 @@ test("a shrinking reserve warns during playback without pausing or reporting pos
   assert.equal(p.timers.size, 0);
   assert.equal(p.checks.length, 0);
 });
+
+test("a download in progress offers a paused start and warns about missing pieces", async () => {
+  const p = page();
+  const pending = { ...row, state: "downloading" };
+  p.refresh([pending]);
+  assert.equal(p.calls.length, 0);
+  const opened = p.open(pending);
+  p.calls[0].resolve({ items: [item] });
+  await opened;
+  assert.match(p.panel.children[1].textContent, /Missing pieces/);
+  assert.equal(p.panel.children[2].children[0].checked, true);
+  p.panel.children.at(-1).children[0].onclick();
+  const video = p.panel.children.at(-1);
+  assert.equal(video.preload, "none");
+  assert.equal(video.paused, true);
+  assert.deepEqual(p.events, []);
+  assert.equal(p.checks.length, 0);
+  p.refresh([{ ...row, state: "completed" }]);
+  assert.equal(p.panel.children.at(-1), video);
+  assert.equal(p.calls.length, 1);
+  p.refresh([{ ...pending, preview: false }]);
+  assert.equal(video.src, undefined);
+});
+
+test("a viewer can choose to play a download in progress immediately", async () => {
+  const p = page();
+  const opened = p.open({ ...row, state: "downloading" });
+  p.calls[0].resolve({ items: [item] });
+  await opened;
+  p.panel.children[2].children[0].checked = false;
+  p.panel.children.at(-1).children[0].onclick();
+  assert.deepEqual(p.events, ["play"]);
+});
