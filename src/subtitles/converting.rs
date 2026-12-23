@@ -1,11 +1,11 @@
-//! Converting a track once, one conversion per track, and caching the result or the
+//! Converting a track once with ffmpeg, one conversion per track, and caching the result or the
 //! failure.
 
 use std::sync::PoisonError;
 
 use super::*;
 
-/// The track as WebVTT, converted once and then served from `cache_dir/{key}.vtt`.
+/// The track as WebVTT, converted by ffmpeg once and then served from `cache_dir/{key}.vtt`.
 /// `key` must already be a safe file name.
 pub async fn webvtt(
     ffmpeg: &Path,
@@ -74,7 +74,7 @@ pub(super) async fn finished(cached: &Path, failed: &Path) -> anyhow::Result<Opt
     Ok(None)
 }
 
-/// Converts a track and caches the result, or remembers the failure for a while.
+/// Runs ffmpeg and caches the result, or remembers the failure for a while.
 pub(super) async fn run(
     ffmpeg: &Path,
     cached: &Path,
@@ -86,21 +86,6 @@ pub(super) async fn run(
         .await
         .map_err(|_| anyhow::Error::new(Busy))??;
     let (input, stream) = match source {
-        #[cfg(feature = "pieria")]
-        Source::LibraryText {
-            video,
-            track,
-            program,
-        } => {
-            if matches!(format, Format::WebVtt)
-                && let Some(vtt) =
-                    crate::probe::pieria::source::library_text::extract(program, video, track).await
-            {
-                save_atomically(cached, &vtt).await?;
-                return Ok(cached.to_path_buf());
-            }
-            (video, format!("0:{}", track.index))
-        }
         Source::Embedded { video, index } => (video, format!("0:{index}")),
         Source::Sidecar(path) => (path, "0:s:0".to_owned()),
     };
@@ -108,7 +93,7 @@ pub(super) async fn run(
     // ffmpeg is done with it.
     let utf8_copy = match source {
         Source::Sidecar(path) => utf8_copy(path, cached).await?,
-        _ => None,
+        Source::Embedded { .. } => None,
     };
     let input = utf8_copy.as_ref().map_or(input, |copy| copy.path.as_path());
     let (codec, muxer, header): (&str, &str, &[u8]) = match format {
@@ -212,57 +197,4 @@ pub(super) async fn save_atomically(path: &Path, bytes: &[u8]) -> anyhow::Result
         return Err(err.into());
     }
     Ok(())
-}
-
-#[cfg(all(test, feature = "pieria"))]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn checks_the_selected_track_and_falls_back_on_mismatch() {
-        let Some(program) = std::env::var_os("MELETE_TEST_PIERIA_SUBTITLES").map(PathBuf::from)
-        else {
-            return;
-        };
-        let dir = tempfile::tempdir().unwrap();
-        let video = crate::probe::testing::make_clip(dir.path());
-        let mut track = crate::probe::probe(Path::new("ffprobe"), &video)
-            .await
-            .unwrap()
-            .subtitles
-            .remove(0);
-        let cache = dir.path().join("cache");
-        let native = webvtt(
-            Path::new("/missing/ffmpeg"),
-            &cache,
-            "1-sp2",
-            Source::LibraryText {
-                video: &video,
-                track: &track,
-                program: &program,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(std::str::from_utf8(&native).unwrap().contains("Hello"));
-        track.title = Some("different".to_owned());
-        assert!(
-            crate::probe::pieria::source::library_text::extract(&program, &video, &track)
-                .await
-                .is_none()
-        );
-        let fallback = webvtt(
-            Path::new("ffmpeg"),
-            &cache,
-            "2-sp2",
-            Source::LibraryText {
-                video: &video,
-                track: &track,
-                program: &program,
-            },
-        )
-        .await
-        .unwrap();
-        assert!(std::str::from_utf8(&fallback).unwrap().contains("Hello"));
-    }
 }
