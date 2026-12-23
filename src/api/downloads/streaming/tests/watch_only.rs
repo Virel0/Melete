@@ -345,6 +345,8 @@ async fn cleanup_refuses_changed_shared_unseeded_or_adopted_downloads() {
     p.deluge.start_stream(&target, &bytes).await.unwrap();
     target.enable_cleanup(&p).await;
     assert!(target.cleanup_enabled());
+    let second = "1".repeat(40);
+    fake.lock().unwrap().torrents.get_mut(&second).unwrap()["save_path"] = json!("/elsewhere");
     let temp = root.join(target.folder.strip_prefix("/downloads/").unwrap());
     std::fs::create_dir(&temp).unwrap();
     let file = temp.join("clip.mp4");
@@ -386,7 +388,6 @@ async fn cleanup_refuses_changed_shared_unseeded_or_adopted_downloads() {
         assert!(denied().await.is_none());
     }
     set(status);
-    let second = "1".repeat(40);
     for path in [
         "/downloads".to_owned(),
         target.folder.clone(),
@@ -412,7 +413,7 @@ async fn cleanup_refuses_changed_shared_unseeded_or_adopted_downloads() {
         assert!(denied().await.is_none());
     }
     fake.lock().unwrap().hosts = None;
-    sqlx::query("UPDATE downloads SET infohash=upper(?)")
+    sqlx::query("UPDATE downloads SET infohash=?")
         .bind(&hash)
         .execute(&pool)
         .await

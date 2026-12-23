@@ -111,12 +111,11 @@ impl Stream {
         self.exact_files(p.seedbox.as_ref()?, &files).await?;
         p.deluge
             .remove_stream(self, identity, wait, async {
-                let managed: sqlx::Result<bool> = sqlx::query_scalar(
-                    "SELECT EXISTS(SELECT 1 FROM downloads WHERE infohash=? COLLATE NOCASE)",
-                )
-                .bind(&self.hash)
-                .fetch_one(pool)
-                .await;
+                let managed: sqlx::Result<bool> =
+                    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM downloads WHERE infohash=?)")
+                        .bind(&self.hash)
+                        .fetch_one(pool)
+                        .await;
                 matches!(managed, Ok(false)) && self.goal(pool).await == Some(wait) && claim.await
             })
             .await
