@@ -401,7 +401,7 @@ async fn hls(
     }
     let path = resolve(&file.root, &file.rel_path).await?;
     let (mut plan, native_only) = delivery::plan(&state, path.clone(), &media, &settings)?;
-    if plan.codec == VideoCodec::Copy {
+    if plan.codec == VideoCodec::Copy && (!native_only || plan.dolby_vision) {
         plan.keyframes = Some(keyframes_of(&state, &file, &path, &media).await?);
     }
     plan.about.source_bitrate = overall_bitrate(file.size, Some(&media));
@@ -421,9 +421,7 @@ async fn hls(
         return Ok(response);
     }
     if native_only {
-        return Err(unprocessable(
-            "could not rebuild Dolby Vision headers; ask for hevc or h264",
-        ));
+        return Err(delivery::unavailable(&plan));
     }
     #[cfg(feature = "pieria")]
     let mut plan = fallback.unwrap_or(plan);

@@ -15,6 +15,7 @@ const MAX_DURATION: f64 = 24.0 * 3600.0;
 
 pub(crate) struct Plan {
     generation: u64,
+    m2ts: bool,
     vision: Option<vision::Signal>,
     video: i64,
     audio: Selection,
@@ -28,10 +29,8 @@ pub(crate) async fn prepare(
     stored: &MediaInfo,
     copy: &crate::transcode::Plan,
 ) -> Option<Plan> {
-    let mut probe = Command::new(program);
-    probe.arg("probe-source");
-    let data = invoke(probe, file, MAX_REPORT).await.ok()?;
-    let report = serde_json::from_slice(&data).ok()?;
+    let m2ts = stored.container.as_deref() == Some("mpegts");
+    let report = probe_for_copy(program, file, m2ts).await?;
     let info = adapter::decode(&report).ok()?.info;
     let ([video], [expected]) = (info.video.as_slice(), stored.video.as_slice()) else {
         return None;
@@ -56,7 +55,7 @@ pub(crate) async fn prepare(
         || expected.hdr != video.hdr
         || (vision.is_none() && !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG")))
         || (video.hdr.is_some() && video.codec != "hevc")
-        || (copy.fmp4
+        || ((copy.fmp4 || m2ts)
             && (video.width != expected.width
                 || video.height != expected.height
                 || video.pixel_format != expected.pixel_format))
@@ -76,7 +75,16 @@ pub(crate) async fn prepare(
         return None;
     }
 
-    let list = keyframes(program, file, video.index, avc_map).await?;
+    if m2ts
+        && (copy.fmp4
+            || video.index != 0
+            || video.codec != "h264"
+            || audio != Selection::Copy(1)
+            || info.audio.len() != 1)
+    {
+        return None;
+    }
+    let list = keyframes(program, file, video.index, avc_map, m2ts).await?;
     let target = if copy.fmp4 {
         fragment_target(file.size(), duration)
     } else {
@@ -86,6 +94,7 @@ pub(crate) async fn prepare(
     let mut plan = Plan {
         vision,
         generation: getrandom::u64().ok()?,
+        m2ts,
         video: video.index,
         audio,
         boundaries,
@@ -119,15 +128,35 @@ pub(crate) async fn prepare(
     Some(plan)
 }
 
+async fn probe_for_copy(
+    program: &Path,
+    file: &dyn MediaSource,
+    m2ts: bool,
+) -> Option<pieria_probe::Report> {
+    // Each M2TS job reads a whole short clip. Check the authorized size
+    // before probing and require the fresh container to agree.
+    if m2ts && (file.size() > 12 * 1024 * 1024 || !file.size().is_multiple_of(192)) {
+        return None;
+    }
+    let mut probe = Command::new(program);
+    probe.arg("probe-source");
+    let data = invoke(probe, file, MAX_REPORT).await.ok()?;
+    let report: pieria_probe::Report = serde_json::from_slice(&data).ok()?;
+    (m2ts == (report.container == pieria_probe::Container::MpegTs)).then_some(report)
+}
+
 async fn keyframes(
     program: &Path,
     file: &dyn MediaSource,
     stream: i64,
     avc_map: bool,
+    m2ts: bool,
 ) -> Option<pieria_probe::KeyframeList> {
     let mut command = Command::new(program);
     command.arg("keyframes-source").arg(stream.to_string());
-    if avc_map {
+    if m2ts {
+        command.arg("--m2ts-avc");
+    } else if avc_map {
         // Cues and sync samples for an open group may need references in the previous
         // group. Only split the independently fetched AVC cuts at IDRs.
         command.arg("--avc-idr");
@@ -137,6 +166,7 @@ async fn keyframes(
     if list.schema != pieria_probe::SCHEMA
         || i64::try_from(list.stream).ok()? != stream
         || list.start_ns.unwrap_or(0) != 0
+        || (m2ts && list.start_ns != Some(0))
     {
         return None;
     }
@@ -253,7 +283,9 @@ fn valid_fragment(mut data: &[u8], seq: u32, require_audio: bool) -> Option<()> 
 impl Plan {
     // Pieria requires this flag last, after any boundaries and sequence.
     fn finish(&self, command: &mut Command) {
-        if self.vision.is_some() {
+        if self.m2ts {
+            command.arg("--m2ts-avc");
+        } else if self.vision.is_some() {
             command.arg("--dolby-vision");
         }
     }
@@ -406,6 +438,7 @@ mod tests {
             assert!(cuts_at(bad).is_err());
         }
         let plan = Plan {
+            m2ts: false,
             vision: None,
             generation: 7,
             video: 0,
