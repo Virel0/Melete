@@ -469,3 +469,29 @@ test("a viewer can choose to play a download in progress immediately", async () 
   p.panel.children.at(-1).children[0].onclick();
   assert.deepEqual(p.events, ["play"]);
 });
+
+test("watch-only files open paused and survive managed Queue refreshes until revoked", async () => {
+  const p = page();
+  const session = { id: "a".repeat(32) };
+  const opened = p.openStream(session);
+  assert.equal(p.calls[0].path, "/streams/" + session.id);
+  assert.equal(p.calls[0].method, undefined);
+  p.calls[0].resolve({ items: [item] });
+  await opened;
+  p.panel.children.at(-1).children[0].onclick();
+  const video = p.panel.children.at(-1);
+  p.refresh([]);
+  p.refreshStreams([session]);
+  p.endStream("c".repeat(32));
+  assert.equal(video.src, "/api/v1/watch/" + item.id);
+  assert.deepEqual(p.events, []);
+  p.endStream(session.id);
+  assert.equal(video.src, undefined);
+  assert.deepEqual(p.events, ["pause", "load"]);
+  const pending = p.openStream(session);
+  p.refreshStreams([]);
+  assert.ok(p.calls[1].signal.aborted);
+  p.calls[1].resolve({ items: [item] });
+  await pending;
+  assert.equal(p.panel.hidden, true);
+});
