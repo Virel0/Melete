@@ -277,3 +277,5 @@ async fn in_band_vision_never_falls_through_to_ordinary_copy() {
 }
 
 mod truehd;
+
+mod master_audio;

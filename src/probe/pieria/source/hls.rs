@@ -99,6 +99,19 @@ pub(crate) async fn prepare(
         }
         plan.init = Some(Bytes::from(audio.verify(init).await?));
     }
+    // A quiet opening may fit one lossless frame per substream while
+    // a later passage needs a split the helper cannot decode. Check a
+    // distant cut under the same playlist deadline before committing.
+    if plan.boundaries.len() > 2
+        && audio.converted_channels().is_some()
+        && info
+            .audio
+            .iter()
+            .any(|track| Some(track.index) == copy.audio && track.codec == "dts")
+    {
+        plan.segment(program, file, plan.boundaries.len() - 2)
+            .await?;
+    }
     Some(plan)
 }
 
