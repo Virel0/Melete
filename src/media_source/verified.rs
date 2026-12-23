@@ -14,17 +14,54 @@ mod metainfo;
 
 const LIFETIME: Duration = Duration::from_secs(6 * 3600);
 
+struct Part {
+    offset: u64,
+    size: u64,
+    padding: bool,
+    path: Option<[u8; 32]>,
+}
+
 pub(crate) struct Manifest {
     name: [u8; 32],
     size: u64,
+    files: Vec<Part>,
     piece_len: u64,
     hashes: Box<[u8]>,
 }
 
 impl Manifest {
-    pub(crate) fn matches(&self, name: &str, size: u64) -> bool {
-        self.size == size && self.name == <[u8; 32]>::from(sha2::Sha256::digest(name.as_bytes()))
+    pub(crate) fn count(&self) -> usize {
+        self.files.len()
     }
+
+    // A digest binds Deluge's path to its exact torrent index. Only Deluge can
+    // supply an SFTP path, and only after the caller checks the folder mapping.
+    pub(crate) fn matches(&self, index: usize, path: &str, size: u64) -> bool {
+        let Some(file) = self.files.get(index) else {
+            return false;
+        };
+        let digest = |s: &str| <[u8; 32]>::from(sha2::Sha256::digest(s.as_bytes()));
+        file.size == size
+            && match file.path {
+                None => self.name == digest(path),
+                Some(tail) => path.split_once('/').is_some_and(|(root, relative)| {
+                    self.name == digest(root) && tail == digest(relative)
+                }),
+            }
+    }
+
+    pub(crate) fn selectable(&self, index: usize) -> bool {
+        self.files
+            .get(index)
+            .is_some_and(|f| !f.padding && f.size > 0)
+    }
+}
+
+/// Bound to one freshly checked Deluge response. Paths never enter the recent tables.
+pub(crate) struct Mapping {
+    pub(crate) manifest: Arc<Manifest>,
+    pub(crate) root: String,
+    pub(crate) paths: Vec<Option<String>>,
 }
 
 struct Entry {
@@ -81,13 +118,20 @@ impl Recent {
     }
 }
 
-pub(super) fn verify(source: Shared, manifest: Arc<Manifest>) -> io::Result<Shared> {
-    if source.size() != manifest.size {
+pub(super) fn verify(
+    source: Shared,
+    manifest: Arc<Manifest>,
+    index: usize,
+    neighbors: Option<super::remote::Neighbors>,
+) -> io::Result<Shared> {
+    if !manifest.selectable(index) || source.size() != manifest.files[index].size {
         return Err(ErrorKind::InvalidData.into());
     }
     Ok(Arc::new(Verified {
         source,
         manifest,
+        index,
+        neighbors,
         last: Default::default(),
     }))
 }
@@ -95,34 +139,80 @@ pub(super) fn verify(source: Shared, manifest: Arc<Manifest>) -> io::Result<Shar
 struct Verified {
     source: Shared,
     manifest: Arc<Manifest>,
+    index: usize,
+    neighbors: Option<super::remote::Neighbors>,
     last: tokio::sync::Mutex<Option<(u64, Vec<u8>)>>,
+}
+
+async fn append(
+    source: &Shared,
+    mut offset: u64,
+    mut len: usize,
+    bytes: &mut Vec<u8>,
+) -> io::Result<()> {
+    while len > 0 {
+        let count = MAX_READ.min(len);
+        match source.read_at(offset, count).await {
+            Ok(block) if block.len() == count => bytes.extend_from_slice(&block),
+            Err(error) if error.kind() != ErrorKind::UnexpectedEof => return Err(error),
+            _ => return Err(ErrorKind::WouldBlock.into()),
+        }
+        offset += count as u64;
+        len -= count;
+    }
+    Ok(())
 }
 
 impl Verified {
     async fn piece(&self, index: u64) -> io::Result<Vec<u8>> {
         let m = &self.manifest;
         let start = index * m.piece_len;
-        let len = m.piece_len.min(m.size - start) as usize;
-        let mut bytes = Vec::with_capacity(len);
-        while bytes.len() < len {
-            let count = MAX_READ.min(len - bytes.len());
-            match self.source.read_at(start + bytes.len() as u64, count).await {
-                Ok(block) if block.len() == count => bytes.extend_from_slice(&block),
-                Err(error) if error.kind() != ErrorKind::UnexpectedEof => return Err(error),
-                _ => return Err(ErrorKind::WouldBlock.into()),
+        let end = (start + m.piece_len).min(m.size);
+        let mut bytes = Vec::with_capacity((end - start) as usize);
+        let first = m.files.partition_point(|f| f.offset + f.size <= start);
+        let mut opened = 0;
+        for (i, file) in m.files.iter().enumerate().skip(first) {
+            if file.offset >= end {
+                break;
+            }
+            if file.size == 0 {
+                continue;
+            }
+            let at = start.max(file.offset);
+            let count = (end.min(file.offset + file.size) - at) as usize;
+            if file.padding {
+                bytes.resize(bytes.len() + count, 0);
+            } else if i == self.index {
+                append(&self.source, at - file.offset, count, &mut bytes).await?;
+            } else {
+                // A maliciously fragmented piece must not trigger unbounded SFTP opens.
+                opened += 1;
+                if opened > 16 {
+                    return Err(ErrorKind::WouldBlock.into());
+                }
+                let neighbors = self.neighbors.as_ref().ok_or(ErrorKind::WouldBlock)?;
+                let source = neighbors.open(i, file.size).await?;
+                append(&source, at - file.offset, count, &mut bytes).await?;
             }
         }
         let pos = index as usize * 20;
         if Sha1::digest(&bytes)[..] != m.hashes[pos..pos + 20] {
             return Err(ErrorKind::WouldBlock.into());
         }
+        // Keep only the verified part of the selected file in the read cache.
+        let file = &m.files[self.index];
+        let from = file.offset.saturating_sub(start) as usize;
+        let to = (end.min(file.offset + file.size) - start) as usize;
+        bytes.copy_within(from..to, 0);
+        bytes[to - from..].fill(0);
+        bytes.truncate(to - from);
         Ok(bytes)
     }
 }
 
 impl MediaSource for Verified {
     fn size(&self) -> u64 {
-        self.manifest.size
+        self.source.size()
     }
 
     fn read_at(&self, offset: u64, length: usize) -> BoxFuture<'_, io::Result<Vec<u8>>> {
@@ -134,14 +224,15 @@ impl MediaSource for Verified {
             let mut out = Vec::with_capacity(count);
             let mut last = self.last.lock().await;
             while out.len() < count {
-                let at = offset + out.len() as u64;
+                let base = self.manifest.files[self.index].offset;
+                let at = base + offset + out.len() as u64;
                 let index = at / self.manifest.piece_len;
                 if last.as_ref().is_none_or(|(i, _)| *i != index) {
                     *last = None;
                     *last = Some((index, self.piece(index).await?));
                 }
                 let bytes = &last.as_ref().expect("verified piece").1;
-                let from = (at % self.manifest.piece_len) as usize;
+                let from = (at - base.max(index * self.manifest.piece_len)) as usize;
                 let take = (count - out.len()).min(bytes.len() - from);
                 out.extend_from_slice(&bytes[from..from + take]);
             }
@@ -164,7 +255,7 @@ mod tests {
         assert!(
             Manifest::parse(bytes.as_bytes(), &hash)
                 .unwrap()
-                .matches("clip.mp4", 7)
+                .matches(0, "clip.mp4", 7)
         );
         assert!(Manifest::parse(bytes.as_bytes(), &"0".repeat(40)).is_none());
         for info in [
@@ -199,6 +290,12 @@ mod tests {
         std::fs::write(&file, &changed).unwrap();
         let manifest = Manifest {
             name: [0; 32],
+            files: vec![Part {
+                offset: 0,
+                size: data.len() as u64,
+                padding: false,
+                path: None,
+            }],
             size: data.len() as u64,
             piece_len: piece as u64,
             hashes: data.chunks(piece).flat_map(Sha1::digest).collect(),
@@ -206,6 +303,8 @@ mod tests {
         let source = verify(
             crate::media_source::local(&file).await.unwrap(),
             Arc::new(manifest),
+            0,
+            None,
         )
         .unwrap();
         assert_eq!(source.read_at(42, 4).await.unwrap(), data[42..46]);

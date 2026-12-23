@@ -1,4 +1,4 @@
-//! Accept a single v1 file only. Ignore trackers, web seeds and comments without
+//! Accept a single file or an ordered set of v1 files. Ignore trackers, web seeds and comments without
 //! saving their values. A malformed or unsupported torrent can still download.
 use super::*;
 use sha2::Sha256;
@@ -31,10 +31,12 @@ impl<'a> Reader<'a> {
         let start = self.0;
         self.consume(b'd')?;
         let mut previous = None;
+        let mut files = None;
         let (mut size, mut piece_len, mut hashes, mut name) = (None, None, None, None);
         while let Some(key) = self.key(&mut previous)? {
             match key {
-                b"files" | b"file tree" | b"meta version" | b"symlink path" | b"attr" => {
+                b"files" => files = Some(self.files()?),
+                b"file tree" | b"meta version" | b"symlink path" | b"attr" => {
                     return None;
                 }
                 b"length" => size = Some(self.unsigned()?),
@@ -44,12 +46,22 @@ impl<'a> Reader<'a> {
                 _ => self.skip(0)?,
             }
         }
-        let (size, piece_len, hashes, name) = (size?, piece_len?, hashes?, name?);
+        let (piece_len, hashes, name) = (piece_len?, hashes?, component(name?)?);
+        let (size, files) = match (size, files) {
+            (Some(size), None) => (
+                size,
+                vec![Part {
+                    offset: 0,
+                    size,
+                    padding: false,
+                    path: None,
+                }],
+            ),
+            (None, Some(pair)) => pair,
+            _ => return None,
+        };
         if size == 0
             || !(16384..=8 * 1024 * 1024).contains(&piece_len)
-            || name.is_empty()
-            || name.len() > 512
-            || name.contains(&b'/')
             || size.div_ceil(piece_len) > 200_000
             || hashes.len() as u64 != size.div_ceil(piece_len) * 20
         {
@@ -67,10 +79,74 @@ impl<'a> Reader<'a> {
         Some(Manifest {
             name: Sha256::digest(name).into(),
             size,
+            files,
             piece_len,
             hashes: hashes.into(),
         })
     }
+
+    fn files(&mut self) -> Option<(u64, Vec<Part>)> {
+        self.consume(b'l')?;
+        let mut files = Vec::new();
+        let mut paths = std::collections::HashSet::new();
+        let mut total = 0u64;
+        while self.consume(b'e').is_none() {
+            if files.len() == 32768 {
+                return None;
+            }
+            let file = self.file(total)?;
+            if !paths.insert(file.path) {
+                return None;
+            }
+            total = total.checked_add(file.size)?;
+            files.push(file);
+        }
+        Some((total, files))
+    }
+
+    fn file(&mut self, offset: u64) -> Option<Part> {
+        self.consume(b'd')?;
+        let mut previous = None;
+        let (mut size, mut path, mut padding) = (None, None, false);
+        while let Some(key) = self.key(&mut previous)? {
+            match key {
+                b"attr" => {
+                    padding = match self.string()? {
+                        b"p" => true,
+                        b"" | b"x" | b"h" => false,
+                        _ => return None,
+                    }
+                }
+                b"symlink path" => return None,
+                b"length" => size = Some(self.unsigned()?),
+                b"path" => {
+                    self.consume(b'l')?;
+                    let mut relative = String::new();
+                    while self.consume(b'e').is_none() {
+                        if !relative.is_empty() {
+                            relative.push('/');
+                        }
+                        relative.push_str(component(self.string()?)?);
+                        if relative.len() > 4096 {
+                            return None;
+                        }
+                    }
+                    if relative.is_empty() {
+                        return None;
+                    }
+                    path = Some(Sha256::digest(relative).into());
+                }
+                _ => self.skip(0)?,
+            }
+        }
+        Some(Part {
+            offset,
+            size: size?,
+            padding,
+            path: Some(path?),
+        })
+    }
+
     fn consume(&mut self, byte: u8) -> Option<()> {
         self.0 = self.0.strip_prefix(&[byte])?;
         Some(())
@@ -144,5 +220,50 @@ impl<'a> Reader<'a> {
             }
         }
         Some(())
+    }
+}
+
+fn component(bytes: &[u8]) -> Option<&str> {
+    let name = std::str::from_utf8(bytes).ok()?;
+    (name.len() <= 512
+        && !matches!(name, "" | "." | "..")
+        && !name.contains(['/', '\\'])
+        && !name.chars().any(char::is_control))
+    .then_some(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_set_has_one_unambiguous_safe_layout() {
+        let one = "d6:lengthi3e4:pathl3:oneee";
+        let read = |files: &str| {
+            let torrent = format!(
+                "d4:infod5:filesl{files}e4:name3:set12:piece lengthi16384e6:pieces20:abcdefghijklmnopqrstee"
+            );
+            let hash = crate::deluge::torrent_hash(torrent.as_bytes()).unwrap();
+            Manifest::parse(torrent.as_bytes(), &hash)
+        };
+        let m = read(one).unwrap();
+        assert!(m.matches(0, "set/one", 3));
+        assert!(!m.matches(0, "other/one", 3));
+        assert!(!m.matches(0, "set/one", 4));
+        assert!(!m.matches(1, "set/one", 3));
+        for files in [
+            "".into(),
+            one.repeat(2),
+            one.replace("3:one", "2:.."),
+            one.replace("3:one", "3:a/b"),
+            one.replace("3:one", ""),
+            one.replace("3:one", "3:a\\b"),
+            one.replace("6:length", "4:attr2:pl6:length"),
+            one.replace("6:length", "4:attr1:l6:length"),
+            one.replace("3:onee", "3:onee12:symlink pathl3:twoe"),
+            format!("{one}d6:lengthi18446744073709551615e4:pathl3:twoee"),
+        ] {
+            assert!(read(&files).is_none());
+        }
     }
 }

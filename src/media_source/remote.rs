@@ -21,7 +21,7 @@ struct Cursor {
     file: russh_sftp::client::fs::File,
     next: Option<u64>,
     // Keep the SSH connection until after the file handle is dropped.
-    _connection: Connection,
+    _connection: Arc<Connection>,
 }
 
 /// Open a file mapped into the seedbox's allowed folder by the caller. Check each component
@@ -30,7 +30,44 @@ pub(crate) async fn remote(
     connection: Connection,
     path: &str,
     size: u64,
-    manifest: Option<Arc<verified::Manifest>>,
+    mapping: Option<(Arc<verified::Mapping>, usize)>,
+) -> io::Result<Shared> {
+    let connection = Arc::new(connection);
+    let source = open(connection.clone(), path, size, mapping.is_some()).await?;
+    match mapping {
+        Some((set, index)) => verified::verify(
+            source,
+            set.manifest.clone(),
+            index,
+            Some(Neighbors { set, connection }),
+        ),
+        None => Ok(source),
+    }
+}
+
+pub(super) struct Neighbors {
+    set: Arc<verified::Mapping>,
+    connection: Arc<Connection>,
+}
+
+impl Neighbors {
+    pub(super) async fn open(&self, index: usize, size: u64) -> io::Result<Shared> {
+        let relative = self
+            .set
+            .paths
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or(ErrorKind::WouldBlock)?;
+        let path = format!("{}/{}", self.set.root, relative);
+        open(self.connection.clone(), &path, size, true).await
+    }
+}
+
+async fn open(
+    connection: Arc<Connection>,
+    path: &str,
+    size: u64,
+    growing: bool,
 ) -> io::Result<Shared> {
     let parts = path.strip_prefix('/').ok_or(ErrorKind::InvalidInput)?;
     if parts
@@ -47,8 +84,7 @@ pub(crate) async fn remote(
         }
     }
     // Only a source that verifies each piece may expose a growing file.
-    let valid =
-        |length: Option<u64>| length.is_some_and(|n| n == size || (manifest.is_some() && n < size));
+    let valid = |length: Option<u64>| length.is_some_and(|n| n == size || (growing && n < size));
     let before = sftp.symlink_metadata(path).await?;
     if !before.file_type().is_file() || !valid(before.size) {
         return Err(ErrorKind::InvalidData.into());
@@ -58,18 +94,14 @@ pub(crate) async fn remote(
     if !opened.file_type().is_file() || !valid(opened.size) {
         return Err(ErrorKind::InvalidData.into());
     }
-    let source: Shared = Arc::new(Remote {
+    Ok(Arc::new(Remote {
         size,
         reader: Mutex::new(Cursor {
             file,
             next: Some(0),
             _connection: connection,
         }),
-    });
-    match manifest {
-        Some(table) => verified::verify(source, table),
-        None => Ok(source),
-    }
+    }))
 }
 
 impl MediaSource for Remote {
