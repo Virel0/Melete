@@ -6,12 +6,18 @@ use super::*;
 enum Picture {
     Avc,
     OpenAvc,
+    Mp4Avc,
     Hevc,
 }
 
 async fn source(asset: &std::path::Path, picture: Picture, audio_seconds: &str) -> Fixture {
     let f = fixture().await;
-    let path = f._dir.path().join("library/lossless.mkv");
+    let name = if picture == Picture::Mp4Avc {
+        "lossless.mp4"
+    } else {
+        "lossless.mkv"
+    };
+    let path = f._dir.path().join("library").join(name);
     let mut ff = tokio::process::Command::new("ffmpeg");
     ff.args([
         "-nostdin",
@@ -33,7 +39,7 @@ async fn source(asset: &std::path::Path, picture: Picture, audio_seconds: &str) 
     .args(["-t", "12", "-c:a", "copy", "-c:v"]);
     if picture == Picture::Hevc {
         ff.args(["libx265","-x265-params","pools=1:frame-threads=1:keyint=144:min-keyint=144:scenecut=0:bframes=0:log-level=error:repeat-headers=0"]);
-    } else if picture == Picture::OpenAvc {
+    } else if matches!(picture, Picture::OpenAvc | Picture::Mp4Avc) {
         ff.args([
             "libx264",
             "-x264-params",
@@ -47,7 +53,8 @@ async fn source(asset: &std::path::Path, picture: Picture, audio_seconds: &str) 
         ff.args(["libx264", "-g", "144", "-bf", "0"]);
     }
     assert!(ff.arg(&path).status().await.unwrap().success());
-    sqlx::query("UPDATE media_files SET rel_path='lossless.mkv',size=? WHERE id=1")
+    sqlx::query("UPDATE media_files SET rel_path=?,size=? WHERE id=1")
+        .bind(name)
         .bind(std::fs::metadata(path).unwrap().len() as i64)
         .execute(&f.pool)
         .await
@@ -69,6 +76,7 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
             (Picture::Hevc, false),
             (Picture::Avc, true),
             (Picture::OpenAvc, true),
+            (Picture::Mp4Avc, true),
         ] {
             let hevc = picture == Picture::Hevc;
             if opt_in && channels != 8 {
@@ -91,8 +99,8 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
                 assert!(!text.contains("-init.mp4") && !text.contains("-0.ts"));
                 continue;
             }
-            if picture == Picture::OpenAvc {
-                // The 6 s cue is an I picture. Only the 8 s cue resets references.
+            if matches!(picture, Picture::OpenAvc | Picture::Mp4Avc) {
+                // Six seconds is an open group. Only eight seconds resets references.
                 assert!(text.contains("#EXTINF:8.000000,"));
             }
             let init = if fragmented {

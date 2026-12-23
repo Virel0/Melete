@@ -68,7 +68,10 @@ pub(crate) async fn prepare(
     let audio = Selection::select(copy, &info, &report)?;
     if avc_map
         && (!matches!(audio, Selection::Surround71(_))
-            || report.container != pieria_probe::Container::Matroska)
+            || !matches!(
+                report.container,
+                pieria_probe::Container::Matroska | pieria_probe::Container::Mp4
+            ))
     {
         return None;
     }
@@ -76,7 +79,7 @@ pub(crate) async fn prepare(
     let mut command = Command::new(program);
     command.arg("keyframes-source").arg(video.index.to_string());
     if avc_map {
-        // Cues for an open group may need references in the previous
+        // Cues and sync samples for an open group may need references in the previous
         // group. Only split the independently fetched AVC cuts at IDRs.
         command.arg("--avc-idr");
     }
