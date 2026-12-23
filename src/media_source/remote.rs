@@ -24,9 +24,16 @@ struct Cursor {
     _connection: Connection,
 }
 
-/// Open a file mapped into the seedbox's allowed folder by the caller. Check each component
-/// without following links, then check the open file against Deluge's declared size.
-pub(crate) async fn remote(connection: Connection, path: &str, size: u64) -> io::Result<Shared> {
+/// Open a file mapped into the seedbox's allowed folder by the caller. The first `folder`
+/// bytes of `path` are where Deluge saves the download: the server's owner may link that
+/// elsewhere, as imports follow it too. Check each component inside the download without
+/// following links, then check the open file against Deluge's declared size.
+pub(crate) async fn remote(
+    connection: Connection,
+    path: &str,
+    folder: usize,
+    size: u64,
+) -> io::Result<Shared> {
     let parts = path.strip_prefix('/').ok_or(ErrorKind::InvalidInput)?;
     if parts
         .split('/')
@@ -35,7 +42,7 @@ pub(crate) async fn remote(connection: Connection, path: &str, size: u64) -> io:
         return Err(ErrorKind::InvalidInput.into());
     }
     let sftp = &connection.sftp;
-    for (slash, _) in path.match_indices('/').skip(1) {
+    for (slash, _) in path.match_indices('/').filter(|&(at, _)| at > folder) {
         let dir = sftp.symlink_metadata(&path[..slash]).await?;
         if !dir.file_type().is_dir() {
             return Err(ErrorKind::InvalidData.into());
