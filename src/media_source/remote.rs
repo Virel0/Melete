@@ -1,0 +1,86 @@
+//! Seekable reads for a completed, mapped file on an authenticated connection.
+use super::*;
+use crate::seedbox::Connection;
+use std::io::{ErrorKind, SeekFrom};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio::sync::Mutex;
+
+fn read_len(size: u64, offset: u64, length: usize) -> io::Result<usize> {
+    if length > MAX_READ {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    Ok(size.saturating_sub(offset).min(length as u64) as usize)
+}
+
+struct Remote {
+    size: u64,
+    reader: Mutex<Cursor>,
+}
+
+struct Cursor {
+    file: russh_sftp::client::fs::File,
+    next: Option<u64>,
+    // Keep the SSH connection until after the file handle is dropped.
+    _connection: Connection,
+}
+
+/// Open a file mapped into the seedbox's allowed folder by the caller. Check each component
+/// without following links, then check the open file against Deluge's declared size.
+pub(crate) async fn remote(connection: Connection, path: &str, size: u64) -> io::Result<Shared> {
+    let parts = path.strip_prefix('/').ok_or(ErrorKind::InvalidInput)?;
+    if parts
+        .split('/')
+        .any(|p| matches!(p, "" | "." | "..") || p.contains(['\\', '\0']))
+    {
+        return Err(ErrorKind::InvalidInput.into());
+    }
+    let sftp = &connection.sftp;
+    for (slash, _) in path.match_indices('/').skip(1) {
+        let dir = sftp.symlink_metadata(&path[..slash]).await?;
+        if !dir.file_type().is_dir() {
+            return Err(ErrorKind::InvalidData.into());
+        }
+    }
+    let before = sftp.symlink_metadata(path).await?;
+    if !before.file_type().is_file() || before.size != Some(size) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    let file = sftp.open(path).await?;
+    let opened = file.metadata().await?;
+    if !opened.file_type().is_file() || opened.size != Some(size) {
+        return Err(ErrorKind::InvalidData.into());
+    }
+    Ok(Arc::new(Remote {
+        size,
+        reader: Mutex::new(Cursor {
+            file,
+            next: Some(0),
+            _connection: connection,
+        }),
+    }))
+}
+
+impl MediaSource for Remote {
+    fn size(&self) -> u64 {
+        self.size
+    }
+
+    fn read_at(&self, offset: u64, length: usize) -> BoxFuture<'_, io::Result<Vec<u8>>> {
+        Box::pin(async move {
+            let count = read_len(self.size, offset, length)?;
+            if count == 0 {
+                return Ok(Vec::new());
+            }
+            let mut cursor = self.reader.lock().await;
+            // Keep SFTP's read-ahead for adjacent blocks. Cancellation or a short read leaves
+            // the cursor unknown, forcing the next caller to seek from an absolute position.
+            if cursor.next.take() != Some(offset) {
+                cursor.file.seek(SeekFrom::Start(offset)).await?;
+            }
+            let mut buf = vec![0; count];
+            cursor.file.read_exact(&mut buf).await?;
+            cursor.next = Some(offset + count as u64);
+            Ok(buf)
+        })
+    }
+}

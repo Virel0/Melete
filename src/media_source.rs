@@ -1,13 +1,20 @@
 //! Seekable media for callers that already selected and authorized the file.
 //! Readers report one fixed length and never resolve a path on a seek.
 
+#[cfg(any(feature = "pieria", test))]
 use std::fs::File;
-use std::io::{self, ErrorKind};
+use std::io;
+#[cfg(any(feature = "pieria", test))]
+use std::io::ErrorKind;
+#[cfg(any(feature = "pieria", test))]
 use std::os::unix::fs::{FileExt, OpenOptionsExt};
+#[cfg(any(feature = "pieria", test))]
 use std::path::Path;
 use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
+mod remote;
+pub(crate) use remote::remote;
 
 pub(crate) const MAX_READ: usize = 256 * 1024;
 pub(crate) type Shared = Arc<dyn MediaSource>;
@@ -20,6 +27,7 @@ pub(crate) trait MediaSource: Send + Sync {
     fn read_at(&self, offset: u64, length: usize) -> BoxFuture<'_, io::Result<Vec<u8>>>;
 }
 
+#[cfg(any(feature = "pieria", test))]
 struct Local {
     file: Arc<File>,
     size: u64,
@@ -27,11 +35,13 @@ struct Local {
 
 /// Keep the descriptor open even if a temporary file is unlinked or replaced.
 /// The length comes from that descriptor and doesn't grow with the file.
+#[cfg(any(feature = "pieria", test))]
 pub(crate) async fn local(path: &Path) -> io::Result<Shared> {
     Ok(open_local(path).await?.0)
 }
 
 /// Return metadata from the same descriptor as the positional reader.
+#[cfg(any(feature = "pieria", test))]
 pub(crate) async fn open_local(path: &Path) -> io::Result<(Shared, std::fs::Metadata)> {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
@@ -54,6 +64,7 @@ pub(crate) async fn open_local(path: &Path) -> io::Result<(Shared, std::fs::Meta
     .await?
 }
 
+#[cfg(any(feature = "pieria", test))]
 impl MediaSource for Local {
     fn size(&self) -> u64 {
         self.size

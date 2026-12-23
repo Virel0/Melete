@@ -267,6 +267,19 @@ impl Seedbox {
     /// user name and password are refused, [`Error::Unreachable`] when connecting or signing in
     /// fails or takes over 30 seconds, and [`Error::Sftp`] when the SFTP session can't be opened.
     pub async fn connect(&self) -> Result<Connection, Error> {
+        self.connect_with(sftp_config()).await
+    }
+
+    /// A short range must not start a full transfer's read-ahead queue.
+    pub(crate) async fn connect_stream(&self) -> Result<Connection, Error> {
+        self.connect_with(russh_sftp::client::Config {
+            max_concurrent_reads: 1,
+            ..Default::default()
+        })
+        .await
+    }
+
+    async fn connect_with(&self, config: russh_sftp::client::Config) -> Result<Connection, Error> {
         let presented = Arc::new(Mutex::new(None));
         let key_exchange = Arc::new(Mutex::new(None));
         let pin = Pin {
@@ -317,7 +330,7 @@ impl Seedbox {
             .request_subsystem(true, "sftp")
             .await
             .map_err(sftp_error)?;
-        let sftp = SftpSession::new_with_config(channel.into_stream(), sftp_config())
+        let sftp = SftpSession::new_with_config(channel.into_stream(), config)
             .await
             .map_err(|err| Error::Sftp(err.to_string()))?;
         Ok(Connection {
@@ -606,6 +619,15 @@ pub mod testing {
             let handle = format!("file{}", self.next);
             self.files.insert(handle.clone(), path);
             Ok(Handle { id, handle })
+        }
+
+        async fn fstat(&mut self, id: u32, handle: String) -> Result<Attrs, Self::Error> {
+            let path = self.files.get(&handle).ok_or(StatusCode::Failure)?;
+            let metadata = std::fs::metadata(path).map_err(|_| StatusCode::NoSuchFile)?;
+            Ok(Attrs {
+                id,
+                attrs: FileAttributes::from(&metadata),
+            })
         }
 
         async fn read(
