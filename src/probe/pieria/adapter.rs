@@ -24,6 +24,18 @@ fn container_name(c: Container) -> &'static str {
     }
 }
 
+/// The report is sound, but names a codec Melete's fields have no name for.
+#[derive(Debug)]
+pub(super) struct Unmapped;
+
+impl std::fmt::Display for Unmapped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("codec needs a fallback")
+    }
+}
+
+impl std::error::Error for Unmapped {}
+
 fn codec_name(codec: &Codec) -> anyhow::Result<String> {
     let name = match codec {
         Codec::Mpeg4Part2 => "mpeg4",
@@ -31,7 +43,9 @@ fn codec_name(codec: &Codec) -> anyhow::Result<String> {
         Codec::Pgs => "hdmv_pgs_subtitle",
         Codec::VobSub => "dvd_subtitle",
         Codec::DvbSub => "dvb_subtitle",
-        Codec::Other(_) | Codec::Pcm | Codec::DtsUhd => anyhow::bail!("codec needs a fallback"),
+        // ffprobe names both of SubStation Alpha's versions so.
+        Codec::Ssa => "ass",
+        Codec::Other(_) | Codec::Pcm | Codec::DtsUhd => return Err(Unmapped.into()),
         _ => {
             return Ok(serde_json::to_value(codec)?
                 .as_str()
@@ -78,29 +92,40 @@ fn layout(a: &Audio, codec: &str) -> Option<String> {
     use speakers::{
         C, CH, CS, L, LFE1, LH, LHS, LS, LSR, LSS, LW, OH, R, RH, RHS, RS, RSR, RSS, RW,
     };
-    let mask = a.speakers?;
+    // Vorbis has one order of speakers for each number of channels, so a report may leave it out.
+    let mask = a.speakers.or_else(|| match codec {
+        "vorbis" => speakers::from_xiph(a.channels?),
+        _ => None,
+    })?;
     if mask.count_ones() != a.channels? {
         return None;
     }
     let front = L | R;
     let surround = front | C | LS | RS | LFE1;
+    // Pieria uses the same surround pair for these codecs' back channels and for the others'
+    // side channels, when no other pair is present.
+    let back = matches!(codec, "aac" | "opus" | "vorbis");
     let name = match mask {
         C => "mono",
         x if x == front => "stereo",
+        x if x == front | LFE1 => "2.1",
         x if x == front | C => "3.0",
+        x if x == front | CS => "3.0(back)",
+        x if x == front | C | LFE1 => "3.1",
         x if x == front | C | CS => "4.0",
-        x if x == front | LSR | RSR || (codec == "flac" && x == front | LS | RS) => "quad",
-        // Pieria uses the same surround pair for AAC's back channels
-        // and FLAC's side channels when no other pair is present.
-        x if x == front | C | LS | RS && codec == "aac" => "5.0",
+        x if x == front | C | CS | LFE1 => "4.1",
+        x if x == front | LSR | RSR => "quad",
+        x if x == front | LS | RS && (back || codec == "flac") => "quad",
+        x if x == front | LS | RS => "quad(side)",
+        x if x == front | C | LS | RS && back => "5.0",
         x if x == front | C | LS | RS => "5.0(side)",
-        x if x == surround && codec == "aac" => "5.1",
+        x if x == surround && back => "5.1",
         x if x == surround => "5.1(side)",
         x if x == front | C | CS | LFE1 | LSS | RSS => "6.1",
         x if x == front | C | LFE1 | LSR | RSR | LSS | RSS => "7.1",
         x if x == front | C | LSR | RSR | LFE1 => "5.1",
         x if x == surround | LSR | RSR => "7.1",
-        x if x == front | LS | RS && codec == "dts" => "quad(side)",
+        x if x == surround | CS && codec == "aac" => "6.1(back)",
         x if x == surround | CS => "6.1",
         x if x == surround | LH | RH || x == surround | LHS | RHS => "5.1.2",
         x if x == surround | LW | RW => "7.1(wide)",
@@ -111,14 +136,26 @@ fn layout(a: &Audio, codec: &str) -> Option<String> {
     Some(name.into())
 }
 
-fn pixels(v: &Video) -> Option<String> {
+fn pixels(v: &Video, codec: &str) -> Option<String> {
+    // MPEG-2 has no other depth, so the report leaves it out.
+    let depth = v
+        .bit_depth
+        .or_else(|| (codec == "mpeg2video").then_some(8))?;
+    let avc_or_hevc = matches!(codec, "h264" | "hevc");
+    let matrix = v.colour.map(|c| c.matrix);
+    let full = v.colour.and_then(|c| c.full_range) == Some(true);
     let prefix = match v.chroma? {
+        // Matrix 0 means the samples are green, blue and red.
+        Chroma::Yuv444 if avc_or_hevc && matrix == Some(0) => "gbrp",
+        Chroma::Yuv420 if avc_or_hevc && full && depth == 8 => "yuvj420p",
+        Chroma::Yuv422 if avc_or_hevc && full && depth == 8 => "yuvj422p",
+        Chroma::Yuv444 if avc_or_hevc && full && depth == 8 => "yuvj444p",
         Chroma::Yuv420 => "yuv420p",
         Chroma::Yuv422 => "yuv422p",
         Chroma::Yuv444 => "yuv444p",
         Chroma::Monochrome => "gray",
     };
-    match v.bit_depth? {
+    match depth {
         8 => Some(prefix.into()),
         bits @ (9 | 10 | 12 | 14 | 16) => Some(format!("{prefix}{bits}le")),
         _ => None,
@@ -148,11 +185,11 @@ fn video(v: &Video, index: i64, codec: String, mp4: bool) -> VideoStream {
     VideoStream {
         index,
         parameter_sets_in_stream_only: mp4 && codec == "hevc" && v.parameter_sets_in_stream_only,
+        pixel_format: pixels(v, &codec),
         codec,
         profile: v.profile_name.map(Into::into),
         width: Some(v.width.into()),
         height: Some(v.height.into()),
-        pixel_format: pixels(v),
         frame_rate: v
             .average_frame_rate
             .or(v.frame_rate)
@@ -197,8 +234,13 @@ fn seconds(ns: u64) -> f64 {
 fn chapters(r: &Report) -> Vec<Chapter> {
     let mut result = Vec::new();
     let mut last = 0;
-    for c in &r.chapters {
-        let Some(end) = c.end_ns else { continue };
+    for (i, c) in r.chapters.iter().enumerate() {
+        // Without an end of its own, a chapter lasts until the next one or the file's end,
+        // as ffprobe has it.
+        let next = r.chapters.get(i + 1).map(|n| n.start_ns);
+        let Some(end) = c.end_ns.or(next).or(r.duration_ns) else {
+            continue;
+        };
         if c.start_ns < last || end <= c.start_ns {
             continue;
         }
