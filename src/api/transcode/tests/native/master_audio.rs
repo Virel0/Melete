@@ -47,20 +47,28 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
         ("xll-prediction.dtshd", 6),
         ("xll-71.dtshd", 8),
     ] {
-        for hevc in [false, true] {
+        for (hevc, opt_in) in [(false, false), (true, false), (false, true)] {
+            if opt_in && channels != 8 {
+                continue;
+            }
+            let fragmented = hevc || opt_in;
             let f = source(&root.join(name), hevc, "12").await;
-            let settings = json!({"video_codec":"copy","audio_stream":1,"audio_channels":channels});
+            let mut settings =
+                json!({"video_codec":"copy","audio_stream":1,"audio_channels":channels});
+            if opt_in {
+                settings["avc_fmp4"] = json!(true);
+            }
             let (status, body) = transcode_answer(&f, &settings).await;
             assert_eq!(status, StatusCode::OK);
             let url = body["playlist_url"].as_str().unwrap().to_owned();
             let text =
                 String::from_utf8(get_bytes(&f, &url, "application/vnd.apple.mpegurl").await)
                     .unwrap();
-            if std::env::var_os("MELETE_PIERIA_REMUX").is_none() || (!hevc && channels == 8) {
+            if std::env::var_os("MELETE_PIERIA_REMUX").is_none() || (!fragmented && channels == 8) {
                 assert!(!text.contains("-init.mp4") && !text.contains("-0.ts"));
                 continue;
             }
-            let init = if hevc {
+            let init = if fragmented {
                 let map = text
                     .lines()
                     .find_map(|l| l.strip_prefix("#EXT-X-MAP:URI=\"")?.strip_suffix('"'))
@@ -72,7 +80,7 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
             };
             let parts: Vec<_> = text
                 .lines()
-                .filter(|l| l.ends_with(if hevc { ".m4s" } else { ".ts" }))
+                .filter(|l| l.ends_with(if fragmented { ".m4s" } else { ".ts" }))
                 .collect();
             assert_eq!(parts.len(), 2);
             for part in parts.iter().rev() {
@@ -80,14 +88,23 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
                 let data = get_bytes(
                     &f,
                     &url.replace("main.m3u8", part),
-                    if hevc { "video/mp4" } else { "video/mp2t" },
+                    if fragmented {
+                        "video/mp4"
+                    } else {
+                        "video/mp2t"
+                    },
                 )
                 .await;
-                let path = f._dir.path().join(if hevc { "cut.mp4" } else { "cut.ts" });
+                let path = f
+                    ._dir
+                    .path()
+                    .join(if fragmented { "cut.mp4" } else { "cut.ts" });
                 std::fs::write(&path, [init.as_slice(), data.as_slice()].concat()).unwrap();
                 let info = crate::probe::probe(std::path::Path::new("ffprobe"), &path)
                     .await
                     .unwrap();
+                assert_eq!(info.video.len(), 1);
+                assert_eq!(info.video[0].codec, if hevc { "hevc" } else { "h264" });
                 assert_eq!(info.audio.len(), 1);
                 assert_eq!(info.audio[0].codec, "aac");
                 assert_eq!(info.audio[0].channels, Some(channels));

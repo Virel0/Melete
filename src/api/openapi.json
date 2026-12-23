@@ -19112,6 +19112,11 @@
             "default": 2,
             "description": "Surround sound downmixed to stereo keeps the centre channel, where speech is, at the front channels' level, folds in the surrounds 3 dB lower and the LFE 10 dB lower, and is scaled so it never clips."
           },
+          "avc_fmp4": {
+            "type": "boolean",
+            "default": false,
+            "description": "For library HLS copies, the player also accepts H.264 with AAC LC 7.1 (channel configuration 12) in fragmented MP4. Allows Pieria to serve eligible eight-channel AAC conversions. The server can still return MPEG-TS. Ignored for offline copies."
+          },
           "audio_mode": {
             "enum": ["normal", "dialogue", "levelled"],
             "default": "normal",

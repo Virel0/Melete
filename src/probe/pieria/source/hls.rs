@@ -45,16 +45,17 @@ pub(crate) async fn prepare(
         }
         None
     };
+    let avc_map = copy.fmp4 && video.codec == "h264";
     if video.index != copy.video
         || video.index != expected.index
-        || (video.codec == "hevc") != copy.fmp4
+        || (video.codec == "hevc" && !copy.fmp4)
         || !matches!(video.codec.as_str(), "h264" | "hevc")
         || video.parameter_sets_in_stream_only != expected.parameter_sets_in_stream_only
         || (video.parameter_sets_in_stream_only && vision.is_none())
         || expected.codec != video.codec
         || expected.hdr != video.hdr
         || (vision.is_none() && !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG")))
-        || (video.hdr.is_some() && !copy.fmp4)
+        || (video.hdr.is_some() && video.codec != "hevc")
         || (copy.fmp4
             && (video.width != expected.width
                 || video.height != expected.height
@@ -65,6 +66,12 @@ pub(crate) async fn prepare(
         return None;
     }
     let audio = Selection::select(copy, &info, &report)?;
+    if avc_map
+        && (!matches!(audio, Selection::Surround71(_))
+            || report.container != pieria_probe::Container::Matroska)
+    {
+        return None;
+    }
 
     let mut command = Command::new(program);
     command.arg("keyframes-source").arg(video.index.to_string());
@@ -94,7 +101,10 @@ pub(crate) async fn prepare(
         let mut command = plan.command(program, "init-source");
         plan.finish(&mut command);
         let init = invoke(command, file, 1024 * 1024).await.ok()?;
-        if !valid_init(&init) || vision.is_some_and(|v| !v.accepts(&init)) {
+        if !valid_init(&init)
+            || (avc_map && !avc_entry(&init))
+            || vision.is_some_and(|v| !v.accepts(&init))
+        {
             return None;
         }
         plan.init = Some(Bytes::from(audio.verify(init).await?));
@@ -113,6 +123,21 @@ pub(crate) async fn prepare(
             .await?;
     }
     Some(plan)
+}
+
+fn avc_entry(data: &[u8]) -> bool {
+    fn config(mut data: &[u8]) -> Option<&[u8]> {
+        for kind in [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"] {
+            data = vision::child(data, kind)?;
+        }
+        let mut entries = data.strip_prefix(&[0, 0, 0, 0, 0, 0, 0, 1])?;
+        let video = take_box(&mut entries, b"avc1")?.get(78..)?;
+        if !entries.is_empty() {
+            return None;
+        }
+        vision::child(video, b"avcC")
+    }
+    config(data).is_some_and(|v| v.len() >= 7 && v[0] == 1)
 }
 
 // Aim for 8 MiB with room for bitrate spikes and keyframe alignment.

@@ -30,7 +30,7 @@ pub(super) fn signal(video: &VideoStream, stored: &VideoStream) -> Option<Signal
 
 // Pieria writes explicit short lengths, the video track first and
 // one visual sample entry. Never search opaque bytes for a marker.
-fn child<'a>(mut boxes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
+pub(super) fn child<'a>(mut boxes: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
     loop {
         let current = boxes.get(4..8)?.try_into().ok()?;
         let body = super::take_box(&mut boxes, current)?;

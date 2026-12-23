@@ -408,6 +408,9 @@ async fn hls(
     }
     plan.about.source_bitrate = overall_bitrate(file.size, Some(&media));
 
+    #[cfg(feature = "pieria")]
+    let (plan, fallback) = native::candidate(plan, &settings, &file);
+
     // Native parts go through the same link, library and bitrate checks.
     #[cfg(feature = "pieria")]
     if plan.codec == VideoCodec::Copy
@@ -424,6 +427,8 @@ async fn hls(
             "could not rebuild Dolby Vision headers; ask for hevc or h264",
         ));
     }
+    #[cfg(feature = "pieria")]
+    let mut plan = fallback.unwrap_or(plan);
     if name == "main.m3u8" {
         let headers = [(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")];
         return Ok((headers, plan.playlist()).into_response());

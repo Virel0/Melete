@@ -69,6 +69,7 @@ fn plan_applies_settings() {
         burn_subtitle: None,
         video_codec: None,
         audio_mode: None,
+        avc_fmp4: None,
         audio_codecs: None,
         dolby_vision: None,
     };
