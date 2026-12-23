@@ -1,5 +1,7 @@
 use super::*;
 
+mod master_audio;
+
 #[tokio::test]
 async fn remux_uses_the_requested_track_and_requires_the_same_live_link() {
     if std::env::var_os("MELETE_PIERIA_REMUX").is_none() {
@@ -277,5 +279,3 @@ async fn in_band_vision_never_falls_through_to_ordinary_copy() {
 }
 
 mod truehd;
-
-mod master_audio;
