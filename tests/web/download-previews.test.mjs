@@ -100,3 +100,23 @@ test("errors stay generic and an expired login closes the preview", async () => 
   assert.deepEqual(p.events, ["signedOut"]);
   assert.equal(p.panel.hidden, true);
 });
+
+test("a preview that closes on its own says why", async () => {
+  for (const [rows, reason] of [
+    [[{ ...row, preview: false, state: "imported" }], /in your library/],
+    [[], /no longer available/],
+  ]) {
+    const p = page();
+    const opened = p.open(row);
+    p.calls[0].resolve({ items: [item] });
+    await opened;
+    p.panel.children.at(-1).children[0].onclick();
+    p.refresh([row]);
+    assert.ok(!p.closed.textContent);
+    p.refresh(rows);
+    assert.equal(p.panel.hidden, true);
+    assert.match(p.closed.textContent, reason);
+    p.open(row);
+    assert.equal(p.closed.textContent, "");
+  }
+});
