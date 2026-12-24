@@ -235,3 +235,57 @@ async fn a_place_needs_only_what_its_documented_body_requires() {
         );
     }
 }
+
+#[tokio::test]
+async fn each_place_moves_the_sitting_on_even_one_too_old_to_be_kept() {
+    let (app, token, pool, ..) = book().await;
+    let put = async |device: &str, total: f64, updated: i64| {
+        let mut place = at("chapters/c000.json", total, Some(updated));
+        place["device"] = json!(device);
+        assert_eq!(
+            send(&app, &token, "PUT", BOOK, place).await.0,
+            StatusCode::OK
+        );
+    };
+    put("Living room iPad", 0.1, 5_000_000).await;
+    put("Living room iPad", 0.2, 5_060_000).await;
+    // Read before that on another device, which only now says so.
+    put("Phone", 0.05, 1_000_000).await;
+    let sittings: Vec<(String, i64, i64, f64)> = sqlx::query_as(
+        "SELECT device, started_at, read_ms, furthest FROM reading_history ORDER BY started_at",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        sittings,
+        [
+            ("Phone".to_owned(), 1_000_000, 0, 0.05),
+            ("Living room iPad".to_owned(), 5_000_000, 60_000, 0.2)
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_place_sent_again_after_its_history_was_deleted_doesnt_bring_it_back() {
+    let (app, token, pool, ..) = book().await;
+    let place = at("chapters/c000.json", 0.2, Some(5_000_000));
+    send(&app, &token, "PUT", BOOK, place.clone()).await;
+    let user: i64 = sqlx::query_scalar("SELECT user_id FROM reading_history")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        crate::own_history::forget(&pool, user, None, None)
+            .await
+            .unwrap(),
+        1
+    );
+    let (status, _) = send(&app, &token, "PUT", BOOK, place).await;
+    assert_eq!(status, StatusCode::OK);
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM reading_history")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}

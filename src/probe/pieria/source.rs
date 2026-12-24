@@ -1,0 +1,204 @@
+//! A single open file for the lifetime of a probe. Give the command
+//! its size and the bytes it requests. Keep the path and environment here.
+
+use super::*;
+use crate::media_source::{self, MAX_READ, MediaSource};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+pub(crate) mod library_text;
+
+// A long MP4's index is read several times over, and a fragmented one takes about three
+// requests a fragment, so a film can need far more than its headers. The deadline bounds a probe
+// long before these do on ordinary files.
+const MAX_BYTES: u64 = 256 * 1024 * 1024;
+const MAX_REQUESTS: u32 = 64 * 1024;
+
+async fn exchange(
+    file: &dyn MediaSource,
+    mut send: impl AsyncWrite + Unpin,
+    mut receive: impl AsyncRead + Unpin,
+    limit: u64,
+) -> Result<Vec<u8>, Failure> {
+    let read = |_: std::io::Error| Failure::Read;
+    let size = file.size();
+    send.write_u64(size).await.map_err(read)?;
+    let mut bytes_left = MAX_BYTES;
+    let mut requests = MAX_REQUESTS;
+    loop {
+        match receive.read_u8().await.map_err(read)? {
+            b'R' => {
+                let offset = receive.read_u64().await.map_err(read)?;
+                let length = receive.read_u32().await.map_err(read)?;
+                if !(1..=MAX_READ as u32).contains(&length)
+                    || u64::from(length) > size.saturating_sub(offset)
+                {
+                    return Err(Failure::Invalid);
+                }
+                bytes_left = bytes_left
+                    .checked_sub(length.into())
+                    .ok_or(Failure::TooLarge)?;
+                requests = requests.checked_sub(1).ok_or(Failure::TooLarge)?;
+                let data = file.read_at(offset, length as usize).await.map_err(read)?;
+                if data.len() != length as usize {
+                    return Err(Failure::Read);
+                }
+                send.write_all(&data).await.map_err(read)?;
+            }
+            b'J' => {
+                drop(send);
+                let mut json = vec![];
+                receive
+                    .take(limit + 1)
+                    .read_to_end(&mut json)
+                    .await
+                    .map_err(read)?;
+                if json.len() as u64 > limit {
+                    return Err(Failure::TooLarge);
+                }
+                return Ok(json);
+            }
+            _ => return Err(Failure::Invalid),
+        }
+    }
+}
+
+pub(crate) async fn report(
+    program: &Path,
+    path: &Path,
+    budget: Duration,
+) -> Result<Vec<u8>, Failure> {
+    let mut command = Command::new(program);
+    command.arg("probe-source");
+    run(command, path, budget, MAX_REPORT).await
+}
+
+pub(crate) async fn run(
+    command: Command,
+    path: &Path,
+    budget: Duration,
+    limit: u64,
+) -> Result<Vec<u8>, Failure> {
+    if budget.is_zero() {
+        return Err(Failure::TimedOut);
+    }
+    let task = async {
+        // The scan already vetted a link inside the library: open what it leads to.
+        let path = tokio::fs::canonicalize(path)
+            .await
+            .map_err(|_| Failure::Read)?;
+        let file = media_source::local(&path)
+            .await
+            .map_err(|error| match error.kind() {
+                std::io::ErrorKind::InvalidInput => Failure::Invalid,
+                _ => Failure::Read,
+            })?;
+        invoke(command, file.as_ref(), limit).await
+    };
+    tokio::time::timeout(budget, task)
+        .await
+        .map_err(|_| Failure::TimedOut)?
+}
+
+async fn invoke(
+    mut command: Command,
+    file: &dyn MediaSource,
+    limit: u64,
+) -> Result<Vec<u8>, Failure> {
+    let mut child = command
+        .env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|_| Failure::Unavailable)?;
+    let send = child.stdin.take().ok_or(Failure::Read)?;
+    let receive = child.stdout.take().ok_or(Failure::Read)?;
+    let answer = exchange(file, send, receive, limit).await;
+    if matches!(answer, Err(Failure::Invalid | Failure::TooLarge)) {
+        return answer;
+    }
+    let status = child.wait().await.map_err(|_| Failure::Read)?;
+    if !status.success() {
+        return Err(Failure::from_code(status.code()));
+    }
+    answer
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request(offset: u64, length: u32) -> Vec<u8> {
+        [
+            b"R".as_slice(),
+            &offset.to_be_bytes(),
+            &length.to_be_bytes(),
+        ]
+        .concat()
+    }
+
+    #[tokio::test]
+    async fn only_requested_ranges_leave_the_host() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("private");
+        std::fs::write(&path, b"abcd").unwrap();
+        let file = media_source::local(&path).await.unwrap();
+        for (query, result) in [
+            (request(1, 0), Err(Failure::Invalid)),
+            (request(0, MAX_READ as u32 + 1), Err(Failure::Invalid)),
+            (request(u64::MAX, 2), Err(Failure::Invalid)),
+            (request(3, 2), Err(Failure::Invalid)),
+            (b"J12345".to_vec(), Err(Failure::TooLarge)),
+            (b"invalid".to_vec(), Err(Failure::Invalid)),
+            (b"R".to_vec(), Err(Failure::Read)),
+        ] {
+            let mut sent = Vec::new();
+            assert_eq!(
+                exchange(file.as_ref(), &mut sent, query.as_slice(), 4).await,
+                result
+            );
+            assert_eq!(sent, 4u64.to_be_bytes());
+        }
+        let query = [request(2, 2), request(0, 1), b"J1234".to_vec()].concat();
+        let mut sent = Vec::new();
+        assert_eq!(
+            exchange(file.as_ref(), &mut sent, query.as_slice(), 4)
+                .await
+                .unwrap(),
+            b"1234"
+        );
+        assert_eq!(sent, [4u64.to_be_bytes().as_slice(), b"cda"].concat());
+    }
+
+    // A faulty remote source could hand us part of the request or a whole
+    // cache block. Never forward either result to a child process.
+    struct WrongLength(usize);
+
+    impl MediaSource for WrongLength {
+        fn size(&self) -> u64 {
+            4
+        }
+
+        fn read_at(
+            &self,
+            _: u64,
+            _: usize,
+        ) -> futures_util::future::BoxFuture<'_, std::io::Result<Vec<u8>>> {
+            Box::pin(async move { Ok(vec![0; self.0]) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_short_or_extra_response_never_reaches_the_command() {
+        let query = [request(1, 2), b"J1234".to_vec()].concat();
+        for wrong in [1, 3] {
+            let mut sent = Vec::new();
+            assert_eq!(
+                exchange(&WrongLength(wrong), &mut sent, query.as_slice(), 4).await,
+                Err(Failure::Read)
+            );
+            assert_eq!(sent, 4u64.to_be_bytes());
+        }
+    }
+}
