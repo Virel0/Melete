@@ -154,15 +154,26 @@ pub async fn probe_pending(pool: &SqlitePool, ffprobe: &Path) -> anyhow::Result<
 
     let slots = Arc::new(Semaphore::new(PARALLEL_PROBES));
     let ffprobe: Arc<PathBuf> = Arc::new(ffprobe.to_path_buf());
+    #[cfg(feature = "pieria")]
+    let comparison = pieria::comparison();
     let mut tasks = JoinSet::new();
     for (id, root, rel_path, size, modified_at) in pending {
         let (slots, ffprobe) = (slots.clone(), ffprobe.clone());
+        #[cfg(feature = "pieria")]
+        let comparison = comparison.clone();
         tasks.spawn(async move {
             let _slot = slots
                 .acquire_owned()
                 .await
                 .expect("semaphore is never closed");
-            let result = probe_with_chapters(&ffprobe, &Path::new(&root).join(&rel_path)).await;
+            let path = Path::new(&root).join(&rel_path);
+            #[cfg(feature = "pieria")]
+            let start = std::time::Instant::now();
+            let result = probe_with_chapters(&ffprobe, &path).await;
+            #[cfg(feature = "pieria")]
+            if let (Some(program), Ok(reference)) = (comparison, &result) {
+                pieria::observe(&program, &path, reference, start.elapsed()).await;
+            }
             (id, size, modified_at, rel_path, result)
         });
     }

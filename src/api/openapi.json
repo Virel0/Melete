@@ -12539,6 +12539,152 @@
         }
       }
     },
+    "/api/v1/settings/seedbox-folders": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Find matching SFTP download folders",
+        "description": "Read-only check of saved Deluge settings and mapped SFTP directories. The approved host key must match. Results are suggestions. Nothing is saved.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "values"
+                ],
+                "properties": {
+                  "values": {
+                    "type": "object",
+                    "properties": {
+                      "MELETE_SEEDBOX_HOST": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_PORT": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_USER": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_PASSWORD": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_HOST_KEY": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "completed",
+                    "active",
+                    "separate",
+                    "ambiguous"
+                  ],
+                  "properties": {
+                    "completed": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "active": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "separate": {
+                      "type": "boolean"
+                    },
+                    "ambiguous": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "description": "Invalid settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Configuration or release unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/services": {
       "get": {
         "tags": ["Admin"],
@@ -19300,6 +19446,10 @@
             "type": "boolean",
             "default": false,
             "description": "The viewer chose to start over (say so with every report of that play), so a position near the start replaces a later saved one."
+          },
+          "audio_language": {
+            "type": ["string", "null"],
+            "description": "The language of the audio playing, as the file's `media.audio` names it (\"jpn\"), kept with the viewing for the person's own stats. Anything that isn't a language code is left out."
           }
         }
       },
