@@ -4,7 +4,10 @@ use super::*;
 use axum::body::Bytes;
 use std::fmt::Write;
 
+mod audio;
 mod vision;
+use audio::Selection;
+pub(crate) use audio::eligible;
 
 const SECOND: i64 = 1_000_000_000;
 const MAX_SPAN: i64 = 15 * SECOND;
@@ -22,7 +25,7 @@ pub(crate) struct Plan {
     generation: u64,
     vision: Option<vision::Signal>,
     video: i64,
-    audio: Option<i64>,
+    audio: Selection,
     boundaries: Vec<i64>,
     init: Option<Bytes>,
 }
@@ -69,17 +72,7 @@ pub(crate) async fn prepare(
     {
         return None;
     }
-    match copy.audio {
-        Some(index) => {
-            info.audio.iter().find(|a| {
-                a.index == index
-                    && (a.codec == "aac"
-                        || (copy.fmp4 && matches!(a.codec.as_str(), "ac3" | "eac3")))
-            })?;
-        }
-        None if !info.audio.is_empty() => return None,
-        None => {}
-    }
+    let audio = Selection::select(copy, &info, &report)?;
 
     let mut command = Command::new(program);
     command.arg("keyframes-source").arg(video.index.to_string());
@@ -105,7 +98,7 @@ pub(crate) async fn prepare(
         vision,
         generation: 0,
         video: video.index,
-        audio: copy.audio,
+        audio,
         boundaries,
         init: None,
     };
@@ -118,7 +111,13 @@ pub(crate) async fn prepare(
         {
             return None;
         }
-        plan.init = Some(Bytes::from(init));
+        plan.init = Some(Bytes::from(audio.verify(init).await?));
+    }
+    // A quiet opening can convert while a later passage or the end can't, which would stop
+    // playback there. Check a distant cut too, under the same deadline.
+    if plan.boundaries.len() > 2 && matches!(audio, Selection::Stereo(_)) {
+        let last = plan.boundaries.len() - 2;
+        plan.segment(program, file, last).await?;
     }
     Some(plan)
 }
@@ -205,7 +204,7 @@ fn valid_init(mut data: &[u8]) -> bool {
         && data.is_empty()
 }
 
-fn valid_fragment(mut data: &[u8], seq: u32) -> Option<()> {
+fn valid_fragment(mut data: &[u8], seq: u32, require_audio: bool) -> Option<()> {
     take_box(&mut data, b"styp")?;
     let mut moof = take_box(&mut data, b"moof")?;
     let header = take_box(&mut moof, b"mfhd")?;
@@ -214,7 +213,7 @@ fn valid_fragment(mut data: &[u8], seq: u32) -> Option<()> {
     }
     take_box(&mut moof, b"traf")?;
     // A second run can carry the selected audio track.
-    if !moof.is_empty() {
+    if require_audio || !moof.is_empty() {
         take_box(&mut moof, b"traf")?;
     }
     if !moof.is_empty() {
@@ -234,10 +233,10 @@ impl Plan {
 
     fn command(&self, program: &Path, name: &str) -> Command {
         let mut command = Command::new(program);
-        command.arg(name).arg(self.video.to_string()).arg(
-            self.audio
-                .map_or_else(|| "none".to_owned(), |a| a.to_string()),
-        );
+        command
+            .arg(name)
+            .arg(self.video.to_string())
+            .arg(self.audio.argument());
         command
     }
 
@@ -354,10 +353,11 @@ impl Plan {
         .ok()?
         .ok()?;
         if self.init.is_some() {
-            valid_fragment(&data, sequence)?;
+            valid_fragment(&data, sequence, matches!(self.audio, Selection::Stereo(_)))?;
             return Some(data);
         }
-        valid(&data).then_some(data)
+        valid(&data).then_some(())?;
+        self.audio.verify(data).await
     }
 }
 
@@ -398,7 +398,7 @@ mod tests {
             vision: None,
             generation: 7,
             video: 0,
-            audio: None,
+            audio: Selection::Silent,
             boundaries,
             init: None,
         };
@@ -420,11 +420,12 @@ mod tests {
         let header = atom(b"mfhd", &[0, 0, 0, 0, 0, 0, 0, 4]);
         let frame = atom(b"moof", &[header, atom(b"traf", b"test")].concat());
         let data = [atom(b"styp", b"msdh"), frame, atom(b"mdat", b"video")].concat();
-        assert_eq!(valid_fragment(&data, 4), Some(()));
-        assert!(valid_fragment(&data, 5).is_none());
-        assert!(valid_fragment(&data[..data.len() - 1], 4).is_none());
+        assert_eq!(valid_fragment(&data, 4, false), Some(()));
+        assert!(valid_fragment(&data, 4, true).is_none());
+        assert!(valid_fragment(&data, 5, false).is_none());
+        assert!(valid_fragment(&data[..data.len() - 1], 4, false).is_none());
         assert!(!valid_init(&data));
-        assert!(valid_fragment(&[data, map].concat(), 4).is_none());
+        assert!(valid_fragment(&[data, map].concat(), 4, false).is_none());
     }
 
     #[test]
@@ -444,7 +445,7 @@ mod tests {
                 vision: None,
                 generation: 0,
                 video: 0,
-                audio: None,
+                audio: Selection::Silent,
                 boundaries: boundaries.to_vec(),
                 init: None,
             }

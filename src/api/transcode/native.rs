@@ -124,13 +124,13 @@ impl Library {
             .and_then(Result::ok)
     }
 
-    fn can_copy(copy: &transcode::Plan) -> bool {
+    fn can_copy(copy: &transcode::Plan, file: &LoadedFile) -> bool {
         !(copy.burn.is_some()
             || copy.audio_filter.is_some()
             || copy.height.is_some()
             || copy.tonemap
             || (copy.dolby_vision_only && !copy.dolby_vision)
-            || (copy.audio.is_some() && copy.audio_codec != transcode::AudioCodec::Copy))
+            || !hls::eligible(copy, file.media.as_ref()))
     }
 
     pub(super) async fn check_headers(
@@ -143,7 +143,7 @@ impl Library {
         let program = self
             .program
             .as_ref()
-            .filter(|_| Self::can_copy(copy))
+            .filter(|_| Self::can_copy(copy, file))
             .ok_or_else(unsupported)?;
         let _permit = self
             .slot()
@@ -190,7 +190,7 @@ impl Library {
         let Some(program) = &self.program else {
             return Ok(None);
         };
-        if (!playlist && !name.contains('-')) || !Self::can_copy(copy) {
+        if (!playlist && !name.contains('-')) || !Self::can_copy(copy, file) {
             return Ok(None);
         }
         let Some(session) = self.session(key) else {

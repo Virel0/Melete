@@ -277,3 +277,5 @@ async fn in_band_vision_never_falls_through_to_ordinary_copy() {
     }
     assert_eq!(f.transcoder.running_count(), 0);
 }
+
+mod truehd;
