@@ -3991,7 +3991,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Grab an accepted search result",
-        "description": "Fetches the torrent from the indexer (or takes its magnet link) and adds it to Deluge on the download server, then follows it there. Only accepted results can be grabbed, and a torrent already downloaded or downloading isn't grabbed again. A torrent Deluge already has (added by Radarr, say) is followed rather than added twice. A torrent needs MELETE_DOWNLOADS=on. A Soulseek result goes to slskd instead, which needs it set up and sharing nothing: its files are queued in one batch per folder below the album's, into folders of the download's own, and followed there. A song's result is its one file, queued the same way. A Soulseek folder (for a song, the file) isn't grabbed again while a download of it is under way or done. When a Soulseek download of a wanted album or song fails once slskd has it (the peer refused a file, it timed out, errored or was cancelled, or slskd lost it), the next best accepted Soulseek result of the same search from another user is grabbed, up to 3 downloads from a search, unless the album or song is on disk, on its way, or no longer wanted or monitored; the failed download's `message` says what became of the next source, and the next one's starts with why it's from there.",
+        "description": "Ordinary grabs cannot adopt a torrent in a reserved watch folder. Melete checks the torrent destination before adopting a duplicate, including when previews are off. Fetches the torrent from the indexer (or takes its magnet link) and adds it to Deluge on the download server, then follows it there. Only accepted results can be grabbed, and a torrent already downloaded or downloading isn't grabbed again. A torrent Deluge already has (added by Radarr, say) is followed rather than added twice. A torrent needs MELETE_DOWNLOADS=on. A Soulseek result goes to slskd instead, which needs it set up and sharing nothing: its files are queued in one batch per folder below the album's, into folders of the download's own, and followed there. A song's result is its one file, queued the same way. A Soulseek folder (for a song, the file) isn't grabbed again while a download of it is under way or done. When a Soulseek download of a wanted album or song fails once slskd has it (the peer refused a file, it timed out, errored or was cancelled, or slskd lost it), the next best accepted Soulseek result of the same search from another user is grabbed, up to 3 downloads from a search, unless the album or song is on disk, on its way, or no longer wanted or monitored; the failed download's `message` says what became of the next source, and the next one's starts with why it's from there.",
         "parameters": [
           {
             "name": "id",
@@ -12539,6 +12539,152 @@
         }
       }
     },
+    "/api/v1/settings/seedbox-folders": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Find matching SFTP download folders",
+        "description": "Read-only check of saved Deluge settings and mapped SFTP directories. The approved host key must match. Results are suggestions. Nothing is saved.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "values"
+                ],
+                "properties": {
+                  "values": {
+                    "type": "object",
+                    "properties": {
+                      "MELETE_SEEDBOX_HOST": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_PORT": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_USER": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_PASSWORD": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_HOST_KEY": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "completed",
+                    "active",
+                    "separate",
+                    "ambiguous"
+                  ],
+                  "properties": {
+                    "completed": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "active": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "separate": {
+                      "type": "boolean"
+                    },
+                    "ambiguous": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "description": "Invalid settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Configuration or release unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/services": {
       "get": {
         "tags": ["Admin"],
@@ -13721,42 +13867,116 @@
         }
       }
     },
-    "/api/v1/downloads/{id}/preview": {
+    "/api/v1/releases/{id}/stream": {
       "post": {
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Select a completed video for direct playback",
-        "description": "Off by default. An uncapped admin may ask Deluge about one existing movie or series download while it is completed or transferring. Only completed, selected MP4, Matroska and WebM files under the configured SFTP mapping qualify. Each opaque id is bound to the same login for up to 30 minutes of inactivity. Selectors can be evicted earlier or lost on restart. No change to seeding, transfers or imports.",
+        "summary": "Start one accepted video release in Deluge without importing it",
+        "description": "Requires download previews, pinned SFTP and an uncapped admin. Fetches a stored result through its configured indexer route. Accepts only a new verifiable v1 torrent file. Deluge downloads into a fresh reserved child of the mapped folder and may seed or retain the entire release. The ticket is private to this login and expires after six hours or on restart. No automatic removal. An interrupted request may leave a torrent in Deluge.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
         ],
         "responses": {
           "200": {
-            "description": "Temporary choices, each with a base filename and a selector for GET /api/v1/watch/{id}. Only direct playback is available.",
-            "content": {
-              "application/json": {"schema": {
-                "type": "object",
-                "required": ["items", "hls"],
-                "properties": {
-                  "hls": {"type": "boolean", "const": false},
-                  "items": {"type": "array", "maxItems": 128, "items": {
-                    "type": "object",
-                    "required": ["id", "title", "mime"],
-                    "properties": {
-                      "id": {"type": "string"},
-                      "title": {"type": "string"},
-                      "mime": {"enum": ["video/mp4", "video/webm", "video/x-matroska"]}
-                    }
-                  }}
-                }
-              }}
-            }
+            "description": "Use this ticket with GET /api/v1/streams/{id}.",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["id", "cleanup"],
+              "properties": {"id": {"type": "string"}, "cleanup": {"type": "boolean", "const": false}}
+            }}}
           },
+          "400": {"description": "Unexpected stream options."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Release unavailable."},
+          "409": {"description": "Previews disabled or release refused."},
+          "502": {"description": "Source unavailable or submission unconfirmed."},
+          "503": {"description": "Another start in progress or no free slot."}
+        }
+      }
+    },
+    "/api/v1/streams": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "List watch-only tickets for this uncapped admin login",
+        "description": "No contact with Deluge or the seedbox. Tickets do not guarantee that a file is ready.",
+        "responses": {
+          "200": {
+            "description": "Local tickets and availability of watch-only playback.",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["enabled", "items"],
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "items": {"type": "array", "maxItems": 4, "items": {
+                  "type": "object",
+                  "required": ["id", "title", "cleanup"],
+                  "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "cleanup": {"type": "boolean", "const": false}}
+                }}
+              }
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/streams/{id}": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Select a watch-only file for verified playback",
+        "description": "Requires the original uncapped admin login. Checks the exact torrent, destination and manifest. An empty list can mean the video is still starting. Selectors require a live ticket.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"$ref": "#/components/responses/PreviewChoices"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Missing or expired ticket or changed source."},
+          "409": {"description": "Previews disabled."},
+          "502": {"description": "Source unavailable."},
+          "503": {"description": "No free preview slot."}
+        }
+      },
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Close a watch-only ticket for this uncapped admin login",
+        "description": "Revokes file selectors and stops delivering further chunks. Leaves Deluge, seeding and remote files alone.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "204": {"description": "Ticket closed."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Ticket missing or expired."}
+        }
+      }
+    },
+    "/api/v1/downloads/{id}/preview": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Select a download video for direct playback",
+        "description": "Off by default. An uncapped admin may ask Deluge about one existing movie or series download while it is completed or transferring. A download in progress also qualifies if Melete still has the matching v1 piece table from the grab. For multi-file torrents, the file list must match the original names, sizes and indexes. Only selected MP4, Matroska and WebM files under the configured SFTP mapping and outside reserved watch folders qualify. Each opaque id is bound to the same login for up to 30 minutes of inactivity. Selectors can be evicted earlier or lost on restart. No change to seeding, transfers or imports.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"$ref": "#/components/responses/PreviewChoices"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "404": {"description": "Download unavailable."},
-          "409": {"description": "Previews disabled or no completed video available."},
+          "409": {"description": "Previews disabled or no video available."},
           "502": {"description": "Source unavailable."},
           "503": {"description": "No free preview slot."}
         }
@@ -13767,8 +13987,8 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Play a selected completed video over pinned SFTP",
-        "description": "Use the same uncapped admin login that selected the file. HEAD returns the headers. Deluge file choice, completion and mapping are checked again. Each request occupies one of four slots. The response stops on a failed read or loss of access.",
+        "summary": "Play a selected download video over pinned SFTP",
+        "description": "Use the same uncapped admin login that selected the file. Watch-only selectors always require their live ticket and piece verification. HEAD returns the headers. Deluge file choice, status and mapping are checked again. An in-progress selection requires every piece to pass verification before its bytes are served, even after completion. A shared piece may need data from up to 16 other files selected in the same torrent. Only bytes of the requested file are served. A missing or mismatched first piece returns 503 with Retry-After. A later gap interrupts the body. Each request occupies one of four slots. The response stops on a failed read or loss of access.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
           {"name": "Range", "in": "header", "required": false, "schema": {"type": "string"}}
@@ -15937,6 +16157,54 @@
         }
       }
     },
+    "/api/v1/me/history": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What's kept of your viewing and reading",
+        "description": "Melete keeps when and how long you watch, read and listen to audiobooks, for your own stats. It's yours alone: Melete shows it to nobody else, admins included, and nothing leaves the server. Music's listens are kept apart (GET /api/v1/music/plays).",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnHistory"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      },
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Keep your viewing and reading history, or stop",
+        "description": "On unless you turn it off. What's already there stays until you delete it, and what you watch or read while it's off is never added later. Where you are in each file and book is kept either way.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["keeping"], "properties": {"keeping": {"type": "boolean"}}, "additionalProperties": false}}}
+        },
+        "responses": {
+          "200": {"description": "As it is now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnHistory"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      },
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Delete your viewing and reading history in a time range, or all of it",
+        "description": "Deletes what you began from `from` (on or after) until `to` (before), or everything with `all=true`. It can't be undone. What's marked watched and where you are in each file and book stay. The server's own backups hold what was deleted until newer ones replace them, about five weeks.",
+        "parameters": [
+          {"name": "from", "in": "query", "required": false, "description": "Unix seconds: begun at or after this.", "schema": {"type": "integer"}},
+          {"name": "to", "in": "query", "required": false, "description": "Unix seconds: begun before this; after from.", "schema": {"type": "integer"}},
+          {"name": "all", "in": "query", "required": false, "description": "Delete everything; not with from or to.", "schema": {"type": "boolean", "default": false}}
+        ],
+        "responses": {
+          "200": {"description": "How many entries were deleted", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnHistoryDeleted"}}}},
+          "400": {"description": "Neither from, to nor all=true; all with from or to; to not after from; or a parameter Melete doesn't know", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/reading": {
       "get": {
         "tags": ["Accounts"],
@@ -16793,6 +17061,27 @@
   },
   "components": {
     "responses": {
+      "PreviewChoices": {
+        "description": "Temporary choices, each with a base filename and a selector for GET /api/v1/watch/{id}. Only direct playback is available.",
+        "content": {
+          "application/json": {"schema": {
+            "type": "object",
+            "required": ["items", "hls"],
+            "properties": {
+              "hls": {"type": "boolean", "const": false},
+              "items": {"type": "array", "maxItems": 128, "items": {
+                "type": "object",
+                "required": ["id", "title", "mime"],
+                "properties": {
+                  "id": {"type": "string"},
+                  "title": {"type": "string"},
+                  "mime": {"enum": ["video/mp4", "video/webm", "video/x-matroska"]}
+                }
+              }}
+            }
+          }}
+        }
+      },
       "Unauthorized": {
         "description": "Missing or invalid token",
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
@@ -19285,6 +19574,23 @@
         },
         "additionalProperties": false
       },
+      "OwnHistory": {
+        "type": "object",
+        "required": ["keeping", "viewings", "sittings", "since"],
+        "properties": {
+          "keeping": {"type": "boolean", "description": "Whether what you watch and read is added."},
+          "viewings": {"type": "integer", "description": "Films and episodes: one for each time you sat down with one."},
+          "sittings": {"type": "integer", "description": "Books, comics and audiobooks, the same way."},
+          "since": {"type": ["integer", "null"], "description": "Unix seconds: when the oldest began; null with none."}
+        },
+        "additionalProperties": false
+      },
+      "OwnHistoryDeleted": {
+        "type": "object",
+        "required": ["deleted"],
+        "properties": {"deleted": {"type": "integer", "description": "How many viewings and sittings went."}},
+        "additionalProperties": false
+      },
       "ProgressReport": {
         "type": "object",
         "required": ["position_seconds"],
@@ -19300,6 +19606,10 @@
             "type": "boolean",
             "default": false,
             "description": "The viewer chose to start over (say so with every report of that play), so a position near the start replaces a later saved one."
+          },
+          "audio_language": {
+            "type": ["string", "null"],
+            "description": "The language of the audio playing, as the file's `media.audio` names it (\"jpn\"), kept with the viewing for the person's own stats. Anything that isn't a language code is left out."
           }
         }
       },
@@ -20380,6 +20690,7 @@
         "type": "object",
         "required": [
           "id",
+          "preview",
           "source",
           "infohash",
           "title",
@@ -20402,6 +20713,10 @@
           "superseded_by", "held", "placed"
         ],
         "properties": {
+          "preview": {
+            "type": "boolean",
+            "description": "True in the downloads list when the administrator can ask for video choices. An in-progress download needs a matching piece table in memory. The list makes no remote requests. File availability is checked on request."
+          },
           "id": {"type": "integer"},
           "source": {
             "type": "string",

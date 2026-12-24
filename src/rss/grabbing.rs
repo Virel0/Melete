@@ -176,12 +176,13 @@ pub(super) async fn grab_first(
                 }
                 (Some(download.id), None, false)
             }
-            // The indexer or Deluge failed for this one: the next may do.
+            // The indexer or Deluge failed for this one, or it's being streamed: the next may do.
             Err(
                 refused @ (Refused::Fetch(_)
                 | Refused::Deluge(_)
                 | Refused::NoLink
-                | Refused::Blocklisted),
+                | Refused::Blocklisted
+                | Refused::NotAccepted(_)),
             ) => (None, Some(refused.to_string()), true),
             Err(refused) => (None, Some(refused.to_string()), false),
         };
@@ -236,7 +237,8 @@ pub(super) async fn grab_album(
                 refused @ (Refused::Fetch(_)
                 | Refused::Deluge(_)
                 | Refused::NoLink
-                | Refused::Blocklisted),
+                | Refused::Blocklisted
+                | Refused::NotAccepted(_)),
             ) => (None, Some(refused.to_string()), true),
             Err(refused) => (None, Some(refused.to_string()), false),
         };

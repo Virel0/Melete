@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
-use axum::{Json, Router, middleware};
+use axum::{Extension, Json, Router, middleware};
 use sqlx::SqlitePool;
 
 use super::ApiError;
@@ -49,6 +49,15 @@ pub fn routes(
             get(whole_series::preview).post(whole_series::replace),
         )
         .route("/api/v1/downloads", get(list))
+        .route(
+            "/api/v1/releases/{id}/stream",
+            post(streaming::watch_only::start),
+        )
+        .route("/api/v1/streams", get(streaming::watch_only::list))
+        .route(
+            "/api/v1/streams/{id}",
+            get(streaming::watch_only::files).delete(streaming::watch_only::close),
+        )
         .route("/api/v1/downloads/{id}/preview", post(streaming::prepare))
         .route("/api/v1/watch/{id}", get(streaming::play))
         .route("/api/v1/downloads/{id}", delete(remove))
@@ -272,8 +281,31 @@ async fn clear_failed(
     }))
 }
 
-async fn list(State(state): State<DownloadState>) -> Result<Json<Vec<Download>>, ApiError> {
-    Ok(Json(downloads::list(&state.pool).await?))
+/// An invitation to ask for the current choices. Listing stays local, including on refresh.
+async fn list(
+    State(state): State<DownloadState>,
+    limit: Option<Extension<crate::ways_in::VideoLimit>>,
+) -> Result<Json<Vec<Download>>, ApiError> {
+    let client = state
+        .pipeline
+        .as_deref()
+        .filter(|p| p.deluge.previews && p.seedbox.is_some())
+        .filter(|_| limit.is_none_or(|Extension(l)| l.0.is_none()))
+        .map(|p| &p.deluge);
+    let mut rows = downloads::list(&state.pool).await?;
+    for download in &mut rows {
+        let (Some(client), Some(hash)) = (client, download.infohash.as_deref()) else {
+            continue;
+        };
+        download.preview = download.source == "torrent"
+            && (download.wanted_movie_id.is_some() || download.wanted_series_id.is_some())
+            && match download.state.as_str() {
+                "completed" | "transferring" => true,
+                "downloading" => client.recent.get(download.id, hash).is_some(),
+                _ => false,
+            };
+    }
+    Ok(Json(rows))
 }
 
 async fn trash(State(state): State<DownloadState>) -> Result<Json<Vec<Trashed>>, ApiError> {

@@ -274,6 +274,11 @@ pub async fn transfer(
     .fetch_optional(pool)
     .await?;
     let Some(row) = row else { return Ok(None) };
+    if picking::reserved(&row, seedbox) {
+        let stop = Stop::Fail("this folder is reserved for streaming".into());
+        finish(pool, id, row.attempts, Err(stop)).await?;
+        return Ok(None);
+    }
     if let Some(book) = books::for_book(pool, id).await? {
         books::transfer(pool, seedbox, id, &row, book).await?;
         return Ok(None);

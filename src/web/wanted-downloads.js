@@ -5,6 +5,7 @@
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
+import { previewBuffer } from "/web/preview-buffer.js";
 import { checking, copyingBar } from "/web/progress.js";
 
 const STATES = {
@@ -43,6 +44,7 @@ export async function downloads(ctx) {
     asking: new Map(),
     found: new Map(),
     current: all,
+    preview: previewPanel(ctx),
     // Clearing every failed download at once, asked first.
     clearBox: h("div", { class: "form-actions" }),
   };
@@ -62,7 +64,7 @@ export async function downloads(ctx) {
   ctx.onLeave(() => clearInterval(timer));
 
   return [
-    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.list),
+    group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.preview.closed, page.preview.panel, page.list),
     group("Download server", ...seedboxTest(ctx)),
   ];
 }
@@ -75,6 +77,7 @@ async function refresh(page) {
 // Draws the list: each download, keeping a row's open question and search results.
 function draw(page, items) {
   page.current = items;
+  page.preview.refresh(items);
   page.list.replaceChildren(...items.map((d) => downloadRow(d, page.asking.get(d.id) ?? rowActions(page, d), page.found.get(d.id) ?? null)));
   page.clearBox.hidden = !items.some((d) => d.state === "failed");
 }
@@ -83,6 +86,10 @@ function draw(page, items) {
 // for one that can be. A failure another download made up for has nothing left to fetch.
 function rowActions(page, d) {
   const actions = h("div", { class: "row-actions" });
+  if (d.preview) {
+    actions.append(h("button", { type: "button", class: "quiet", onclick: () => page.preview.open(d),
+      "aria-label": `Stream ${d.title} without importing` }, "Stream without importing"));
+  }
   const needed = d.state === "failed" && !d.superseded_by;
   if (needed && (d.wanted_movie_id || (d.wanted_series_id && d.season !== null))) {
     const again = h("button", { type: "button", class: "quiet", "aria-label": `Search again for ${d.title}` }, "Search again");
@@ -340,4 +347,102 @@ function seedboxTest(ctx) {
     }
   });
   return [h("p", { class: "note" }, "Connects over SFTP only if the download server shows the pinned host key, then checks the folders downloads are copied from."), h("div", { class: "form-actions" }, test), testResult];
+}
+
+// Keep the player outside the rows which refresh every ten seconds. The server
+// decides which rows are eligible, then resolves the files only on request.
+export function previewPanel(ctx) {
+  const panel = h("div", { class: "download-preview", hidden: true, tabindex: "-1" });
+  // Says why a preview closed on its own. Outside the panel, which closes with it.
+  const closed = h("p", { class: "note", role: "status" });
+  let active;
+  function stop() {
+    if (!active) return;
+    active.request.abort();
+    const video = active.video;
+    active = null;
+    if (video) {
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    }
+    panel.replaceChildren();
+    panel.hidden = true;
+  }
+  async function open(row) {
+    stop();
+    closed.textContent = "";
+    const request = new AbortController();
+    const current = () => !request.signal.aborted && ctx.current();
+    active = { id: row.id, request, latest: row };
+    const status = h("p", { role: "status" }, "Looking for videos…");
+    const choices = h("div", { class: "form-actions" });
+    const close = h("button", { type: "button", class: "quiet", onclick: stop }, "Close preview");
+    panel.replaceChildren(close, status, choices);
+    panel.hidden = false;
+    panel.focus();
+    try {
+      const result = await api(`/downloads/${row.id}/preview`, { method: "POST", signal: request.signal });
+      if (!current()) return;
+      const files = result.items.filter((file) => /^grab\.[0-9a-f]{32}$/.test(file.id));
+      if (!files.length) throw new Error();
+      const downloading = row.state === "downloading";
+      status.textContent = downloading
+        ? "Still downloading. Melete verifies each piece before playback. Missing pieces can interrupt the stream. Scheduled imports still run."
+        : "Choose a video to play directly in this browser. Scheduled imports still run.";
+      const paused = h("input", { type: "checkbox" });
+      paused.checked = downloading;
+      const option = h("label", { class: "check" }, paused, "Open paused to check buffering before playing");
+      panel.replaceChildren(close, status, option, choices);
+      for (const file of files) {
+        const play = () => {
+          if (!current() || active.video) return;
+          panel.replaceChildren(close, status, choices);
+          choices.replaceChildren();
+          status.textContent = file.title;
+          const video = h("video", { controls: true, playsinline: true, preload: "none", "aria-label": file.title });
+          active.video = video;
+          const path = `/watch/${file.id}`;
+          const revoke = code => {
+            if (!current()) return;
+            stop();
+            if (code === 401) return ctx.signedOut();
+            closed.textContent = "The preview closed because this download is no longer available to stream.";
+            announce("This preview is no longer available.");
+          };
+          const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
+          active.observe = buffer.observeDownload;
+          active.observe(active.latest);
+          video.src = `/api/v1${path}`;
+          panel.append(buffer.readiness, buffer.panel, video);
+          video.focus();
+          // Some browsers still require a press on the player's own controls.
+          if (!paused.checked) video.play().catch(() => {});
+        };
+        choices.append(h("button", { type: "button", class: "quiet", onclick: play }, file.title));
+      }
+    } catch (err) {
+      if (!current()) return;
+      if (err instanceof SignedOut) {
+        stop();
+        return ctx.signedOut();
+      }
+      status.textContent = "No video is available to stream right now.";
+    }
+  }
+  const refresh = (items) => {
+    if (!active) return;
+    const row = items.find((row) => row.id === active.id);
+    if (row?.preview) {
+      active.latest = row;
+      active.observe?.(row);
+      return;
+    }
+    stop();
+    closed.textContent = row?.state === "imported"
+      ? "The preview closed because this download is now in your library. Play it from there."
+      : "The preview closed because this download is no longer available to stream.";
+  };
+  ctx.onLeave(stop);
+  return { panel, closed, open, refresh };
 }

@@ -10,6 +10,7 @@ pub(super) struct Lease {
     user: i64,
     token_hash: Vec<u8>,
     shelf: std::sync::Weak<Shelf>,
+    stream: Option<String>,
 }
 
 impl Lease {
@@ -22,6 +23,7 @@ impl Lease {
             pool: state.pool.clone(),
             user: current.user.id,
             token_hash: crate::auth::token_hash(credential(request.method(), request.headers())?),
+            stream: None,
             shelf: Arc::downgrade(&state.watch),
         })
     }
@@ -29,22 +31,38 @@ impl Lease {
         (self.token_hash.clone(), id.to_owned())
     }
 
-    pub(super) async fn check(&self) -> Result<(), ApiError> {
-        if self.shelf.upgrade().is_none()
-            || !sqlx::query_scalar::<_, bool>(
-                "SELECT EXISTS(SELECT 1 FROM users u JOIN tokens t ON u.id=t.user_id
-             WHERE u.id=? AND t.token_hash=? AND t.scope='full' AND u.is_admin=1)",
-            )
-            .bind(self.user)
-            .bind(&self.token_hash)
-            .fetch_one(&self.pool)
-            .await?
-        {
-            return Err(missing());
+    pub(super) fn owns(&self, owner: &[u8]) -> bool {
+        self.token_hash == owner
+    }
+    pub(super) fn bind(&mut self, key: &str) {
+        self.stream = Some(key.to_owned());
+    }
+    fn active(&self) -> Result<(), ApiError> {
+        let shelf = self.shelf.upgrade().ok_or_else(missing)?;
+        if let Some(key) = &self.stream {
+            shelf.streams.get(&self.key(key))?;
         }
         Ok(())
     }
+
+    pub(super) async fn check(&self) -> Result<(), ApiError> {
+        if !sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT 1 FROM users u JOIN tokens t ON u.id=t.user_id
+             WHERE u.id=? AND t.token_hash=? AND t.scope='full' AND u.is_admin=1)",
+        )
+        .bind(self.user)
+        .bind(&self.token_hash)
+        .fetch_one(&self.pool)
+        .await?
+        {
+            return Err(missing());
+        }
+        self.active()
+    }
     async fn recheck(&self, checked: &mut Instant) -> io::Result<()> {
+        if self.stream.is_some() {
+            self.active().map_err(|_| io::ErrorKind::PermissionDenied)?;
+        }
         if checked.elapsed() >= Duration::from_secs(1) {
             self.check()
                 .await
