@@ -29,6 +29,7 @@ use crate::subtitles::{self, Format, Source};
 use crate::transcode::{self, Burn, Keyframes, Settings, TranscodeError, Transcoder, VideoCodec};
 
 mod ass_burn;
+mod delivery;
 #[cfg(feature = "pieria")]
 mod native;
 mod shared;
@@ -248,18 +249,7 @@ async fn prepare(
     )
     .await?;
     let duration_seconds = media.duration_seconds;
-    // Checks the file can be transcoded with these settings before handing out a URL.
-    transcode::plan(
-        PathBuf::new(),
-        media,
-        &settings,
-        state.transcoder.hardware(),
-    )
-    .map_err(unprocessable)?;
-    if settings.video_codec == Some(VideoCodec::Copy) {
-        let video = resolve(&file.root, &file.rel_path).await?;
-        keyframes_of(&state, &file, &video, media).await?;
-    }
+    delivery::check(&state, &file, media, &settings).await?;
     if let Some(id) = settings
         .burn_subtitle
         .as_deref()
@@ -412,8 +402,7 @@ async fn hls(
         }
     }
     let path = resolve(&file.root, &file.rel_path).await?;
-    let mut plan = transcode::plan(path.clone(), &media, &settings, state.transcoder.hardware())
-        .map_err(unprocessable)?;
+    let (mut plan, native_only) = delivery::plan(&state, path.clone(), &media, &settings)?;
     if plan.codec == VideoCodec::Copy {
         plan.keyframes = Some(keyframes_of(&state, &file, &path, &media).await?);
     }
@@ -429,6 +418,11 @@ async fn hls(
         && let Some(response) = state.remux.serve(&key, &name, &file, &plan).await?
     {
         return Ok(response);
+    }
+    if native_only {
+        return Err(unprocessable(
+            "could not rebuild Dolby Vision headers; ask for hevc or h264",
+        ));
     }
     if name == "main.m3u8" {
         let headers = [(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")];

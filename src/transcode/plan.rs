@@ -130,6 +130,39 @@ pub fn plan(
     settings: &Settings,
     hw: Hardware,
 ) -> Result<Plan, &'static str> {
+    make_plan(input, info, settings, hw, false)
+}
+
+/// Only a native Dolby Vision copy may rebuild an empty hvcC. Never
+/// submit this plan to the ordinary muxer, even if preflight fails.
+#[cfg(feature = "pieria")]
+pub(crate) fn rebuilding_headers(
+    input: PathBuf,
+    info: &MediaInfo,
+    settings: &Settings,
+    hw: Hardware,
+) -> Result<Plan, &'static str> {
+    let plan = make_plan(input, info, settings, hw, true)?;
+    if plan.codec != VideoCodec::Copy
+        || !plan.dolby_vision
+        || settings.dolby_vision != Some(true)
+        || !info.video.first().is_some_and(|v| {
+            v.parameter_sets_in_stream_only
+                && matches!(v.dolby_vision.as_ref().and_then(|d| d.profile), Some(5 | 8))
+        })
+    {
+        return Err("rebuilding headers requires a Dolby Vision copy");
+    }
+    Ok(plan)
+}
+
+fn make_plan(
+    input: PathBuf,
+    info: &MediaInfo,
+    settings: &Settings,
+    hw: Hardware,
+    rebuild: bool,
+) -> Result<Plan, &'static str> {
     let duration = info
         .duration_seconds
         .filter(|d| d.is_finite() && *d > 0.0)
@@ -137,7 +170,7 @@ pub fn plan(
     let video = info.video.first().ok_or("the file has no video stream")?;
     let codec = settings.video_codec.unwrap_or_default();
     if codec == VideoCodec::Copy {
-        check_copyable(info, video)?;
+        check_copyable(info, video, rebuild)?;
     }
     let source_height = video.height.unwrap_or(1080);
     let source_width = video.width.unwrap_or(source_height * 16 / 9);
@@ -227,11 +260,15 @@ pub fn plan(
 
 /// Refuses copying video that isn't H.264 or HEVC, isn't in a file with a keyframe index, or is
 /// HEVC whose parameter sets are only in the stream: its copy's sample entry would list none.
-fn check_copyable(info: &MediaInfo, video: &crate::probe::VideoStream) -> Result<(), &'static str> {
+fn check_copyable(
+    info: &MediaInfo,
+    video: &crate::probe::VideoStream,
+    rebuild: bool,
+) -> Result<(), &'static str> {
     if !matches!(video.codec.as_str(), "h264" | "hevc") {
         return Err("only H.264 and HEVC video can be copied; ask for h264 or hevc");
     }
-    if video.parameter_sets_in_stream_only {
+    if video.parameter_sets_in_stream_only && !rebuild {
         return Err(
             "this MP4's HEVC keeps its parameter sets only in the stream, which players may refuse when it's copied; ask for hevc or h264",
         );

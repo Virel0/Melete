@@ -54,8 +54,8 @@ pub(crate) async fn prepare(
         || video.index != expected.index
         || (video.codec == "hevc") != copy.fmp4
         || !matches!(video.codec.as_str(), "h264" | "hevc")
-        || video.parameter_sets_in_stream_only
-        || expected.parameter_sets_in_stream_only
+        || video.parameter_sets_in_stream_only != expected.parameter_sets_in_stream_only
+        || (video.parameter_sets_in_stream_only && vision.is_none())
         || expected.codec != video.codec
         || expected.hdr != video.hdr
         || (vision.is_none() && !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG")))
@@ -113,7 +113,9 @@ pub(crate) async fn prepare(
         let mut command = plan.command(program, "init-source");
         plan.finish(&mut command);
         let init = invoke(command, file, 1024 * 1024).await.ok()?;
-        if !valid_init(&init) || vision.is_some_and(|v| !v.accepts(&init)) {
+        if !valid_init(&init)
+            || vision.is_some_and(|v| !v.accepts(&init) || !vision::has_headers(&init))
+        {
             return None;
         }
         plan.init = Some(Bytes::from(init));
