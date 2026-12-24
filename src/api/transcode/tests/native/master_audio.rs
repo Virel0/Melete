@@ -175,16 +175,57 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
 
 #[tokio::test]
 #[ignore = "requires the Pieria DTS fixtures and MELETE_PIERIA_REMUX"]
-async fn master_audio_with_a_missing_tail_keeps_the_ordinary_playlist() {
+async fn master_audio_with_a_missing_tail_plays_to_the_end() {
     assert!(std::env::var_os("MELETE_PIERIA_REMUX").is_some());
     let root = std::path::PathBuf::from(std::env::var_os("MELETE_TEST_DTS_FIXTURES").unwrap());
-    // The first six seconds alone pass. A partial second cut must not
-    // leave the player with a native playlist that cannot finish.
+    // The sound stops one second into the second cut. The rest must be silent, not
+    // missing or refused, or playback would stop before the picture ends.
     let f = source(&root.join("xll-stereo.dtshd"), Picture::Avc, "7").await;
     let settings = json!({"video_codec":"copy","audio_stream":1,"audio_channels":2});
     let (status, body) = transcode_answer(&f, &settings).await;
     assert_eq!(status, StatusCode::OK);
     let url = body["playlist_url"].as_str().unwrap();
-    let data = get_bytes(&f, url, "application/vnd.apple.mpegurl").await;
-    assert!(String::from_utf8(data).unwrap().contains("\n0.ts\n"));
+    let text =
+        String::from_utf8(get_bytes(&f, url, "application/vnd.apple.mpegurl").await).unwrap();
+    let parts: Vec<_> = text.lines().filter(|l| l.ends_with(".ts")).collect();
+    assert_eq!(parts.len(), 2, "{text}");
+    assert!(parts.iter().all(|part| part.contains('-')), "{text}");
+    for (part, sounding) in parts.into_iter().zip([6, 1]) {
+        let data = get_bytes(&f, &url.replace("main.m3u8", part), "video/mp2t").await;
+        let path = f._dir.path().join("cut.ts");
+        std::fs::write(&path, data).unwrap();
+        let decode = |map: &'static str, format: &'static [&'static str]| {
+            tokio::process::Command::new("ffmpeg")
+                .args(["-nostdin", "-v", "error", "-xerror", "-i"])
+                .arg(&path)
+                .args(["-map", map])
+                .args(format)
+                .arg("-")
+                .output()
+        };
+        let picture = decode("0:v", &["-f", "framemd5"]).await.unwrap();
+        assert!(picture.status.success());
+        let frames = String::from_utf8(picture.stdout).unwrap();
+        assert_eq!(frames.lines().filter(|l| !l.starts_with('#')).count(), 144);
+        let sound = decode("0:a", &["-f", "s16le"]).await.unwrap();
+        assert!(sound.status.success());
+        // Two bytes for each of two channels, 48,000 times a second.
+        let second = 48_000 * 4;
+        let seconds = sound.stdout.len() as f64 / f64::from(second);
+        assert!((seconds - 6.0).abs() < 0.1, "{seconds}");
+        let quiet = |s: &[u8]| {
+            s.as_chunks::<2>()
+                .0
+                .iter()
+                .all(|v| i16::from_le_bytes(*v).unsigned_abs() < 4)
+        };
+        let blocks: Vec<_> = sound.stdout.chunks_exact(second as usize / 2).collect();
+        assert!(blocks[..sounding * 2 - 1].iter().all(|b| !quiet(b)));
+        // Half a second for the encoder to settle after the last sound.
+        assert!(
+            blocks[(sounding * 2 + 1).min(blocks.len())..]
+                .iter()
+                .all(|b| quiet(b))
+        );
+    }
 }
