@@ -21,24 +21,12 @@ use guests::{GUEST_FILES, GUEST_INDEX};
 pub(crate) use guests::{for_guests, top};
 
 const INDEX: &str = include_str!("../web/index.html");
-const STYLES: &str = include_str!("../web/app.css");
-/// The styles that follow app.css, in the order the page links them: later rules win, so the
-/// order matters.
-const MORE_STYLES: [(&str, &str); 9] = [
-    ("library.css", include_str!("../web/library.css")),
-    ("tools.css", include_str!("../web/tools.css")),
-    ("shell.css", include_str!("../web/shell.css")),
-    ("player.css", include_str!("../web/player.css")),
-    ("manage.css", include_str!("../web/manage.css")),
-    ("listen.css", include_str!("../web/listen.css")),
-    ("watch.css", include_str!("../web/watch.css")),
-    ("title.css", include_str!("../web/title.css")),
-    ("books.css", include_str!("../web/books.css")),
-];
+mod styles;
+use styles::{MORE_STYLES, STYLES};
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 219] = [
+const MODULES: [(&str, &str); 223] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -195,6 +183,14 @@ const MODULES: [(&str, &str); 219] = [
         "wanted-downloads.js",
         include_str!("../web/wanted-downloads.js"),
     ),
+    (
+        "preview-buffer.js",
+        include_str!("../web/preview-buffer.js"),
+    ),
+    (
+        "preview-readiness.js",
+        include_str!("../web/preview-readiness.js"),
+    ),
     ("wanted-rss.js", include_str!("../web/wanted-rss.js")),
     (
         "wanted-set-aside.js",
@@ -323,6 +319,7 @@ const MODULES: [(&str, &str); 219] = [
     ("wanted-songs.js", include_str!("../web/wanted-songs.js")),
     ("wanted-books.js", include_str!("../web/wanted-books.js")),
     ("book-volumes.js", include_str!("../web/book-volumes.js")),
+    ("own-history.js", include_str!("../web/own-history.js")),
     ("reading-prefs.js", include_str!("../web/reading-prefs.js")),
     ("progress.js", include_str!("../web/progress.js")),
     ("requests.js", include_str!("../web/requests.js")),
@@ -365,6 +362,7 @@ const MODULES: [(&str, &str); 219] = [
     ),
     ("manage-title.js", include_str!("../web/manage-title.js")),
     ("manage-search.js", include_str!("../web/manage-search.js")),
+    ("watch-only.js", include_str!("../web/watch-only.js")),
     (
         "manage-history.js",
         include_str!("../web/manage-history.js"),
@@ -716,6 +714,9 @@ mod tests {
         );
         assert!(module("account.js").contains("readingGroup(),"));
         assert!(module("reading-prefs.js").contains(r#"api("/me/reading", { method: "PUT""#));
+        // Your viewing and reading history, kept or not, and deleted by yourself.
+        assert!(module("own-history.js").contains(r#"api("/me/history", { method: "PUT""#));
+        assert!(module("account.js").contains("ownHistoryGroup()"));
     }
 
     /// A book or audiobook can be found on Open Library from the ask form and asked for as
