@@ -1,0 +1,199 @@
+import { h } from "/web/lib.js";
+
+// TimeRanges can contain an earlier and a later island after a seek. Only
+// report media the browser can play from the current position without a gap.
+export function secondsAhead(video) {
+  const ranges = video.buffered;
+  for (let i = 0; i < ranges.length; ++i) {
+    if (ranges.start(i) <= video.currentTime && video.currentTime < ranges.end(i)) {
+      return ranges.end(i) - video.currentTime;
+    }
+  }
+  return 0;
+}
+
+// A paused viewer can explicitly check readiness. Native playback and
+// our normal refill/retry logic always have precedence over this advice.
+export function watchReadiness(video, signal, current, wanted) {
+  const check = h("button", { type: "button", class: "quiet" }, "Check readiness");
+  const build = h("button", { type: "button", class: "quiet" }, "Build startup buffer");
+  const stop = h("button", { type: "button", class: "quiet", hidden: true }, "Stop check");
+  const hint = "Both checks can load video. For uneven streams, aim for 24–45 s. Your browser controls how much it downloads.";
+  const message = h("span", { class: "note" }, hint);
+  // The message counts every second. A screen reader hears only when what's happening changes.
+  const spoken = h("span", { class: "visually-hidden", role: "status" });
+  const row = h("div", { class: "form-actions" }, check, build, stop, message, spoken);
+  let probe, offer, samples = [];
+  function display(text, say = text || "") {
+    const idle = !wanted() && video.paused && !video.error && !video.ended && !video.seeking;
+    check.hidden = !idle || !!probe;
+    build.hidden = check.hidden;
+    stop.hidden = !probe;
+    const label = text || (idle ? hint : "");
+    row.hidden = check.hidden && stop.hidden && !label;
+    if (message.textContent !== label) message.textContent = label;
+    if (spoken.textContent !== say) spoken.textContent = say;
+  }
+  function finish(text, next) {
+    const back = document.activeElement === stop && probe?.button;
+    if (probe) {
+      clearTimeout(probe.timer);
+      video.preload = probe.previous;
+      probe = null;
+    }
+    samples = [];
+    offer = next;
+    build.textContent = offer ? `Buffer to ${offer.target} s` : "Build startup buffer";
+    display(text);
+    if (back && !back.hidden && current()) back.focus();
+  }
+  // Measure delivery from the moving end of the contiguous range. Counting
+  // only its length would mistake playback itself for a slower connection.
+  function rate(now, edge, speed) {
+    const last = samples.at(-1);
+    if (last && edge < last.edge - 0.05) samples = [];
+    if (!samples.length || now - last.time >= 0.5) samples.push({ time: now, edge });
+    while (samples.length && samples[0].time < now - 8) samples.shift();
+    const first = samples[0];
+    if (!first || now - first.time < 3) return null;
+    let growth = 0, latest = first.time;
+    for (let i = 1; i < samples.length; i++) {
+      if (samples[i].edge > samples[i - 1].edge + 0.05) {
+        growth++;
+        latest = samples[i].time;
+      }
+    }
+    const ratio = (edge - first.edge) / ((now - first.time) * speed);
+    const steady = growth >= 2 && now - latest <= 2;
+    return { ratio, steady, stalled: now - latest >= 3 };
+  }
+  function slowDelivery(start, now, edge, speed) {
+    if (!start || now - start.time < 12) return;
+    const ratio = (edge - start.edge) / ((now - start.time) * speed);
+    if (ratio > 0 && ratio < 0.8) return ratio;
+  }
+  // A pair of fast segments can precede a long wait for the third. Aim
+  // to cover two observed delivery gaps, bounded even for a stalled file.
+  // Initial loading before there is any playable data is not a gap.
+  function reserve(now, edge, cushion) {
+    const extended = probe.target === 90;
+    // Exclude the initial connection and any reserve loaded before this check.
+    if (edge < probe.edge - 0.05) {
+      probe.baseline = probe.advanced = null;
+      probe.cold = false;
+      if (!extended) probe.target = 24;
+    }
+    // A top-up that already has the eight-second readiness cushion
+    // keeps the ordinary target. Only a cold start needs more protection.
+    if (cushion < 8) probe.cold = true;
+    if (cushion > 0) probe.baseline ??= { time: now, edge, advances: 0 };
+    const slow = slowDelivery(probe.baseline, now, edge, video.playbackRate);
+    if (!extended && probe.advanced != null) {
+      const gap = now - probe.advanced;
+      probe.target = Math.min(45, Math.max(probe.target, Math.ceil(gap * 2)));
+    }
+    if (cushion > 0 && (probe.advanced == null || edge > probe.edge + 0.05)) {
+      if (probe.advanced != null) probe.baseline.advances++;
+      probe.advanced = now;
+      probe.edge = edge;
+      if (!extended && probe.cold && slow && probe.baseline.advances >= 2) {
+        // Cover a minute of expected shortfall, but never plan beyond
+        // what this rate could load within the original one-minute check.
+        const shortfall = Math.ceil(60 * (1 - slow));
+        const reachable = Math.floor(cushion + Math.max(0, 60 - (now - probe.start)) * slow);
+        probe.target = Math.max(probe.target, Math.min(45, shortfall, reachable));
+      }
+    }
+    if (video.readyState >= 3 && cushion >= probe.target) {
+      const more = !extended && cushion < 90;
+      const extra = more ? " Buffering to 90 s or the end can use more data." : "";
+      const advice = slow ? "Video arrived slower than playback. Waiting longer may help." : "Press Play when ready.";
+      return finish(`Startup buffer ready. At least ${probe.target} s at this speed. ${advice}${extra}`,
+        more ? { minimum: probe.target, target: 90 } : null);
+    }
+    if (now - probe.start >= (extended ? 120 : 60)) {
+      const seconds = Math.floor(cushion);
+      const progress = `${seconds} of ${probe.target} s buffered at this speed.`;
+      // A retry after a long gap starts a new check only on a click.
+      // Keep its raised target while this paused reserve survives.
+      const retry = !extended && probe.target > 24 && seconds > 0 && video.readyState >= 3
+        ? { minimum: cushion, target: probe.target } : null;
+      const advice = retry ? "Another check can load more video." : "Try Play or check again later.";
+      const reason = cushion >= probe.target ? "Playback not confirmed." : "Startup target not reached.";
+      return finish(`${reason} ${progress} ${advice}`, retry);
+    }
+    if (cushion >= probe.target) return display("Buffer loaded. Waiting for the browser to confirm playback…");
+    display(`Building startup buffer · ${Math.floor(cushion)} of ${probe.target} s at this speed. You can press Play now.`,
+      "Building startup buffer. You can press Play now.");
+  }
+  // Preload is only a hint. Drop the offer if the paused browser evicts
+  // the reserve or fills it on its own. This never requests more data.
+  function canExtend() {
+    const ahead = secondsAhead(video);
+    const seconds = ahead / video.playbackRate;
+    return video.readyState >= 3 && seconds >= offer.minimum && seconds < offer.target &&
+      (!Number.isFinite(video.duration) || video.currentTime + ahead < video.duration);
+  }
+  function update() {
+    if (!current() || video.seeking || video.error || video.ended) return;
+    if (!probe && offer && !canExtend()) return finish();
+    if (!probe && (!wanted() || video.paused)) return;
+    const now = performance.now() / 1000;
+    const speed = video.playbackRate;
+    const ahead = video.readyState ? secondsAhead(video) : 0;
+    const edge = video.currentTime + ahead;
+    const complete = ahead > 0 && Number.isFinite(video.duration) && edge >= video.duration;
+    if (!Number.isFinite(speed) || speed <= 0) {
+      return finish(probe ? "Choose a forward playback speed to check readiness." : "");
+    }
+    const measured = rate(now, edge, speed);
+    const cushion = ahead / speed;
+    if (!probe) {
+      const shrinking = measured && (measured.stalled || measured.ratio < 0.9) && cushion < 8;
+      display(!complete && shrinking ? "Buffer running low. Pause to let more video arrive." : "");
+      return;
+    }
+    if (video.readyState >= 3 && complete) return finish("Buffered to the end. Press Play when ready.");
+    if (probe.target) return reserve(now, edge, cushion);
+    if (cushion >= 20 && video.readyState >= 3) {
+      return finish("At least 20 seconds buffered at this speed. Delivery may still vary.");
+    }
+    if (video.readyState >= 3 && cushion >= 8 && measured?.steady && measured.ratio >= 1.2) {
+      return finish("Ready to try. Recent delivery was faster than playback.");
+    }
+    if (now - probe.start >= 20) {
+      return finish(!ahead ? "No playable buffer yet. Try Play or check again later."
+        : "Readiness uncertain. Try Play or check again later.");
+    }
+    display(measured && measured.ratio < 1 && ahead > 0
+      ? "Delivery is slower than playback. Waiting for a larger buffer…"
+      : "Checking for a continuous buffer at this playback speed…");
+  }
+  function tick() {
+    if (!current() || video.seeking || video.error || video.ended || !video.paused || wanted()) return finish();
+    update();
+    if (probe) probe.timer = setTimeout(tick, 1000);
+  }
+  function start(button, target) {
+    if (probe || !current() || wanted() || !video.paused || video.error || video.seeking || video.ended) return;
+    samples = [];
+    const focused = document.activeElement === button;
+    probe = { previous: video.preload, start: performance.now() / 1000, button, target };
+    tick();
+    if (probe && focused) stop.focus();
+    if (probe) video.preload = "auto";
+  }
+  check.addEventListener("click", () => start(check, 0), { signal });
+  build.addEventListener("click", event => {
+    if (probe || (offer && event.detail > 1)) return;
+    if (offer && !canExtend()) return finish();
+    start(build, offer?.target ?? 24);
+  }, { signal });
+  stop.addEventListener("click", () => finish(), { signal });
+  for (const event of ["progress", "canplay", "timeupdate"]) video.addEventListener(event, update, { signal });
+  for (const event of ["play", "pause", "seeking", "seeked", "ratechange", "ended", "error", "emptied"]) {
+    video.addEventListener(event, () => finish(), { signal });
+  }
+  signal.addEventListener("abort", () => finish(), { once: true });
+  return { row, clear: () => finish() };
+}

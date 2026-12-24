@@ -5,6 +5,7 @@
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
+import { previewBuffer } from "/web/preview-buffer.js";
 import { checking, copyingBar } from "/web/progress.js";
 
 const STATES = {
@@ -386,21 +387,31 @@ export function previewPanel(ctx) {
       const files = result.items.filter((file) => /^grab\.[0-9a-f]{32}$/.test(file.id));
       if (!files.length) throw new Error();
       status.textContent = "Choose a video to play directly in this browser. Scheduled imports still run.";
+      const paused = h("input", { type: "checkbox" });
+      const option = h("label", { class: "check" }, paused, "Open paused to check buffering before playing");
+      panel.replaceChildren(close, status, option, choices);
       for (const file of files) {
         const play = () => {
-          if (!current()) return;
+          if (!current() || active.video) return;
+          panel.replaceChildren(close, status, choices);
           choices.replaceChildren();
           status.textContent = file.title;
           const video = h("video", { controls: true, playsinline: true, preload: "none", "aria-label": file.title });
-          video.addEventListener("error", () => {
-            if (current()) status.textContent = "The video is unavailable or this browser cannot play its format.";
-          });
           active.video = video;
-          video.src = `/api/v1/watch/${file.id}`;
-          panel.append(video);
+          const path = `/watch/${file.id}`;
+          const revoke = code => {
+            if (!current()) return;
+            stop();
+            if (code === 401) return ctx.signedOut();
+            closed.textContent = "The preview closed because this download is no longer available to stream.";
+            announce("This preview is no longer available.");
+          };
+          const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
+          video.src = `/api/v1${path}`;
+          panel.append(buffer.readiness, buffer.panel, video);
           video.focus();
           // Some browsers still require a press on the player's own controls.
-          video.play().catch(() => {});
+          if (!paused.checked) video.play().catch(() => {});
         };
         choices.append(h("button", { type: "button", class: "quiet", onclick: play }, file.title));
       }
