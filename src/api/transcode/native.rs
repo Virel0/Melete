@@ -132,7 +132,6 @@ impl Library {
             || copy.audio_filter.is_some()
             || copy.height.is_some()
             || copy.tonemap
-            || copy.fmp4
             || copy.dolby_vision_only
             || copy.dolby_vision
             || (copy.audio.is_some() && copy.audio_codec != transcode::AudioCodec::Copy)
@@ -147,7 +146,7 @@ impl Library {
         {
             return Ok(None);
         }
-        // Don't retain open files or media between requests. Check the opened
+        // Keep only the plan and optional initialization map between requests. Check the opened
         // descriptor against the file for which the playlist was issued.
         // A playlist can still be FFmpeg's when there's no room or the file can't be read here.
         // A part can't, as its name is of a cut only this can make.
@@ -205,11 +204,14 @@ impl Library {
                 plan.playlist(),
             )));
         }
+        if let Some(init) = plan.initialization(name) {
+            return Ok(Some(response("video/mp4", init)));
+        }
         let n = plan.index(name).ok_or_else(missing)?;
         match plan.segment(program, source.as_ref(), n).await {
             Some(bytes) => {
                 session.success();
-                Ok(Some(response("video/mp2t", bytes)))
+                Ok(Some(response(plan.mime(), bytes)))
             }
             None => {
                 session.failure();
