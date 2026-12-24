@@ -517,6 +517,9 @@ pub mod testing {
         /// Names the next added torrent by this hash instead of its SHA-1, as libtorrent 2
         /// does for hybrid and v2 torrents.
         pub name_next: Option<String>,
+        /// The file table and counters the next submitted watch torrent reports.
+        pub watch_next: Option<Value>,
+        pub hosts: Option<Value>,
         /// The names given that way, by SHA-1, so the same torrent is recognised again.
         pub named: HashMap<String, String>,
         /// Torrents removed with their data, by hash.
@@ -685,7 +688,11 @@ pub mod testing {
                 reply(json!(true))
             }
             "web.connected" => reply(json!(fake.connected)),
-            "web.get_hosts" => reply(json!([["c43373b0", "127.0.0.1", 58846, "localclient"]])),
+            "web.get_hosts" => reply(
+                fake.hosts
+                    .clone()
+                    .unwrap_or_else(|| json!([["c43373b0", "127.0.0.1", 58846, "localclient"]])),
+            ),
             "web.connect" => {
                 fake.connected = true;
                 fake.label_methods =
@@ -755,6 +762,7 @@ pub mod testing {
                 .clone();
                 let mut row = status("Added", "Downloading", 0.0, false);
                 if options["move_completed"] == false {
+                    row = fake.watch_next.take().unwrap_or(row);
                     row["save_path"] = options["download_location"].clone();
                 }
                 fake.added_options.insert(hash.clone(), options);

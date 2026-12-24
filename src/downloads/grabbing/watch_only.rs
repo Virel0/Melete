@@ -3,7 +3,11 @@ use super::*;
 use crate::media_source::verified::Manifest;
 use std::sync::Arc;
 
+mod cleanup;
+
 pub(crate) struct Stream {
+    indexer: Option<i64>,
+    identity: Option<deluge::streaming::Identity>,
     pub(crate) hash: String,
     pub(crate) folder: String,
     pub(crate) title: String,
@@ -16,6 +20,7 @@ pub(crate) async fn prepare_stream(
     pool: &SqlitePool,
     p: &Pipeline,
     id: i64,
+    cleanup: bool,
 ) -> anyhow::Result<Result<(Stream, Vec<u8>), Refused>> {
     let Some(seed) = p.seedbox.as_ref().filter(|_| p.deluge.previews) else {
         return Ok(Err(Refused::NoLink));
@@ -71,11 +76,24 @@ pub(crate) async fn prepare_stream(
     let mut buf = [0u8; 16];
     getrandom::fill(&mut buf).map_err(|_| anyhow::anyhow!("randomness unavailable"))?;
     let folder = format!("{parent}/melete-watch-{:032x}", u128::from_be_bytes(buf));
+    if cleanup {
+        use russh_sftp::{client::error::Error, protocol::StatusCode};
+        let Some(path) = seed.sftp_path(&folder) else {
+            return Ok(Err(Refused::NoLink));
+        };
+        if !matches!(connection.sftp.symlink_metadata(path).await,
+            Err(Error::Status(status)) if status.status_code == StatusCode::NoSuchFile)
+        {
+            return Ok(Err(Refused::NoLink));
+        }
+    }
     Ok(Ok((
         Stream {
             hash,
             folder,
             title: row.title,
+            indexer: row.indexer_id,
+            identity: None,
             manifest: Arc::new(manifest),
         },
         bytes,

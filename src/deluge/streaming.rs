@@ -1,6 +1,9 @@
 //! The requested torrent only. File progress and priority matter even in a finished torrent.
 use super::*;
 
+mod cleanup;
+pub(crate) use cleanup::Identity;
+
 #[derive(Deserialize)]
 pub(crate) struct WatchFile {
     pub(crate) index: usize,

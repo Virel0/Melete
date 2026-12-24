@@ -32,9 +32,14 @@ impl<'a> Reader<'a> {
         self.consume(b'd')?;
         let mut previous = None;
         let mut files = None;
+        let mut private = false;
         let (mut size, mut piece_len, mut hashes, mut name) = (None, None, None, None);
         while let Some(key) = self.key(&mut previous)? {
             match key {
+                b"private" => {
+                    private = !self.0.starts_with(b"i0e");
+                    self.skip(0)?;
+                }
                 b"files" => files = Some(self.files()?),
                 b"file tree" | b"meta version" | b"symlink path" | b"attr" => {
                     return None;
@@ -77,6 +82,7 @@ impl<'a> Reader<'a> {
             return None;
         }
         Some(Manifest {
+            private,
             name: Sha256::digest(name).into(),
             size,
             files,

@@ -10,7 +10,17 @@ pub(super) struct Lease {
     user: i64,
     token_hash: Vec<u8>,
     shelf: std::sync::Weak<Shelf>,
-    stream: Option<String>,
+    stream: Option<(String, Arc<downloads::Stream>)>,
+}
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        if let Some((id, reader)) = self.stream.take()
+            && let Some(shelf) = self.shelf.upgrade()
+        {
+            shelf.streams.released(&self.key(&id), reader);
+        }
+    }
 }
 
 impl Lease {
@@ -34,12 +44,12 @@ impl Lease {
     pub(super) fn owns(&self, owner: &[u8]) -> bool {
         self.token_hash == owner
     }
-    pub(super) fn bind(&mut self, key: &str) {
-        self.stream = Some(key.to_owned());
+    pub(super) fn bind(&mut self, key: &str, target: Arc<downloads::Stream>) {
+        self.stream = Some((key.to_owned(), target));
     }
     fn active(&self) -> Result<(), ApiError> {
         let shelf = self.shelf.upgrade().ok_or_else(missing)?;
-        if let Some(key) = &self.stream {
+        if let Some((key, _)) = &self.stream {
             shelf.streams.get(&self.key(key))?;
         }
         Ok(())
