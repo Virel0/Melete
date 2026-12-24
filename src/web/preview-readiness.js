@@ -22,15 +22,54 @@ export function watchReadiness(video, signal, current, wanted) {
   const message = h("span", { class: "note" }, hint);
   // The message counts every second. A screen reader hears only when what's happening changes.
   const spoken = h("span", { class: "visually-hidden", role: "status" });
-  const row = h("div", { class: "form-actions" }, check, build, stop, message, spoken);
+  const warning = h("span", { class: "note", role: "status", hidden: true });
+  const row = h("div", { class: "form-actions" }, check, build, stop, message, warning, spoken);
   let probe, offer, samples = [];
+  // The Downloads page already refreshes. Keep only a short sequence of
+  // percentages for this player. They say nothing about holes near a seek.
+  let downloading = false, points = [];
+  function observeDownload({ state, progress }) {
+    if (!current() || signal.aborted) return;
+    downloading = state === "downloading";
+    const now = performance.now() / 1000;
+    const last = points.at(-1);
+    if (!downloading || !Number.isFinite(progress) || progress < 0 || progress >= 100) {
+      points = [];
+    } else {
+      if (last && (progress < last.progress || now - last.time > 25)) points = [];
+      if (!points.length || now - last.time >= 5) points.push({ time: now, progress });
+      while (points[0].time < now - 60) points.shift();
+    }
+    update();
+  }
+  function fallingBehind(now) {
+    if (points.length < 3) return false;
+    const first = points[0], last = points.at(-1);
+    const span = last.time - first.time;
+    if (span < 20 || now - last.time > 25) return false;
+    const gain = last.progress - first.progress;
+    if (gain === 0) return span >= 30;
+    const remaining = (video.duration - video.currentTime) / video.playbackRate;
+    if (!Number.isFinite(remaining) || remaining <= 0) return false;
+    // Compare the time to finish the whole torrent with time left to play.
+    // Leave room for rounding, bursty arrivals and page refresh jitter.
+    return (100 - last.progress) * span / gain > remaining * 1.15 + 10;
+  }
+  function showWarning(behind) {
+    if (warning.hidden === !behind) return;
+    warning.hidden = !behind;
+    warning.textContent = behind
+      ? "The torrent may take longer to finish than the video has left to play. The buffer can run out. Consider waiting."
+      : "";
+    row.hidden = warning.hidden && check.hidden && stop.hidden && !message.textContent;
+  }
   function display(text, say = text || "") {
     const idle = !wanted() && video.paused && !video.error && !video.ended && !video.seeking;
     check.hidden = !idle || !!probe;
     build.hidden = check.hidden;
     stop.hidden = !probe;
     const label = text || (idle ? hint : "");
-    row.hidden = check.hidden && stop.hidden && !label;
+    row.hidden = check.hidden && stop.hidden && !label && warning.hidden;
     if (message.textContent !== label) message.textContent = label;
     if (spoken.textContent !== say) spoken.textContent = say;
   }
@@ -107,7 +146,8 @@ export function watchReadiness(video, signal, current, wanted) {
     if (video.readyState >= 3 && cushion >= probe.target) {
       const more = !extended && cushion < 90;
       const extra = more ? " Buffering to 90 s or the end can use more data." : "";
-      const advice = slow ? "Video arrived slower than playback. Waiting longer may help." : "Press Play when ready.";
+      const advice = downloading ? "Missing pieces can still interrupt playback."
+        : slow ? "Video arrived slower than playback. Waiting longer may help." : "Press Play when ready.";
       return finish(`Startup buffer ready. At least ${probe.target} s at this speed. ${advice}${extra}`,
         more ? { minimum: probe.target, target: 90 } : null);
     }
@@ -136,16 +176,22 @@ export function watchReadiness(video, signal, current, wanted) {
   }
   function update() {
     if (!current() || video.seeking || video.error || video.ended) return;
-    if (!probe && offer && !canExtend()) return finish();
-    if (!probe && (!wanted() || video.paused)) return;
     const now = performance.now() / 1000;
     const speed = video.playbackRate;
     const ahead = video.readyState ? secondsAhead(video) : 0;
     const edge = video.currentTime + ahead;
     const complete = ahead > 0 && Number.isFinite(video.duration) && edge >= video.duration;
     if (!Number.isFinite(speed) || speed <= 0) {
+      showWarning(false);
       return finish(probe ? "Choose a forward playback speed to check readiness." : "");
     }
+    const behind = !complete && fallingBehind(now);
+    showWarning(behind);
+    if (!probe && offer && !canExtend()) return finish();
+    if (!probe && (!wanted() || video.paused)) return;
+    // Never load more automatically. Only an explicit startup check may
+    // use the upper end of its normal 24–45 second target range.
+    if (behind && probe?.target && probe.target < 45) probe.target = 45;
     const measured = rate(now, edge, speed);
     const cushion = ahead / speed;
     if (!probe) {
@@ -159,7 +205,8 @@ export function watchReadiness(video, signal, current, wanted) {
       return finish("At least 20 seconds buffered at this speed. Delivery may still vary.");
     }
     if (video.readyState >= 3 && cushion >= 8 && measured?.steady && measured.ratio >= 1.2) {
-      return finish("Ready to try. Recent delivery was faster than playback.");
+      return finish(downloading ? "The browser filled quickly. Missing pieces may still interrupt playback."
+        : "Ready to try. Recent delivery was faster than playback.");
     }
     if (now - probe.start >= 20) {
       return finish(!ahead ? "No playable buffer yet. Try Play or check again later."
@@ -192,8 +239,11 @@ export function watchReadiness(video, signal, current, wanted) {
   stop.addEventListener("click", () => finish(), { signal });
   for (const event of ["progress", "canplay", "timeupdate"]) video.addEventListener(event, update, { signal });
   for (const event of ["play", "pause", "seeking", "seeked", "ratechange", "ended", "error", "emptied"]) {
-    video.addEventListener(event, () => finish(), { signal });
+    video.addEventListener(event, () => {
+      showWarning(false);
+      finish();
+    }, { signal });
   }
   signal.addEventListener("abort", () => finish(), { once: true });
-  return { row, clear: () => finish() };
+  return { row, observeDownload, clear: () => finish() };
 }
