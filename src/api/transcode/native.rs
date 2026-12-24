@@ -132,8 +132,7 @@ impl Library {
             || copy.audio_filter.is_some()
             || copy.height.is_some()
             || copy.tonemap
-            || copy.dolby_vision_only
-            || copy.dolby_vision
+            || (copy.dolby_vision_only && !copy.dolby_vision)
             || (copy.audio.is_some() && copy.audio_codec != transcode::AudioCodec::Copy)
         {
             return Ok(None);

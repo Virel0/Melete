@@ -166,3 +166,68 @@ async fn hevc_keeps_hdr_and_audio_when_seeking_and_rechecks_the_map() {
         assert_eq!(call(&f, "GET", &init_url, None).await.status(), 404);
     }
 }
+
+#[tokio::test]
+#[ignore = "requires MELETE_PIERIA_REMUX and a short Profile 8.1 MP4 sample"]
+async fn dolby_vision_requires_a_capable_player_and_survives_seeks() {
+    let sample = std::env::var_os("MELETE_TEST_DOLBY_VISION").expect("Profile 8.1 MP4 fixture");
+    let f = fixture().await;
+    let path = f._dir.path().join("library/vision.mp4");
+    let length = std::fs::copy(sample, &path).unwrap();
+    sqlx::query("UPDATE media_files SET rel_path='vision.mp4',size=? WHERE id=1")
+        .bind(i64::try_from(length).unwrap())
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let mut other = None;
+    for capable in [false, true] {
+        let (status, result) =
+            transcode_answer(&f, &json!({"video_codec":"copy","dolby_vision":capable})).await;
+        assert_eq!(status, StatusCode::OK);
+        let url = result["playlist_url"].as_str().unwrap().to_owned();
+        let playlist =
+            String::from_utf8(get_bytes(&f, &url, "application/vnd.apple.mpegurl").await).unwrap();
+        if !capable {
+            assert!(!playlist.contains("-init.mp4"));
+            other = Some(url);
+            continue;
+        }
+        let map = playlist
+            .lines()
+            .find_map(|s| s.strip_prefix("#EXT-X-MAP:URI=\"")?.strip_suffix('"'))
+            .unwrap();
+        assert!(map.ends_with("-init.mp4"));
+        let init = get_bytes(&f, &url.replace("main.m3u8", map), "video/mp4").await;
+        for kind in [b"dvh1", b"dvvC", b"hvcC"] {
+            assert!(init.windows(4).any(|w| w == kind));
+        }
+        let parts: Vec<_> = playlist.lines().filter(|s| s.ends_with(".m4s")).collect();
+        assert!(!parts.is_empty());
+        for part in parts.iter().rev() {
+            let cut = get_bytes(&f, &url.replace("main.m3u8", part), "video/mp4").await;
+            assert!(cut.windows(4).any(|w| w == b"mdat"));
+        }
+        assert_eq!(
+            call(
+                &f,
+                "GET",
+                &other.as_ref().unwrap().replace("main.m3u8", map),
+                None
+            )
+            .await
+            .status(),
+            404
+        );
+        sqlx::query("DELETE FROM tokens WHERE id=?")
+            .bind(f.token_id)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            call(&f, "GET", &url.replace("main.m3u8", map), None)
+                .await
+                .status(),
+            404
+        );
+    }
+}

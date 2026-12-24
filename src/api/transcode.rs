@@ -423,6 +423,9 @@ async fn hls(
     #[cfg(feature = "pieria")]
     if plan.codec == VideoCodec::Copy
         && settings.burn_subtitle.is_none()
+        // The planner marks Profile 5 for DV signalling even for unknown
+        // players. Only use native DV when the client opted in to it.
+        && (!plan.dolby_vision || settings.dolby_vision == Some(true))
         && let Some(response) = state.remux.serve(&key, &name, &file, &plan).await?
     {
         return Ok(response);

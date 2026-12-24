@@ -4,14 +4,23 @@ use super::*;
 use axum::body::Bytes;
 use std::fmt::Write;
 
+mod vision;
+
 const SECOND: i64 = 1_000_000_000;
 const MAX_SPAN: i64 = 15 * SECOND;
 const MAX_DURATION: f64 = 24.0 * 3600.0;
 /// The most one part may hold, which is also the most the helper will make.
 const MAX_PART: u64 = 16 * 1024 * 1024;
+/// The same for a Dolby Vision part.
+const MAX_VISION_PART: u64 = 24 * 1024 * 1024;
+
+fn part_limit(vision: bool) -> u64 {
+    if vision { MAX_VISION_PART } else { MAX_PART }
+}
 
 pub(crate) struct Plan {
     generation: u64,
+    vision: Option<vision::Signal>,
     video: i64,
     audio: Option<i64>,
     boundaries: Vec<i64>,
@@ -33,6 +42,14 @@ pub(crate) async fn prepare(
         return None;
     };
     let duration = info.duration_seconds?;
+    let vision = if copy.dolby_vision {
+        Some(vision::signal(video, expected)?)
+    } else {
+        if expected.dolby_vision.is_some() || video.dolby_vision.is_some() {
+            return None;
+        }
+        None
+    };
     if video.index != copy.video
         || video.index != expected.index
         || (video.codec == "hevc") != copy.fmp4
@@ -41,14 +58,12 @@ pub(crate) async fn prepare(
         || expected.parameter_sets_in_stream_only
         || expected.codec != video.codec
         || expected.hdr != video.hdr
-        || !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG"))
+        || (vision.is_none() && !matches!(video.hdr.as_deref(), None | Some("HDR10" | "HLG")))
         || (video.hdr.is_some() && !copy.fmp4)
         || (copy.fmp4
             && (video.width != expected.width
                 || video.height != expected.height
                 || video.pixel_format != expected.pixel_format))
-        || expected.dolby_vision.is_some()
-        || video.dolby_vision.is_some()
         || info.audio != stored.audio
         || (duration - copy.duration).abs() > 0.001
     {
@@ -78,10 +93,16 @@ pub(crate) async fn prepare(
     }
     let target = fragment_target(file.size(), duration);
     let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration, target).ok()?;
-    if !fits(&boundaries, file.size(), duration) {
+    if !fits(
+        &boundaries,
+        file.size(),
+        duration,
+        part_limit(vision.is_some()),
+    ) {
         return None;
     }
     let mut plan = Plan {
+        vision,
         generation: 0,
         video: video.index,
         audio: copy.audio,
@@ -89,9 +110,10 @@ pub(crate) async fn prepare(
         init: None,
     };
     if copy.fmp4 {
-        let command = plan.command(program, "init-source");
+        let mut command = plan.command(program, "init-source");
+        plan.finish(&mut command);
         let init = invoke(command, file, 1024 * 1024).await.ok()?;
-        if !valid_init(&init) {
+        if !valid_init(&init) || vision.is_some_and(|v| !v.accepts(&init)) {
             return None;
         }
         plan.init = Some(Bytes::from(init));
@@ -109,10 +131,10 @@ fn fragment_target(size: u64, duration: f64) -> i64 {
 /// Whether every part is likely to stay under the limit, if none runs at more than one and a half
 /// times the file's average rate. FFmpeg serves the rest: a part that's too big would stop playback
 /// halfway through a film.
-fn fits(boundaries: &[i64], size: u64, duration: f64) -> bool {
+fn fits(boundaries: &[i64], size: u64, duration: f64, limit: u64) -> bool {
     let longest = boundaries.windows(2).map(|w| w[1] - w[0]).max();
     let seconds = longest.unwrap_or(0) as f64 / 1e9;
-    size as f64 / duration * seconds * 1.5 <= MAX_PART as f64
+    size as f64 / duration * seconds * 1.5 <= limit as f64
 }
 
 fn cuts(
@@ -201,6 +223,13 @@ fn valid_fragment(mut data: &[u8], seq: u32) -> Option<()> {
 }
 
 impl Plan {
+    // Pieria requires this flag last, after any boundaries and sequence.
+    fn finish(&self, command: &mut Command) {
+        if self.vision.is_some() {
+            command.arg("--dolby-vision");
+        }
+    }
+
     fn command(&self, program: &Path, name: &str) -> Command {
         let mut command = Command::new(program);
         command.arg(name).arg(self.video.to_string()).arg(
@@ -314,10 +343,14 @@ impl Plan {
         if self.init.is_some() {
             command.arg(sequence.to_string());
         }
-        let data = tokio::time::timeout(Duration::from_secs(15), invoke(command, file, MAX_PART))
-            .await
-            .ok()?
-            .ok()?;
+        self.finish(&mut command);
+        let data = tokio::time::timeout(
+            Duration::from_secs(15),
+            invoke(command, file, part_limit(self.vision.is_some())),
+        )
+        .await
+        .ok()?
+        .ok()?;
         if self.init.is_some() {
             valid_fragment(&data, sequence)?;
             return Some(data);
@@ -360,6 +393,7 @@ mod tests {
             assert!(cuts_at(bad).is_err());
         }
         let plan = Plan {
+            vision: None,
             generation: 7,
             video: 0,
             audio: None,
@@ -405,6 +439,7 @@ mod tests {
     fn names_follow_the_link_the_file_and_the_cuts() {
         let plan = |seed: &[u8], boundaries: &[i64]| {
             Plan {
+                vision: None,
                 generation: 0,
                 video: 0,
                 audio: None,
@@ -427,7 +462,7 @@ mod tests {
             let size = megabits(rate);
             let frames = (0..60 / gop).map(|n| n * gop * SECOND);
             let cuts = cuts(frames, 60., fragment_target(size, 60.)).unwrap();
-            (cuts[1] / SECOND, fits(&cuts, size, 60.))
+            (cuts[1] / SECOND, fits(&cuts, size, 60., MAX_PART))
         };
         assert_eq!(parts(8, 2), (6, true));
         assert_eq!(parts(20, 1), (3, true));
