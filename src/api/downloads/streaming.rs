@@ -21,12 +21,13 @@ use std::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 mod access;
+mod activity;
+use activity::Activity;
 mod ranges;
 #[cfg(test)]
 mod tests;
 use access::Lease;
 
-const IDLE: Duration = Duration::from_secs(30 * 60);
 const MAX_CHOICES: usize = 512;
 
 #[derive(Clone)]
@@ -37,7 +38,7 @@ struct Selection {
     index: usize,
     fingerprint: [u8; 32],
     verified: bool,
-    used: Instant,
+    activity: Activity,
 }
 type Session = (Vec<u8>, String);
 
@@ -232,7 +233,7 @@ pub(super) async fn prepare(
     }
     login.check().await?;
     let mut entries = state.watch.entries.lock().expect("preview choices");
-    entries.retain(|_, s| s.used.elapsed() < IDLE);
+    entries.retain(|_, s| s.activity.live());
     let mut rows = Vec::new();
     for f in files {
         let mut random = [0u8; 16];
@@ -241,7 +242,7 @@ pub(super) async fn prepare(
         if entries.len() >= MAX_CHOICES
             && let Some(oldest) = entries
                 .iter()
-                .min_by_key(|(_, s)| s.used)
+                .min_by_key(|(_, s)| s.activity.latest())
                 .map(|(k, _)| k.clone())
         {
             entries.remove(&oldest);
@@ -255,7 +256,7 @@ pub(super) async fn prepare(
                 index: f.index,
                 fingerprint: f.fingerprint,
                 verified: f.manifest.is_some(),
-                used: Instant::now(),
+                activity: Activity::new(),
             },
         );
         rows.push(json!({"id":key,"title":f.title,"mime":f.mime}));
@@ -282,9 +283,9 @@ pub(super) async fn play(
     let login = Lease::new(&state, &current, &request)?;
     let selection = {
         let mut entries = state.watch.entries.lock().expect("preview choices");
-        entries.retain(|_, s| s.used.elapsed() < IDLE);
-        let s = entries.get_mut(&login.key(&id)).ok_or_else(missing)?;
-        s.used = Instant::now();
+        entries.retain(|_, s| s.activity.live());
+        let s = entries.get(&login.key(&id)).ok_or_else(missing)?;
+        s.activity.touch();
         s.clone()
     };
     let (hash, added, files) =
@@ -314,5 +315,5 @@ pub(super) async fn play(
         .map_err(|_| unavailable())??;
     let response = ranges::serve(request, file, video.mime, permit).await;
     login.check().await?;
-    Ok(login.guard(response))
+    Ok(selection.activity.track(login.guard(response)))
 }

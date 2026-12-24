@@ -294,6 +294,59 @@ async fn every_active_seek_checks_the_entire_piece_even_after_completion() {
 }
 
 #[tokio::test]
+async fn only_the_authorized_response_keeps_its_file_choice_active() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("Completed/hidden");
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(base.join("clip.mp4"), b"example").unwrap();
+    let pool = db::open_in_memory().await;
+    let (_, _fake, _server, _, pipeline) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let auth = AppState {
+        pool: pool.clone(),
+        limiter: Arc::default(),
+    };
+    let watch = Arc::new(Shelf::default());
+    let app = Router::new()
+        .route("/api/v1/downloads/{id}/preview", post(prepare))
+        .route("/api/v1/watch/{id}", get(play))
+        .route_layer(middleware::from_fn_with_state(auth, require_admin))
+        .with_state(DownloadState {
+            watch: watch.clone(),
+            pool: pool.clone(),
+            pipeline: Some(pipeline),
+            slskd: None,
+        });
+    let r = call(&app, POST, &admin, None).await;
+    let data: serde_json::Value = serde_json::from_slice(&bytes(r).await).unwrap();
+    let path = format!("/api/v1/watch/{}", data["items"][0]["id"].as_str().unwrap());
+    let activity = watch
+        .entries
+        .lock()
+        .unwrap()
+        .values()
+        .next()
+        .unwrap()
+        .activity
+        .clone();
+    let r = call(&app, &path, &admin, Some("bytes=1-3")).await;
+    let before = activity.latest();
+    tokio::time::sleep(Duration::from_millis(2)).await;
+    assert_eq!(bytes(r).await, b"xam");
+    assert!(activity.latest() > before);
+    let r = call(&app, &path, &admin, None).await;
+    assert_eq!(r.status(), 200);
+    let last = activity.latest();
+    sqlx::query("DELETE FROM tokens")
+        .execute(&pool)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1050)).await;
+    assert!(r.into_body().collect().await.is_err());
+    assert_eq!(activity.latest(), last);
+}
+
+#[tokio::test]
 async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() {
     let dir = tempfile::tempdir().unwrap();
     let disk = dir.path().join("disk");
