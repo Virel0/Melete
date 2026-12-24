@@ -24,6 +24,7 @@ pub use ignoring::ignored_findings;
 pub use new_values::new_values;
 pub use saving::*;
 pub use views::*;
+pub(crate) use withholding::check_seedbox_identity;
 pub use withholding::withhold;
 
 fn known(name: &str) -> Option<&'static Field> {

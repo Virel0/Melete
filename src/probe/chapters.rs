@@ -69,12 +69,22 @@ pub fn parse_chapters(json: &[u8]) -> anyhow::Result<Vec<Chapter>> {
     Ok(chapters)
 }
 
-/// Runs ffprobe on one file and reads its streams and chapters, within a minute.
+/// Reads one file’s streams and chapters within a minute. The optional Pieria
+/// reader can answer first. Only ffprobe decides whether to reject the file.
 ///
 /// # Errors
 ///
 /// As [`probe`].
 pub async fn probe_with_chapters(ffprobe: &Path, file: &Path) -> Result<Probed, ProbeError> {
+    let fallback = reference(ffprobe, file);
+    #[cfg(feature = "pieria")]
+    if let Some(program) = pieria::primary::program(file) {
+        return pieria::primary::prefer(&program, file, fallback).await;
+    }
+    fallback.await
+}
+
+pub(super) async fn reference(ffprobe: &Path, file: &Path) -> Result<Probed, ProbeError> {
     let output = run_ffprobe(ffprobe, file).await?;
     let info = parse(&output).map_err(|err| ProbeError::Failed(format!("{err:#}")))?;
     let chapters = parse_chapters(&output).map_err(|err| ProbeError::Failed(format!("{err:#}")))?;
