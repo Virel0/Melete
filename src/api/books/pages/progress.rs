@@ -182,6 +182,14 @@ pub(in crate::api::books) async fn put(
     .await?
     .rows_affected()
         == 1;
+    let place = crate::reading_history::Place {
+        user_id: current.user.id,
+        edition_id: id,
+        device: locator.device.as_deref().unwrap_or_default(),
+        at_ms: updated,
+        progression: locator.total_progression,
+    };
+    crate::reading_history::kept(&state.pool, &place).await?;
     let locator = kept(&state.pool, current.user.id, id)
         .await?
         .ok_or_else(not_found)?;
