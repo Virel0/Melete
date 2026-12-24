@@ -8,18 +8,21 @@
 
 use sqlx::SqlitePool;
 
+use crate::own_history::kept_from;
+
 /// Places further apart than this are two sittings.
 const APART_MS: i64 = 30 * 60 * 1000;
 /// The most one page counts for.
 const LONGEST_PAGE_MS: i64 = 5 * 60 * 1000;
 
 /// A sitting of person ?1 with edition ?2 on device ?3 that a place kept at ?4 belongs to: also
-/// one it's already past, so a place sent again or late never counts twice.
+/// one it's already past, so a place sent again or late never counts twice. Never one from
+/// before they last turned their history on (?6).
 fn sitting() -> String {
     format!(
         "SELECT max(id) FROM reading_history
          WHERE user_id = ?1 AND edition_id = ?2 AND device = ?3
-             AND ?4 BETWEEN started_at AND last_at + {APART_MS}"
+             AND ?4 BETWEEN started_at AND last_at + {APART_MS} AND last_at >= ?6"
     )
 }
 
@@ -35,8 +38,13 @@ pub struct Place<'a> {
 }
 
 /// Moves the sitting on, or starts one. The same place again changes nothing, so a device that
-/// repeats itself while a page is open neither adds time nor loses the page's own.
+/// repeats itself while a page is open neither adds time nor loses the page's own. Nothing for
+/// someone who keeps no history, nor for what they read while they didn't.
 pub async fn kept(pool: &SqlitePool, p: &Place<'_>) -> sqlx::Result<()> {
+    let from = match kept_from(pool, p.user_id).await? {
+        Some(from) if p.at_ms >= from => from,
+        _ => return Ok(()),
+    };
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE reading_history SET
              read_ms = read_ms + coalesce(
@@ -55,6 +63,7 @@ pub async fn kept(pool: &SqlitePool, p: &Place<'_>) -> sqlx::Result<()> {
     .bind(p.device)
     .bind(p.at_ms)
     .bind(p.progression)
+    .bind(from)
     .execute(pool)
     .await?;
     sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -69,6 +78,7 @@ pub async fn kept(pool: &SqlitePool, p: &Place<'_>) -> sqlx::Result<()> {
     .bind(p.device)
     .bind(p.at_ms)
     .bind(p.progression)
+    .bind(from)
     .execute(pool)
     .await?;
     Ok(())

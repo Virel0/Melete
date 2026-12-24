@@ -248,7 +248,7 @@ pub(super) async fn set_watched(
     Json(body): Json<WatchedRequest>,
 ) -> Result<Json<Value>, ApiError> {
     require_file(&pool, &current.access, file_id).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::write(&pool).await?;
     let now_ms = crate::db::now_ms();
     crate::watch_history::by_hand(&mut tx, current.user.id, &[file_id], body.watched, now_ms)
         .await?;
@@ -318,7 +318,7 @@ pub(super) async fn set_series_watched(
     .bind(body.season)
     .fetch_all(&pool)
     .await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = crate::db::write(&pool).await?;
     let now_ms = crate::db::now_ms();
     crate::watch_history::by_hand(&mut tx, current.user.id, &files, body.watched, now_ms).await?;
     // The SELECT's WHERE keeps SQLite from reading ON CONFLICT as part of the join.
