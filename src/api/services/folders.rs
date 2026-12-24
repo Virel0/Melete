@@ -2,6 +2,7 @@
 //! to a changed account or host key, including when using unsaved form values.
 use super::*;
 use crate::{config, deluge, downloads, seedbox};
+use axum::extract::rejection::JsonRejection;
 use std::time::Duration;
 
 const FIELDS: [&str; 5] = [
@@ -14,7 +15,7 @@ const FIELDS: [&str; 5] = [
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Request {
+pub(super) struct Request {
     values: HashMap<String, Option<String>>,
 }
 
@@ -93,10 +94,10 @@ async fn discover(
 
 pub(super) async fn suggest(
     State(state): State<ServicesState>,
-    body: Bytes,
+    body: Result<Json<Request>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     static JOBS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
-    let request: Request = serde_json::from_slice(&body).map_err(|_| invalid())?;
+    let Json(request) = body.map_err(|_| invalid())?;
     let _permit = JOBS.try_acquire().map_err(|_| {
         ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,

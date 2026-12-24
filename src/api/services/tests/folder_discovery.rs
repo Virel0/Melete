@@ -71,6 +71,7 @@ async fn folder_discovery_uses_only_unsaved_pinned_sftp_and_connected_deluge() {
         .oneshot(
             Request::post(URL)
                 .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+                .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(proposed.to_string()))
                 .unwrap(),
         )
