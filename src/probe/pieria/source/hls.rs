@@ -518,6 +518,7 @@ mod tests {
             Plan {
                 vision: None,
                 generation: 0,
+                m2ts: false,
                 video: 0,
                 audio: Selection::Silent,
                 boundaries: boundaries.to_vec(),
