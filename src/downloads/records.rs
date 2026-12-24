@@ -8,6 +8,8 @@ use super::*;
 pub struct Download {
     /// The download's row id.
     pub id: i64,
+    /// The list offers to check for eligible videos on this row for this connection.
+    pub preview: bool,
     /// "torrent", or "soulseek" for a Soulseek user's album folder fetched by slskd.
     pub source: String,
     /// A torrent's hash; None for a Soulseek download.
@@ -98,6 +100,7 @@ impl From<DownloadRow> for Download {
         );
         Download {
             id: r.id,
+            preview: false,
             source: r.source,
             infohash: r.infohash,
             title: r.title,

@@ -66,6 +66,7 @@ mod music_transitions;
 mod next_up;
 mod offline;
 mod oidc;
+mod own_history;
 mod parties;
 mod party_guests;
 mod playback;
