@@ -122,7 +122,7 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
     };
     let pipeline = match &config.downloads {
         Some(settings) => Some(Arc::new(downloads::Pipeline {
-            deluge: deluge::Client::new(&settings.deluge_url, settings.deluge_password.clone())?,
+            deluge: deluge::Client::configured(settings)?,
             fetcher: downloads::Fetcher::new()?,
             seedbox: settings.seedbox.clone().map(seedbox::Seedbox::new),
         })),
