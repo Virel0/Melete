@@ -75,6 +75,7 @@ mod lyrics;
 mod make_room;
 mod manage;
 mod mangaupdates;
+mod media_source;
 mod metadata;
 mod mixes;
 mod music_convert;

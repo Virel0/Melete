@@ -18,10 +18,12 @@ use crate::upgrades::{self, Deletion, Emptied, Emptying, NotRestored, Trashed};
 
 mod held;
 mod season;
+mod streaming;
 mod whole_series;
 
 #[derive(Clone)]
 struct DownloadState {
+    watch: Arc<streaming::Shelf>,
     pool: SqlitePool,
     pipeline: Option<Arc<Pipeline>>,
     /// For Soulseek results.
@@ -47,6 +49,8 @@ pub fn routes(
             get(whole_series::preview).post(whole_series::replace),
         )
         .route("/api/v1/downloads", get(list))
+        .route("/api/v1/downloads/{id}/preview", post(streaming::prepare))
+        .route("/api/v1/watch/{id}", get(streaming::play))
         .route("/api/v1/downloads/{id}", delete(remove))
         .route("/api/v1/downloads/{id}/retry", post(retry))
         .route(
@@ -63,6 +67,7 @@ pub fn routes(
         .route("/api/v1/trash/{id}/restore", post(restore))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(DownloadState {
+            watch: Arc::default(),
             pool,
             pipeline,
             slskd,
