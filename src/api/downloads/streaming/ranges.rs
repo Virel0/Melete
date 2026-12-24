@@ -1,0 +1,370 @@
+//! Direct playback of a known-length source. Never send a success header for a first
+//! block that isn't available, or silently pad a stream that stalls partway through.
+
+use std::io::{self, ErrorKind};
+use std::ops::Range;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::extract::Request;
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::response::Response;
+use futures_util::stream::try_unfold;
+use tokio::sync::OwnedSemaphorePermit;
+
+use crate::media_source::{MAX_READ, Shared};
+
+/// Serve one range or the whole file. HEAD reports the same headers without reading any bytes.
+/// The response owns the playback slot until its body finishes or the client goes away.
+pub(super) async fn serve(
+    request: Request,
+    source: Shared,
+    mime: &'static str,
+    permit: OwnedSemaphorePermit,
+) -> Response {
+    let size = source.size();
+    let (status, range) = match requested(request.headers(), size) {
+        Ok(Some(range)) => (StatusCode::PARTIAL_CONTENT, range),
+        Ok(None) => (StatusCode::OK, 0..size),
+        Err(()) => {
+            let mut response = reply(StatusCode::RANGE_NOT_SATISFIABLE, Body::empty());
+            response.headers_mut().insert(
+                header::CONTENT_RANGE,
+                format!("bytes */{size}").parse().expect("decimal size"),
+            );
+            return response;
+        }
+    };
+    let head = request.method() == Method::HEAD;
+    drop(request);
+    let body = if head || range.is_empty() {
+        Body::empty()
+    } else {
+        match stream(source, range.clone(), permit).await {
+            Ok(body) => body,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                let mut response = reply(StatusCode::SERVICE_UNAVAILABLE, Body::empty());
+                response
+                    .headers_mut()
+                    .insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
+                return response;
+            }
+            Err(_) => return reply(StatusCode::BAD_GATEWAY, Body::empty()),
+        }
+    };
+    let mut response = reply(status, body);
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    headers.insert(header::CONTENT_LENGTH, (range.end - range.start).into());
+    if status == StatusCode::PARTIAL_CONTENT {
+        headers.insert(
+            header::CONTENT_RANGE,
+            format!("bytes {}-{}/{size}", range.start, range.end - 1)
+                .parse()
+                .expect("decimal range"),
+        );
+    }
+    response
+}
+
+fn reply(status: StatusCode, body: Body) -> Response {
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    let headers = response.headers_mut();
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    response
+}
+
+// Convert the inclusive last byte to an exclusive end, capped to the source. Reject
+// multipart requests rather than turning a tiny seek into a whole-file response.
+fn requested(headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, ()> {
+    let mut ranges = headers.get_all(header::RANGE).iter();
+    let Some(header) = ranges.next() else {
+        return Ok(None);
+    };
+    if ranges.next().is_some() {
+        return Err(());
+    }
+    // No validator is published for a temporary source, so If-Range cannot match.
+    if headers.contains_key(header::IF_RANGE) {
+        return Ok(None);
+    }
+    let (unit, bytes) = header
+        .to_str()
+        .map_err(|_| ())?
+        .trim()
+        .split_once('=')
+        .ok_or(())?;
+    if !unit.eq_ignore_ascii_case("bytes") {
+        return Err(());
+    }
+    let (left, right) = bytes.trim().split_once('-').ok_or(())?;
+    let range = match (left, right) {
+        ("", suffix) => size.saturating_sub(number(suffix)?)..size,
+        (start, "") => number(start)?..size,
+        (start, last) => number(start)?..number(last)?.saturating_add(1).min(size),
+    };
+    if range.is_empty() {
+        return Err(());
+    }
+    Ok(Some(range))
+}
+
+fn number(s: &str) -> Result<u64, ()> {
+    if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(());
+    }
+    // Larger decimal positions lie beyond any possible end. This also caps huge suffixes.
+    Ok(s.parse().unwrap_or(u64::MAX))
+}
+
+async fn read(source: &Shared, range: &Range<u64>) -> io::Result<Vec<u8>> {
+    let count = (range.end - range.start).min(MAX_READ as u64) as usize;
+    let result = tokio::time::timeout(Duration::from_secs(25), source.read_at(range.start, count))
+        .await
+        .map_err(|_| ErrorKind::TimedOut)?;
+    // A transport error may include the remote path. Only its class may leave this function.
+    let bytes = result.map_err(|error| error.kind())?;
+    if bytes.len() != count {
+        return Err(ErrorKind::UnexpectedEof.into());
+    }
+    Ok(bytes)
+}
+
+async fn stream(
+    source: Shared,
+    range: Range<u64>,
+    permit: OwnedSemaphorePermit,
+) -> io::Result<Body> {
+    let first = read(&source, &range).await?;
+    let state = (source, range, Some(first), permit);
+    Ok(Body::from_stream(try_unfold(
+        state,
+        |(source, mut range, first, permit)| async move {
+            if range.is_empty() {
+                return Ok::<_, io::Error>(None);
+            }
+            let bytes = match first {
+                Some(bytes) => bytes,
+                None => read(&source, &range).await?,
+            };
+            range.start += bytes.len() as u64;
+            Ok(Some((bytes, (source, range, None, permit))))
+        },
+    )))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::media_source::MediaSource;
+    use http_body_util::BodyExt;
+    use std::pin::Pin;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::sync::Semaphore;
+
+    struct Sample {
+        size: u64,
+        reads: AtomicUsize,
+        fail: Option<(usize, ErrorKind)>,
+    }
+
+    impl Sample {
+        fn new(size: u64) -> Self {
+            Self {
+                size,
+                reads: AtomicUsize::new(0),
+                fail: None,
+            }
+        }
+    }
+
+    impl MediaSource for Sample {
+        fn size(&self) -> u64 {
+            self.size
+        }
+
+        fn read_at(
+            &self,
+            offset: u64,
+            length: usize,
+        ) -> Pin<Box<dyn Future<Output = io::Result<Vec<u8>>> + Send + '_>> {
+            Box::pin(async move {
+                assert!(length <= MAX_READ && offset + length as u64 <= self.size);
+                let n = self.reads.fetch_add(1, Ordering::Relaxed);
+                if let Some((at, kind)) = self.fail
+                    && n == at
+                {
+                    return Err(io::Error::new(kind, "private details"));
+                }
+                Ok((0..length).map(|i| (offset + i as u64) as u8).collect())
+            })
+        }
+    }
+
+    fn request(method: Method, range: Option<&str>) -> Request {
+        let mut builder = axum::http::Request::builder().method(method);
+        if let Some(range) = range {
+            builder = builder.header(header::RANGE, range);
+        }
+        builder.body(Body::empty()).unwrap()
+    }
+
+    async fn get(req: Request, file: Shared) -> Response {
+        let permit = Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap();
+        let response = serve(req, file, "video/mp4", permit).await;
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(response.headers()[header::ACCEPT_RANGES], "bytes");
+        assert_eq!(
+            response.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff"
+        );
+        response
+    }
+
+    async fn bytes(response: Response) -> Vec<u8> {
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec()
+    }
+
+    #[tokio::test]
+    async fn full_open_suffix_and_explicit_ranges_return_exact_bytes() {
+        let file = Arc::new(Sample::new(10));
+        let response = get(request(Method::GET, None), file.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_LENGTH], "10");
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "video/mp4");
+        assert!(!response.headers().contains_key(header::CONTENT_RANGE));
+        assert_eq!(bytes(response).await, (0..10).collect::<Vec<u8>>());
+        for (asked, start, end) in [
+            ("bytes=0-0", 0u8, 0u8),
+            ("bytes=2-5", 2, 5),
+            ("bytes=8-", 8, 9),
+            ("bytes=-3", 7, 9),
+            ("bytes=-20", 0, 9),
+            ("bytes=8-100", 8, 9),
+            ("BYTES=9-18446744073709551616", 9, 9),
+        ] {
+            let response = get(request(Method::GET, Some(asked)), file.clone()).await;
+            assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+            assert_eq!(
+                response.headers()[header::CONTENT_RANGE],
+                format!("bytes {start}-{end}/10")
+            );
+            assert_eq!(
+                response.headers()[header::CONTENT_LENGTH],
+                (end - start + 1).to_string()
+            );
+            assert_eq!(bytes(response).await, (start..=end).collect::<Vec<_>>());
+        }
+    }
+
+    #[tokio::test]
+    async fn invalid_or_unsatisfiable_ranges_never_read_the_source() {
+        let file = Arc::new(Sample::new(10));
+        for asked in [
+            "bytes=-",
+            "bytes=-0",
+            "bytes=10-",
+            "bytes=3-2",
+            "bytes=1-2,5-7",
+            "bytes=+1-2",
+            "other=1-2",
+            "bytes=1--2",
+        ] {
+            let response = get(request(Method::GET, Some(asked)), file.clone()).await;
+            assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+            assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes */10");
+            assert!(bytes(response).await.is_empty());
+        }
+        let mut twice = request(Method::GET, Some("bytes=1-2"));
+        twice
+            .headers_mut()
+            .append(header::RANGE, HeaderValue::from_static("bytes=3-4"));
+        assert_eq!(
+            get(twice, file.clone()).await.status(),
+            StatusCode::RANGE_NOT_SATISFIABLE
+        );
+        assert_eq!(file.reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn head_and_empty_files_need_no_read() {
+        let file = Arc::new(Sample::new(10));
+        let response = get(request(Method::HEAD, Some("bytes=1-4")), file.clone()).await;
+        assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(response.headers()[header::CONTENT_LENGTH], "4");
+        assert!(bytes(response).await.is_empty());
+        assert_eq!(file.reads.load(Ordering::Relaxed), 0);
+        let empty = Arc::new(Sample::new(0));
+        let response = get(request(Method::GET, None), empty.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(bytes(response).await.is_empty());
+        let response = get(request(Method::GET, Some("bytes=0-")), empty.clone()).await;
+        assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
+        assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes */0");
+        assert_eq!(empty.reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn first_read_error_is_an_empty_response_and_a_late_error_breaks_the_body() {
+        for (kind, status) in [
+            (ErrorKind::WouldBlock, StatusCode::SERVICE_UNAVAILABLE),
+            (ErrorKind::UnexpectedEof, StatusCode::BAD_GATEWAY),
+        ] {
+            let file = Arc::new(Sample {
+                fail: Some((0, kind)),
+                ..Sample::new(10)
+            });
+            let response = get(request(Method::GET, None), file).await;
+            assert_eq!(response.status(), status);
+            assert_eq!(
+                response.headers().contains_key(header::RETRY_AFTER),
+                kind == ErrorKind::WouldBlock
+            );
+            assert!(bytes(response).await.is_empty());
+        }
+        let file = Arc::new(Sample {
+            fail: Some((1, ErrorKind::TimedOut)),
+            ..Sample::new(MAX_READ as u64 + 1)
+        });
+        let response = get(request(Method::GET, None), file).await;
+        let err = response.into_body().collect().await.unwrap_err();
+        assert!(!err.to_string().contains("private details"));
+    }
+
+    #[tokio::test]
+    async fn a_slow_player_holds_one_slot_and_only_one_block_until_it_reads() {
+        let slots = Arc::new(Semaphore::new(1));
+        let file = Arc::new(Sample::new(MAX_READ as u64 + 1));
+        let permit = slots.clone().try_acquire_owned().unwrap();
+        let response = serve(
+            request(Method::GET, None),
+            file.clone(),
+            "video/mp4",
+            permit,
+        )
+        .await;
+        assert_eq!(slots.available_permits(), 0);
+        assert_eq!(file.reads.load(Ordering::Relaxed), 1);
+        let mut body = response.into_body();
+        let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert_eq!(first.len(), MAX_READ);
+        assert_eq!(file.reads.load(Ordering::Relaxed), 1);
+        drop(body);
+        assert_eq!(slots.available_permits(), 1);
+        let response = get(request(Method::GET, None), file).await;
+        assert_eq!(bytes(response).await.len(), MAX_READ + 1);
+    }
+}
