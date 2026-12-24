@@ -27,8 +27,12 @@ pub async fn folder(
     }
     let usable = folder.starts_with('/')
         && !folder.split('/').any(|part| part == ".." || part == ".")
-        && !folder.contains("//");
-    let copied_home = seedbox.is_none_or(|s| s.sftp_path(folder).is_some());
+        && !folder.contains("//")
+        && !deluge::streaming::reserved(folder);
+    let copied_home = seedbox.is_none_or(|s| {
+        s.sftp_path(folder)
+            .is_some_and(|p| !deluge::streaming::reserved(&p))
+    });
     if !usable || !copied_home {
         tracing::warn!(
             setting = FOLDER_SETTING,

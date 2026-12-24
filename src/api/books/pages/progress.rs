@@ -159,6 +159,17 @@ pub(in crate::api::books) async fn put(
         .updated
         .map_or(now, |u| if u > now + AHEAD_MS { now } else { u });
     locator.updated = Some(updated);
+    // The place kept, sent again: it was in the history once, and may have been deleted since.
+    let again: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM book_progress WHERE user_id = ? AND edition_id = ?
+             AND updated_at = ? AND device IS ?)",
+    )
+    .bind(current.user.id)
+    .bind(id)
+    .bind(updated)
+    .bind(&locator.device)
+    .fetch_one(&state.pool)
+    .await?;
     let saved = sqlx::query(
         "INSERT INTO book_progress (user_id, edition_id, href, progression, total_progression,
              title, text, device, updated_at)
@@ -182,6 +193,16 @@ pub(in crate::api::books) async fn put(
     .await?
     .rows_affected()
         == 1;
+    let place = crate::reading_history::Place {
+        user_id: current.user.id,
+        edition_id: id,
+        device: locator.device.as_deref().unwrap_or_default(),
+        at_ms: updated,
+        progression: locator.total_progression,
+    };
+    if !again {
+        crate::reading_history::kept(&state.pool, &place).await?;
+    }
     let locator = kept(&state.pool, current.user.id, id)
         .await?
         .ok_or_else(not_found)?;

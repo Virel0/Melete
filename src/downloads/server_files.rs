@@ -58,7 +58,7 @@ pub async fn tidy_folder(pool: &SqlitePool, pipeline: &Pipeline) -> anyhow::Resu
     let now = unix_now();
     let mut found = Vec::new();
     for name in connection.names(&remote).await? {
-        if held.contains(&name) {
+        if held.contains(&name) || deluge::streaming::reserved(&name) {
             continue;
         }
         let changed = connection.last_changed(&format!("{remote}/{name}")).await?;

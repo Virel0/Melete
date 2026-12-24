@@ -1048,3 +1048,87 @@ async fn a_downloaded_trailer_plays_like_an_extra_while_its_title_is_seen() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn each_viewing_is_kept_with_its_date_and_marks_by_hand_have_no_time() {
+    let f = fixture().await;
+    let rows = async || -> Vec<(i64, i64, bool, bool, Option<String>)> {
+        sqlx::query_as(
+            "SELECT file_id, played_ms, finished, by_hand, audio_language FROM watch_history
+             ORDER BY id",
+        )
+        .fetch_all(&f.pool)
+        .await
+        .unwrap()
+    };
+    let before = crate::db::now_ms();
+    for (position, language) in [(10.0, "jpn"), (950.0, "not a language!")] {
+        let body = json!({ "position_seconds": position, "duration_seconds": 1000.0,
+            "audio_language": language });
+        let (status, _) = send(&f, "PUT", "/api/v1/files/1/progress", Some(body)).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "an odd language never costs the place"
+        );
+    }
+    let kept = rows().await;
+    assert_eq!(kept.len(), 1);
+    assert_eq!((kept[0].0, kept[0].2, kept[0].3), (1, true, false));
+    assert!(kept[0].1 <= crate::db::now_ms() - before);
+    assert_eq!(kept[0].4.as_deref(), Some("jpn"));
+
+    // Already watched: marking it adds nothing. Another file: watched, with no time.
+    let mark = |file: i64, watched: bool| {
+        let uri = format!("/api/v1/files/{file}/watched");
+        let f = &f;
+        async move { send(f, "PUT", &uri, Some(json!({ "watched": watched }))).await }
+    };
+    mark(1, true).await;
+    mark(3, true).await;
+    mark(3, true).await;
+    assert_eq!(rows().await.len(), 2);
+    assert_eq!(rows().await[1], (3, 0, true, true, None));
+    // Taking the marks back leaves what was really played.
+    mark(1, false).await;
+    mark(3, false).await;
+    assert_eq!(rows().await, kept);
+}
+
+#[tokio::test]
+async fn a_series_marked_by_hand_keeps_an_entry_for_each_episode_not_yet_watched() {
+    let f = fixture().await;
+    sqlx::raw_sql(
+        "INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation)
+             VALUES (5, 1, 'Show', 'Show', 1);
+         INSERT INTO media_files (id, library_id, rel_path, size, modified_at, series_id, season,
+                 episode, first_seen_generation, seen_generation, missing_since) VALUES
+             (11, 1, 'Show/1.mkv', 1, 1, 5, 1, 1, 1, 1, NULL),
+             (12, 1, 'Show/2.mkv', 1, 1, 5, 1, 2, 1, 1, NULL),
+             (13, 1, 'Show/3.mkv', 1, 1, 5, 2, 1, 1, 1, NULL),
+             (14, 1, 'Show/4.mkv', 1, 1, 5, 1, 3, 1, 1, 50);",
+    )
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    let mark = async |file: &str, body: Value| {
+        let (status, said) = send(&f, "PUT", file, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{said}");
+    };
+    let kept = async || -> Vec<(i64, i64, i64)> {
+        sqlx::query_as(
+            "SELECT file_id, season, episode FROM watch_history WHERE by_hand ORDER BY id",
+        )
+        .fetch_all(&f.pool)
+        .await
+        .unwrap()
+    };
+    mark("/api/v1/files/11/watched", json!({ "watched": true })).await;
+    let series = "/api/v1/series/5/watched";
+    mark(series, json!({ "watched": true, "season": 1 })).await;
+    assert_eq!(kept().await, [(11, 1, 1), (12, 1, 2)]);
+    mark(series, json!({ "watched": true })).await;
+    assert_eq!(kept().await, [(11, 1, 1), (12, 1, 2), (13, 2, 1)]);
+    mark(series, json!({ "watched": false, "season": 1 })).await;
+    assert_eq!(kept().await, [(13, 2, 1)]);
+}
