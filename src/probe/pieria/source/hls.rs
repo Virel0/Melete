@@ -115,7 +115,7 @@ pub(crate) async fn prepare(
     }
     // A quiet opening can convert while a later passage or the end can't, which would stop
     // playback there. Check a distant cut too, under the same deadline.
-    if plan.boundaries.len() > 2 && matches!(audio, Selection::Stereo(_)) {
+    if plan.boundaries.len() > 2 && audio.converted_channels().is_some() {
         let last = plan.boundaries.len() - 2;
         plan.segment(program, file, last).await?;
     }
@@ -353,7 +353,7 @@ impl Plan {
         .ok()?
         .ok()?;
         if self.init.is_some() {
-            valid_fragment(&data, sequence, matches!(self.audio, Selection::Stereo(_)))?;
+            valid_fragment(&data, sequence, self.audio.converted_channels().is_some())?;
             return Some(data);
         }
         valid(&data).then_some(())?;
