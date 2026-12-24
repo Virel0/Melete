@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 mod remote;
+pub(crate) mod verified;
 pub(crate) use remote::remote;
 
 pub(crate) const MAX_READ: usize = 256 * 1024;

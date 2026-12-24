@@ -81,6 +81,7 @@ fn short(message: &str) -> &str {
 pub struct Client {
     /// Only the configured download client can opt into preview requests.
     pub(crate) previews: bool,
+    pub(crate) recent: std::sync::Arc<crate::media_source::verified::Recent>,
     http: crate::proxy::Http,
     url: String,
     password: Secret,
@@ -123,6 +124,7 @@ impl Client {
             password,
             session: Mutex::new(None),
             previews: false,
+            recent: Default::default(),
             label_ready: Mutex::new(None),
             reconnected: std::sync::atomic::AtomicBool::new(false),
         })

@@ -3,6 +3,7 @@
 use super::*;
 use crate::api::auth::{CurrentUser, credential};
 use crate::deluge::streaming::WatchStatus;
+use crate::media_source::verified::Manifest;
 use crate::ways_in::VideoLimit;
 use axum::{
     Extension,
@@ -35,6 +36,7 @@ struct Selection {
     hash: String,
     index: usize,
     fingerprint: [u8; 32],
+    verified: bool,
     used: Instant,
 }
 type Session = (Vec<u8>, String);
@@ -94,6 +96,7 @@ fn permit(
 }
 
 struct Video {
+    manifest: Option<Arc<Manifest>>,
     title: String,
     mime: &'static str,
     mapped: String,
@@ -111,7 +114,11 @@ fn valid(path: &str) -> bool {
         && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
 }
 
-fn videos(p: &Pipeline, status: WatchStatus) -> Result<Vec<Video>, ApiError> {
+fn videos(
+    p: &Pipeline,
+    status: WatchStatus,
+    manifest: Option<Arc<Manifest>>,
+) -> Result<Vec<Video>, ApiError> {
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
     let saved = status.save_path.trim_end_matches('/');
     let root = seed.sftp_path(saved).ok_or_else(missing)?;
@@ -130,11 +137,17 @@ fn videos(p: &Pipeline, status: WatchStatus) -> Result<Vec<Video>, ApiError> {
         {
             return Err(missing());
         }
-        if !status.complete(file.index)
-            || file.size == 0
-            || !valid(&file.path)
-            || choices.len() >= 128
-        {
+        if let Some(table) = &manifest {
+            if status.files.len() != 1
+                || !table.matches(&file.path, file.size)
+                || !(status.active() || status.complete(file.index))
+            {
+                return Err(missing());
+            }
+        } else if !status.complete(file.index) {
+            continue;
+        }
+        if file.size == 0 || !valid(&file.path) || choices.len() >= 128 {
             continue;
         }
         let path = FilePath::new(&file.path);
@@ -158,6 +171,7 @@ fn videos(p: &Pipeline, status: WatchStatus) -> Result<Vec<Video>, ApiError> {
             _ => continue,
         };
         choices.push(Video {
+            manifest: manifest.clone(),
             title: title.to_owned(),
             mime,
             mapped: format!("{root}/{}", file.path),
@@ -175,18 +189,30 @@ async fn lookup(
     pool: &SqlitePool,
     p: &Pipeline,
     id: i64,
+    pinned: Option<bool>,
 ) -> Result<(String, i64, Vec<Video>), ApiError> {
-    let (hash,added):(String,i64)=sqlx::query_as(
-        "SELECT infohash, added_at FROM downloads WHERE id=? AND source='torrent' AND retired_at IS NULL
+    let (hash,added,state):(String,i64,String)=sqlx::query_as(
+        "SELECT infohash, added_at, state FROM downloads WHERE id=? AND source='torrent' AND retired_at IS NULL
          AND (wanted_movie_id IS NOT NULL OR wanted_series_id IS NOT NULL)
-         AND state IN ('completed','transferring')")
+         AND state IN ('completed','transferring','downloading')")
         .bind(id).fetch_optional(pool).await?.ok_or_else(missing)?;
+    // An active selection stays verified even if Deluge finishes between seeks.
+    // Never reuse a completed selection for a row that has gone back to downloading.
+    let active = state == "downloading";
+    if active && pinned == Some(false) {
+        return Err(missing());
+    }
+    let manifest = if pinned.unwrap_or(active) {
+        Some(p.deluge.recent.get(id, &hash).ok_or_else(missing)?)
+    } else {
+        None
+    };
     let status = tokio::time::timeout(Duration::from_secs(15), p.deluge.watch_files(&hash))
         .await
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())?
         .ok_or_else(missing)?;
-    Ok((hash, added, videos(p, status)?))
+    Ok((hash, added, videos(p, status, manifest)?))
 }
 
 /// Return just the base filename, type and a fresh selector. No SFTP read on listing.
@@ -200,12 +226,9 @@ pub(super) async fn prepare(
     let (p, _permit) = permit(&state, limit)?;
     let login = Lease::new(&state, &current, &request)?;
     drop(request);
-    let (hash, added, files) = lookup(&state.pool, p, id).await?;
+    let (hash, added, files) = lookup(&state.pool, p, id, None).await?;
     if files.is_empty() {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "no completed video available",
-        ));
+        return Err(ApiError::new(StatusCode::CONFLICT, "no video available"));
     }
     login.check().await?;
     let mut entries = state.watch.entries.lock().expect("preview choices");
@@ -231,6 +254,7 @@ pub(super) async fn prepare(
                 hash: hash.clone(),
                 index: f.index,
                 fingerprint: f.fingerprint,
+                verified: f.manifest.is_some(),
                 used: Instant::now(),
             },
         );
@@ -263,7 +287,8 @@ pub(super) async fn play(
         s.used = Instant::now();
         s.clone()
     };
-    let (hash, added, files) = lookup(&state.pool, p, selection.download).await?;
+    let (hash, added, files) =
+        lookup(&state.pool, p, selection.download, Some(selection.verified)).await?;
     if hash != selection.hash || added != selection.added {
         return Err(missing());
     }
@@ -274,9 +299,15 @@ pub(super) async fn play(
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
     let open = async {
         let connection = seed.connect_stream().await.map_err(|_| unavailable())?;
-        crate::media_source::remote(connection, &video.mapped, video.folder, video.size)
-            .await
-            .map_err(|_| unavailable())
+        crate::media_source::remote(
+            connection,
+            &video.mapped,
+            video.folder,
+            video.size,
+            video.manifest,
+        )
+        .await
+        .map_err(|_| unavailable())
     };
     let file = tokio::time::timeout(Duration::from_secs(30), open)
         .await

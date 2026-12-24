@@ -125,6 +125,13 @@ async fn grab_with(
         let id = existing(pool, &hash).await?.unwrap_or_default();
         return Ok(Err(Refused::Already(id)));
     };
+    if deluge.previews
+        && message.is_none()
+        && (row.wanted_movie_id.is_some() || row.wanted_series_id.is_some())
+        && let Torrent::File(bytes) = &torrent
+    {
+        deluge.recent.remember(id, &hash, bytes);
+    }
     super::started();
     Ok(Ok(get(pool, id).await?.ok_or_else(|| {
         anyhow::anyhow!("download {id} vanished")

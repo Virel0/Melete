@@ -50,6 +50,7 @@ async fn setup(
     deluge::testing::Shared,
     seedbox::testing::Running,
     String,
+    Arc<Pipeline>,
 ) {
     let server = seedbox::testing::start(root).await;
     let (url, fake) = deluge::testing::start().await;
@@ -78,7 +79,13 @@ async fn setup(
         "files":[{"index":3,"path":"../foreign.mp4","size":6},{"index":4,"path":"file.nfo","size":7},
         {"index":0,"path":"hidden/clip.mp4","size":7},{"index":1,"path":"skipped.mp4","size":7},{"index":2,"path":"partial.mp4","size":7}]
     }));
-    (routes(pool.clone(), Some(p), None), fake, server, hash)
+    (
+        routes(pool.clone(), Some(p.clone()), None),
+        fake,
+        server,
+        hash,
+        p,
+    )
 }
 
 #[tokio::test]
@@ -88,7 +95,7 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("clip.mp4"), b"example").unwrap();
     let pool = db::open_in_memory().await;
-    let (app, fake, _server, hash) = setup(dir.path(), &pool).await;
+    let (app, fake, _server, hash, _) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
     let other = login(&pool, "charlie", true).await;
     let r = call(&app, POST, &admin, None).await;
@@ -135,7 +142,7 @@ async fn an_sftp_symlink_or_a_changed_file_length_fails_without_a_path() {
     std::os::unix::fs::symlink(dir.path(), &base).unwrap();
     std::fs::write(dir.path().join("clip.mp4"), b"example").unwrap();
     let pool = db::open_in_memory().await;
-    let (app, _fake, _server, _hash) = setup(dir.path(), &pool).await;
+    let (app, _fake, _server, _hash, _) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
     let data: serde_json::Value =
         serde_json::from_slice(&bytes(call(&app, POST, &admin, None).await).await).unwrap();
@@ -166,7 +173,7 @@ async fn an_sftp_symlink_or_a_changed_file_length_fails_without_a_path() {
 async fn listing_offers_a_preview_only_on_eligible_rows_and_connections() {
     let dir = tempfile::tempdir().unwrap();
     let pool = db::open_in_memory().await;
-    let (app, fake, _server, _hash) = setup(dir.path(), &pool).await;
+    let (app, fake, _server, _hash, _) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
     async fn first(app: &Router, key: &str) -> serde_json::Value {
         let result = call(app, "/api/v1/downloads", key, None).await;
@@ -190,6 +197,84 @@ async fn listing_offers_a_preview_only_on_eligible_rows_and_connections() {
 }
 
 #[tokio::test]
+async fn every_active_seek_checks_the_entire_piece_even_after_completion() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("Completed");
+    std::fs::create_dir(&base).unwrap();
+    let file = base.join("clip.mp4");
+    std::fs::write(&file, b"examp").unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _, pipeline) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let mut torrent =
+        b"d4:infod6:lengthi7e4:name8:clip.mp412:piece lengthi16384e6:pieces20:".to_vec();
+    torrent.extend_from_slice(&sha1::Sha1::digest(b"example"));
+    torrent.extend_from_slice(b"ee");
+    let hash = deluge::torrent_hash(&torrent).unwrap();
+    sqlx::query("UPDATE downloads SET state='downloading',infohash=? WHERE id=1")
+        .bind(&hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    fake.lock().unwrap().torrents.insert(
+        hash.clone(),
+        json!({
+            "state":"Downloading", "save_path":"/downloads", "is_finished":false,
+            "file_progress":[0.5], "file_priorities":[1],
+            "files":[{"index":0,"path":"clip.mp4","size":7}]
+        }),
+    );
+    pipeline.deluge.recent.remember(2, &hash, &torrent);
+    assert_eq!(call(&app, POST, &admin, None).await.status(), 404);
+    pipeline.deluge.recent.remember(1, &hash, &torrent);
+    let data: serde_json::Value =
+        serde_json::from_slice(&bytes(call(&app, POST, &admin, None).await).await).unwrap();
+    let path = format!("/api/v1/watch/{}", data["items"][0]["id"].as_str().unwrap());
+    let seek = || call(&app, &path, &admin, Some("bytes=0-1"));
+    for pending in [b"examp".as_slice(), b"examp\0\0", b"exampl!"] {
+        std::fs::write(&file, pending).unwrap();
+        let r = seek().await;
+        assert_eq!(r.status(), 503);
+        assert_eq!(r.headers()[header::RETRY_AFTER], "2");
+        assert!(bytes(r).await.is_empty());
+    }
+    std::fs::write(&file, b"example").unwrap();
+    let r = seek().await;
+    assert_eq!(r.status(), 206);
+    assert_eq!(bytes(r).await, b"ex");
+    for (field, value) in [
+        ("files", json!([{"index":0,"path":"other.mp4","size":7}])),
+        ("files", json!([{"index":0,"path":"clip.mp4","size":8}])),
+        ("state", json!("Checking")),
+        ("file_priorities", json!([0])),
+    ] {
+        let old = std::mem::replace(
+            &mut fake.lock().unwrap().torrents.get_mut(&hash).unwrap()[field],
+            value,
+        );
+        assert_eq!(seek().await.status(), 404);
+        fake.lock().unwrap().torrents.get_mut(&hash).unwrap()[field] = old;
+    }
+    sqlx::query("UPDATE downloads SET state='completed' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    {
+        let mut fake = fake.lock().unwrap();
+        let row = fake.torrents.get_mut(&hash).unwrap();
+        row["state"] = json!("Seeding");
+        row["is_finished"] = json!(true);
+        row["file_progress"] = json!([1.0]);
+    }
+    std::fs::write(&file, b"exampl!").unwrap();
+    assert_eq!(seek().await.status(), 503);
+    for id in 2..=5 {
+        pipeline.deluge.recent.remember(id, &hash, &torrent);
+    }
+    assert_eq!(seek().await.status(), 404);
+}
+
+#[tokio::test]
 async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() {
     let dir = tempfile::tempdir().unwrap();
     let disk = dir.path().join("disk");
@@ -198,7 +283,7 @@ async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() 
     let clip = disk.join("hidden/clip.mp4");
     std::fs::write(&clip, b"example").unwrap();
     let pool = db::open_in_memory().await;
-    let (app, _fake, _server, _hash) = setup(dir.path(), &pool).await;
+    let (app, _fake, _server, _hash, _) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
     let data: serde_json::Value =
         serde_json::from_slice(&bytes(call(&app, POST, &admin, None).await).await).unwrap();
