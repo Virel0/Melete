@@ -377,7 +377,7 @@ export function previewPanel(ctx) {
     closed.textContent = "";
     const request = new AbortController();
     const current = () => !request.signal.aborted && ctx.current();
-    active = { id: row.id, request };
+    active = { id: row.id, request, latest: row };
     const status = h("p", { role: "status" }, "Looking for videos…");
     const choices = h("div", { class: "form-actions" });
     const close = h("button", { type: "button", class: "quiet", onclick: stop }, "Close preview");
@@ -419,6 +419,8 @@ export function previewPanel(ctx) {
             announce("This preview is no longer available.");
           };
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
+          active.observe = buffer.observeDownload;
+          active.observe(active.latest);
           video.src = `/api/v1${path}`;
           panel.append(buffer.readiness, buffer.panel, video);
           video.focus();
@@ -437,8 +439,13 @@ export function previewPanel(ctx) {
     }
   }
   const refresh = (items) => {
-    if (!active || items.some((row) => row.id === active.id && row.preview)) return;
+    if (!active) return;
     const row = items.find((row) => row.id === active.id);
+    if (row?.preview) {
+      active.latest = row;
+      active.observe?.(row);
+      return;
+    }
     stop();
     closed.textContent = row?.state === "imported"
       ? "The preview closed because this download is now in your library. Play it from there."
