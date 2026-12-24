@@ -470,6 +470,106 @@ test("a viewer can choose to play a download in progress immediately", async () 
   assert.deepEqual(p.events, ["play"]);
 });
 
+async function activePreview(percent, duration = 888) {
+  const p = page();
+  const pending = { ...row, state: "downloading", progress: percent };
+  const opened = p.open(pending);
+  p.calls[0].resolve({ items: [item] });
+  await opened;
+  p.panel.children.at(-1).children[0].onclick();
+  const video = p.panel.children.at(-1);
+  video.duration = duration;
+  const [check, build, , message, warning] = p.panel.children.at(-3).children;
+  const progress = (value, ms = 10000) => {
+    p.elapsed(ms);
+    p.refresh([{ ...pending, progress: value }]);
+  };
+  function buffer(edge) {
+    video.readyState = 3;
+    video.buffered = { length: 1, start: () => 0, end: () => edge };
+    video.fire("progress");
+  }
+  return { ...p, check, build, video, progress, buffer, message, warning };
+}
+
+test("a fast local start cannot hide a slow torrent during a requested buffer check", async () => {
+  const p = await activePreview(53);
+  p.build.fire("click");
+  p.progress(53.1);
+  p.buffer(12);
+  assert.equal(p.warning.hidden, true);
+  p.progress(53.2);
+  p.buffer(26);
+  assert.match(p.warning.textContent, /torrent may take longer/);
+  assert.match(p.message.textContent, /26 of 45/);
+  p.buffer(46);
+  assert.match(p.message.textContent, /At least 45 s.*Missing pieces/);
+  assert.doesNotMatch(p.message.textContent, /Press Play/);
+  assert.equal(p.video.preload, "none");
+  assert.equal(p.video.paused, true);
+  assert.equal(p.calls.length, 1);
+  assert.equal(p.checks.length, 0);
+  assert.equal(p.timers.size, 0);
+  p.refresh([{ ...row, state: "completed" }]);
+  assert.equal(p.warning.hidden, true);
+});
+
+test("download advice rejects stale, reset, malformed and isolated progress updates", async () => {
+  for (const [last, delay] of [[12, 26000], [8, 10000], [NaN, 10000], [null, 10000], [102, 10000]]) {
+    const p = await activePreview(10);
+    p.progress(10.1);
+    p.progress(last, delay);
+    assert.equal(p.warning.hidden, true);
+    assert.equal(p.video.preload, "none");
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.calls.length, 1);
+  }
+  const p = await activePreview(10);
+  p.progress(10.1);
+  p.progress(10.2);
+  assert.equal(p.warning.hidden, false);
+  p.elapsed(26000);
+  p.buffer(4);
+  assert.equal(p.warning.hidden, true);
+});
+
+test("a stationary torrent needs 30 seconds of evidence and never restarts playback", async () => {
+  const p = await activePreview(30, Infinity);
+  p.progress(30);
+  p.progress(30);
+  assert.equal(p.warning.hidden, true);
+  p.progress(30);
+  assert.equal(p.warning.hidden, false);
+  assert.deepEqual(p.events, []);
+  assert.equal(p.video.preload, "none");
+  assert.equal(p.timers.size, 0);
+  p.video.duration = 50;
+  p.buffer(50);
+  assert.equal(p.warning.hidden, true);
+});
+
+test("the estimate accounts for speed, remaining progress and a newly selected preview", async () => {
+  const p = await activePreview(50, 900);
+  p.progress(50.75);
+  p.progress(51.5);
+  assert.equal(p.warning.hidden, true);
+  p.video.playbackRate = 2;
+  p.buffer(8);
+  assert.equal(p.warning.hidden, false);
+  p.video.playbackRate = 1;
+  p.buffer(9);
+  assert.equal(p.warning.hidden, true);
+  p.video.currentTime = 820;
+  p.buffer(829);
+  assert.equal(p.warning.hidden, false);
+  p.progress(99);
+  assert.equal(p.warning.hidden, true);
+  p.leave();
+  p.refresh([{ ...row, state: "downloading", progress: 99 }]);
+  assert.equal(p.video.src, undefined);
+  assert.equal(p.timers.size, 0);
+});
+
 test("a preview that closes on its own says why", async () => {
   for (const [rows, reason] of [
     [[{ ...row, preview: false, state: "imported" }], /in your library/],
@@ -520,7 +620,7 @@ test("a seek while refilling carries on playing", async () => {
 
 test("a screen reader hears a check start and finish, not every second of it", async () => {
   const p = await prepared();
-  const spoken = p.panel.children.at(-3).children[4];
+  const spoken = p.panel.children.at(-3).children.find((part) => part.class === "visually-hidden");
   assert.equal(p.message.role, undefined);
   assert.equal(spoken.role, "status");
   const heard = new Set();
