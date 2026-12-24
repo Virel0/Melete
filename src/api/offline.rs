@@ -151,6 +151,7 @@ async fn ask(
 ) -> Result<(StatusCode, Json<Copy>), ApiError> {
     // A copy is AAC, and HDR10 rather than Dolby Vision, whatever player asked: it may be
     // played on another device.
+    asked.settings.avc_fmp4 = None;
     asked.settings.audio_codecs = None;
     asked.settings.dolby_vision = None;
     asked.settings.dolby_vision_profile_7 = None;

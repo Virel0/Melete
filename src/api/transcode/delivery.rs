@@ -29,6 +29,14 @@ pub(super) fn plan(
     }
     #[cfg(feature = "pieria")]
     if settings.video_codec == Some(VideoCodec::Copy)
+        && media.container.as_deref() == Some("mpegts")
+    {
+        return transcode::transport_copy(path, media, settings, hw)
+            .map(|p| (p, true))
+            .map_err(unprocessable);
+    }
+    #[cfg(feature = "pieria")]
+    if settings.video_codec == Some(VideoCodec::Copy)
         && settings.dolby_vision == Some(true)
         && settings.burn_subtitle.is_none()
         && media
@@ -45,8 +53,8 @@ pub(super) fn plan(
         .map_err(unprocessable)
 }
 
-// Check the actual native map and first cut before issuing a link when
-// a native-only plan requires both layers or rebuilt parameter sets.
+// Validate the native index and first cut before issuing a link when
+// the ordinary muxer cannot supply the required copy.
 pub(super) async fn check(
     state: &TranscodeState,
     file: &LoadedFile,
@@ -56,17 +64,27 @@ pub(super) async fn check(
     let (copy, native_only) = plan(state, PathBuf::new(), media, settings)?;
     if copy.codec == VideoCodec::Copy {
         let video = resolve(&file.root, &file.rel_path).await?;
-        keyframes_of(state, file, &video, media).await?;
+        if !native_only || copy.dolby_vision {
+            keyframes_of(state, file, &video, media).await?;
+        }
         if native_only {
             #[cfg(feature = "pieria")]
             {
                 let mut copy = copy;
                 copy.input = video;
-                state.remux.check_headers(file, &copy).await?;
+                state.remux.check_required_copy(file, &copy).await?;
             }
             #[cfg(not(feature = "pieria"))]
             return Err(unprocessable("native remux is disabled"));
         }
     }
     Ok(())
+}
+
+pub(super) fn unavailable(copy: &transcode::Plan) -> ApiError {
+    unprocessable(if copy.dolby_vision {
+        "native Dolby Vision copy unavailable, request hevc or h264"
+    } else {
+        "could not verify transport cuts, ask for hevc or h264"
+    })
 }

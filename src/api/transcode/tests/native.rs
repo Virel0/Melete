@@ -1,5 +1,6 @@
 use super::*;
 
+mod master_audio;
 mod sessions;
 
 #[tokio::test]
@@ -340,4 +341,92 @@ async fn dual_layer_profile_7_is_opt_in_and_native_only() {
         404
     );
     assert_eq!(f.transcoder.running_count(), 0);
+}
+
+#[tokio::test]
+async fn m2ts_copies_the_selected_tracks_with_a_normalized_clock() {
+    let f = fixture().await;
+    let path = f._dir.path().join("library/transport.m2ts");
+    let ok = tokio::process::Command::new("ffmpeg")
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=192x108:rate=24:duration=10",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=duration=10:sample_rate=48000",
+            "-c:v",
+            "libx264",
+            "-g",
+            "48",
+            "-sc_threshold",
+            "0",
+            "-c:a",
+            "aac",
+            "-ac",
+            "2",
+            "-mpegts_m2ts_mode",
+            "1",
+            "-f",
+            "mpegts",
+        ])
+        .arg(&path)
+        .status()
+        .await
+        .unwrap();
+    assert!(ok.success());
+    sqlx::query("UPDATE media_files SET rel_path='transport.m2ts',size=? WHERE id=1")
+        .bind(std::fs::metadata(&path).unwrap().len() as i64)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let request = json!({"video_codec":"copy","audio_codecs":["aac"]});
+    let (status, body) = transcode_answer(&f, &request).await;
+    if std::env::var_os("MELETE_PIERIA_REMUX").is_none() {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        return;
+    }
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let url = body["playlist_url"].as_str().unwrap().to_owned();
+    let text =
+        String::from_utf8(get_bytes(&f, &url, "application/vnd.apple.mpegurl").await).unwrap();
+    assert_eq!(
+        call(&f, "GET", &url.replace("main.m3u8", "0.ts"), None)
+            .await
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let parts: Vec<_> = text.lines().filter(|l| l.ends_with(".ts")).collect();
+    assert_eq!(parts.len(), 2, "{text}");
+    assert!(parts[0].ends_with("-0.ts"), "{text}");
+    for part in parts.iter().rev() {
+        let data = get_bytes(&f, &url.replace("main.m3u8", part), "video/mp2t").await;
+        let cut = f._dir.path().join("cut.ts");
+        std::fs::write(&cut, data).unwrap();
+        let decoded = tokio::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-xerror", "-i"])
+            .arg(cut)
+            .args(["-map", "0:v:0", "-map", "0:a:0", "-f", "null", "-"])
+            .status()
+            .await
+            .unwrap();
+        assert!(decoded.success());
+    }
+    assert_eq!(f.transcoder.running_count(), 0);
+    sqlx::query("DELETE FROM tokens WHERE id = ?")
+        .bind(f.token_id)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        call(&f, "GET", &url.replace("main.m3u8", parts[0]), None)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
 }

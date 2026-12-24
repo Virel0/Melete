@@ -132,7 +132,7 @@ pub fn plan(
     settings: &Settings,
     hw: Hardware,
 ) -> Result<Plan, &'static str> {
-    make_plan(input, info, settings, hw, false)
+    make_plan(input, info, settings, hw, CopyInput::Indexed)
 }
 
 /// Only delivery's native-only branch can request a two-layer copy.
@@ -159,7 +159,7 @@ pub(crate) fn dual_layer_copy(
     {
         return Err("dual-layer Dolby Vision copy unavailable");
     }
-    let mut plan = make_plan(input, info, settings, hw, true)?;
+    let mut plan = make_plan(input, info, settings, hw, CopyInput::Rebuild)?;
     plan.dolby_vision = true;
     plan.dual_layer = true;
     Ok(plan)
@@ -174,7 +174,7 @@ pub(crate) fn rebuilding_headers(
     settings: &Settings,
     hw: Hardware,
 ) -> Result<Plan, &'static str> {
-    let plan = make_plan(input, info, settings, hw, true)?;
+    let plan = make_plan(input, info, settings, hw, CopyInput::Rebuild)?;
     if plan.codec != VideoCodec::Copy
         || !plan.dolby_vision
         || settings.dolby_vision != Some(true)
@@ -188,12 +188,44 @@ pub(crate) fn rebuilding_headers(
     Ok(plan)
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum CopyInput {
+    Indexed,
+    Rebuild,
+    #[cfg(feature = "pieria")]
+    Transport,
+}
+
+/// This copy requires the helper to provide and verify a complete transport
+/// index before issuing a link. Never send this plan to the ordinary muxer.
+#[cfg(feature = "pieria")]
+pub(crate) fn transport_copy(
+    input: PathBuf,
+    info: &MediaInfo,
+    settings: &Settings,
+    hw: Hardware,
+) -> Result<Plan, &'static str> {
+    let plan = make_plan(input, info, settings, hw, CopyInput::Transport)?;
+    if plan.codec != VideoCodec::Copy
+        || plan.fmp4
+        || plan.burn.is_some()
+        || settings.burn_subtitle.is_some()
+        || plan.audio_filter.is_some()
+        || plan.audio_codec != AudioCodec::Copy
+        || plan.audio != Some(1)
+        || !matches!(info.audio.as_slice(), [a] if a.index==1 && a.codec=="aac" && a.channels==Some(2))
+    {
+        return Err("transport copy needs H.264 with stereo AAC");
+    }
+    Ok(plan)
+}
+
 fn make_plan(
     input: PathBuf,
     info: &MediaInfo,
     settings: &Settings,
     hw: Hardware,
-    rebuild: bool,
+    mode: CopyInput,
 ) -> Result<Plan, &'static str> {
     let duration = info
         .duration_seconds
@@ -202,7 +234,7 @@ fn make_plan(
     let video = info.video.first().ok_or("the file has no video stream")?;
     let codec = settings.video_codec.unwrap_or_default();
     if codec == VideoCodec::Copy {
-        check_copyable(info, video, rebuild)?;
+        check_copyable(info, video, mode)?;
     }
     let source_height = video.height.unwrap_or(1080);
     let source_width = video.width.unwrap_or(source_height * 16 / 9);
@@ -296,15 +328,29 @@ fn make_plan(
 fn check_copyable(
     info: &MediaInfo,
     video: &crate::probe::VideoStream,
-    rebuild: bool,
+    mode: CopyInput,
 ) -> Result<(), &'static str> {
     if !matches!(video.codec.as_str(), "h264" | "hevc") {
         return Err("only H.264 and HEVC video can be copied; ask for h264 or hevc");
     }
-    if video.parameter_sets_in_stream_only && !rebuild {
+    if video.parameter_sets_in_stream_only && mode != CopyInput::Rebuild {
         return Err(
             "this MP4's HEVC keeps its parameter sets only in the stream, which players may refuse when it's copied; ask for hevc or h264",
         );
+    }
+    #[cfg(feature = "pieria")]
+    if mode == CopyInput::Transport {
+        return if info.container.as_deref() == Some("mpegts")
+            && info.video.len() == 1
+            && video.codec == "h264"
+            && video.index == 0
+            && video.hdr.is_none()
+            && video.dolby_vision.is_none()
+        {
+            Ok(())
+        } else {
+            Err("transport copy requires a single SDR H.264 video")
+        };
     }
     let indexed = info.container.as_deref().is_some_and(|c| {
         c.split(',')

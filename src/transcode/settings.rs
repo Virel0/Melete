@@ -20,6 +20,9 @@ pub struct Settings {
     pub video_codec: Option<VideoCodec>,
     /// What the converted audio sounds like; default normal.
     pub audio_mode: Option<AudioMode>,
+    /// The player accepts copied AVC and 7.1 AAC in fragmented MP4 for HLS.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avc_fmp4: Option<bool>,
     /// For copied video: the audio codecs the player takes in HLS, by ffprobe's names (see
     /// [`AUDIO_CODECS`]), so audio it can play is copied and lossless audio stays lossless.
     pub audio_codecs: Option<Vec<String>>,
