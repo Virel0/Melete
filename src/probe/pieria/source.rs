@@ -5,6 +5,7 @@ use super::*;
 use crate::media_source::{self, MAX_READ, MediaSource};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
+pub(crate) mod hls;
 pub(crate) mod library_text;
 
 // A long MP4's index is read several times over, and a fragmented one takes about three
