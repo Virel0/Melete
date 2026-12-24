@@ -19,12 +19,16 @@ pub(crate) struct WatchStatus {
 }
 
 impl WatchStatus {
-    pub(crate) fn active(&self) -> bool {
+    pub(crate) fn active(&self, index: usize) -> bool {
         !self.is_finished
             && matches!(self.state.as_str(), "Downloading" | "Paused" | "Queued")
-            && matches!(self.file_progress.as_slice(), [n] if (0.0..=1.0).contains(n))
-            && matches!(self.file_priorities.as_slice(), [p] if *p > 0)
-            && self.files.len() == 1
+            && self.file_progress.len() == self.files.len()
+            && self.file_priorities.len() == self.files.len()
+            && self
+                .file_progress
+                .get(index)
+                .is_some_and(|n| (0.0..=1.0).contains(n))
+            && matches!(self.file_priorities.get(index), Some(1..))
     }
 
     /// Deluge reports per-file progress as a fraction, in torrent index order.

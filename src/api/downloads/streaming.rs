@@ -3,7 +3,7 @@
 use super::*;
 use crate::api::auth::{CurrentUser, credential};
 use crate::deluge::streaming::WatchStatus;
-use crate::media_source::verified::Manifest;
+use crate::media_source::verified::{Manifest, Mapping};
 use crate::ways_in::VideoLimit;
 use axum::{
     Extension,
@@ -97,7 +97,7 @@ fn permit(
 }
 
 struct Video {
-    manifest: Option<Arc<Manifest>>,
+    mapping: Option<Arc<Mapping>>,
     title: String,
     mime: &'static str,
     mapped: String,
@@ -113,6 +113,31 @@ fn valid(path: &str) -> bool {
         && !path.chars().any(char::is_control)
         && !path.contains('\\')
         && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
+}
+
+fn map_files(
+    manifest: Arc<Manifest>,
+    root: &str,
+    status: &WatchStatus,
+) -> Result<Arc<Mapping>, ApiError> {
+    if status.files.len() != manifest.count() {
+        return Err(missing());
+    }
+    let mut paths = vec![None; manifest.count()];
+    for file in &status.files {
+        let i = file.index;
+        if !valid(&file.path) || !manifest.matches(i, &file.path, file.size) {
+            return Err(missing());
+        }
+        if manifest.selectable(i) && (status.active(i) || status.complete(i)) {
+            paths[i] = Some(file.path.clone());
+        }
+    }
+    Ok(Arc::new(Mapping {
+        manifest,
+        root: root.to_owned(),
+        paths,
+    }))
 }
 
 fn videos(
@@ -132,18 +157,16 @@ fn videos(
     }
     let mut seen = HashSet::new();
     let mut names = HashSet::new();
+    let mapping = manifest.map(|m| map_files(m, root, &status)).transpose()?;
     let mut choices = Vec::new();
     for file in &status.files {
         if !seen.insert(file.index) || !names.insert(&file.path) || file.index >= status.files.len()
         {
             return Err(missing());
         }
-        if let Some(table) = &manifest {
-            if status.files.len() != 1
-                || !table.matches(&file.path, file.size)
-                || !(status.active() || status.complete(file.index))
-            {
-                return Err(missing());
+        if let Some(set) = &mapping {
+            if set.paths[file.index].is_none() {
+                continue;
             }
         } else if !status.complete(file.index) {
             continue;
@@ -172,7 +195,7 @@ fn videos(
             _ => continue,
         };
         choices.push(Video {
-            manifest: manifest.clone(),
+            mapping: mapping.clone(),
             title: title.to_owned(),
             mime,
             mapped: format!("{root}/{}", file.path),
@@ -255,7 +278,7 @@ pub(super) async fn prepare(
                 hash: hash.clone(),
                 index: f.index,
                 fingerprint: f.fingerprint,
-                verified: f.manifest.is_some(),
+                verified: f.mapping.is_some(),
                 activity: Activity::new(),
             },
         );
@@ -305,7 +328,7 @@ pub(super) async fn play(
             &video.mapped,
             video.folder,
             video.size,
-            video.manifest,
+            video.mapping.map(|m| (m, video.index)),
         )
         .await
         .map_err(|_| unavailable())

@@ -347,6 +347,94 @@ async fn only_the_authorized_response_keeps_its_file_choice_active() {
 }
 
 #[tokio::test]
+async fn shared_pieces_require_their_neighbors_but_serve_only_the_selected_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed/set");
+    std::fs::create_dir_all(root.join("episodes")).unwrap();
+    let video: Vec<u8> = (0..32768).map(|n| n as u8).collect();
+    std::fs::write(root.join("intro"), b"abc").unwrap();
+    std::fs::write(root.join("episodes/clip.mp4"), &video).unwrap();
+    std::fs::write(root.join("extra"), b"notes").unwrap();
+
+    let mut torrent = concat!(
+        "d4:infod5:filesl",
+        "d6:lengthi3e4:pathl5:introee",
+        "d6:lengthi32768e4:pathl8:episodes8:clip.mp4ee",
+        "d4:attr1:p6:lengthi2e4:pathl7:pad.mp4ee",
+        "d6:lengthi5e4:pathl5:extraee",
+        "e4:name3:set12:piece lengthi16384e6:pieces60:"
+    )
+    .as_bytes()
+    .to_vec();
+    for piece in [b"abc".as_slice(), &video, b"\0\0notes"]
+        .concat()
+        .chunks(16384)
+    {
+        torrent.extend_from_slice(&sha1::Sha1::digest(piece));
+    }
+    torrent.extend_from_slice(b"ee");
+    let hash = deluge::torrent_hash(&torrent).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _, pipeline) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    sqlx::query("UPDATE downloads SET state='downloading',infohash=? WHERE id=1")
+        .bind(&hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    pipeline.deluge.recent.remember(1, &hash, &torrent);
+    fake.lock().unwrap().torrents.insert(
+        hash.clone(),
+        json!({
+            "state":"Downloading", "save_path":"/downloads", "is_finished":false,
+            "file_progress":[1.0,0.9,0.0,1.0], "file_priorities":[1,1,1,1],
+            "files":[
+                {"index":3,"path":"set/extra","size":5},
+                {"index":1,"path":"set/episodes/clip.mp4","size":32768},
+                {"index":0,"path":"set/intro","size":3},
+                {"index":2,"path":"set/pad.mp4","size":2}
+            ]
+        }),
+    );
+    let data: serde_json::Value =
+        serde_json::from_slice(&bytes(call(&app, POST, &admin, None).await).await).unwrap();
+    let id = data["items"][0]["id"].as_str().unwrap();
+    assert_eq!(
+        data,
+        json!({"hls":false,"items":[{"id":id,"title":"clip.mp4","mime":"video/mp4"}]})
+    );
+    let path = format!("/api/v1/watch/{id}");
+    let full = call(&app, &path, &admin, None).await;
+    assert_eq!(full.status(), 200);
+    assert_eq!(bytes(full).await, video);
+    let tail = || call(&app, &path, &admin, Some("bytes=-2"));
+    let response = tail().await;
+    assert_eq!(
+        response.headers()[header::CONTENT_RANGE],
+        "bytes 32766-32767/32768"
+    );
+    assert_eq!(bytes(response).await, video[32766..]);
+    std::fs::write(root.join("extra"), b"wrong").unwrap();
+    let response = tail().await;
+    assert_eq!(response.status(), 503);
+    assert!(bytes(response).await.is_empty());
+    std::fs::write(root.join("extra"), b"notes").unwrap();
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["file_priorities"][3] = json!(0);
+    assert_eq!(tail().await.status(), 503);
+    let middle = call(&app, &path, &admin, Some("bytes=17000-17002")).await;
+    assert_eq!(bytes(middle).await, video[17000..17003]);
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["file_priorities"][3] = json!(1);
+    std::fs::rename(root.join("extra"), root.join("private")).unwrap();
+    std::os::unix::fs::symlink(root.join("private"), root.join("extra")).unwrap();
+    let response = tail().await;
+    assert_eq!(response.status(), 502);
+    assert!(bytes(response).await.is_empty());
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][0]["path"] =
+        json!("set/private");
+    assert_eq!(tail().await.status(), 404);
+}
+
+#[tokio::test]
 async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() {
     let dir = tempfile::tempdir().unwrap();
     let disk = dir.path().join("disk");
