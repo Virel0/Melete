@@ -18,6 +18,8 @@ use tokio::sync::Mutex;
 use crate::config::Secret;
 
 pub(crate) mod folders;
+pub(crate) mod streaming;
+
 mod labels;
 mod status;
 
@@ -77,6 +79,8 @@ fn short(message: &str) -> &str {
 /// A client for Deluge's web UI. It holds one session and makes one call at a time; requests
 /// give up after 30 seconds.
 pub struct Client {
+    /// Only the configured download client can opt into preview requests.
+    pub(crate) previews: bool,
     http: crate::proxy::Http,
     url: String,
     password: Secret,
@@ -118,6 +122,7 @@ impl Client {
             url: format!("{}/json", url.trim_end_matches('/')),
             password,
             session: Mutex::new(None),
+            previews: false,
             label_ready: Mutex::new(None),
             reconnected: std::sync::atomic::AtomicBool::new(false),
         })
