@@ -1,6 +1,6 @@
 //! Each person's viewings, with their dates: when they watched what, for how long, and whether
 //! they finished. Written from the progress players already report (`crate::api::playback`),
-//! for the stats and Replay to come (#784).
+//! for the stats and yearly recap to come.
 //!
 //! Time counts what was really played. Between two reports that's the time that passed or how
 //! far the video moved, whichever is less: a player left paused adds nothing, nor does skipping

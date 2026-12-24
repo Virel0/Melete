@@ -114,6 +114,9 @@ async fn a_clock_set_back_takes_nothing_away() {
     assert_eq!(played, [(20, false)]);
 }
 
+/// Movie, series, season and episode.
+type Title = (Option<i64>, Option<i64>, Option<i64>, Option<i64>);
+
 #[tokio::test]
 async fn a_long_gap_or_another_device_or_file_is_another_viewing() {
     let pool = pool().await;
@@ -132,7 +135,7 @@ async fn a_long_gap_or_another_device_or_file_is_another_viewing() {
     };
     report(&pool, &film, START).await.unwrap();
     assert_eq!(viewings(&pool).await.len(), 4);
-    let titles: Vec<(Option<i64>, Option<i64>, Option<i64>, Option<i64>)> = sqlx::query_as(
+    let titles: Vec<Title> = sqlx::query_as(
         "SELECT movie_id, series_id, season, episode FROM watch_history WHERE id IN (1, 4)
          ORDER BY id",
     )

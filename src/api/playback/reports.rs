@@ -61,20 +61,7 @@ pub(super) async fn report_progress(
         .or(stored.duration_seconds)
         .or(probed.filter(|d| *d > 0.0));
     let finished = duration.is_some_and(|d| report.position_seconds >= d * WATCHED_FRACTION);
-    // Watching in a lasting party's session moves the party's history on too, by the same
-    // rules; watching alone never does.
-    let party = crate::party::sessions::watching_together(&pool, current.token_id, file_id).await?;
-    if let Some(party) = party {
-        let got_to = crate::party::history::position(&pool, party, file_id).await?;
-        let before_resuming = !finished
-            && !report.restart
-            && report.position_seconds < NEAR_START
-            && got_to.is_some_and(|p| p >= FAR_IN);
-        if !before_resuming {
-            let at = (!finished).then_some(report.position_seconds);
-            crate::party::history::record(&pool, party, file_id, at, duration).await?;
-        }
-    }
+    let party = for_party(&pool, &current, file_id, &report, (duration, finished)).await?;
     if !finished
         && !report.restart
         && report.position_seconds < NEAR_START
@@ -135,12 +122,6 @@ pub(super) async fn report_progress(
         .fetch_one(&pool)
         .await?
     };
-    // Behind the saved position, it was started over (or skipped back).
-    let from = if report.restart || report.position_seconds < stored.position_seconds {
-        0.0
-    } else {
-        stored.position_seconds
-    };
     let viewing = crate::watch_history::Report {
         user_id: current.user.id,
         token_id: current.token_id,
@@ -149,12 +130,47 @@ pub(super) async fn report_progress(
         position: report.position_seconds,
         duration,
         finished,
-        from,
+        from: set_off(&report, &stored),
         audio_language: report.audio_language.as_deref().filter(|l| language(l)),
     };
     crate::watch_history::report(&pool, &viewing, crate::db::now_ms()).await?;
     for_search_memory(&pool, &current, file_id, &report, finished).await?;
     Ok(Json(progress_json(&progress)))
+}
+
+/// Watching in a lasting party's session moves the party's history on too, by the same rules
+/// as the viewer's own; watching alone never does. Gives the party.
+async fn for_party(
+    pool: &SqlitePool,
+    current: &CurrentUser,
+    file_id: i64,
+    report: &ProgressReport,
+    (duration, finished): (Option<f64>, bool),
+) -> sqlx::Result<Option<i64>> {
+    let party = crate::party::sessions::watching_together(pool, current.token_id, file_id).await?;
+    let Some(id) = party else {
+        return Ok(None);
+    };
+    let got_to = crate::party::history::position(pool, id, file_id).await?;
+    let before_resuming = !finished
+        && !report.restart
+        && report.position_seconds < NEAR_START
+        && got_to.is_some_and(|p| p >= FAR_IN);
+    if !before_resuming {
+        let at = (!finished).then_some(report.position_seconds);
+        crate::party::history::record(pool, id, file_id, at, duration).await?;
+    }
+    Ok(party)
+}
+
+/// Where a play set off from: the saved position, or the start when the report is behind it
+/// (started over, or skipped back).
+fn set_off(report: &ProgressReport, stored: &Progress) -> f64 {
+    if report.restart || report.position_seconds < stored.position_seconds {
+        0.0
+    } else {
+        stored.position_seconds
+    }
 }
 
 /// With search memory on, how far a title opened from a search by description was played
