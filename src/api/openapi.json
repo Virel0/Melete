@@ -12539,6 +12539,152 @@
         }
       }
     },
+    "/api/v1/settings/seedbox-folders": {
+      "post": {
+        "tags": [
+          "Admin"
+        ],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Find matching SFTP download folders",
+        "description": "Read-only check of saved Deluge settings and mapped SFTP directories. The approved host key must match. Results are suggestions. Nothing is saved.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "values"
+                ],
+                "properties": {
+                  "values": {
+                    "type": "object",
+                    "properties": {
+                      "MELETE_SEEDBOX_HOST": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_PORT": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_USER": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_PASSWORD": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "MELETE_SEEDBOX_HOST_KEY": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "completed",
+                    "active",
+                    "separate",
+                    "ambiguous"
+                  ],
+                  "properties": {
+                    "completed": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "active": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "separate": {
+                      "type": "boolean"
+                    },
+                    "ambiguous": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "400": {
+            "description": "Invalid settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Configuration or release unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Busy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/settings/services": {
       "get": {
         "tags": ["Admin"],
@@ -16011,6 +16157,54 @@
         }
       }
     },
+    "/api/v1/me/history": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What's kept of your viewing and reading",
+        "description": "Melete keeps when and how long you watch, read and listen to audiobooks, for your own stats. It's yours alone: Melete shows it to nobody else, admins included, and nothing leaves the server. Music's listens are kept apart (GET /api/v1/music/plays).",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnHistory"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      },
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Keep your viewing and reading history, or stop",
+        "description": "On unless you turn it off. What's already there stays until you delete it, and what you watch or read while it's off is never added later. Where you are in each file and book is kept either way.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"type": "object", "required": ["keeping"], "properties": {"keeping": {"type": "boolean"}}, "additionalProperties": false}}}
+        },
+        "responses": {
+          "200": {"description": "As it is now", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnHistory"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      },
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Delete your viewing and reading history in a time range, or all of it",
+        "description": "Deletes what you began from `from` (on or after) until `to` (before), or everything with `all=true`. It can't be undone. What's marked watched and where you are in each file and book stay. The server's own backups hold what was deleted until newer ones replace them, about five weeks.",
+        "parameters": [
+          {"name": "from", "in": "query", "required": false, "description": "Unix seconds: begun at or after this.", "schema": {"type": "integer"}},
+          {"name": "to", "in": "query", "required": false, "description": "Unix seconds: begun before this; after from.", "schema": {"type": "integer"}},
+          {"name": "all", "in": "query", "required": false, "description": "Delete everything; not with from or to.", "schema": {"type": "boolean", "default": false}}
+        ],
+        "responses": {
+          "200": {"description": "How many entries were deleted", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnHistoryDeleted"}}}},
+          "400": {"description": "Neither from, to nor all=true; all with from or to; to not after from; or a parameter Melete doesn't know", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/reading": {
       "get": {
         "tags": ["Accounts"],
@@ -19380,6 +19574,23 @@
         },
         "additionalProperties": false
       },
+      "OwnHistory": {
+        "type": "object",
+        "required": ["keeping", "viewings", "sittings", "since"],
+        "properties": {
+          "keeping": {"type": "boolean", "description": "Whether what you watch and read is added."},
+          "viewings": {"type": "integer", "description": "Films and episodes: one for each time you sat down with one."},
+          "sittings": {"type": "integer", "description": "Books, comics and audiobooks, the same way."},
+          "since": {"type": ["integer", "null"], "description": "Unix seconds: when the oldest began; null with none."}
+        },
+        "additionalProperties": false
+      },
+      "OwnHistoryDeleted": {
+        "type": "object",
+        "required": ["deleted"],
+        "properties": {"deleted": {"type": "integer", "description": "How many viewings and sittings went."}},
+        "additionalProperties": false
+      },
       "ProgressReport": {
         "type": "object",
         "required": ["position_seconds"],
@@ -19395,6 +19606,10 @@
             "type": "boolean",
             "default": false,
             "description": "The viewer chose to start over (say so with every report of that play), so a position near the start replaces a later saved one."
+          },
+          "audio_language": {
+            "type": ["string", "null"],
+            "description": "The language of the audio playing, as the file's `media.audio` names it (\"jpn\"), kept with the viewing for the person's own stats. Anything that isn't a language code is left out."
           }
         }
       },

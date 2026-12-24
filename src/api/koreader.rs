@@ -104,9 +104,18 @@ async fn keep(
     .await?;
     if let Some((edition, format)) =
         edition_named(&pool, &naming, &reader.access, &document).await?
-        && format != "epub"
     {
-        place_page(&pool, reader.user.id, edition, &place, now).await?;
+        if format != "epub" {
+            place_page(&pool, reader.user.id, edition, &place, now).await?;
+        }
+        let read = crate::reading_history::Place {
+            user_id: reader.user.id,
+            edition_id: edition,
+            device: &place.device_id,
+            at_ms: now * 1000,
+            progression: place.percentage,
+        };
+        crate::reading_history::kept(&pool, &read).await?;
     }
     Ok(Json(json!({ "document": document, "timestamp": now })))
 }
