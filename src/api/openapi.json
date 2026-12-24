@@ -13867,6 +13867,100 @@
         }
       }
     },
+    "/api/v1/releases/{id}/stream": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Start one accepted video release in Deluge without importing it",
+        "description": "Requires download previews, pinned SFTP and an uncapped admin. Fetches a stored result through its configured indexer route. Accepts only a new verifiable v1 torrent file. Deluge downloads into a fresh reserved child of the mapped folder and may seed or retain the entire release. The ticket is private to this login and expires after six hours or on restart. No automatic removal. An interrupted request may leave a torrent in Deluge.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {
+            "description": "Use this ticket with GET /api/v1/streams/{id}.",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["id", "cleanup"],
+              "properties": {"id": {"type": "string"}, "cleanup": {"type": "boolean", "const": false}}
+            }}}
+          },
+          "400": {"description": "Unexpected stream options."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Release unavailable."},
+          "409": {"description": "Previews disabled or release refused."},
+          "502": {"description": "Source unavailable or submission unconfirmed."},
+          "503": {"description": "Another start in progress or no free slot."}
+        }
+      }
+    },
+    "/api/v1/streams": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "List watch-only tickets for this uncapped admin login",
+        "description": "No contact with Deluge or the seedbox. Tickets do not guarantee that a file is ready.",
+        "responses": {
+          "200": {
+            "description": "Local tickets and availability of watch-only playback.",
+            "content": {"application/json": {"schema": {
+              "type": "object",
+              "required": ["enabled", "items"],
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "items": {"type": "array", "maxItems": 4, "items": {
+                  "type": "object",
+                  "required": ["id", "title", "cleanup"],
+                  "properties": {"id": {"type": "string"}, "title": {"type": "string"}, "cleanup": {"type": "boolean", "const": false}}
+                }}
+              }
+            }}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/streams/{id}": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Select a watch-only file for verified playback",
+        "description": "Requires the original uncapped admin login. Checks the exact torrent, destination and manifest. An empty list can mean the video is still starting. Selectors require a live ticket.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"$ref": "#/components/responses/PreviewChoices"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Missing or expired ticket or changed source."},
+          "409": {"description": "Previews disabled."},
+          "502": {"description": "Source unavailable."},
+          "503": {"description": "No free preview slot."}
+        }
+      },
+      "delete": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Close a watch-only ticket for this uncapped admin login",
+        "description": "Revokes file selectors and stops delivering further chunks. Leaves Deluge, seeding and remote files alone.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "204": {"description": "Ticket closed."},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "Ticket missing or expired."}
+        }
+      }
+    },
     "/api/v1/downloads/{id}/preview": {
       "post": {
         "tags": ["Admin"],
@@ -13878,27 +13972,7 @@
           {"name": "id", "in": "path", "required": true, "schema": {"type": "integer"}}
         ],
         "responses": {
-          "200": {
-            "description": "Temporary choices, each with a base filename and a selector for GET /api/v1/watch/{id}. Only direct playback is available.",
-            "content": {
-              "application/json": {"schema": {
-                "type": "object",
-                "required": ["items", "hls"],
-                "properties": {
-                  "hls": {"type": "boolean", "const": false},
-                  "items": {"type": "array", "maxItems": 128, "items": {
-                    "type": "object",
-                    "required": ["id", "title", "mime"],
-                    "properties": {
-                      "id": {"type": "string"},
-                      "title": {"type": "string"},
-                      "mime": {"enum": ["video/mp4", "video/webm", "video/x-matroska"]}
-                    }
-                  }}
-                }
-              }}
-            }
-          },
+          "200": {"$ref": "#/components/responses/PreviewChoices"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "404": {"description": "Download unavailable."},
@@ -13914,7 +13988,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Play a selected download video over pinned SFTP",
-        "description": "Use the same uncapped admin login that selected the file. HEAD returns the headers. Deluge file choice, status and mapping are checked again. An in-progress selection requires every piece to pass verification before its bytes are served, even after completion. A shared piece may need data from up to 16 other files selected in the same torrent. Only bytes of the requested file are served. A missing or mismatched first piece returns 503 with Retry-After. A later gap interrupts the body. Each request occupies one of four slots. The response stops on a failed read or loss of access.",
+        "description": "Use the same uncapped admin login that selected the file. Watch-only selectors always require their live ticket and piece verification. HEAD returns the headers. Deluge file choice, status and mapping are checked again. An in-progress selection requires every piece to pass verification before its bytes are served, even after completion. A shared piece may need data from up to 16 other files selected in the same torrent. Only bytes of the requested file are served. A missing or mismatched first piece returns 503 with Retry-After. A later gap interrupts the body. Each request occupies one of four slots. The response stops on a failed read or loss of access.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
           {"name": "Range", "in": "header", "required": false, "schema": {"type": "string"}}
@@ -16987,6 +17061,27 @@
   },
   "components": {
     "responses": {
+      "PreviewChoices": {
+        "description": "Temporary choices, each with a base filename and a selector for GET /api/v1/watch/{id}. Only direct playback is available.",
+        "content": {
+          "application/json": {"schema": {
+            "type": "object",
+            "required": ["items", "hls"],
+            "properties": {
+              "hls": {"type": "boolean", "const": false},
+              "items": {"type": "array", "maxItems": 128, "items": {
+                "type": "object",
+                "required": ["id", "title", "mime"],
+                "properties": {
+                  "id": {"type": "string"},
+                  "title": {"type": "string"},
+                  "mime": {"enum": ["video/mp4", "video/webm", "video/x-matroska"]}
+                }
+              }}
+            }
+          }}
+        }
+      },
       "Unauthorized": {
         "description": "Missing or invalid token",
         "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}

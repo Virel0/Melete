@@ -459,3 +459,5 @@ async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() 
     std::os::unix::fs::symlink(disk.join("elsewhere.mp4"), &clip).unwrap();
     assert_eq!(call(&app, &path, &admin, None).await.status(), 502);
 }
+
+mod watch_only;

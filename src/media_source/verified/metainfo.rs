@@ -7,7 +7,7 @@ const MAX_DEPTH: usize = 32;
 struct Reader<'a>(&'a [u8]);
 
 impl Manifest {
-    pub(super) fn parse(data: &[u8], hash: &str) -> Option<Self> {
+    pub(crate) fn parse(data: &[u8], hash: &str) -> Option<Self> {
         if data.len() > 4 * 1024 * 1024 {
             return None;
         }

@@ -346,6 +346,10 @@ impl Seedbox {
         })
     }
 
+    pub(crate) fn approved_folder(&self) -> &str {
+        &self.settings.deluge_dir
+    }
+
     /// Where a folder Deluge names (its save path) is as SFTP sees it; None outside Deluge's
     /// folder for finished torrents, which is all Melete may fetch from.
     pub fn sftp_path(&self, deluge_path: &str) -> Option<String> {
