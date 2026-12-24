@@ -3,6 +3,11 @@
 
 use super::*;
 
+#[cfg(feature = "pieria")]
+mod comparison;
+#[cfg(feature = "pieria")]
+pub(crate) use comparison::compare_keyframes;
+
 /// Copied video can only be cut at keyframes, and `-ss` lands only on one, so segments start
 /// at keyframes about [`SEGMENT_SECONDS`] apart.
 #[derive(Debug, Clone, PartialEq)]
