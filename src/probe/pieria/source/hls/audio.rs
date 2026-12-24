@@ -2,7 +2,7 @@
 //! Pieria can carry it. Never change a lossless or filtered playback plan.
 use crate::probe::{AudioStream, MediaInfo};
 use crate::transcode::{AudioCodec, Plan};
-use pieria_probe::{Codec, Details, Report};
+use pieria_probe::{AudioProfile, Codec, Details, Report};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Selection {
@@ -13,9 +13,10 @@ pub(super) enum Selection {
 }
 
 fn preview(track: &AudioStream, channels: i64) -> Option<Selection> {
-    if track.codec != "truehd"
-        || track.profile.is_some()
-        || track.channels != Some(channels)
+    if !matches!(
+        (track.codec.as_str(), track.profile.as_deref()),
+        ("truehd", None) | ("dts", Some("DTS-HD MA"))
+    ) || track.channels != Some(channels)
         || !matches!(track.bit_depth, Some(16 | 24))
     {
         return None;
@@ -62,10 +63,17 @@ impl Selection {
                 // The library record doesn't store the sample rate. Check it
                 // on this exact stream in the freshly opened source.
                 let stream = report.streams.get(usize::try_from(index).ok()?)?;
-                if stream.codec != Codec::TrueHd
-                    || !matches!(&stream.details, Details::Audio(a)
-                        if a.sample_rate == Some(48_000) && a.atmos == Some(false))
-                {
+                let Details::Audio(a) = &stream.details else {
+                    return None;
+                };
+                let supported = match (track.codec.as_str(), &stream.codec) {
+                    ("truehd", Codec::TrueHd) => a.atmos == Some(false),
+                    ("dts", Codec::Dts) => {
+                        a.profile == Some(AudioProfile::DtsHdMa) && a.dts_x == Some(false)
+                    }
+                    _ => false,
+                };
+                if a.sample_rate != Some(48_000) || !supported {
                     return None;
                 }
                 preview(track, plan.channels)
@@ -164,6 +172,40 @@ mod tests {
         track.bit_depth = Some(16);
         track.codec = "dts".into();
         assert_eq!(preview(&track, 2), None);
+    }
+
+    #[test]
+    fn master_audio_preserves_an_exact_unfiltered_bed_only() {
+        let mut track = AudioStream {
+            index: 2,
+            codec: "dts".into(),
+            profile: Some("DTS-HD MA".into()),
+            channels: Some(6),
+            channel_layout: Some("5.1(side)".into()),
+            bit_depth: Some(24),
+            language: None,
+            title: None,
+            default: true,
+        };
+        assert_eq!(preview(&track, 6), Some(Selection::Surround51(2)));
+        assert_eq!(preview(&track, 2), None);
+        for profile in [
+            None,
+            Some("DTS"),
+            Some("DTS-HD HRA"),
+            Some("DTS-HD MA + DTS:X"),
+        ] {
+            track.profile = profile.map(String::from);
+            assert_eq!(preview(&track, 6), None);
+        }
+        track.profile = Some("DTS-HD MA".into());
+        track.channels = Some(2);
+        track.channel_layout = Some("stereo".into());
+        assert_eq!(preview(&track, 2), Some(Selection::Stereo(2)));
+        track.channels = Some(8);
+        track.channel_layout = Some("7.1".into());
+        assert_eq!(preview(&track, 8), None);
+        assert_eq!(preview(&track, 6), None);
     }
 
     #[tokio::test]

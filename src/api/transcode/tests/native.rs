@@ -1,5 +1,6 @@
 use super::*;
 
+mod master_audio;
 mod sessions;
 
 #[tokio::test]
