@@ -283,17 +283,22 @@ async fn webvtt_of(
         #[cfg(feature = "pieria")]
         let program = std::env::var_os("MELETE_PIERIA_SUBTITLES").map(std::path::PathBuf::from);
         #[cfg(feature = "pieria")]
-        let (source, key) = match program.as_deref() {
-            Some(program)
-                if crate::probe::pieria::source::library_text::supported(program, stream) =>
+        let (source, key) = match (program.as_deref(), &file.media) {
+            // A track ffmpeg already converted is served as it is.
+            (Some(program), Some(media))
+                if crate::probe::pieria::source::library_text::supported(program, stream)
+                    && !tokio::fs::try_exists(state.cache.join(format!("{key}.vtt")))
+                        .await
+                        .unwrap_or(false) =>
             {
                 (
                     Source::LibraryText {
                         video: &video,
+                        media,
                         track: stream,
                         program,
                     },
-                    key.replacen("-s", "-sp", 1),
+                    crate::probe::pieria::source::library_text::key(&key),
                 )
             }
             _ => (source, key),

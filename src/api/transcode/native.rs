@@ -6,8 +6,12 @@ use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, Instant};
 use tokio::sync::{OnceCell, Semaphore};
 
-const IDLE: Duration = Duration::from_secs(300);
-const CAPACITY: usize = 16;
+// A plan is small and can be made again, so dropping one never ends a paused viewer's playback:
+// the next part's request prepares the same cuts under the same names.
+const IDLE: Duration = Duration::from_secs(3600);
+const CAPACITY: usize = 64;
+/// How many parts in a row may fail before the link's playlists go back to FFmpeg.
+const FAILURES: u32 = 3;
 
 type Sessions = HashMap<Vec<u8>, (Instant, Arc<Session>)>;
 
@@ -49,7 +53,7 @@ impl Default for Library {
             program: std::env::var_os("MELETE_PIERIA_REMUX")
                 .map(PathBuf::from)
                 .filter(|p| p.is_absolute()),
-            work: Semaphore::new(2),
+            work: Semaphore::new(3),
             sessions: Mutex::default(),
         }
     }
@@ -69,6 +73,34 @@ struct Session {
     // must agree on the generation and must not repeat a failed preflight.
     opened: OnceCell<Option<(Version, hls::Plan)>>,
     failed: std::sync::atomic::AtomicBool,
+    /// Parts that failed since the last that didn't.
+    failures: std::sync::atomic::AtomicU32,
+}
+
+impl Session {
+    /// Counts a part that failed. One can be a slow disk, and a player asks again.
+    fn failure(&self) {
+        use std::sync::atomic::Ordering;
+        if self.failures.fetch_add(1, Ordering::AcqRel) + 1 >= FAILURES {
+            self.failed.store(true, Ordering::Release);
+        }
+    }
+
+    fn success(&self) {
+        self.failures.store(0, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// What a plan's part names come from: the link, and the exact file it plays.
+fn seed(key: &[u8], version: &Version) -> Vec<u8> {
+    let Version {
+        row: (id, size, modified_at),
+        device,
+        inode,
+        change: (seconds, nanoseconds),
+    } = version;
+    let file = format!("{id} {size} {modified_at} {device} {inode} {seconds} {nanoseconds} ");
+    [file.as_bytes(), key].concat()
 }
 
 fn missing() -> ApiError {
@@ -87,7 +119,9 @@ fn response(mime: &'static str, bytes: impl IntoResponse) -> Response {
 }
 
 impl Library {
-    fn session(&self, key: &[u8], create: bool) -> Option<Arc<Session>> {
+    /// The link's session, or a new one. When there's no room, the one unused longest makes
+    /// way; None when all are in use.
+    fn session(&self, key: &[u8]) -> Option<Arc<Session>> {
         let mut sessions = self.sessions.lock().expect("no holder panics");
         sessions
             .retain(|_, (last, session)| last.elapsed() < IDLE || Arc::strong_count(session) > 1);
@@ -95,12 +129,25 @@ impl Library {
             *last = Instant::now();
             return Some(session.clone());
         }
-        if !create || sessions.len() >= CAPACITY {
-            return None;
+        if sessions.len() >= CAPACITY {
+            let oldest = sessions
+                .iter()
+                .filter(|(_, (_, session))| Arc::strong_count(session) == 1)
+                .min_by_key(|(_, (last, _))| *last)
+                .map(|(key, _)| key.clone())?;
+            sessions.remove(&oldest);
         }
         let session = Arc::new(Session::default());
         sessions.insert(key.to_vec(), (Instant::now(), session.clone()));
         Some(session)
+    }
+
+    /// Waits a while for one of the few jobs allowed at once.
+    async fn slot(&self) -> Option<tokio::sync::SemaphorePermit<'_>> {
+        tokio::time::timeout(Duration::from_secs(15), self.work.acquire())
+            .await
+            .ok()
+            .and_then(Result::ok)
     }
 
     fn can_copy(copy: &transcode::Plan, file: &LoadedFile) -> bool {
@@ -124,9 +171,9 @@ impl Library {
             .filter(|_| Self::can_copy(copy, file))
             .ok_or_else(unsupported)?;
         let _permit = self
-            .work
-            .try_acquire()
-            .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "remux busy"))?;
+            .slot()
+            .await
+            .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "remux busy"))?;
         let (source, meta) = media_source::open_local(&copy.input)
             .await
             .map_err(|_| missing())?;
@@ -147,6 +194,7 @@ impl Library {
     ) -> Option<hls::Plan> {
         let check = async {
             let plan = hls::prepare(program, source, file.media.as_ref()?, copy).await?;
+            // Verify a real cut before committing the player to this muxer.
             plan.segment(program, source, 0).await?;
             Some(plan)
         };
@@ -170,7 +218,7 @@ impl Library {
         if (!playlist && !name.contains('-')) || !Self::can_copy(copy, file) {
             return Ok(None);
         }
-        let Some(session) = self.session(key, playlist) else {
+        let Some(session) = self.session(key) else {
             return Ok(None);
         };
         if session.failed.load(std::sync::atomic::Ordering::Acquire)
@@ -180,32 +228,33 @@ impl Library {
         }
         // Keep only the plan and optional initialization map between requests. Check the opened
         // descriptor against the file for which the playlist was issued.
-        let _permit = tokio::time::timeout(Duration::from_secs(5), self.work.acquire())
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .ok_or_else(|| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "remux busy"))?;
-        let (source, meta) = media_source::open_local(&copy.input)
-            .await
-            .map_err(|_| missing())?;
-        if i64::try_from(meta.len()).ok() != Some(file.size) {
-            return Err(missing());
-        }
+        // A playlist can still be FFmpeg's when there's no room or the file can't be read here.
+        // A part can't, as its name is of a cut only this can make.
+        let Some(_permit) = self.slot().await else {
+            if playlist {
+                return Ok(None);
+            }
+            return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "remux busy"));
+        };
+        let opened = media_source::open_local(&copy.input).await.ok();
+        let Some((source, meta)) =
+            opened.filter(|(_, meta)| i64::try_from(meta.len()).ok() == Some(file.size))
+        else {
+            return if playlist { Ok(None) } else { Err(missing()) };
+        };
         let version = Version {
             row: (file.id, file.size, file.modified_at),
             device: meta.dev(),
             inode: meta.ino(),
             change: (meta.ctime(), meta.ctime_nsec()),
         };
-        if playlist {
-            session
-                .opened
-                .get_or_init(|| async {
-                    let plan = Self::preflight(program, source.as_ref(), file, copy).await;
-                    Some((version, plan?))
-                })
-                .await;
-        }
+        session
+            .opened
+            .get_or_init(|| async {
+                let plan = Self::preflight(program, source.as_ref(), file, copy).await;
+                Some((version, plan?.named(&seed(key, &version))))
+            })
+            .await;
         let Some(Some((expected, plan))) = session.opened.get() else {
             return Ok(None);
         };
@@ -226,16 +275,57 @@ impl Library {
         }
         let n = plan.index(name).ok_or_else(missing)?;
         match plan.segment(program, source.as_ref(), n).await {
-            Some(bytes) => Ok(Some(response(plan.mime(), bytes))),
+            Some(bytes) => {
+                session.success();
+                Ok(Some(response(plan.mime(), bytes)))
+            }
             None => {
-                session
-                    .failed
-                    .store(true, std::sync::atomic::Ordering::Release);
+                session.failure();
                 Err(ApiError::new(
                     StatusCode::BAD_GATEWAY,
                     "remux failed; reopen the playlist",
                 ))
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_full_shelf_drops_the_one_unused_longest_and_never_one_in_use() {
+        let library = Library {
+            program: None,
+            work: Semaphore::new(1),
+            sessions: Mutex::default(),
+        };
+        let playing = library.session(&[0, 0]).unwrap();
+        for n in 1..CAPACITY {
+            library.session(&[0, n as u8]).unwrap();
+        }
+        library.session(&[1, 0]).unwrap();
+        let sessions = library.sessions.lock().unwrap();
+        assert_eq!(sessions.len(), CAPACITY);
+        assert!(Arc::ptr_eq(&sessions[&vec![0, 0]].1, &playing));
+        assert!(!sessions.contains_key(&vec![0, 1]));
+        assert!(sessions.contains_key(&vec![1, 0]));
+    }
+
+    #[test]
+    fn only_failures_in_a_row_give_a_link_back_to_ffmpeg() {
+        let session = Session::default();
+        let failed = || session.failed.load(std::sync::atomic::Ordering::Acquire);
+        for _ in 0..3 {
+            session.failure();
+            session.failure();
+            session.success();
+        }
+        assert!(!failed());
+        for _ in 0..FAILURES {
+            session.failure();
+        }
+        assert!(failed());
     }
 }

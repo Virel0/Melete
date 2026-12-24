@@ -3,7 +3,8 @@ the opt-in Pieria route recover HEVC headers stored only in the stream.
 Require matching probes, a supported single-layer profile and no audio
 conversion or filters. Use the same concurrency and read limits when
 checking the map and first fragment before issuing a link and when
-opening its playlist. If native preparation or a later request fails,
+opening its playlist. The rebuilt map must list the video, sequence
+and picture parameter sets. If native preparation or a later request fails,
 refuse ordinary copy delivery for this source.
 
 Why: Two MP4 files had an empty parameter set list in hvcC and complete
