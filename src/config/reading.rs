@@ -184,6 +184,7 @@ pub(super) fn downloads(
                     .with_context(|| format!("MELETE_DOWNLOADS=on needs {key}"))
             };
             Some(Downloads {
+                download_previews: switch(get, "MELETE_DOWNLOAD_PREVIEWS")?,
                 deluge_url: required("MELETE_DELUGE_URL")?,
                 deluge_password: Secret(required("MELETE_DELUGE_PASSWORD")?),
                 seedbox: match get("MELETE_SEEDBOX_HOST").filter(|h| !h.is_empty()) {
