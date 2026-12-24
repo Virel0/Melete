@@ -5,6 +5,7 @@
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
+import { privateStreams } from "/web/watch-only.js";
 import { previewBuffer } from "/web/preview-buffer.js";
 import { checking, copyingBar } from "/web/progress.js";
 
@@ -48,6 +49,7 @@ export async function downloads(ctx) {
     // Clearing every failed download at once, asked first.
     clearBox: h("div", { class: "form-actions" }),
   };
+  page.streams = privateStreams(ctx, page.preview);
   clearFailed(page);
   draw(page, all);
   // While the page is open, the list follows Deluge's progress.
@@ -64,6 +66,7 @@ export async function downloads(ctx) {
   ctx.onLeave(() => clearInterval(timer));
 
   return [
+    page.streams?.panel,
     group("Downloads", h("p", { class: "note" }, "Newest first; updated every 10 seconds while this page is open. Torrents come through Deluge on the download server, Soulseek downloads through slskd."), all.length ? null : h("p", { class: "status" }, "Nothing grabbed yet."), page.clearBox, page.preview.closed, page.preview.panel, page.list),
     group("Download server", ...seedboxTest(ctx)),
   ];
@@ -258,7 +261,7 @@ async function searchAgain(page, d, button) {
   draw(page, page.current);
   try {
     const search = await api(`/wanted/${kind}/${wantedId}/search`, { method: "POST", body });
-    found.set(d.id, searchResults(search, ctx));
+    found.set(d.id, searchResults(search, { ...ctx, refreshStreams: page.streams?.show }));
   } catch (err) {
     if (err instanceof SignedOut) return ctx.signedOut();
     found.set(d.id, h("p", { class: "error" }, err.message));
@@ -369,7 +372,7 @@ export function previewPanel(ctx) {
     panel.replaceChildren();
     panel.hidden = true;
   }
-  async function open(row) {
+  async function open(row, stream = false) {
     stop();
     closed.textContent = "";
     const request = new AbortController();
@@ -378,18 +381,23 @@ export function previewPanel(ctx) {
     const status = h("p", { role: "status" }, "Looking for videos…");
     const choices = h("div", { class: "form-actions" });
     const close = h("button", { type: "button", class: "quiet", onclick: stop }, "Close preview");
+    active.stream = stream;
     panel.replaceChildren(close, status, choices);
     panel.hidden = false;
     panel.focus();
     try {
-      const result = await api(`/downloads/${row.id}/preview`, { method: "POST", signal: request.signal });
+      const result = stream
+        ? await api(`/streams/${row.id}`, { signal: request.signal })
+        : await api(`/downloads/${row.id}/preview`, { method: "POST", signal: request.signal });
       if (!current()) return;
       const files = result.items.filter((file) => /^grab\.[0-9a-f]{32}$/.test(file.id));
       if (!files.length) throw new Error();
-      const downloading = row.state === "downloading";
-      status.textContent = downloading
-        ? "Still downloading. Melete verifies each piece before playback. Missing pieces can interrupt the stream. Scheduled imports still run."
-        : "Choose a video to play directly in this browser. Scheduled imports still run.";
+      const downloading = stream || row.state === "downloading";
+      status.textContent = stream
+        ? "Choose a video. Missing pieces can interrupt playback. Closing this preview leaves the stream open."
+        : downloading
+          ? "Still downloading. Melete verifies each piece before playback. Missing pieces can interrupt the stream. Scheduled imports still run."
+          : "Choose a video to play directly in this browser. Scheduled imports still run.";
       const paused = h("input", { type: "checkbox" });
       paused.checked = downloading;
       const option = h("label", { class: "check" }, paused, "Open paused to check buffering before playing");
@@ -444,5 +452,13 @@ export function previewPanel(ctx) {
       : "The preview closed because this download is no longer available to stream.";
   };
   ctx.onLeave(stop);
-  return { panel, closed, open, refresh };
+  return {
+    panel, closed, open,
+    refresh(items) { if (!active?.stream) refresh(items); },
+    openStream: (item) => open(item, true),
+    endStream(id) { if (active?.stream && active.id === id) stop(); },
+    refreshStreams(items) {
+      if (active?.stream && !items.some(item => item.id === active.id)) stop();
+    },
+  };
 }
