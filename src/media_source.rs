@@ -37,6 +37,12 @@ struct Local {
 /// The length comes from that descriptor and doesn't grow with the file.
 #[cfg(any(test, feature = "pieria"))]
 pub(crate) async fn local(path: &Path) -> io::Result<Shared> {
+    Ok(open_local(path).await?.0)
+}
+
+/// Return metadata from the same descriptor as the positional reader.
+#[cfg(any(test, feature = "pieria"))]
+pub(crate) async fn open_local(path: &Path) -> io::Result<(Shared, std::fs::Metadata)> {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
         let file = File::options()
@@ -47,10 +53,13 @@ pub(crate) async fn local(path: &Path) -> io::Result<Shared> {
         if !meta.is_file() {
             return Err(ErrorKind::InvalidInput.into());
         }
-        Ok(Arc::new(Local {
-            file: Arc::new(file),
-            size: meta.len(),
-        }) as Shared)
+        Ok((
+            Arc::new(Local {
+                file: Arc::new(file),
+                size: meta.len(),
+            }) as Shared,
+            meta,
+        ))
     })
     .await?
 }
