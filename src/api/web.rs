@@ -21,24 +21,12 @@ use guests::{GUEST_FILES, GUEST_INDEX};
 pub(crate) use guests::{for_guests, top};
 
 const INDEX: &str = include_str!("../web/index.html");
-const STYLES: &str = include_str!("../web/app.css");
-/// The styles that follow app.css, in the order the page links them: later rules win, so the
-/// order matters.
-const MORE_STYLES: [(&str, &str); 9] = [
-    ("library.css", include_str!("../web/library.css")),
-    ("tools.css", include_str!("../web/tools.css")),
-    ("shell.css", include_str!("../web/shell.css")),
-    ("player.css", include_str!("../web/player.css")),
-    ("manage.css", include_str!("../web/manage.css")),
-    ("listen.css", include_str!("../web/listen.css")),
-    ("watch.css", include_str!("../web/watch.css")),
-    ("title.css", include_str!("../web/title.css")),
-    ("books.css", include_str!("../web/books.css")),
-];
+mod styles;
+use styles::{MORE_STYLES, STYLES};
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 219] = [
+const MODULES: [(&str, &str); 220] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -194,6 +182,10 @@ const MODULES: [(&str, &str); 219] = [
     (
         "wanted-downloads.js",
         include_str!("../web/wanted-downloads.js"),
+    ),
+    (
+        "preview-buffer.js",
+        include_str!("../web/preview-buffer.js"),
     ),
     ("wanted-rss.js", include_str!("../web/wanted-rss.js")),
     (
