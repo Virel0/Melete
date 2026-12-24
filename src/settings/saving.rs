@@ -85,6 +85,11 @@ async fn made(
         return Ok(Err(Refused::NoService));
     };
     let mut next = stored(pool).await?;
+    if service.key == "seedbox"
+        && let Err(why) = check_seedbox_identity(changes, &lookup(&next, env), env)
+    {
+        return Ok(Err(Refused::Invalid(why)));
+    }
     let mut removed = Vec::new();
     for (name, value) in changes {
         let Some(field) = service.fields.iter().find(|f| f.name == name.as_str()) else {
@@ -167,6 +172,30 @@ pub async fn save(
         Err(refused) => return Ok(Err(refused)),
     };
     let mut tx = crate::db::write(pool).await?;
+    if service == "seedbox" {
+        // Recheck under the write lock. A concurrent save may have changed
+        // the account since validation. Only password presence is needed.
+        let current = sqlx::query_as::<_, (String, String)>(
+            "SELECT name, CASE WHEN name = 'MELETE_SEEDBOX_PASSWORD' THEN 'set' ELSE value END
+             FROM settings WHERE name GLOB 'MELETE_SEEDBOX_*'",
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
+        if let Err(why) = check_seedbox_identity(changes, &lookup(&current, env), env) {
+            return Ok(Err(Refused::Invalid(why)));
+        }
+        if withholding::IDENTITY.iter().any(|&name| {
+            !changes.contains_key(name)
+                && !cleared.contains(&name)
+                && current.get(name) != next.get(name)
+        }) {
+            return Ok(Err(Refused::Invalid(
+                "The SFTP account changed. Reload its settings and try again.".into(),
+            )));
+        }
+    }
     let sealing = crate::secrets::sealing(&mut *tx).await?;
     let mut names: Vec<&str> = changes.keys().map(String::as_str).collect();
     names.extend(cleared.iter().filter(|n| !changes.contains_key(**n)));
