@@ -17,6 +17,12 @@ pub(super) const DELUGE: Service = Service {
             Input::Toggle { on: "on" },
         ),
         field(
+            "MELETE_DOWNLOAD_PREVIEWS",
+            "Preview completed videos",
+            "Off by default. Admins can ask Deluge for the files of one download and play a completed video over the download server's pinned SFTP connection. The browser receives the video name and bytes. Imports and seeding continue as usual.",
+            Input::Toggle { on: "on" },
+        ),
+        field(
             "MELETE_DELUGE_URL",
             "Deluge's web UI",
             "As Melete reaches it, e.g. https://downloads.example/deluge.",
