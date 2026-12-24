@@ -5,6 +5,13 @@ import { SignedOut, api } from "/web/lib.js";
 
 const REPORT_EVERY_MS = 10_000;
 
+// The language of the audio playing: the track chosen, else the file's default.
+function heard(s) {
+  const tracks = s.info?.media?.audio ?? [];
+  const track = tracks.find((a) => a.index === s.choice?.audio) ?? tracks.find((a) => a.default) ?? tracks[0];
+  return track?.language ?? null;
+}
+
 // Reports the position every 10 seconds while playing, on pausing, and as the tab goes. Returns
 // `report`, and the timer and pagehide listener to stop on leaving.
 export function startReports(s, restart) {
@@ -20,6 +27,7 @@ export function startReports(s, restart) {
         position_seconds: Math.min(position, 604800),
         duration_seconds: duration && Math.min(duration, 604800),
         restart,
+        audio_language: heard(s),
       },
       keepalive,
     }).catch((err) => {

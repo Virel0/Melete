@@ -16,6 +16,8 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 mod chapters;
+#[cfg(feature = "pieria")]
+pub(crate) mod pieria;
 mod stored;
 mod storing;
 
