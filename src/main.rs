@@ -89,6 +89,7 @@ mod offline;
 mod oidc;
 mod open_library;
 mod opensubtitles;
+mod own_history;
 mod own_service;
 mod party;
 mod picture_listings;

@@ -239,3 +239,28 @@ async fn marking_several_by_hand_skips_those_watched_and_can_be_taken_back() {
     drop(conn);
     assert_eq!(viewings(&pool).await, [(10, false)]);
 }
+
+#[tokio::test]
+async fn nothing_is_kept_while_its_off_nor_added_once_its_on_again() {
+    let pool = pool().await;
+    link(&pool, 0).await;
+    after(&pool, &[(0, 0.0), (10, 10.0)]).await;
+    let turn = async |on: bool, second: i64| {
+        crate::own_history::keep(&pool, 1, on, START + second * 1000)
+            .await
+            .unwrap();
+    };
+    turn(false, 10).await;
+    assert_eq!(after(&pool, &[(310, 310.0)]).await, [(10, false)]);
+    let mut conn = pool.acquire().await.unwrap();
+    by_hand(&mut conn, 1, &[2], true, START).await.unwrap();
+    drop(conn);
+    // On again after ten minutes: only what's watched from then counts, as a viewing of its
+    // own, though the same stream link plays on.
+    turn(true, 600).await;
+    let on = after(&pool, &[(605, 605.0), (615, 615.0)]).await;
+    assert_eq!(on, [(10, false), (15, false)]);
+    // Turning on what's on moves nothing.
+    turn(true, 616).await;
+    assert_eq!(after(&pool, &[(625, 625.0)]).await[1], (25, false));
+}
