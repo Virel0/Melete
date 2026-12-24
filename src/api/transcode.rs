@@ -376,9 +376,7 @@ async fn hls(
             "this playlist link is unknown or has expired; ask to transcode again",
         )
     };
-    let Some((file_id, settings, token_id, guest_id)) = row else {
-        return Err(gone());
-    };
+    let (file_id, settings, token_id, guest_id) = row.ok_or_else(gone)?;
     if !link_sees(&state.pool, (token_id, guest_id), file_id).await? {
         return Err(gone());
     }
@@ -403,10 +401,13 @@ async fn hls(
     }
     let path = resolve(&file.root, &file.rel_path).await?;
     let (mut plan, native_only) = delivery::plan(&state, path.clone(), &media, &settings)?;
-    if plan.codec == VideoCodec::Copy {
+    if plan.codec == VideoCodec::Copy && (!native_only || plan.dolby_vision) {
         plan.keyframes = Some(keyframes_of(&state, &file, &path, &media).await?);
     }
     plan.about.source_bitrate = overall_bitrate(file.size, Some(&media));
+
+    #[cfg(feature = "pieria")]
+    let (plan, fallback) = native::candidate(plan, &settings, &file);
 
     // Native parts go through the same link, library and bitrate checks.
     #[cfg(feature = "pieria")]
@@ -420,10 +421,10 @@ async fn hls(
         return Ok(response);
     }
     if native_only {
-        return Err(unprocessable(
-            "native Dolby Vision copy unavailable, request hevc or h264",
-        ));
+        return Err(delivery::unavailable(&plan));
     }
+    #[cfg(feature = "pieria")]
+    let mut plan = fallback.unwrap_or(plan);
     if name == "main.m3u8" {
         let headers = [(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")];
         return Ok((headers, plan.playlist()).into_response());
