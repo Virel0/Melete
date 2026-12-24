@@ -254,6 +254,21 @@ async fn add_to_deluge(
     hash: &str,
     folder: Option<&str>,
 ) -> anyhow::Result<Result<(String, Option<String>), Refused>> {
+    use deluge::streaming::reserved;
+    let refused = || Refused::NotAccepted("cannot verify an ordinary download destination".into());
+    if folder.is_some_and(reserved) {
+        return Ok(Err(refused()));
+    }
+    // Check before submitting when previews are enabled. Also check Deluge's
+    // actual duplicate hash below, including after previews are turned off.
+    if deluge.previews {
+        match deluge.destination(hash).await {
+            Ok(None) => {}
+            Ok(Some(path)) if !reserved(&path) => {}
+            Ok(Some(_)) => return Ok(Err(refused())),
+            Err(err) => return Ok(Err(Refused::Deluge(err.to_string()))),
+        }
+    }
     let added = match torrent {
         Torrent::File(bytes) => {
             deluge
@@ -268,7 +283,14 @@ async fn add_to_deluge(
         Ok(named) => (named, None),
         // Added before (by Radarr, say): follow that one.
         Err(err) => match deluge::already_added(&err) {
-            Some(named) => (named, Some("it was already in Deluge".to_owned())),
+            Some(named) => {
+                match deluge.destination(&named).await {
+                    Ok(Some(path)) if !reserved(&path) => {}
+                    Ok(_) => return Ok(Err(refused())),
+                    Err(err) => return Ok(Err(Refused::Deluge(err.to_string()))),
+                }
+                (named, Some("it was already in Deluge".to_owned()))
+            }
             None => return Ok(Err(Refused::Deluge(err.to_string()))),
         },
     };

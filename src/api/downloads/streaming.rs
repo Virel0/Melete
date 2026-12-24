@@ -110,6 +110,7 @@ struct Video {
 
 fn valid(path: &str) -> bool {
     path.len() <= 4096
+        && !crate::deluge::streaming::reserved(path)
         && !path.chars().any(char::is_control)
         && !path.contains('\\')
         && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
