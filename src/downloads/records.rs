@@ -8,7 +8,7 @@ use super::*;
 pub struct Download {
     /// The download's row id.
     pub id: i64,
-    /// The list offers to check for completed videos on this row for this connection.
+    /// The list offers to check for eligible videos on this row for this connection.
     pub preview: bool,
     /// "torrent", or "soulseek" for a Soulseek user's album folder fetched by slskd.
     pub source: String,

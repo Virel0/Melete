@@ -173,7 +173,7 @@ async fn an_sftp_symlink_or_a_changed_file_length_fails_without_a_path() {
 async fn listing_offers_a_preview_only_on_eligible_rows_and_connections() {
     let dir = tempfile::tempdir().unwrap();
     let pool = db::open_in_memory().await;
-    let (app, fake, _server, _hash, _) = setup(dir.path(), &pool).await;
+    let (app, fake, _server, _hash, pipeline) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
     async fn first(app: &Router, key: &str) -> serde_json::Value {
         let result = call(app, "/api/v1/downloads", key, None).await;
@@ -194,6 +194,25 @@ async fn listing_offers_a_preview_only_on_eligible_rows_and_connections() {
         .await
         .unwrap();
     assert_eq!(first(&app, &admin).await["preview"], false);
+    let torrent = b"d4:infod6:lengthi7e4:name8:clip.mp412:piece lengthi16384e6:pieces20:abcdefghijklmnopqrstee";
+    let hash = deluge::torrent_hash(torrent).unwrap();
+    pipeline.deluge.recent.remember(1, &hash, torrent);
+    assert_eq!(first(&app, &admin).await["preview"], false);
+    sqlx::query("UPDATE downloads SET infohash=? WHERE id=1")
+        .bind(&hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // The fake has no torrent status. A listing can still offer a check.
+    let mut active = first(&app, &admin).await;
+    assert_eq!(active["preview"], true);
+    assert!(!active.to_string().contains("clip.mp4"));
+    active["preview"] = json!(false);
+    assert_eq!(first(&limited, &admin).await, active);
+    for id in 2..=5 {
+        pipeline.deluge.recent.remember(id, &hash, torrent);
+    }
+    assert_eq!(first(&app, &admin).await, active);
 }
 
 #[tokio::test]

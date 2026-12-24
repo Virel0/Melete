@@ -20620,7 +20620,7 @@
         "properties": {
           "preview": {
             "type": "boolean",
-            "description": "True in the downloads list when the administrator can ask for video choices. File availability is checked on request."
+            "description": "True in the downloads list when the administrator can ask for video choices. An in-progress download needs a matching piece table in memory. The list makes no remote requests. File availability is checked on request."
           },
           "id": {"type": "integer"},
           "source": {
