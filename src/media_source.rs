@@ -41,6 +41,7 @@ pub(crate) async fn local(path: &Path) -> io::Result<Shared> {
 }
 
 /// Return metadata from the same descriptor as the positional reader.
+#[cfg(any(test, feature = "pieria"))]
 pub(crate) async fn open_local(path: &Path) -> io::Result<(Shared, std::fs::Metadata)> {
     let path = path.to_owned();
     tokio::task::spawn_blocking(move || {
