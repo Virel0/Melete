@@ -18,8 +18,8 @@ pub(super) const DELUGE: Service = Service {
         ),
         field(
             "MELETE_DOWNLOAD_PREVIEWS",
-            "Preview completed videos",
-            "Off by default. Admins can ask Deluge for the files of one download and play a completed video over the download server's pinned SFTP connection. The browser receives the video name and bytes. Imports and seeding continue as usual.",
+            "Preview video downloads",
+            "Off by default. Admins can ask Deluge for the files of one download and play a video over pinned SFTP. Melete can also verify pieces while a recent v1 torrent downloads. A piece can include bytes from adjacent files selected in Deluge. Only the chosen video's bytes go to the player. It keeps up to four piece tables in memory for up to six hours. The browser receives the video name and bytes. Imports and seeding continue as usual.",
             Input::Toggle { on: "on" },
         ),
         field(
@@ -38,7 +38,7 @@ pub(super) const DELUGE: Service = Service {
         field(
             crate::downloads::FOLDER_SETTING,
             "Melete's folder",
-            "Deluge's folder for what Melete downloads, such as /home/user/Completed/melete, inside the folder the download server's SFTP copies from. New torrents download there and Melete's label in Deluge moves finished ones there. What's in it that no torrent in Deluge holds is listed under Status and removed once nothing in it has changed for 7 days. Empty: Deluge's own folders, and nothing is removed.",
+            "Deluge's folder for what Melete downloads, such as /home/user/Completed/melete, inside the folder the download server's SFTP copies from. New torrents download there and Melete's label in Deluge moves finished ones there. What's in it that no torrent in Deluge holds is listed under Status and removed once nothing in it has changed for 7 days. Folders named melete-watch- followed by 32 hexadecimal digits are reserved for streaming and excluded from this cleanup. Empty: Deluge's own folders, and nothing is removed.",
             Input::Text,
         ),
         field(

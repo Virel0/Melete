@@ -3,6 +3,7 @@
 use super::*;
 use crate::api::auth::{CurrentUser, credential};
 use crate::deluge::streaming::WatchStatus;
+use crate::media_source::verified::{Manifest, Mapping};
 use crate::ways_in::VideoLimit;
 use axum::{
     Extension,
@@ -20,12 +21,13 @@ use std::{
 };
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 mod access;
+mod activity;
+use activity::Activity;
 mod ranges;
 #[cfg(test)]
 mod tests;
 use access::Lease;
 
-const IDLE: Duration = Duration::from_secs(30 * 60);
 const MAX_CHOICES: usize = 512;
 
 #[derive(Clone)]
@@ -35,7 +37,8 @@ struct Selection {
     hash: String,
     index: usize,
     fingerprint: [u8; 32],
-    used: Instant,
+    verified: bool,
+    activity: Activity,
 }
 type Session = (Vec<u8>, String);
 
@@ -94,6 +97,7 @@ fn permit(
 }
 
 struct Video {
+    mapping: Option<Arc<Mapping>>,
     title: String,
     mime: &'static str,
     mapped: String,
@@ -106,12 +110,42 @@ struct Video {
 
 fn valid(path: &str) -> bool {
     path.len() <= 4096
+        && !crate::deluge::streaming::reserved(path)
         && !path.chars().any(char::is_control)
         && !path.contains('\\')
         && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
 }
 
-fn videos(p: &Pipeline, status: WatchStatus) -> Result<Vec<Video>, ApiError> {
+fn map_files(
+    manifest: Arc<Manifest>,
+    root: &str,
+    status: &WatchStatus,
+) -> Result<Arc<Mapping>, ApiError> {
+    if status.files.len() != manifest.count() {
+        return Err(missing());
+    }
+    let mut paths = vec![None; manifest.count()];
+    for file in &status.files {
+        let i = file.index;
+        if !valid(&file.path) || !manifest.matches(i, &file.path, file.size) {
+            return Err(missing());
+        }
+        if manifest.selectable(i) && (status.active(i) || status.complete(i)) {
+            paths[i] = Some(file.path.clone());
+        }
+    }
+    Ok(Arc::new(Mapping {
+        manifest,
+        root: root.to_owned(),
+        paths,
+    }))
+}
+
+fn videos(
+    p: &Pipeline,
+    status: WatchStatus,
+    manifest: Option<Arc<Manifest>>,
+) -> Result<Vec<Video>, ApiError> {
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
     let saved = status.save_path.trim_end_matches('/');
     let root = seed.sftp_path(saved).ok_or_else(missing)?;
@@ -124,17 +158,21 @@ fn videos(p: &Pipeline, status: WatchStatus) -> Result<Vec<Video>, ApiError> {
     }
     let mut seen = HashSet::new();
     let mut names = HashSet::new();
+    let mapping = manifest.map(|m| map_files(m, root, &status)).transpose()?;
     let mut choices = Vec::new();
     for file in &status.files {
         if !seen.insert(file.index) || !names.insert(&file.path) || file.index >= status.files.len()
         {
             return Err(missing());
         }
-        if !status.complete(file.index)
-            || file.size == 0
-            || !valid(&file.path)
-            || choices.len() >= 128
-        {
+        if let Some(set) = &mapping {
+            if set.paths[file.index].is_none() {
+                continue;
+            }
+        } else if !status.complete(file.index) {
+            continue;
+        }
+        if file.size == 0 || !valid(&file.path) || choices.len() >= 128 {
             continue;
         }
         let path = FilePath::new(&file.path);
@@ -158,6 +196,7 @@ fn videos(p: &Pipeline, status: WatchStatus) -> Result<Vec<Video>, ApiError> {
             _ => continue,
         };
         choices.push(Video {
+            mapping: mapping.clone(),
             title: title.to_owned(),
             mime,
             mapped: format!("{root}/{}", file.path),
@@ -175,18 +214,30 @@ async fn lookup(
     pool: &SqlitePool,
     p: &Pipeline,
     id: i64,
+    pinned: Option<bool>,
 ) -> Result<(String, i64, Vec<Video>), ApiError> {
-    let (hash,added):(String,i64)=sqlx::query_as(
-        "SELECT infohash, added_at FROM downloads WHERE id=? AND source='torrent' AND retired_at IS NULL
+    let (hash,added,state):(String,i64,String)=sqlx::query_as(
+        "SELECT infohash, added_at, state FROM downloads WHERE id=? AND source='torrent' AND retired_at IS NULL
          AND (wanted_movie_id IS NOT NULL OR wanted_series_id IS NOT NULL)
-         AND state IN ('completed','transferring')")
+         AND state IN ('completed','transferring','downloading')")
         .bind(id).fetch_optional(pool).await?.ok_or_else(missing)?;
+    // An active selection stays verified even if Deluge finishes between seeks.
+    // Never reuse a completed selection for a row that has gone back to downloading.
+    let active = state == "downloading";
+    if active && pinned == Some(false) {
+        return Err(missing());
+    }
+    let manifest = if pinned.unwrap_or(active) {
+        Some(p.deluge.recent.get(id, &hash).ok_or_else(missing)?)
+    } else {
+        None
+    };
     let status = tokio::time::timeout(Duration::from_secs(15), p.deluge.watch_files(&hash))
         .await
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())?
         .ok_or_else(missing)?;
-    Ok((hash, added, videos(p, status)?))
+    Ok((hash, added, videos(p, status, manifest)?))
 }
 
 /// Return just the base filename, type and a fresh selector. No SFTP read on listing.
@@ -200,16 +251,13 @@ pub(super) async fn prepare(
     let (p, _permit) = permit(&state, limit)?;
     let login = Lease::new(&state, &current, &request)?;
     drop(request);
-    let (hash, added, files) = lookup(&state.pool, p, id).await?;
+    let (hash, added, files) = lookup(&state.pool, p, id, None).await?;
     if files.is_empty() {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "no completed video available",
-        ));
+        return Err(ApiError::new(StatusCode::CONFLICT, "no video available"));
     }
     login.check().await?;
     let mut entries = state.watch.entries.lock().expect("preview choices");
-    entries.retain(|_, s| s.used.elapsed() < IDLE);
+    entries.retain(|_, s| s.activity.live());
     let mut rows = Vec::new();
     for f in files {
         let mut random = [0u8; 16];
@@ -218,7 +266,7 @@ pub(super) async fn prepare(
         if entries.len() >= MAX_CHOICES
             && let Some(oldest) = entries
                 .iter()
-                .min_by_key(|(_, s)| s.used)
+                .min_by_key(|(_, s)| s.activity.latest())
                 .map(|(k, _)| k.clone())
         {
             entries.remove(&oldest);
@@ -231,7 +279,8 @@ pub(super) async fn prepare(
                 hash: hash.clone(),
                 index: f.index,
                 fingerprint: f.fingerprint,
-                used: Instant::now(),
+                verified: f.mapping.is_some(),
+                activity: Activity::new(),
             },
         );
         rows.push(json!({"id":key,"title":f.title,"mime":f.mime}));
@@ -258,12 +307,13 @@ pub(super) async fn play(
     let login = Lease::new(&state, &current, &request)?;
     let selection = {
         let mut entries = state.watch.entries.lock().expect("preview choices");
-        entries.retain(|_, s| s.used.elapsed() < IDLE);
-        let s = entries.get_mut(&login.key(&id)).ok_or_else(missing)?;
-        s.used = Instant::now();
+        entries.retain(|_, s| s.activity.live());
+        let s = entries.get(&login.key(&id)).ok_or_else(missing)?;
+        s.activity.touch();
         s.clone()
     };
-    let (hash, added, files) = lookup(&state.pool, p, selection.download).await?;
+    let (hash, added, files) =
+        lookup(&state.pool, p, selection.download, Some(selection.verified)).await?;
     if hash != selection.hash || added != selection.added {
         return Err(missing());
     }
@@ -274,14 +324,20 @@ pub(super) async fn play(
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
     let open = async {
         let connection = seed.connect_stream().await.map_err(|_| unavailable())?;
-        crate::media_source::remote(connection, &video.mapped, video.folder, video.size)
-            .await
-            .map_err(|_| unavailable())
+        crate::media_source::remote(
+            connection,
+            &video.mapped,
+            video.folder,
+            video.size,
+            video.mapping.map(|m| (m, video.index)),
+        )
+        .await
+        .map_err(|_| unavailable())
     };
     let file = tokio::time::timeout(Duration::from_secs(30), open)
         .await
         .map_err(|_| unavailable())??;
     let response = ranges::serve(request, file, video.mime, permit).await;
     login.check().await?;
-    Ok(login.guard(response))
+    Ok(selection.activity.track(login.guard(response)))
 }

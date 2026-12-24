@@ -1,4 +1,4 @@
-//! Seekable reads for a completed, mapped file on an authenticated connection.
+//! Seekable reads for a mapped file on an authenticated connection.
 use super::*;
 use crate::seedbox::Connection;
 use std::io::{ErrorKind, SeekFrom};
@@ -21,7 +21,7 @@ struct Cursor {
     file: russh_sftp::client::fs::File,
     next: Option<u64>,
     // Keep the SSH connection until after the file handle is dropped.
-    _connection: Connection,
+    _connection: Arc<Connection>,
 }
 
 /// Open a file mapped into the seedbox's allowed folder by the caller. The first `folder`
@@ -33,6 +33,52 @@ pub(crate) async fn remote(
     path: &str,
     folder: usize,
     size: u64,
+    mapping: Option<(Arc<verified::Mapping>, usize)>,
+) -> io::Result<Shared> {
+    let connection = Arc::new(connection);
+    let source = open(connection.clone(), path, folder, size, mapping.is_some()).await?;
+    match mapping {
+        Some((set, index)) => verified::verify(
+            source,
+            set.manifest.clone(),
+            index,
+            Some(Neighbors { set, connection }),
+        ),
+        None => Ok(source),
+    }
+}
+
+pub(super) struct Neighbors {
+    set: Arc<verified::Mapping>,
+    connection: Arc<Connection>,
+}
+
+impl Neighbors {
+    pub(super) async fn open(&self, index: usize, size: u64) -> io::Result<Shared> {
+        let relative = self
+            .set
+            .paths
+            .get(index)
+            .and_then(Option::as_ref)
+            .ok_or(ErrorKind::WouldBlock)?;
+        let path = format!("{}/{}", self.set.root, relative);
+        open(
+            self.connection.clone(),
+            &path,
+            self.set.root.len(),
+            size,
+            true,
+        )
+        .await
+    }
+}
+
+async fn open(
+    connection: Arc<Connection>,
+    path: &str,
+    folder: usize,
+    size: u64,
+    growing: bool,
 ) -> io::Result<Shared> {
     let parts = path.strip_prefix('/').ok_or(ErrorKind::InvalidInput)?;
     if parts
@@ -48,13 +94,15 @@ pub(crate) async fn remote(
             return Err(ErrorKind::InvalidData.into());
         }
     }
+    // Only a source that verifies each piece may expose a growing file.
+    let valid = |length: Option<u64>| length.is_some_and(|n| n == size || (growing && n < size));
     let before = sftp.symlink_metadata(path).await?;
-    if !before.file_type().is_file() || before.size != Some(size) {
+    if !before.file_type().is_file() || !valid(before.size) {
         return Err(ErrorKind::InvalidData.into());
     }
     let file = sftp.open(path).await?;
     let opened = file.metadata().await?;
-    if !opened.file_type().is_file() || opened.size != Some(size) {
+    if !opened.file_type().is_file() || !valid(opened.size) {
         return Err(ErrorKind::InvalidData.into());
     }
     Ok(Arc::new(Remote {

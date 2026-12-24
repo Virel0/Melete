@@ -85,7 +85,7 @@ pub struct Slskd {
 /// Deluge on the seedbox, through its web UI, and the seedbox's SFTP.
 #[derive(Debug)]
 pub struct Downloads {
-    /// Whether admins may preview completed videos over pinned SFTP.
+    /// Whether admins may preview eligible videos over pinned SFTP.
     pub download_previews: bool,
     /// `MELETE_DELUGE_URL`, the web UI as Melete reaches it, e.g. https://host/deluge.
     pub deluge_url: String,
