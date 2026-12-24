@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 // Drive the actual page and playback controller with an isolated clock and network.
-const source = ["preview-buffer", "wanted-downloads"].map(name =>
+const source = ["preview-readiness", "preview-buffer", "wanted-downloads"].map(name =>
   readFileSync(new URL(`../../src/web/${name}.js`, import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace(/^export /gm, "")).join("\n");
 class SignedOut extends Error {}
@@ -34,9 +34,10 @@ function page(reply = () => new Response(null)) {
   }
   let leave;
   const timers = new Map(), network = new EventTarget(), checks = [];
-  let next = 0;
+  let next = 0, now = 0;
   const render = runInNewContext(source + "\npreviewPanel", {
     api, SignedOut, h, AbortController, clock: String,
+    document: { activeElement: null }, performance: { now: () => now },
     addEventListener: network.addEventListener.bind(network),
     announce(text) { events.push(text); },
     fetch(url, opts) { checks.push([url, opts]); return reply(url, opts); },
@@ -55,7 +56,7 @@ function page(reply = () => new Response(null)) {
     signedOut: () => events.push("signedOut"),
     onLeave: (fn) => { leave = fn; },
   });
-  return { ...preview, leave, calls, events, checks, timers, fireAfter, online: () => network.dispatchEvent(new Event("online")) };
+  return { ...preview, leave, calls, events, checks, timers, fireAfter, elapsed(ms) { now += ms; }, online: () => network.dispatchEvent(new Event("online")) };
 }
 
 test("a refresh never starts a preview and a file needs an explicit choice", async () => {
@@ -68,7 +69,7 @@ test("a refresh never starts a preview and a file needs an explicit choice", asy
   p.calls[0].resolve({ items: [item, { ...item, id: "../private" }] });
   await opened;
   assert.deepEqual(p.events, []);
-  const choices = p.panel.children[2].children;
+  const choices = p.panel.children.at(-1).children;
   assert.equal(choices.length, 1);
   assert.equal(choices[0].children[0], item.title);
   choices[0].onclick();
@@ -122,7 +123,7 @@ async function playing(reply) {
   const opened = p.open(row);
   p.calls[0].resolve({ items: [item] });
   await opened;
-  p.panel.children[2].children[0].onclick();
+  p.panel.children.at(-1).children[0].onclick();
   const video = p.panel.children.at(-1);
   const [ahead, notice, stay, stop, retry] = p.panel.children.at(-2).children;
   return { ...p, video, ahead, notice, stay, stop, retry };
@@ -262,6 +263,180 @@ test("a server delay is respected even after reconnect, and waits over a minute 
   }
 });
 
+async function prepared() {
+  const p = page();
+  const opened = p.open(row);
+  p.calls[0].resolve({ items: [item] });
+  await opened;
+  const box = p.panel.children[2].children[0];
+  assert.equal(box.type, "checkbox");
+  assert.ok(!box.checked);
+  box.checked = true;
+  p.panel.children.at(-1).children[0].onclick();
+  const video = p.panel.children.at(-1);
+  video.duration = 900;
+  const [check, build, stop, message] = p.panel.children.at(-3).children;
+  function buffer(seconds, state = 3) {
+    video.readyState = state;
+    const edge = video.currentTime + seconds;
+    video.buffered = { length: 2, start: i => i ? edge + 1 : 0, end: i => i ? edge + 100 : edge };
+    video.fire("progress");
+  }
+  return { ...p, video, check, build, stop, message, buffer };
+}
+
+test("opening paused waits for a click, counts only continuous video and leaves playback paused", async () => {
+  const { video, check, stop, message, buffer, events, elapsed, timers, checks } = await prepared();
+  assert.equal(video.paused, true);
+  assert.equal(video.preload, "none");
+  assert.equal(timers.size, 0);
+  check.fire("click");
+  assert.equal(video.preload, "auto");
+  assert.equal(stop.hidden, false);
+  buffer(4);
+  elapsed(1500);
+  buffer(7);
+  elapsed(1500);
+  buffer(10);
+  assert.match(message.textContent, /Ready to try/);
+  assert.equal(video.preload, "none");
+  assert.equal(video.paused, true);
+  assert.deepEqual(events, []);
+  assert.equal(timers.size, 0);
+  assert.equal(checks.length, 0);
+});
+
+test("a stalled check times out and takes a fresh click to try for the raised target", async () => {
+  const { video, build, timers, events, elapsed, fireAfter, message, buffer, checks } = await prepared();
+  build.fire("click");
+  elapsed(5500);
+  buffer(4.5);
+  elapsed(2000);
+  buffer(5.6);
+  elapsed(52500);
+  await fireAfter(1000);
+  assert.match(message.textContent, /5 of 45 s buffered/);
+  assert.equal(build.textContent, "Buffer to 45 s");
+  assert.equal(video.preload, "none");
+  assert.equal(timers.size, 0);
+  build.fire("click");
+  elapsed(38000);
+  buffer(24);
+  assert.match(message.textContent, /24 of 45 s/);
+  elapsed(20000);
+  buffer(45);
+  assert.match(message.textContent, /Startup buffer ready.*slower than playback/);
+  assert.equal(build.textContent, "Buffer to 90 s");
+  assert.equal(timers.size, 0);
+  assert.equal(video.preload, "none");
+  build.dispatchEvent(Object.assign(new Event("click"), { detail: 2 }));
+  assert.equal(timers.size, 0);
+  build.fire("click");
+  assert.equal(video.preload, "auto");
+  elapsed(120000);
+  await fireAfter(1000);
+  assert.match(message.textContent, /45 of 90 s buffered/);
+  assert.equal(build.textContent, "Build startup buffer");
+  assert.equal(video.preload, "none");
+  assert.equal(checks.length, 0);
+  assert.deepEqual(events, []);
+});
+
+test("the startup reserve uses playback speed and a playable ending can finish early", async () => {
+  const { video, build, buffer, timers, message } = await prepared();
+  video.playbackRate = 2;
+  build.fire("click");
+  buffer(24);
+  assert.match(message.textContent, /12 of 24 s/);
+  buffer(48);
+  assert.equal(build.textContent, "Buffer to 90 s");
+  buffer(2);
+  assert.equal(build.textContent, "Build startup buffer");
+  video.duration = 10;
+  build.fire("click");
+  buffer(10, 2);
+  assert.equal(timers.size, 1);
+  buffer(10);
+  assert.match(message.textContent, /Buffered to the end/);
+  assert.equal(timers.size, 0);
+  assert.equal(video.paused, true);
+});
+
+test("startup checks yield to playback and disappear with the source", async () => {
+  for (const action of ["stop", "seek", "rate", "refresh", "leave", "play"]) {
+    const p = await prepared();
+    p.video.preload = "metadata";
+    p.build.fire("click");
+    assert.equal(p.video.preload, "auto");
+    if (action === "stop") p.stop.fire("click");
+    if (action === "seek") p.video.fire("seeking");
+    if (action === "rate") p.video.fire("ratechange");
+    if (action === "refresh") p.refresh([]);
+    if (action === "leave") p.leave();
+    if (action === "play") {
+      await p.video.play();
+      p.video.advance(5);
+    }
+    assert.equal(p.video.preload, "metadata", action);
+    assert.equal(p.timers.size, 0, action);
+    assert.equal(p.events.includes("play"), action === "play", action);
+    assert.equal(p.checks.length, 0);
+  }
+});
+
+test("checking readiness ends at 20 seconds without a usable reserve", async () => {
+  const p = await prepared();
+  p.check.fire("click");
+  p.elapsed(20000);
+  await p.fireAfter(1000);
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.video.preload, "none");
+  assert.match(p.message.textContent, /No playable buffer yet/);
+  assert.deepEqual(p.events, []);
+});
+
+test("a single burst does not establish sustained delivery", async () => {
+  const { check, buffer, elapsed, message, fireAfter, timers } = await prepared();
+  check.fire("click");
+  elapsed(3000);
+  buffer(12);
+  assert.doesNotMatch(message.textContent, /Ready to try/);
+  elapsed(17000);
+  await fireAfter(1000);
+  assert.match(message.textContent, /Readiness uncertain/);
+  assert.equal(timers.size, 0);
+});
+
+test("sustained slow delivery raises the cold target while playback remains a choice", async () => {
+  const { video, build, buffer, elapsed, message, events } = await prepared();
+  build.fire("click");
+  buffer(1);
+  for (let second = 1; second <= 46; second++) {
+    elapsed(1000);
+    buffer(1 + second / 2);
+  }
+  assert.match(message.textContent, /24 of 30 s/);
+  assert.equal(video.preload, "auto");
+  assert.deepEqual(events, []);
+  await video.play();
+  assert.equal(video.preload, "none");
+  assert.equal(build.hidden, true);
+});
+
+test("a shrinking reserve warns during playback without pausing or reporting position", async () => {
+  const p = await prepared();
+  await p.video.play();
+  p.buffer(9);
+  for (let i = 1; i <= 4; ++i) {
+    p.elapsed(1000);
+    p.video.advance(i);
+  }
+  assert.match(p.message.textContent, /Buffer running low/);
+  assert.deepEqual(p.events, ["play"]);
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.checks.length, 0);
+});
+
 test("a preview that closes on its own says why", async () => {
   for (const [rows, reason] of [
     [[{ ...row, preview: false, state: "imported" }], /in your library/],
@@ -308,4 +483,22 @@ test("a seek while refilling carries on playing", async () => {
   assert.equal(video.paused, false);
   assert.equal(video.preload, "none");
   assert.equal(events.filter(e => e === "play").length, 2);
+});
+
+test("a screen reader hears a check start and finish, not every second of it", async () => {
+  const p = await prepared();
+  const spoken = p.panel.children.at(-3).children[4];
+  assert.equal(p.message.role, undefined);
+  assert.equal(spoken.role, "status");
+  const heard = new Set();
+  p.build.fire("click");
+  for (let second = 1; second <= 20; second++) {
+    p.elapsed(1000);
+    p.buffer(second);
+    heard.add(spoken.textContent);
+  }
+  assert.match(p.message.textContent, /20 of \d+ s/);
+  assert.equal(heard.size, 1);
+  p.buffer(90);
+  assert.match(spoken.textContent, /Startup buffer ready/);
 });
