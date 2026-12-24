@@ -1,0 +1,185 @@
+use super::*;
+use crate::{auth, config::Secret, db, deluge, seedbox};
+use axum::body::Body;
+use http_body_util::BodyExt;
+use tower::ServiceExt;
+
+const POST: &str = "/api/v1/downloads/1/preview";
+
+async fn login(pool: &SqlitePool, name: &str, admin: bool) -> String {
+    let u = auth::testing::user(pool, name, admin).await;
+    auth::issue_token(pool, u.id, auth::TokenKind::Session, "browser")
+        .await
+        .unwrap()
+        .1
+}
+async fn call(app: &Router, path: &str, key: &str, range: Option<&str>) -> Response {
+    let mut builder = Request::builder()
+        .method(if path == POST { "POST" } else { "GET" })
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {key}"));
+    if let Some(r) = range {
+        builder = builder.header(header::RANGE, r)
+    }
+    app.clone()
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+async fn bytes(r: Response) -> Vec<u8> {
+    r.into_body().collect().await.unwrap().to_bytes().to_vec()
+}
+#[tokio::test]
+async fn require_uncapped_admin_and_explicit_configuration() {
+    let db = db::open_in_memory().await;
+    let admin = login(&db, "alice", true).await;
+    let viewer = login(&db, "bob", false).await;
+    let app = routes(db, None, None);
+    assert_eq!(call(&app, POST, "none", None).await.status(), 401);
+    assert_eq!(call(&app, POST, &viewer, None).await.status(), 403);
+    assert_eq!(call(&app, POST, &admin, None).await.status(), 409);
+    let limited = app.layer(Extension(VideoLimit(Some(1))));
+    assert_eq!(call(&limited, POST, &admin, None).await.status(), 403);
+}
+
+async fn setup(
+    root: &std::path::Path,
+    pool: &SqlitePool,
+) -> (
+    Router,
+    deluge::testing::Shared,
+    seedbox::testing::Running,
+    String,
+) {
+    let server = seedbox::testing::start(root).await;
+    let (url, fake) = deluge::testing::start().await;
+    let mut deluge = deluge::Client::new(&url, Secret::for_tests("pw")).unwrap();
+    assert!(!deluge.previews);
+    deluge.previews = true;
+    let p = Arc::new(Pipeline {
+        deluge,
+        fetcher: downloads::Fetcher::new().unwrap(),
+        seedbox: Some(seedbox::Seedbox::new(crate::config::Seedbox {
+            host: "127.0.0.1".into(),
+            port: server.port,
+            user: "user".into(),
+            password: Secret::for_tests("pw"),
+            host_key: server.fingerprint.clone(),
+            deluge_dir: "/downloads".into(),
+            sftp_dir: "/Completed".into(),
+        })),
+    });
+    let hash = "1".repeat(40);
+    sqlx::query("INSERT INTO wanted_movies(id,tmdb_id,title,monitored,source,added_at) VALUES (1,1,'Test',1,'radarr',0)").execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO downloads(id,infohash,title,wanted_movie_id,decision,state,added_at,updated_at) VALUES(1,?,'Test',1,'{}','completed',0,0)").bind(&hash).execute(pool).await.unwrap();
+    fake.lock().unwrap().torrents.insert(hash.clone(),json!({
+        "state":"Seeding","save_path":"/downloads","is_finished":true,
+        "file_progress":[1.0,1.0,0.9,1.0,1.0],"file_priorities":[1,0,1,1,1],
+        "files":[{"index":3,"path":"../foreign.mp4","size":6},{"index":4,"path":"file.nfo","size":7},
+        {"index":0,"path":"hidden/clip.mp4","size":7},{"index":1,"path":"skipped.mp4","size":7},{"index":2,"path":"partial.mp4","size":7}]
+    }));
+    (routes(pool.clone(), Some(p), None), fake, server, hash)
+}
+
+#[tokio::test]
+async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("Completed/hidden");
+    std::fs::create_dir_all(&base).unwrap();
+    std::fs::write(base.join("clip.mp4"), b"example").unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, hash) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let other = login(&pool, "charlie", true).await;
+    let r = call(&app, POST, &admin, None).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(r.headers()[header::CACHE_CONTROL], "private, no-store");
+    let data: serde_json::Value = serde_json::from_slice(&bytes(r).await).unwrap();
+    let id = data["items"][0]["id"].as_str().unwrap();
+    assert!(id.starts_with("grab.") && id.len() == 37);
+    assert_eq!(
+        data,
+        json!({"hls":false,"items":[{"id":id,"title":"clip.mp4","mime":"video/mp4"}]})
+    );
+    let path = format!("/api/v1/watch/{id}");
+    assert_eq!(call(&app, &path, &other, None).await.status(), 404);
+    let r = call(&app, &path, &admin, Some("bytes=3-5")).await;
+    assert_eq!(r.status(), 206);
+    assert_eq!(bytes(r).await, b"mpl");
+    for (field, value) in [
+        ("save_path", json!("/downloads2")),
+        ("state", json!("Checking")),
+        ("file_progress", json!([0.9])),
+        ("file_priorities", json!([0])),
+    ] {
+        let old = std::mem::replace(
+            &mut fake.lock().unwrap().torrents.get_mut(&hash).unwrap()[field],
+            value,
+        );
+        assert_eq!(call(&app, &path, &admin, None).await.status(), 404);
+        fake.lock().unwrap().torrents.get_mut(&hash).unwrap()[field] = old;
+    }
+    sqlx::query("UPDATE downloads SET state='imported' WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(call(&app, &path, &admin, None).await.status(), 404);
+}
+
+#[tokio::test]
+async fn an_sftp_symlink_or_a_changed_file_length_fails_without_a_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let base = root.join("hidden");
+    std::os::unix::fs::symlink(dir.path(), &base).unwrap();
+    std::fs::write(dir.path().join("clip.mp4"), b"example").unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, _fake, _server, _hash) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let data: serde_json::Value =
+        serde_json::from_slice(&bytes(call(&app, POST, &admin, None).await).await).unwrap();
+    let path = format!("/api/v1/watch/{}", data["items"][0]["id"].as_str().unwrap());
+    let r = call(&app, &path, &admin, None).await;
+    assert_eq!(r.status(), 502);
+    assert!(
+        !String::from_utf8(bytes(r).await)
+            .unwrap()
+            .contains("hidden")
+    );
+    std::fs::remove_file(&base).unwrap();
+    std::fs::create_dir(&base).unwrap();
+    std::fs::write(base.join("clip.mp4"), b"short").unwrap();
+    assert_eq!(call(&app, &path, &admin, None).await.status(), 502);
+    std::fs::write(base.join("clip.mp4"), b"example").unwrap();
+    let r = call(&app, &path, &admin, None).await;
+    assert_eq!(r.status(), 200);
+    sqlx::query("DELETE FROM tokens")
+        .execute(&pool)
+        .await
+        .unwrap();
+    tokio::time::sleep(Duration::from_millis(1050)).await;
+    assert!(r.into_body().collect().await.is_err());
+}
+
+#[tokio::test]
+async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let disk = dir.path().join("disk");
+    std::fs::create_dir_all(disk.join("hidden")).unwrap();
+    std::os::unix::fs::symlink(&disk, dir.path().join("Completed")).unwrap();
+    let clip = disk.join("hidden/clip.mp4");
+    std::fs::write(&clip, b"example").unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, _fake, _server, _hash) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let data: serde_json::Value =
+        serde_json::from_slice(&bytes(call(&app, POST, &admin, None).await).await).unwrap();
+    let path = format!("/api/v1/watch/{}", data["items"][0]["id"].as_str().unwrap());
+    let r = call(&app, &path, &admin, None).await;
+    assert_eq!(r.status(), 200);
+    assert_eq!(bytes(r).await, b"example");
+    std::fs::rename(&clip, disk.join("elsewhere.mp4")).unwrap();
+    std::os::unix::fs::symlink(disk.join("elsewhere.mp4"), &clip).unwrap();
+    assert_eq!(call(&app, &path, &admin, None).await.status(), 502);
+}
