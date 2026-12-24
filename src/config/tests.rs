@@ -441,6 +441,7 @@ fn the_seedbox_needs_everything_once_its_host_is_given() {
         let pairs: Vec<(String, String)> = base
             .iter()
             .chain(full.iter())
+            .chain([("MELETE_DOWNLOAD_PREVIEWS", "off")].iter())
             .filter(|(k, _)| *k != without)
             .map(|(k, v)| match replace {
                 Some((key, value)) if key == *k => (k.to_string(), value.to_string()),
@@ -454,7 +455,11 @@ fn the_seedbox_needs_everything_once_its_host_is_given() {
                 .map(|(_, v)| v.clone())
         })
     };
-    let on = config("", None).unwrap();
+    let on = config("MELETE_DOWNLOAD_PREVIEWS", None).unwrap();
+    let previews = |value| config("", Some(("MELETE_DOWNLOAD_PREVIEWS", value)));
+    assert!(previews("on").unwrap().downloads.unwrap().download_previews);
+    assert!(previews("auto").is_err());
+    assert!(!on.downloads.as_ref().unwrap().download_previews);
     let seedbox = on.downloads.as_ref().unwrap().seedbox.as_ref().unwrap();
     assert_eq!(
         (

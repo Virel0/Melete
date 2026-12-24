@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
-use axum::{Json, Router, middleware};
+use axum::{Extension, Json, Router, middleware};
 use sqlx::SqlitePool;
 
 use super::ApiError;
@@ -18,10 +18,12 @@ use crate::upgrades::{self, Deletion, Emptied, Emptying, NotRestored, Trashed};
 
 mod held;
 mod season;
+mod streaming;
 mod whole_series;
 
 #[derive(Clone)]
 struct DownloadState {
+    watch: Arc<streaming::Shelf>,
     pool: SqlitePool,
     pipeline: Option<Arc<Pipeline>>,
     /// For Soulseek results.
@@ -47,6 +49,8 @@ pub fn routes(
             get(whole_series::preview).post(whole_series::replace),
         )
         .route("/api/v1/downloads", get(list))
+        .route("/api/v1/downloads/{id}/preview", post(streaming::prepare))
+        .route("/api/v1/watch/{id}", get(streaming::play))
         .route("/api/v1/downloads/{id}", delete(remove))
         .route("/api/v1/downloads/{id}/retry", post(retry))
         .route(
@@ -63,6 +67,7 @@ pub fn routes(
         .route("/api/v1/trash/{id}/restore", post(restore))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(DownloadState {
+            watch: Arc::default(),
             pool,
             pipeline,
             slskd,
@@ -267,8 +272,25 @@ async fn clear_failed(
     }))
 }
 
-async fn list(State(state): State<DownloadState>) -> Result<Json<Vec<Download>>, ApiError> {
-    Ok(Json(downloads::list(&state.pool).await?))
+/// An invitation to ask for the current choices. Listing stays local, including on refresh.
+async fn list(
+    State(state): State<DownloadState>,
+    limit: Option<Extension<crate::ways_in::VideoLimit>>,
+) -> Result<Json<Vec<Download>>, ApiError> {
+    let enabled = state
+        .pipeline
+        .as_deref()
+        .is_some_and(|p| p.deluge.previews && p.seedbox.is_some())
+        && limit.is_none_or(|Extension(l)| l.0.is_none());
+    let mut rows = downloads::list(&state.pool).await?;
+    for download in &mut rows {
+        download.preview = enabled
+            && download.source == "torrent"
+            && download.infohash.is_some()
+            && matches!(download.state.as_str(), "completed" | "transferring")
+            && (download.wanted_movie_id.is_some() || download.wanted_series_id.is_some());
+    }
+    Ok(Json(rows))
 }
 
 async fn trash(State(state): State<DownloadState>) -> Result<Json<Vec<Trashed>>, ApiError> {

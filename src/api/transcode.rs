@@ -122,6 +122,8 @@ async fn keyframes_of(
             )
         })?;
     let found = Arc::new(found);
+    #[cfg(feature = "pieria")]
+    transcode::compare_keyframes(video, stream, duration, &found);
     let mut kept = state.keyframes.lock().expect("no holder panics");
     if kept.len() >= KEYFRAMES_KEPT {
         kept.clear();

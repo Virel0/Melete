@@ -315,19 +315,15 @@ const COOKIE: &str = "melete_session";
 /// requests that change something when it's there.
 pub const WEB_HEADER: &str = "x-melete-web";
 
-/// The bearer token, or else the session cookie.
-async fn authenticate(
-    pool: &SqlitePool,
-    method: &Method,
-    headers: &HeaderMap,
-) -> Result<CurrentUser, ApiError> {
+/// Resolve the exact credential that authorized this request.
+pub(super) fn credential<'a>(method: &Method, headers: &'a HeaderMap) -> Result<&'a str, ApiError> {
     let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.split_once(' '))
         .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
         .map(|(_, token)| token.trim());
-    let token = match bearer {
+    Ok(match bearer {
         Some(token) => token,
         None => {
             let Some(token) = session_cookie(headers) else {
@@ -341,7 +337,16 @@ async fn authenticate(
             }
             token
         }
-    };
+    })
+}
+
+/// The bearer token, or else the session cookie.
+async fn authenticate(
+    pool: &SqlitePool,
+    method: &Method,
+    headers: &HeaderMap,
+) -> Result<CurrentUser, ApiError> {
+    let token = credential(method, headers)?;
     match auth::token_holder(pool, token).await? {
         Some(holder) => {
             let user = holder.user;
