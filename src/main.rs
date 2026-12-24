@@ -102,6 +102,7 @@ mod proxy;
 mod qr;
 mod quick_connect;
 mod ratings;
+mod reading_history;
 mod release;
 mod request_search;
 mod requests;
