@@ -67,6 +67,17 @@ pub(crate) async fn report(
     path: &Path,
     budget: Duration,
 ) -> Result<Vec<u8>, Failure> {
+    let mut command = Command::new(program);
+    command.arg("probe-source");
+    run(command, path, budget, MAX_REPORT).await
+}
+
+pub(crate) async fn run(
+    mut command: Command,
+    path: &Path,
+    budget: Duration,
+    limit: u64,
+) -> Result<Vec<u8>, Failure> {
     if budget.is_zero() {
         return Err(Failure::TimedOut);
     }
@@ -85,8 +96,7 @@ pub(crate) async fn report(
         if !meta.is_file() {
             return Err(Failure::Invalid);
         }
-        let mut child = Command::new(program)
-            .arg("probe-source")
+        let mut child = command
             .env_clear()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -96,7 +106,7 @@ pub(crate) async fn report(
             .map_err(|_| Failure::Unavailable)?;
         let send = child.stdin.take().ok_or(Failure::Read)?;
         let receive = child.stdout.take().ok_or(Failure::Read)?;
-        let answer = exchange(file, meta.len(), send, receive, MAX_REPORT).await;
+        let answer = exchange(file, meta.len(), send, receive, limit).await;
         if matches!(answer, Err(Failure::Invalid | Failure::TooLarge)) {
             return answer;
         }
