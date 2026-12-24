@@ -138,6 +138,10 @@ pub async fn open_in_memory() -> SqlitePool {
         .foreign_keys(true);
     let pool = SqlitePoolOptions::new()
         .max_connections(1)
+        // Retiring the only connection would discard the schema and session
+        // rows in a long playback test. The pool still closes with the test.
+        .max_lifetime(None)
+        .idle_timeout(None)
         .connect_with(options)
         .await
         .expect("an in-memory database needs no file, so it opens");
@@ -152,6 +156,13 @@ pub async fn open_in_memory() -> SqlitePool {
 mod tests {
     use sqlx::migrate::Migrator;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+    #[tokio::test]
+    async fn long_running_tests_keep_their_only_in_memory_connection() {
+        let pool = super::open_in_memory().await;
+        assert_eq!(pool.options().get_max_lifetime(), None);
+        assert_eq!(pool.options().get_idle_timeout(), None);
+    }
 
     /// The indexers rebuild (0020) keeps every row, and what other tables link to them.
     #[tokio::test]

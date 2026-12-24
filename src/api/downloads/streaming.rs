@@ -1,0 +1,287 @@
+//! Preview one existing video download. A random selector is useful only to the login
+//! that asked for it. Resolve locations afresh without ever taking a path from the player.
+use super::*;
+use crate::api::auth::{CurrentUser, credential};
+use crate::deluge::streaming::WatchStatus;
+use crate::ways_in::VideoLimit;
+use axum::{
+    Extension,
+    extract::Request,
+    http::{HeaderValue, header},
+    response::IntoResponse,
+    response::Response,
+};
+use serde_json::json;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path as FilePath,
+    time::{Duration, Instant},
+};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+mod access;
+mod ranges;
+#[cfg(test)]
+mod tests;
+use access::Lease;
+
+const IDLE: Duration = Duration::from_secs(30 * 60);
+const MAX_CHOICES: usize = 512;
+
+#[derive(Clone)]
+struct Selection {
+    download: i64,
+    added: i64,
+    hash: String,
+    index: usize,
+    fingerprint: [u8; 32],
+    used: Instant,
+}
+type Session = (Vec<u8>, String);
+
+/// The router owns this state. Replacing the download settings drops all selectors.
+pub(super) struct Shelf {
+    entries: std::sync::Mutex<HashMap<Session, Selection>>,
+    requests: Arc<Semaphore>,
+}
+impl Default for Shelf {
+    fn default() -> Self {
+        Self {
+            entries: Default::default(),
+            requests: Arc::new(Semaphore::new(4)),
+        }
+    }
+}
+
+fn unavailable() -> ApiError {
+    ApiError::new(
+        StatusCode::BAD_GATEWAY,
+        "the playback source is unavailable",
+    )
+}
+
+fn missing() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "no such preview")
+}
+
+fn permit(
+    state: &DownloadState,
+    limit: Option<Extension<VideoLimit>>,
+) -> Result<(&Pipeline, OwnedSemaphorePermit), ApiError> {
+    if matches!(limit, Some(Extension(VideoLimit(Some(_))))) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "preview requires an uncapped connection",
+        ));
+    }
+    let p = state
+        .pipeline
+        .as_deref()
+        .filter(|p| p.deluge.previews && p.seedbox.is_some())
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "download previews are off or unavailable",
+            )
+        })?;
+    let ticket = state
+        .watch
+        .requests
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "too many previews in use"))?;
+    Ok((p, ticket))
+}
+
+struct Video {
+    title: String,
+    mime: &'static str,
+    mapped: String,
+    /// How much of `mapped` is the folder Deluge saves the download in.
+    folder: usize,
+    size: u64,
+    index: usize,
+    fingerprint: [u8; 32],
+}
+
+fn valid(path: &str) -> bool {
+    path.len() <= 4096
+        && !path.chars().any(char::is_control)
+        && !path.contains('\\')
+        && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
+}
+
+fn videos(p: &Pipeline, status: WatchStatus) -> Result<Vec<Video>, ApiError> {
+    let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
+    let saved = status.save_path.trim_end_matches('/');
+    let root = seed.sftp_path(saved).ok_or_else(missing)?;
+    let root = root.trim_end_matches('/');
+    if !saved.strip_prefix('/').is_some_and(valid)
+        || (!root.is_empty() && !root.strip_prefix('/').is_some_and(valid))
+        || status.files.len() > 32768
+    {
+        return Err(missing());
+    }
+    let mut seen = HashSet::new();
+    let mut names = HashSet::new();
+    let mut choices = Vec::new();
+    for file in &status.files {
+        if !seen.insert(file.index) || !names.insert(&file.path) || file.index >= status.files.len()
+        {
+            return Err(missing());
+        }
+        if !status.complete(file.index)
+            || file.size == 0
+            || !valid(&file.path)
+            || choices.len() >= 128
+        {
+            continue;
+        }
+        let path = FilePath::new(&file.path);
+        let Some(title) = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| s.len() <= 512)
+        else {
+            continue;
+        };
+        let mime = match path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "mp4" | "m4v" => "video/mp4",
+            "webm" => "video/webm",
+            "mkv" => "video/x-matroska",
+            _ => continue,
+        };
+        choices.push(Video {
+            title: title.to_owned(),
+            mime,
+            mapped: format!("{root}/{}", file.path),
+            folder: root.len(),
+            size: file.size,
+            index: file.index,
+            fingerprint: Sha256::digest(format!("{saved}\0{}\0{}", file.path, file.size)).into(),
+        });
+    }
+    choices.sort_by_key(|v| v.index);
+    Ok(choices)
+}
+
+async fn lookup(
+    pool: &SqlitePool,
+    p: &Pipeline,
+    id: i64,
+) -> Result<(String, i64, Vec<Video>), ApiError> {
+    let (hash,added):(String,i64)=sqlx::query_as(
+        "SELECT infohash, added_at FROM downloads WHERE id=? AND source='torrent' AND retired_at IS NULL
+         AND (wanted_movie_id IS NOT NULL OR wanted_series_id IS NOT NULL)
+         AND state IN ('completed','transferring')")
+        .bind(id).fetch_optional(pool).await?.ok_or_else(missing)?;
+    let status = tokio::time::timeout(Duration::from_secs(15), p.deluge.watch_files(&hash))
+        .await
+        .map_err(|_| unavailable())?
+        .map_err(|_| unavailable())?
+        .ok_or_else(missing)?;
+    Ok((hash, added, videos(p, status)?))
+}
+
+/// Return just the base filename, type and a fresh selector. No SFTP read on listing.
+pub(super) async fn prepare(
+    State(state): State<DownloadState>,
+    Extension(current): Extension<CurrentUser>,
+    Path(id): Path<i64>,
+    limit: Option<Extension<VideoLimit>>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (p, _permit) = permit(&state, limit)?;
+    let login = Lease::new(&state, &current, &request)?;
+    drop(request);
+    let (hash, added, files) = lookup(&state.pool, p, id).await?;
+    if files.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "no completed video available",
+        ));
+    }
+    login.check().await?;
+    let mut entries = state.watch.entries.lock().expect("preview choices");
+    entries.retain(|_, s| s.used.elapsed() < IDLE);
+    let mut rows = Vec::new();
+    for f in files {
+        let mut random = [0u8; 16];
+        getrandom::fill(&mut random).map_err(|_| unavailable())?;
+        let key = format!("grab.{:032x}", u128::from_be_bytes(random));
+        if entries.len() >= MAX_CHOICES
+            && let Some(oldest) = entries
+                .iter()
+                .min_by_key(|(_, s)| s.used)
+                .map(|(k, _)| k.clone())
+        {
+            entries.remove(&oldest);
+        }
+        entries.insert(
+            login.key(&key),
+            Selection {
+                download: id,
+                added,
+                hash: hash.clone(),
+                index: f.index,
+                fingerprint: f.fingerprint,
+                used: Instant::now(),
+            },
+        );
+        rows.push(json!({"id":key,"title":f.title,"mime":f.mime}));
+    }
+    Ok((
+        [(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        )],
+        Json(json!({"items":rows,"hls":false})),
+    )
+        .into_response())
+}
+
+/// Recheck the selected row and current torrent before opening a read-only SFTP handle.
+pub(super) async fn play(
+    State(state): State<DownloadState>,
+    Extension(current): Extension<CurrentUser>,
+    Path(id): Path<String>,
+    limit: Option<Extension<VideoLimit>>,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (p, permit) = permit(&state, limit)?;
+    let login = Lease::new(&state, &current, &request)?;
+    let selection = {
+        let mut entries = state.watch.entries.lock().expect("preview choices");
+        entries.retain(|_, s| s.used.elapsed() < IDLE);
+        let s = entries.get_mut(&login.key(&id)).ok_or_else(missing)?;
+        s.used = Instant::now();
+        s.clone()
+    };
+    let (hash, added, files) = lookup(&state.pool, p, selection.download).await?;
+    if hash != selection.hash || added != selection.added {
+        return Err(missing());
+    }
+    let video = files
+        .into_iter()
+        .find(|f| f.index == selection.index && f.fingerprint == selection.fingerprint)
+        .ok_or_else(missing)?;
+    let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
+    let open = async {
+        let connection = seed.connect_stream().await.map_err(|_| unavailable())?;
+        crate::media_source::remote(connection, &video.mapped, video.folder, video.size)
+            .await
+            .map_err(|_| unavailable())
+    };
+    let file = tokio::time::timeout(Duration::from_secs(30), open)
+        .await
+        .map_err(|_| unavailable())??;
+    let response = ranges::serve(request, file, video.mime, permit).await;
+    login.check().await?;
+    Ok(login.guard(response))
+}
