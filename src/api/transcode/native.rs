@@ -21,6 +21,32 @@ pub(super) struct Library {
     sessions: Mutex<Sessions>,
 }
 
+// An optional native transport must never change the playlist or
+// resource names used by the ordinary fallback after a failed preflight.
+pub(super) fn candidate(
+    plan: transcode::Plan,
+    settings: &Settings,
+    file: &LoadedFile,
+) -> (transcode::Plan, Option<transcode::Plan>) {
+    if settings.avc_fmp4 == Some(true)
+        && plan.codec == VideoCodec::Copy
+        && !plan.fmp4
+        && plan.channels == 8
+        && plan.audio.is_some()
+        && plan.audio_codec == transcode::AudioCodec::Aac
+        && file
+            .media
+            .as_ref()
+            .is_some_and(|m| matches!(m.video.as_slice(), [v] if v.codec == "h264"))
+    {
+        let mut alternate = plan.clone();
+        alternate.fmp4 = true;
+        (alternate, Some(plan))
+    } else {
+        (plan, None)
+    }
+}
+
 impl Default for Library {
     fn default() -> Self {
         Self {
