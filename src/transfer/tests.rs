@@ -1147,3 +1147,25 @@ async fn a_copy_with_no_progress_is_stalled_and_one_into_a_library_gone_quiet_wa
     let waits = watch(&copied, &movies, Duration::from_secs(60), tick).await;
     assert!(matches!(waits, Stop::Wait(_)), "{waits:?}");
 }
+
+#[tokio::test]
+async fn a_stale_download_cannot_copy_a_watch_folder_or_any_file_in_it() {
+    let rig = rig().await;
+    let wanted = rig.want_movie(None).await;
+    let name = "melete-watch-0123456789abcdef0123456789abcdef";
+    let parent = "/home/user/Completed";
+    for (save, path) in [
+        (format!("{parent}/{name}"), "video.mkv".to_owned()),
+        (parent.to_owned(), format!("{name}/video.mkv")),
+    ] {
+        let files = serde_json::json!([{"path":path,"size":7}]).to_string();
+        let id = rig.download(Some(wanted), None, &save, &files).await;
+        transfer(&rig.pool, &rig.seedbox, None, id).await.unwrap();
+        let (state, message, ..) = rig.state(id).await;
+        assert_eq!(state, "failed");
+        assert_eq!(
+            message.as_deref(),
+            Some("this folder is reserved for streaming")
+        );
+    }
+}

@@ -394,6 +394,7 @@ pub async fn grab_best(
                 | GrabRefused::Deluge(_)
                 | GrabRefused::NoLink
                 | GrabRefused::Blocklisted
+                | GrabRefused::NotAccepted(_)
                 | GrabRefused::Slskd(_)
                 | GrabRefused::Soulseek),
             ) => (None, Some(refused.to_string()), true),

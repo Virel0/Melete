@@ -324,6 +324,7 @@ pub(crate) async fn grab_best_except(
                 | Refused::Deluge(_)
                 | Refused::NoLink
                 | Refused::Blocklisted
+                | Refused::NotAccepted(_)
                 | Refused::Slskd(_)
                 | Refused::Soulseek),
             ) => (None, Some(refused.to_string()), true),

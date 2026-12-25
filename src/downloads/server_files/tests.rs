@@ -388,3 +388,23 @@ async fn files_a_download_of_meletes_may_still_read_are_never_leftovers() {
             .exists()
     );
 }
+
+#[tokio::test]
+async fn general_cleanup_forgets_a_stale_watch_directory_without_touching_its_files() {
+    let rig = rig().await;
+    let name = "melete-watch-0123456789abcdef0123456789abcdef";
+    let folder = rig.at(&format!("Completed/melete/{name}"));
+    let video = folder.join("movie.mkv");
+    file(&video, 30);
+    age(&folder, 30);
+    sqlx::query("INSERT INTO download_server_files(name,changed_at,listed_at) VALUES(?,0,0)")
+        .bind(name)
+        .execute(&rig.pool)
+        .await
+        .unwrap();
+    rig.tidy().await;
+    assert!(!rig.listed().await.iter().any(|s| s == name));
+    rig.listed_long_ago().await;
+    rig.tidy().await;
+    assert_eq!(std::fs::read(video).unwrap(), b"data");
+}
