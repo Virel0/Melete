@@ -324,3 +324,23 @@ async fn a_place_that_isnt_one_is_refused() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
     }
 }
+
+#[tokio::test]
+async fn a_synced_place_is_a_sitting_only_in_what_the_person_may_see() {
+    let f = fixture().await;
+    let signed = koreader("alice", &f.key);
+    for place in [
+        place(&f.saga, "2", 0.5),
+        place(&f.dune, "/body/DocFragment[3]", 0.2),
+    ] {
+        let uri = "/api/v1/koreader/syncs/progress";
+        let (status, _) = send(&f.app, "PUT", uri, &signed, Some(place)).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let sittings: Vec<(i64, String, f64)> =
+        sqlx::query_as("SELECT edition_id, device, furthest FROM reading_history")
+            .fetch_all(&f.pool)
+            .await
+            .unwrap();
+    assert_eq!(sittings, [(1, "K1".to_owned(), 0.5)]);
+}

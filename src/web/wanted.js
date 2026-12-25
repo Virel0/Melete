@@ -5,6 +5,7 @@
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, number, plural, seasonName, size } from "/web/lib.js";
 import { searchMissing } from "/web/wanted-missing.js";
+import { streamActions } from "/web/watch-only.js";
 import { tryLink } from "/web/release-try.js";
 
 const PAGE = 50;
@@ -21,10 +22,12 @@ export function searchResults(search, ctx) {
     const s = search.soulseek;
     asked.push(s.error ? `Soulseek: ${s.error}` : `Soulseek: ${plural(s.results, "result", "results")}`);
   }
+  const stream = streamActions(ctx, search);
   const accepted = search.releases.filter((r) => r.accepted).length;
   const rows = search.releases.map((r) => {
     const d = r.decision;
     const result = h("span", { class: "note", role: "status" });
+    const watch = stream(r);
     let grab = null;
     const blocked = h("span", { class: "badge state-failed" }, "Blocklisted");
     if (r.accepted && !r.blocklisted) {
@@ -34,6 +37,7 @@ export function searchResults(search, ctx) {
         result.textContent = r.source === "soulseek" ? "Asking slskd for it…" : "Sending to Deluge…";
         try {
           await api(`/releases/${r.id}/grab`, { method: "POST" });
+          watch?.remove();
           result.textContent = "Grabbed. Follow it under Downloads.";
           announce(`Grabbed ${r.title}`);
         } catch (err) {
@@ -50,6 +54,7 @@ export function searchResults(search, ctx) {
       try {
         await api("/blocklist", { method: "POST", body: { release_id: r.id } });
         grab?.remove();
+        watch?.remove();
         block.replaceWith(blocked);
         result.textContent = "It's never grabbed now, by hand or by a sync. Take it off under Indexers, Blocklist.";
         announce(`Blocklisted ${r.title}`);
@@ -82,6 +87,7 @@ export function searchResults(search, ctx) {
         "div",
         { class: "row-actions" },
         r.blocklisted ? blocked : (grab ?? h("span", { class: "badge" }, "Turned down")),
+        watch,
         block,
         result,
       ),
