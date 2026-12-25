@@ -10,6 +10,23 @@ pub(super) fn plan(
     settings: &Settings,
 ) -> Result<(transcode::Plan, bool), ApiError> {
     let hw = state.transcoder.hardware();
+    if settings.video_codec == Some(VideoCodec::Copy)
+        && settings.dolby_vision_profile_7 == Some(true)
+        && media
+            .video
+            .first()
+            .and_then(|v| v.dolby_vision.as_ref()?.profile)
+            == Some(7)
+    {
+        #[cfg(feature = "pieria")]
+        return transcode::dual_layer_copy(path, media, settings, hw)
+            .map(|p| (p, true))
+            .map_err(unprocessable);
+        #[cfg(not(feature = "pieria"))]
+        return Err(unprocessable(
+            "dual-layer Dolby Vision requires native remux",
+        ));
+    }
     #[cfg(feature = "pieria")]
     if settings.video_codec == Some(VideoCodec::Copy)
         && media.container.as_deref() == Some("mpegts")
@@ -66,7 +83,7 @@ pub(super) async fn check(
 
 pub(super) fn unavailable(copy: &transcode::Plan) -> ApiError {
     unprocessable(if copy.dolby_vision {
-        "could not rebuild Dolby Vision headers; ask for hevc or h264"
+        "native Dolby Vision copy unavailable, request hevc or h264"
     } else {
         "could not verify transport cuts, ask for hevc or h264"
     })

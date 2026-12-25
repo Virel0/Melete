@@ -72,6 +72,7 @@ fn plan_applies_settings() {
         avc_fmp4: None,
         audio_codecs: None,
         dolby_vision: None,
+        dolby_vision_profile_7: None,
     };
     let p = plan_for(&source, settings, Hardware::Nvenc);
     assert_eq!(
@@ -650,6 +651,7 @@ fn real_plan(clip: &Path) -> Plan {
         fmp4: false,
         dolby_vision_only: false,
         dolby_vision: false,
+        dual_layer: false,
         keyframes: None,
         bitrate: 500_000,
         audio: Some(1),
@@ -2053,6 +2055,39 @@ fn rebuilding_headers_is_only_available_for_explicit_native_dolby_vision() {
             let native =
                 rebuilding_headers("clip.mp4".into(), &source, &settings, Hardware::Software);
             assert_eq!(native.is_ok(), profile != 7 && requested == Some(true));
+        }
+    }
+}
+
+#[cfg(feature = "pieria")]
+#[test]
+fn dual_layer_copy_is_independent_of_single_layer_support() {
+    for (profile, fallback) in [(7, Some("hdr10")), (7, None), (8, Some("hdr10")), (5, None)] {
+        let mut source = dolby_vision(profile, fallback);
+        source.container = Some("mov,mp4".into());
+        for enabled in [None, Some(false), Some(true)] {
+            for single in [None, Some(false), Some(true)] {
+                let settings = Settings {
+                    video_codec: Some(VideoCodec::Copy),
+                    dolby_vision: single,
+                    dolby_vision_profile_7: enabled,
+                    ..Settings::default()
+                };
+                let dual =
+                    dual_layer_copy("movie.mp4".into(), &source, &settings, Hardware::Software);
+                assert_eq!(
+                    dual.is_ok(),
+                    profile == 7 && fallback.is_some() && enabled == Some(true)
+                );
+                if let Ok(p) = dual {
+                    assert!(p.dolby_vision && p.dual_layer && p.fmp4);
+                }
+                if profile == 7 && fallback.is_some() {
+                    let ordinary =
+                        plan("movie.mp4".into(), &source, &settings, Hardware::Software).unwrap();
+                    assert!(!ordinary.dolby_vision);
+                }
+            }
         }
     }
 }

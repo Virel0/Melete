@@ -15,6 +15,7 @@ fn plan_of(codec: VideoCodec, bitrate: i64, channels: i64) -> Plan {
         fmp4: false,
         dolby_vision_only: false,
         dolby_vision: false,
+        dual_layer: false,
         keyframes: None,
         bitrate,
         audio: Some(1),

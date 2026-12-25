@@ -45,7 +45,7 @@ pub(crate) async fn prepare(
     };
     let duration = info.duration_seconds?;
     let vision = if copy.dolby_vision {
-        Some(vision::signal(video, expected)?)
+        Some(vision::signal(video, expected, copy.dual_layer)?)
     } else {
         if expected.dolby_vision.is_some() || video.dolby_vision.is_some() {
             return None;

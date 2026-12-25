@@ -1,5 +1,5 @@
 //! Require agreement between the selected picture, fresh probe and map.
-//! The client's Dolby Vision setting covers single-layer profiles 5 and 8.
+//! Dual-layer delivery requires a separate Profile 7 copy plan.
 use crate::probe::VideoStream;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -8,7 +8,11 @@ pub(super) struct Signal {
     compatibility: u8,
 }
 
-pub(super) fn signal(video: &VideoStream, stored: &VideoStream) -> Option<Signal> {
+pub(super) fn signal(
+    video: &VideoStream,
+    stored: &VideoStream,
+    dual_layer: bool,
+) -> Option<Signal> {
     if video.codec != "hevc"
         || video.hdr.as_deref() != Some("Dolby Vision")
         || video.dolby_vision != stored.dolby_vision
@@ -16,8 +20,12 @@ pub(super) fn signal(video: &VideoStream, stored: &VideoStream) -> Option<Signal
         return None;
     }
     let record = video.dolby_vision.as_ref()?;
+    if dual_layer != (record.profile? == 7) {
+        return None;
+    }
     let (profile, compatibility) = match (record.profile?, record.fallback.as_deref()) {
         (5, None) => (5, 0),
+        (7, Some("hdr10")) => (7, 6),
         (8, Some("hdr10")) => (8, 1),
         (8, Some("hlg")) => (8, 4),
         _ => return None,
@@ -80,9 +88,10 @@ fn header_kinds(record: &[u8]) -> Option<Vec<u8>> {
 impl Signal {
     pub(super) fn accepts(self, data: &[u8]) -> bool {
         self.config(data).is_some_and(|c| {
-            c.len() == 24 && c[..2] == [1, 0]
+            c.len() == 24
+                && c[..2] == [1, 0]
                 && c[2] >> 1 == self.profile
-                && c[3] & 7 == 5 // RPU and base present, no enhancement layer
+                && c[3] & 7 == if self.profile == 7 { 7 } else { 5 }
                 && c[4] >> 4 == self.compatibility
         })
     }
@@ -92,7 +101,11 @@ impl Signal {
         child(description, b"hvcC")?;
         child(
             description,
-            if self.profile == 5 { b"dvcC" } else { b"dvvC" },
+            if matches!(self.profile, 5 | 7) {
+                b"dvcC"
+            } else {
+                b"dvvC"
+            },
         )
     }
 }
@@ -108,13 +121,33 @@ mod tests {
     fn map(profile: u8, compatibility: u8, flags: u8) -> Vec<u8> {
         let mut config = [0; 24];
         config[..5].copy_from_slice(&[1, 0, profile << 1, flags, compatibility << 4]);
-        let kind = if profile == 5 { b"dvcC" } else { b"dvvC" };
+        let kind = if matches!(profile, 5 | 7) {
+            b"dvcC"
+        } else {
+            b"dvvC"
+        };
         let description = [vec![0; 78], atom(b"hvcC", &[1]), atom(kind, &config)].concat();
         let mut data = [vec![0, 0, 0, 0, 0, 0, 0, 1], atom(b"dvh1", &description)].concat();
         for kind in [b"stsd", b"stbl", b"minf", b"mdia", b"trak", b"moov"] {
             data = atom(kind, &data);
         }
         data
+    }
+    #[test]
+    fn profile_seven_needs_both_layers_and_hdr10_compatibility() {
+        let spec = Signal {
+            profile: 7,
+            compatibility: 6,
+        };
+        for flags in 0..8 {
+            assert_eq!(spec.accepts(&map(7, 6, flags)), flags == 7);
+        }
+        assert!(!spec.accepts(&map(7, 1, 7)));
+        assert!(!spec.accepts(&map(8, 1, 5)));
+        let mut bad = map(7, 6, 7);
+        let at = bad.windows(4).position(|s| s == b"dvcC").unwrap();
+        bad[at + 2] = b'v';
+        assert!(!spec.accepts(&bad));
     }
     #[test]
     fn require_matching_picture_profile_and_single_layer_map() {
@@ -136,7 +169,7 @@ mod tests {
                 }),
                 parameter_sets_in_stream_only: false,
             };
-            let spec = signal(&fresh, &fresh).unwrap();
+            let spec = signal(&fresh, &fresh, false).unwrap();
             let ok = map(spec.profile, compatibility, 5);
             assert!(spec.accepts(&ok));
             for n in 0..ok.len() {
@@ -147,8 +180,13 @@ mod tests {
             assert!(!spec.accepts(&atom(b"free", &ok)));
             let mut stored = fresh.clone();
             stored.dolby_vision.as_mut().unwrap().profile = Some(7);
-            assert!(signal(&fresh, &stored).is_none());
-            assert!(signal(&stored, &stored).is_none());
+            assert!(signal(&fresh, &stored, false).is_none());
+            assert!(signal(&stored, &stored, false).is_none());
+            assert_eq!(
+                signal(&stored, &stored, true).is_some(),
+                fallback == Some("hdr10")
+            );
+            assert!(signal(&fresh, &fresh, true).is_none());
         }
     }
 
