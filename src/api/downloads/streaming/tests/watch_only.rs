@@ -33,25 +33,12 @@ async fn release(pool: &SqlitePool, revoke_during_fetch: bool) -> String {
 }
 
 async fn publish(pool: &SqlitePool, id: i64, name: &str, revoke_during_fetch: bool) -> String {
-    publish_video(pool, id, name, b"example", revoke_during_fetch).await
-}
-
-async fn publish_video(
-    pool: &SqlitePool,
-    id: i64,
-    name: &str,
-    video: &[u8],
-    revoke_during_fetch: bool,
-) -> String {
-    let pieces: Vec<u8> = video.chunks(16384).flat_map(sha1::Sha1::digest).collect();
     let mut torrent = format!(
-        "d4:infod6:lengthi{}e4:name{}:{name}12:piece lengthi16384e6:pieces{}:",
-        video.len(),
-        name.len(),
-        pieces.len()
+        "d4:infod6:lengthi7e4:name{}:{name}12:piece lengthi16384e6:pieces20:",
+        name.len()
     )
     .into_bytes();
-    torrent.extend_from_slice(&pieces);
+    torrent.extend_from_slice(&sha1::Sha1::digest(b"example"));
     torrent.extend_from_slice(b"ee");
     let hash = deluge::torrent_hash(&torrent).unwrap();
     let database = pool.clone();
