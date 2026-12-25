@@ -83,6 +83,11 @@ pub(crate) async fn prepare(
 
     let mut command = Command::new(program);
     command.arg("keyframes-source").arg(video.index.to_string());
+    if avc_map {
+        // Cues for an open group may need references in the previous
+        // group. Only split the independently fetched AVC cuts at IDRs.
+        command.arg("--avc-idr");
+    }
     let data = invoke(command, file, MAX_REPORT).await.ok()?;
     let list: pieria_probe::KeyframeList = serde_json::from_slice(&data).ok()?;
     if list.schema != pieria_probe::SCHEMA
