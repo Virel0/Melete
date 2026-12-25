@@ -95,11 +95,14 @@ impl Clearing {
 
     /// Whether a torrent has seeded enough to go: no wait asked for, or either one reached.
     pub(super) fn seeded_enough(&self, status: &deluge::Status) -> bool {
+        self.reached(status.ratio, status.seeding_time)
+    }
+
+    pub(crate) fn reached(&self, ratio: f64, seconds: i64) -> bool {
         if self.ratio.is_none() && self.seed_for.is_none() {
             return true;
         }
-        self.ratio.is_some_and(|r| status.ratio >= r)
-            || self.seed_for.is_some_and(|s| status.seeding_time >= s)
+        self.ratio.is_some_and(|r| ratio >= r) || self.seed_for.is_some_and(|s| seconds >= s)
     }
 
     /// How far a torrent is toward the seeding asked for, 1 or more once it's enough: the

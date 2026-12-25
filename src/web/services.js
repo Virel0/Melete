@@ -94,6 +94,83 @@ function blocked(inputs, saving, test, why) {
   test.hidden = true;
 }
 
+// Only a measured mapping that contains both paths on both services can
+// cover an active download before Deluge moves it. Never infer a wider root.
+function covers(parent, child) {
+  if (!parent || !child) return false;
+  const [from, to] = parent.split("=");
+  const [nested, mapped] = child.split("=");
+  return nested.startsWith(from + "/") && mapped === to + nested.slice(from.length);
+}
+
+function folderDiscovery(ctx, inputs) {
+  const folders = inputs.find(([name]) => name === "MELETE_SEEDBOX_PATHS")[1];
+  const connection = inputs.filter(([name]) => /^MELETE_SEEDBOX_(HOST|PORT|USER|HOST_KEY|PASSWORD)$/.test(name));
+  const find = h("button", { type: "button", class: "quiet" }, "Find download folders");
+  const result = h("div", { role: "status" });
+  let revision = 0;
+  const reset = () => {
+    revision++;
+    result.replaceChildren();
+  };
+  for (const [, field] of inputs) {
+    field.box.addEventListener("input", reset);
+    field.box.addEventListener("change", reset);
+  }
+  find.addEventListener("click", async () => {
+    if (find.disabled) return;
+    const current = ++revision;
+    const relevant = () => current === revision && ctx.current();
+    find.disabled = true;
+    const note = (text) => h("p", { class: "note" }, text);
+    result.replaceChildren(note("Checking Deluge and SFTP folders…"));
+    try {
+      const { completed, active, separate, ambiguous } = await api("/settings/seedbox-folders", {
+        method: "POST", body: { values: values(connection) },
+      });
+      if (!relevant()) return;
+      if (ambiguous || (!completed && !active)) {
+        result.replaceChildren(note(ambiguous
+          ? "Several paths could match. Check the mapping with your provider and enter it manually."
+          : "No matching folder found. Confirm the absolute paths with your provider. Use a dedicated folder below the account root."));
+        return;
+      }
+      result.replaceChildren(note("Check that the two paths point to the same private download folder. A matching name alone cannot prove this."));
+      const both = separate && (covers(completed, active) || covers(active, completed));
+      const proposal = (label, mapping, allow) => {
+        if (!mapping) {
+          result.append(note(label + " · no match found"));
+          return;
+        }
+        result.append(h("p", {}, label, " · ", h("code", {}, mapping)));
+        if (folders.input.disabled || !allow) return;
+        result.append(h("button", { type: "button", class: "quiet", onclick: () => {
+          if (!relevant() || folders.input.disabled) return;
+          folders.input.value = mapping;
+          folders.input.dispatchEvent(new Event("input", { bubbles: true }));
+          folders.input.focus();
+          result.replaceChildren(note("Review the Folders field. Save the download server to apply it."));
+        } }, "Use " + label.toLowerCase()));
+      };
+      proposal(separate ? "Completed folder" : "Download folder", completed, true);
+      if (separate) {
+        proposal("Active folder", active, covers(active, completed));
+        if (both) result.append(note("The outer folder covers both paths. Use it only if the whole folder is dedicated to downloads."));
+        else result.append(note("The completed mapping alone does not cover active downloads here. Use a dedicated folder for both stages or map their shared downloads folder manually."));
+      }
+    } catch (err) {
+      if (!relevant()) return;
+      if (err instanceof SignedOut) return ctx.signedOut();
+      result.replaceChildren(h("p", { class: "error" }, err.message));
+    } finally {
+      find.disabled = false;
+    }
+  });
+  return h("div", {},
+    h("p", { class: "note" }, "Use saved Deluge settings and the pinned SFTP login above to check directory names. The SFTP server sees candidate paths. No files are listed or copied, and nothing is saved."),
+    find, result);
+}
+
 // One service's settings, test and save, under its name, state and purpose, with what leaves
 // the server folded under them; its own page draws it, and Indexers → Soulseek shows slskd's. A
 // feature that only works with another service (`needed`) is drawn under that one's, a heading
@@ -120,6 +197,10 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
       test.disabled = false;
     }
   });
+  if (s.key === "seedbox") {
+    const folders = inputs.find(([name]) => name === "MELETE_SEEDBOX_PATHS")?.[1];
+    if (folders) folders.box.append(folderDiscovery(ctx, inputs));
+  }
   const fields = inputs.map(([, i]) => i);
   const saving = form(fields, `Save ${s.name}`, async () => {
     const changed = values(inputs);

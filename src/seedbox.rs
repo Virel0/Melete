@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::admin_health::{Finding, Level};
 use crate::config;
 
+pub(crate) mod folders;
 mod tidy;
 
 /// Key exchanges that stay private even against a quantum computer later: traffic recorded
@@ -343,6 +344,10 @@ impl Seedbox {
             key_exchange,
             _handle: handle,
         })
+    }
+
+    pub(crate) fn approved_folder(&self) -> &str {
+        &self.settings.deluge_dir
     }
 
     /// Where a folder Deluge names (its save path) is as SFTP sees it; None outside Deluge's
