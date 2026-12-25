@@ -126,10 +126,15 @@ impl Client {
 
     pub(crate) async fn stream_identity(&self, stream: &Stream) -> Option<Identity> {
         let daemon = daemon(self.call("web.get_hosts", json!([])).await.ok()?)?;
-        Some(Identity {
-            daemon,
-            added: self.snapshot(stream).await?.time_added,
-        })
+        let added = self.snapshot(stream).await?.time_added;
+        // A closed cleanup ticket holds a slot while it waits. If the
+        // destination already overlaps another torrent, decline up front.
+        // Removal still checks again on its own authenticated session.
+        let paths = self
+            .call("core.get_torrents_status", json!([{}, ["save_path"]]))
+            .await
+            .ok()?;
+        isolated(&paths, stream).then_some(Identity { daemon, added })
     }
 
     pub(crate) async fn seeded_files(
