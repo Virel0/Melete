@@ -2,6 +2,7 @@
 //! Hold both leases across SFTP so cleanup cannot remove either source.
 use super::*;
 use crate::media_source::verified::{Missing, Recovery};
+use crate::seedbox::Connection;
 use futures_util::future::BoxFuture;
 use std::sync::Weak;
 
@@ -11,12 +12,14 @@ struct Support {
     pool: SqlitePool,
     login: Lease,
     target: Selection,
+    connection: Arc<Connection>,
 }
 
 pub(in crate::api::downloads::streaming) fn support(
     state: &DownloadState,
     login: &Lease,
     target: Selection,
+    connection: Arc<Connection>,
 ) -> Option<Box<dyn Recovery>> {
     if !matches!(target.origin, Origin::Stream(_)) {
         return None;
@@ -27,6 +30,7 @@ pub(in crate::api::downloads::streaming) fn support(
         pool: state.pool.clone(),
         login: login.unbound(),
         target,
+        connection,
     }))
 }
 
@@ -103,7 +107,6 @@ impl Support {
         if hash == self.target.hash {
             return None;
         }
-        let seed = p.seedbox.as_ref()?;
         for video in files
             .into_iter()
             .filter(|v| {
@@ -114,7 +117,9 @@ impl Support {
             .take(2)
         {
             donor.check().await.ok()?;
-            let connection = seed.connect_stream().await.ok()?;
+            // Share the pinned transport with this response only. Recheck
+            // each destination and open a fresh handle for every piece.
+            let connection = self.connection.clone();
             let mapping = video.mapping?;
             if !connection.own_folder(&mapping.root).await.ok()? {
                 return None;

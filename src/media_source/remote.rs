@@ -29,14 +29,13 @@ struct Cursor {
 /// elsewhere, as imports follow it too. Check each component inside the download without
 /// following links, then check the open file against Deluge's declared size.
 pub(crate) async fn remote(
-    connection: Connection,
+    connection: Arc<Connection>,
     path: &str,
     folder: usize,
     size: u64,
     mapping: Option<(Arc<verified::Mapping>, usize)>,
     recovery: Option<Box<dyn verified::Recovery>>,
 ) -> io::Result<Shared> {
-    let connection = Arc::new(connection);
     let source = open(connection.clone(), path, folder, size, mapping.is_some()).await?;
     match mapping {
         Some((set, index)) => verified::verify(

@@ -91,3 +91,55 @@ async fn recovery_requires_another_open_verified_stream_in_this_login() {
     assert_eq!(fake.lock().unwrap().added_options.len(), 3);
     assert!(fake.lock().unwrap().data_removed.is_empty());
 }
+
+#[tokio::test]
+async fn adjacent_gaps_share_one_login_but_recheck_the_donor_after_each_block() {
+    const BLOCK: usize = crate::media_source::MAX_READ;
+    let data: Vec<_> = (0..BLOCK + 16384).map(|i| (i % 251) as u8).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, server, _, _) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let mut paths = vec![];
+    for (id, name) in [(7, "clip.mp4"), (8, "backup.mp4")] {
+        let hash = publish_bytes(&pool, id, name, false, &data).await;
+        let start = format!("/api/v1/releases/{id}/stream");
+        let ticket = json_response(request(&app, "POST", &start, &admin).await).await;
+        paths.push(format!("{LIST}/{}", ticket["id"].as_str().unwrap()));
+        let file = place(&root, &fake, &hash, name);
+        fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][0]["size"] =
+            json!(data.len());
+        if id == 7 {
+            std::fs::write(&file, vec![0; data.len()]).unwrap();
+        } else {
+            std::fs::write(&file, &data).unwrap();
+        }
+    }
+    let files = json_response(call(&app, &paths[0], &admin, None).await).await;
+    let watch = format!(
+        "/api/v1/watch/{}",
+        files["items"][0]["id"].as_str().unwrap()
+    );
+    let logins = || server.passwords.lock().unwrap().len();
+    let initial = logins();
+    let response = call(&app, &watch, &admin, None).await;
+    assert_eq!(response.status(), 200);
+    assert!(bytes(response).await == data);
+    assert_eq!(logins() - initial, 1);
+    let response = call(&app, &watch, &admin, None).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(logins() - initial, 2);
+    let mut body = response.into_body();
+    assert_eq!(
+        body.frame().await.unwrap().unwrap().into_data().unwrap(),
+        &data[..BLOCK]
+    );
+    assert_eq!(
+        request(&app, "DELETE", &paths[1], &admin).await.status(),
+        204
+    );
+    assert!(body.collect().await.is_err());
+    assert_eq!(logins() - initial, 2);
+}
