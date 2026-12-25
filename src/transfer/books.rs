@@ -279,6 +279,9 @@ async fn plan(
 pub(crate) fn odd_paths(files: &[TorrentFile]) -> Result<(), Stop> {
     for file in files {
         let parts: Vec<&str> = file.path.split('/').collect();
+        if crate::deluge::streaming::reserved(&file.path) {
+            return Err(Stop::Fail("this folder is reserved for streaming".into()));
+        }
         if file.path.starts_with('/')
             || parts
                 .iter()

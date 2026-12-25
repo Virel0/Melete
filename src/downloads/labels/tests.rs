@@ -53,6 +53,11 @@ async fn meletes_folder_must_be_one_it_can_copy_home_from() {
     assert_eq!(folder(&pool, Some(&sftp)).await.unwrap(), None, "not set");
     for (value, with_sftp, without) in [
         (
+            "/home/user/Completed/melete-watch-0123456789abcdef0123456789abcdef/sub",
+            None,
+            None,
+        ),
+        (
             "/home/user/Completed/melete/",
             Some("/home/user/Completed/melete"),
             Some("/home/user/Completed/melete"),
