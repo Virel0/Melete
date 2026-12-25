@@ -76,26 +76,15 @@ pub(crate) async fn prepare(
     let audio = Selection::select(copy, &info, &report)?;
     if avc_map
         && (!matches!(audio, Selection::Surround71(_))
-            || report.container != pieria_probe::Container::Matroska)
+            || !matches!(
+                report.container,
+                pieria_probe::Container::Matroska | pieria_probe::Container::Mp4
+            ))
     {
         return None;
     }
 
-    let mut command = Command::new(program);
-    command.arg("keyframes-source").arg(video.index.to_string());
-    if avc_map {
-        // Cues for an open group may need references in the previous
-        // group. Only split the independently fetched AVC cuts at IDRs.
-        command.arg("--avc-idr");
-    }
-    let data = invoke(command, file, MAX_REPORT).await.ok()?;
-    let list: pieria_probe::KeyframeList = serde_json::from_slice(&data).ok()?;
-    if list.schema != pieria_probe::SCHEMA
-        || i64::try_from(list.stream).ok()? != video.index
-        || list.start_ns.unwrap_or(0) != 0
-    {
-        return None;
-    }
+    let list = keyframes(program, file, video.index, avc_map).await?;
     let target = fragment_target(file.size(), duration);
     let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration, target).ok()?;
     if !fits(
@@ -133,6 +122,30 @@ pub(crate) async fn prepare(
         plan.segment(program, file, last).await?;
     }
     Some(plan)
+}
+
+async fn keyframes(
+    program: &Path,
+    file: &dyn MediaSource,
+    stream: i64,
+    avc_map: bool,
+) -> Option<pieria_probe::KeyframeList> {
+    let mut command = Command::new(program);
+    command.arg("keyframes-source").arg(stream.to_string());
+    if avc_map {
+        // Cues and sync samples for an open group may need references in the previous
+        // group. Only split the independently fetched AVC cuts at IDRs.
+        command.arg("--avc-idr");
+    }
+    let data = invoke(command, file, MAX_REPORT).await.ok()?;
+    let list: pieria_probe::KeyframeList = serde_json::from_slice(&data).ok()?;
+    if list.schema != pieria_probe::SCHEMA
+        || i64::try_from(list.stream).ok()? != stream
+        || list.start_ns.unwrap_or(0) != 0
+    {
+        return None;
+    }
+    Some(list)
 }
 
 fn avc_entry(data: &[u8]) -> bool {
