@@ -44,7 +44,9 @@ pub(crate) async fn prepare(
         return None;
     };
     let duration = info.duration_seconds?;
-    let vision = if copy.dolby_vision {
+    let vision = if let Some(mode) = copy.vision_fallback {
+        Some(vision::fallback(video, expected, mode)?)
+    } else if copy.dolby_vision {
         Some(vision::signal(video, expected, copy.dual_layer)?)
     } else {
         if expected.dolby_vision.is_some() || video.dolby_vision.is_some() {
@@ -299,8 +301,8 @@ impl Plan {
     fn finish(&self, command: &mut Command) {
         if self.m2ts {
             command.arg("--m2ts-avc");
-        } else if self.vision.is_some() {
-            command.arg("--dolby-vision");
+        } else if let Some(signal) = self.vision {
+            command.arg(signal.flag());
         }
     }
 

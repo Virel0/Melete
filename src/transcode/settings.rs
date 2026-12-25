@@ -31,6 +31,20 @@ pub struct Settings {
     /// The player can decode both layers of single-track Dolby Vision Profile 7.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dolby_vision_profile_7: Option<bool>,
+    /// Explicit native output for a player that cannot use the original layers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dolby_vision_fallback: Option<VisionFallback>,
+}
+
+/// Requested picture on a native library copy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VisionFallback {
+    /// Convert single-track Profile 7 to Profile 8.1.
+    #[serde(rename = "profile_8_1")]
+    Profile81,
+    /// Keep just the HDR10 or HLG picture.
+    #[serde(rename = "base")]
+    Base,
 }
 
 /// The audio codecs a player can say it takes in HLS: MPEG-TS carries the first three, fMP4

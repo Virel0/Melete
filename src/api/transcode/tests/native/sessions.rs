@@ -72,3 +72,13 @@ async fn a_heavy_film_with_few_keyframes_is_left_to_ffmpeg() {
     let (_, playlist) = heavy_playlist(&f, "240").await;
     assert!(playlist.contains("\n0.ts\n"), "{playlist}");
 }
+
+#[tokio::test]
+async fn the_dolby_vision_fallback_is_only_for_copied_video() {
+    let f = fixture().await;
+    let mut settings = json!({"video_codec":"h264","dolby_vision_fallback":"base"});
+    assert_eq!(transcode_answer(&f, &settings).await.0, StatusCode::OK);
+    settings["video_codec"] = json!("copy");
+    let refused = transcode_answer(&f, &settings).await.0;
+    assert_eq!(refused, StatusCode::UNPROCESSABLE_ENTITY);
+}

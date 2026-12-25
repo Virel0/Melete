@@ -73,6 +73,7 @@ fn plan_applies_settings() {
         audio_codecs: None,
         dolby_vision: None,
         dolby_vision_profile_7: None,
+        dolby_vision_fallback: None,
     };
     let p = plan_for(&source, settings, Hardware::Nvenc);
     assert_eq!(
@@ -652,6 +653,7 @@ fn real_plan(clip: &Path) -> Plan {
         dolby_vision_only: false,
         dolby_vision: false,
         dual_layer: false,
+        vision_fallback: None,
         keyframes: None,
         bitrate: 500_000,
         audio: Some(1),
@@ -2087,6 +2089,52 @@ fn dual_layer_copy_is_independent_of_single_layer_support() {
                         plan("movie.mp4".into(), &source, &settings, Hardware::Software).unwrap();
                     assert!(!ordinary.dolby_vision);
                 }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "pieria")]
+#[test]
+fn vision_fallback_requires_an_explicit_compatible_copy() {
+    for (profile, fallback) in [
+        (7, Some("hdr10")),
+        (7, None),
+        (8, Some("hdr10")),
+        (8, Some("hlg")),
+        (8, Some("sdr")),
+        (5, None),
+    ] {
+        let mut source = dolby_vision(profile, fallback);
+        source.container = Some("mov,mp4".into());
+        for mode in [VisionFallback::Base, VisionFallback::Profile81] {
+            for single in [None, Some(false), Some(true)] {
+                let mut settings = Settings {
+                    video_codec: Some(VideoCodec::Copy),
+                    dolby_vision: single,
+                    dolby_vision_fallback: Some(mode),
+                    ..Settings::default()
+                };
+                let call = |s: &Settings| {
+                    vision_copy("movie.mp4".into(), &source, s, Hardware::Software, mode)
+                };
+                let result = call(&settings);
+                let converted = mode == VisionFallback::Profile81;
+                assert_eq!(
+                    result.is_ok(),
+                    matches!(fallback, Some("hdr10" | "hlg"))
+                        && (!converted || profile == 7 && single == Some(true))
+                );
+                if let Ok(p) = result {
+                    assert_eq!(p.dolby_vision, converted);
+                    assert_eq!(p.vision_fallback, Some(mode));
+                    assert!(p.fmp4 && !p.dual_layer);
+                }
+                settings.dolby_vision_profile_7 = Some(true);
+                assert!(call(&settings).is_err());
+                settings.dolby_vision_profile_7 = None;
+                settings.video_codec = Some(VideoCodec::Hevc);
+                assert!(call(&settings).is_err());
             }
         }
     }

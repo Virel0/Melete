@@ -1,11 +1,13 @@
 //! Require agreement between the selected picture, fresh probe and map.
 //! Dual-layer delivery requires a separate Profile 7 copy plan.
 use crate::probe::VideoStream;
+use crate::transcode::VisionFallback;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Signal {
     profile: u8,
     compatibility: u8,
+    mode: Option<VisionFallback>,
 }
 
 pub(super) fn signal(
@@ -33,7 +35,27 @@ pub(super) fn signal(
     Some(Signal {
         profile,
         compatibility,
+        mode: None,
     })
+}
+
+pub(super) fn fallback(
+    video: &VideoStream,
+    stored: &VideoStream,
+    mode: VisionFallback,
+) -> Option<Signal> {
+    let dual = video.dolby_vision.as_ref()?.profile? == 7;
+    let src = signal(video, stored, dual)?;
+    match (src.profile, mode) {
+        (7, VisionFallback::Profile81 | VisionFallback::Base) | (8, VisionFallback::Base) => {
+            Some(Signal {
+                profile: 8,
+                compatibility: if dual { 1 } else { src.compatibility },
+                mode: Some(mode),
+            })
+        }
+        _ => None,
+    }
 }
 
 // Pieria writes explicit short lengths, the video track first and
@@ -53,7 +75,11 @@ fn description(mut data: &[u8]) -> Option<&[u8]> {
         data = child(data, kind)?;
     }
     let mut entries = data.strip_prefix(&[0, 0, 0, 0, 0, 0, 0, 1])?;
-    let description = super::take_box(&mut entries, b"dvh1")?.get(78..)?;
+    let kind: &[u8; 4] = entries.get(4..8)?.try_into().ok()?;
+    if !matches!(kind, b"dvh1" | b"hvc1") {
+        return None;
+    }
+    let description = super::take_box(&mut entries, kind)?.get(78..)?;
     entries.is_empty().then_some(description)
 }
 
@@ -86,27 +112,66 @@ fn header_kinds(record: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl Signal {
-    pub(super) fn accepts(self, data: &[u8]) -> bool {
-        self.config(data).is_some_and(|c| {
-            c.len() == 24
-                && c[..2] == [1, 0]
-                && c[2] >> 1 == self.profile
-                && c[3] & 7 == if self.profile == 7 { 7 } else { 5 }
-                && c[4] >> 4 == self.compatibility
-        })
+    pub(super) fn flag(self) -> &'static str {
+        match self.mode {
+            None => "--dolby-vision",
+            Some(VisionFallback::Profile81) => "--dolby-vision-81",
+            Some(VisionFallback::Base) => "--dolby-vision-base",
+        }
     }
 
-    fn config(self, data: &[u8]) -> Option<&[u8]> {
-        let description = description(data)?;
-        child(description, b"hvcC")?;
-        child(
-            description,
-            if matches!(self.profile, 5 | 7) {
+    pub(super) fn accepts(self, data: &[u8]) -> bool {
+        self.check(data).is_some()
+    }
+
+    fn check(self, mut data: &[u8]) -> Option<()> {
+        for kind in [b"moov", b"trak", b"mdia", b"minf", b"stbl", b"stsd"] {
+            data = child(data, kind)?;
+        }
+        let base = self.mode == Some(VisionFallback::Base);
+        let mut entries = data.strip_prefix(&[0, 0, 0, 0, 0, 0, 0, 1])?;
+        let mut boxes =
+            super::take_box(&mut entries, if base { b"hvc1" } else { b"dvh1" })?.get(78..)?;
+        if !entries.is_empty() {
+            return None;
+        }
+        let mut hevc = None;
+        let mut colour = None;
+        let mut record = None;
+        while !boxes.is_empty() {
+            let kind = boxes.get(4..8)?.try_into().ok()?;
+            let body = super::take_box(&mut boxes, kind)?;
+            match kind {
+                b"hvcC" if hevc.is_none() => hevc = Some(body),
+                b"colr" if colour.is_none() => colour = Some(body),
+                b"dvcC" | b"dvvC" | b"dvwC" if record.is_none() => record = Some((kind, body)),
+                b"hvcC" | b"colr" | b"dvcC" | b"dvvC" | b"dvwC" => return None,
+                _ => {}
+            }
+        }
+        hevc?;
+        if base {
+            let transfer = match self.compatibility {
+                1 => 16,
+                4 => 18,
+                _ => return None,
+            };
+            return (record.is_none() && matches!(colour?,
+                [b'n', b'c', b'l', b'x', 0, 9, 0, t, 0, 9, 0] | [b'n', b'c', b'l', b'c', 0, 9, 0, t, 0, 9] if *t == transfer)).then_some(());
+        }
+        let (kind, c) = record?;
+        (kind
+            == if matches!(self.profile, 5 | 7) {
                 b"dvcC"
             } else {
                 b"dvvC"
-            },
-        )
+            }
+            && c.len() == 24
+            && c[..2] == [1, 0]
+            && c[2] >> 1 == self.profile
+            && c[3] & 7 == if self.profile == 7 { 7 } else { 5 }
+            && c[4] >> 4 == self.compatibility)
+            .then_some(())
     }
 }
 
@@ -134,10 +199,41 @@ mod tests {
         data
     }
     #[test]
+    fn vision_fallback_requires_one_compatible_base_description() {
+        let spec = Signal {
+            profile: 8,
+            compatibility: 1,
+            mode: Some(VisionFallback::Base),
+        };
+        let hlg = Signal {
+            compatibility: 4,
+            ..spec
+        };
+        let description = |transfer, extra: &[u8]| {
+            let colour = atom(b"colr", &[110, 99, 108, 120, 0, 9, 0, transfer, 0, 9, 0]);
+            let description = [vec![0; 78], atom(b"hvcC", &[1]), colour, extra.to_vec()].concat();
+            let mut data = [vec![0, 0, 0, 0, 0, 0, 0, 1], atom(b"hvc1", &description)].concat();
+            for kind in [b"stsd", b"stbl", b"minf", b"mdia", b"trak", b"moov"] {
+                data = atom(kind, &data);
+            }
+            data
+        };
+        assert!(spec.accepts(&description(16, &[])));
+        assert!(hlg.accepts(&description(18, &[])));
+        assert!(!spec.accepts(&description(18, &[])));
+        assert!(!hlg.accepts(&description(16, &[])));
+        assert!(!spec.accepts(&map(8, 1, 5)));
+        for kind in [b"dvcC", b"dvvC", b"dvwC", b"colr", b"hvcC"] {
+            assert!(!spec.accepts(&description(16, &atom(kind, &[1]))));
+        }
+        assert!(!spec.accepts(&description(16, &[1, 2, 3])));
+    }
+    #[test]
     fn profile_seven_needs_both_layers_and_hdr10_compatibility() {
         let spec = Signal {
             profile: 7,
             compatibility: 6,
+            mode: None,
         };
         for flags in 0..8 {
             assert_eq!(spec.accepts(&map(7, 6, flags)), flags == 7);
@@ -192,7 +288,7 @@ mod tests {
 
     #[test]
     fn a_map_must_list_all_three_kinds_of_header() {
-        let map = |kinds: &[u8], header: &[u8]| {
+        let map_as = |entry: &[u8; 4], kinds: &[u8], header: &[u8]| {
             let mut record = vec![0; 22];
             record.push(kinds.len() as u8);
             for kind in kinds {
@@ -200,14 +296,17 @@ mod tests {
                 record.extend(header);
             }
             let description = [vec![0; 78], atom(b"hvcC", &record)].concat();
-            let entry = atom(b"dvh1", &description);
+            let entry = atom(entry, &description);
             let mut data = [vec![0, 0, 0, 0, 0, 0, 0, 1], entry].concat();
             for kind in [b"stsd", b"stbl", b"minf", b"mdia", b"trak", b"moov"] {
                 data = atom(kind, &data);
             }
             data
         };
+        let map = |kinds: &[u8], header: &[u8]| map_as(b"dvh1", kinds, header);
         assert!(has_headers(&map(&[32, 33, 34], &[1, 2])));
+        assert!(has_headers(&map_as(b"hvc1", &[32, 33, 34], &[1, 2])));
+        assert!(!has_headers(&map_as(b"avc1", &[32, 33, 34], &[1, 2])));
         assert!(!has_headers(&map(&[], &[1, 2])));
         assert!(!has_headers(&map(&[32, 33], &[1, 2])));
         assert!(!has_headers(&map(&[32, 33, 34], &[])));

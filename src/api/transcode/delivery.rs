@@ -10,6 +10,20 @@ pub(super) fn plan(
     settings: &Settings,
 ) -> Result<(transcode::Plan, bool), ApiError> {
     let hw = state.transcoder.hardware();
+    // Like the other Dolby Vision settings, it says nothing about converted video.
+    if settings.video_codec == Some(VideoCodec::Copy)
+        && let Some(mode) = settings.dolby_vision_fallback
+    {
+        #[cfg(feature = "pieria")]
+        return transcode::vision_copy(path, media, settings, hw, mode)
+            .map(|p| (p, true))
+            .map_err(unprocessable);
+        #[cfg(not(feature = "pieria"))]
+        {
+            let _ = mode;
+            return Err(unprocessable("Dolby Vision fallback requires native remux"));
+        }
+    }
     if settings.video_codec == Some(VideoCodec::Copy)
         && settings.dolby_vision_profile_7 == Some(true)
         && media
@@ -82,7 +96,7 @@ pub(super) async fn check(
 }
 
 pub(super) fn unavailable(copy: &transcode::Plan) -> ApiError {
-    unprocessable(if copy.dolby_vision {
+    unprocessable(if copy.dolby_vision || copy.vision_fallback.is_some() {
         "native Dolby Vision copy unavailable, request hevc or h264"
     } else {
         "could not verify transport cuts, ask for hevc or h264"

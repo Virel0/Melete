@@ -16,6 +16,7 @@ fn on_gpu(clip: &Path) -> Plan {
         dolby_vision_only: false,
         dolby_vision: false,
         dual_layer: false,
+        vision_fallback: None,
         keyframes: None,
         bitrate: 500_000,
         audio: Some(1),
