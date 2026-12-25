@@ -1,11 +1,24 @@
 //! Only a second live watch ticket from this exact login can supply a piece.
 //! Hold both leases across SFTP so cleanup cannot remove either source.
 use super::*;
-use crate::media_source::verified::{Missing, Recovery};
+use crate::media_source::{
+    Shared,
+    verified::{Missing, Recovery},
+};
 use futures_util::future::BoxFuture;
 use std::sync::Weak;
 
+/// The other torrent's file, kept open for the rest of this response so a long gap costs one
+/// sign-in rather than one for each piece. Every piece still looks its ticket up again first.
+struct Open {
+    hash: String,
+    index: usize,
+    fingerprint: [u8; 32],
+    source: Shared,
+}
+
 struct Support {
+    open: tokio::sync::Mutex<Option<Open>>,
     shelf: Weak<Shelf>,
     pipeline: Weak<Pipeline>,
     pool: SqlitePool,
@@ -22,6 +35,7 @@ pub(in crate::api::downloads::streaming) fn support(
         return None;
     }
     Some(Box::new(Support {
+        open: Default::default(),
         shelf: Arc::downgrade(&state.watch),
         pipeline: Arc::downgrade(state.pipeline.as_ref()?),
         pool: state.pool.clone(),
@@ -114,6 +128,27 @@ impl Support {
             .take(2)
         {
             donor.check().await.ok()?;
+            // Taken out while in use: a read that fails or is cut off never leaves it behind.
+            let kept = {
+                let mut open = self.open.lock().await;
+                match &*open {
+                    Some(o)
+                        if o.hash == hash
+                            && o.index == video.index
+                            && o.fingerprint == video.fingerprint =>
+                    {
+                        open.take()
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(open) = kept
+                && let Some(bytes) = piece.read(&open.source).await
+            {
+                donor.check().await.ok()?;
+                *self.open.lock().await = Some(open);
+                return Some(bytes);
+            }
             let connection = seed.connect_stream().await.ok()?;
             let mapping = video.mapping?;
             if !connection.own_folder(&mapping.root).await.ok()? {
@@ -134,6 +169,12 @@ impl Support {
             donor.check().await.ok()?;
             if let Some(bytes) = piece.read(&source).await {
                 donor.check().await.ok()?;
+                *self.open.lock().await = Some(Open {
+                    hash,
+                    index: video.index,
+                    fingerprint: video.fingerprint,
+                    source,
+                });
                 return Some(bytes);
             }
         }

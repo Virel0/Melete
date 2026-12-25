@@ -10,6 +10,8 @@ Check the other manifests in memory first, newest ticket first. Hold
 both reader leases during recovery and recheck the login, original
 folders, active files, blocklist and import queue. Use pinned SFTP for up
 to two matching videos per ticket, with eight seconds total per missing
+piece. Keep the other file open for the rest of the response, so a long
+gap signs in to the seedbox once, and look both tickets up again for each
 piece. Verify both copies against their own piece tables before serving
 any bytes. A failed attempt leaves the usual retry behavior in place.
 
