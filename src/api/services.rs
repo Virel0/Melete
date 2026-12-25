@@ -19,6 +19,8 @@ use crate::live::Reload;
 use crate::service_check::{self, Checked};
 use crate::settings::{self, Refused, ServiceView};
 
+mod folders;
+
 #[derive(Clone)]
 struct ServicesState {
     pool: SqlitePool,
@@ -33,6 +35,7 @@ pub fn routes(pool: SqlitePool, reload: Reload) -> Router {
         limiter: Arc::default(),
     };
     Router::new()
+        .route("/api/v1/settings/seedbox-folders", post(folders::suggest))
         .route("/api/v1/settings/services", get(list))
         .route("/api/v1/settings/services/{key}", put(save))
         .route("/api/v1/settings/services/{key}/test", post(test))
@@ -191,6 +194,7 @@ async fn save(
 
 #[cfg(test)]
 mod tests {
+    mod folder_discovery;
     use axum::body::Body;
     use axum::http::{Request, header};
     use http_body_util::BodyExt;
