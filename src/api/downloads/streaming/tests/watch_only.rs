@@ -54,6 +54,15 @@ async fn publish_bytes(
         torrent.extend_from_slice(&sha1::Sha1::digest(piece));
     }
     torrent.extend_from_slice(b"ee");
+    publish_torrent(pool, id, torrent, revoke_during_fetch).await
+}
+
+async fn publish_torrent(
+    pool: &SqlitePool,
+    id: i64,
+    torrent: Vec<u8>,
+    revoke_during_fetch: bool,
+) -> String {
     let hash = deluge::torrent_hash(&torrent).unwrap();
     let database = pool.clone();
     let feed = Router::new().fallback(move || {
