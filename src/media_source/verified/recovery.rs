@@ -41,12 +41,39 @@ impl Missing {
         Self::whole(manifest, index, piece) == Some(*self)
     }
 
+    // A differently aligned span has no comparable digest until both
+    // surrounding donor pieces have been verified. Keep those two full
+    // pieces inside this video, even though only part of each is served.
+    pub(crate) fn shifted(&self, manifest: &Manifest, index: usize) -> bool {
+        let Some(file) = manifest.files.get(index) else {
+            return false;
+        };
+        let len = self.piece_len;
+        if manifest.private
+            || file.padding
+            || file.size != self.size
+            || manifest.piece_len != len
+            || len > 4 * 1024 * 1024
+            || self.length as u64 != len
+        {
+            return false;
+        }
+        let skip = (file.offset + self.offset) % len;
+        skip != 0
+            && self
+                .offset
+                .checked_sub(skip)
+                .is_some_and(|start| start + 2 * len <= file.size)
+    }
+
     pub(crate) async fn read(&self, source: &Shared) -> Option<Vec<u8>> {
         let mut data = Vec::with_capacity(self.length);
         append(source, self.offset, self.length, &mut data)
             .await
             .ok()?;
-        Some(data)
+        // A valid supporting release can contain a different cut.
+        // Let another ticket help if these bytes do not reconstruct ours.
+        (Sha1::digest(&data)[..] == self.expected).then_some(data)
     }
 }
 

@@ -4,9 +4,11 @@ use crate::media_source::verified::Manifest;
 use std::sync::Arc;
 
 mod cleanup;
+mod public;
 
 pub(crate) struct Stream {
     indexer: Option<i64>,
+    search: Option<public::Search>,
     identity: Option<deluge::streaming::Identity>,
     pub(crate) hash: String,
     pub(crate) folder: String,
@@ -87,8 +89,14 @@ pub(crate) async fn prepare_stream(
             return Ok(Err(Refused::NoLink));
         }
     }
+    let search = if manifest.private {
+        None
+    } else {
+        public::Search::capture(pool, id, &row, &hash).await
+    };
     Ok(Ok((
         Stream {
+            search,
             hash,
             folder,
             title: row.title,

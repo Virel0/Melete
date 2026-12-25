@@ -49,7 +49,7 @@ impl Support {
         };
         // Check recent manifests locally before touching another ticket's
         // idle timer or asking the download server for its status.
-        let mut candidates: Vec<_> = shelf
+        let tickets: Vec<_> = shelf
             .streams
             .tickets
             .lock()
@@ -62,13 +62,21 @@ impl Support {
                     && t.stream.hash != self.target.hash
                     && !t.stream.manifest.private
             })
-            .map(|((_, id), t)| (t.until, id.clone(), t.stream.manifest.clone()))
+            .map(|((_, id), t)| (t.until, id.clone(), t.stream.clone()))
             .collect();
-        candidates.retain(|(_, _, m)| (0..m.count()).any(|i| piece.matches(m, i)));
+        let mut candidates = vec![];
+        for (until, key, stream) in tickets {
+            let m = &stream.manifest;
+            let aligned = (0..m.count()).any(|i| piece.matches(m, i));
+            if aligned || (0..m.count()).any(|i| piece.shifted(m, i)) {
+                candidates.push((!aligned, std::cmp::Reverse(until), key, stream));
+            }
+        }
         if candidates.is_empty() {
             return None;
         }
-        candidates.sort_by_key(|(until, ..)| std::cmp::Reverse(*until));
+        candidates.sort_by_key(|(shifted, until, ..)| (*shifted, *until));
+        let target = shelf.streams.get(&self.login.key(id)).ok()?;
         let state = DownloadState {
             watch: shelf,
             pipeline: Some(p.clone()),
@@ -85,11 +93,19 @@ impl Support {
         {
             return None;
         }
-        for (_, id, _) in candidates {
+        for (shifted, _, id, other) in candidates {
+            if shifted && !target.same_public_search(&other, &self.pool).await {
+                continue;
+            }
             primary.check().await.ok()?;
-            if let Some(bytes) = self.try_ticket(&state, &p, &id, piece).await {
+            if let Some(bytes) = self.try_ticket(&state, &p, &id, piece, shifted).await {
+                if shifted && !target.same_public_search(&other, &self.pool).await {
+                    continue;
+                }
                 primary.check().await.ok()?;
-                return Some(bytes);
+                if state.watch.streams.get(&self.login.key(&id)).is_ok() {
+                    return Some(bytes);
+                }
             }
         }
         None
@@ -101,6 +117,7 @@ impl Support {
         p: &Pipeline,
         id: &str,
         piece: Missing,
+        shifted: bool,
     ) -> Option<Vec<u8>> {
         let mut donor = self.login.unbound();
         let (hash, files) = lookup(state, p, &mut donor, id).await.ok()?;
@@ -110,9 +127,13 @@ impl Support {
         for video in files
             .into_iter()
             .filter(|v| {
-                v.mapping
-                    .as_ref()
-                    .is_some_and(|m| piece.matches(&m.manifest, v.index))
+                v.mapping.as_ref().is_some_and(|m| {
+                    if shifted {
+                        piece.shifted(&m.manifest, v.index)
+                    } else {
+                        piece.matches(&m.manifest, v.index)
+                    }
+                })
             })
             .take(2)
         {

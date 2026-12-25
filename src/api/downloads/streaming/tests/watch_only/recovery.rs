@@ -143,3 +143,98 @@ async fn adjacent_gaps_share_one_login_but_recheck_the_donor_after_each_block() 
     assert!(body.collect().await.is_err());
     assert_eq!(logins() - initial, 2);
 }
+
+const PIECE: usize = 16384;
+const PREFIX: usize = 3500;
+
+fn shifted_pack(data: &[u8]) -> Vec<u8> {
+    let size = data.len();
+    let mut torrent=format!(
+        "d4:infod5:filesld6:lengthi{PREFIX}e4:pathl8:info.txteed6:lengthi{size}e4:pathl8:copy.mp4eee4:name4:pack12:piece lengthi{PIECE}e6:pieces{}:",
+        (PREFIX+size).div_ceil(PIECE)*20
+    ).into_bytes();
+    let mut full = vec![1; PREFIX];
+    full.extend_from_slice(data);
+    for piece in full.chunks(PIECE) {
+        torrent.extend_from_slice(&sha1::Sha1::digest(piece));
+    }
+    torrent.extend_from_slice(b"ee");
+    torrent
+}
+
+#[tokio::test]
+async fn shifted_gaps_require_a_current_public_search_and_both_verified_interior_pieces() {
+    let data: Vec<_> = (0..PIECE * 4).map(|i| (i % 251) as u8).collect();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _, _) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let hash = publish_bytes(&pool, 7, "clip.mp4", false, &data).await;
+    let donor = publish_torrent(&pool, 8, shifted_pack(&data), false).await;
+    sqlx::query(
+        "INSERT INTO indexers(id,name,url,api_key,enabled,categories,movie_search_params,
+            tv_search_params,source,added_at,tracker,proxy)
+         SELECT id,'Feed' || id,download_url,'',1,'[]','[]','[]','melete',0,'public',0 FROM release_decisions;
+         UPDATE release_decisions SET indexer_id=id;"
+    ).execute(&pool).await.unwrap();
+    let ticket = json_response(request(&app, "POST", START, &admin).await).await;
+    let source = place(&root, &fake, &hash, "clip.mp4");
+    std::fs::write(&source, vec![0; data.len()]).unwrap();
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][0]["size"] = json!(data.len());
+    let path = format!("{LIST}/{}", ticket["id"].as_str().unwrap());
+    let files = json_response(call(&app, &path, &admin, None).await).await;
+    let watch = format!(
+        "/api/v1/watch/{}",
+        files["items"][0]["id"].as_str().unwrap()
+    );
+    let read = |range: &'static str| call(&app, &watch, &admin, Some(range));
+    assert_eq!(read("bytes=16384-16385").await.status(), 503);
+    json_response(request(&app, "POST", "/api/v1/releases/8/stream", &admin).await).await;
+    let folder = fake.lock().unwrap().added_options[&donor]["download_location"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let pack = root
+        .join(folder.strip_prefix("/downloads/").unwrap())
+        .join("pack");
+    std::fs::create_dir_all(&pack).unwrap();
+    let file = pack.join("copy.mp4");
+    std::fs::write(&file, &data).unwrap();
+    fake.lock().unwrap().torrents.insert(
+        donor,
+        json!({
+            "save_path":folder,"state":"Downloading","is_finished":false,
+            "file_priorities":[1,1],"file_progress":[0.5,0.5],
+            "files":[{"index":0,"path":"pack/info.txt","size":PREFIX},
+                     {"index":1,"path":"pack/copy.mp4","size":data.len()}]
+        }),
+    );
+    assert_eq!(read("bytes=0-1").await.status(), 503);
+    assert_eq!(read("bytes=49152-49153").await.status(), 503);
+    let interior = || read("bytes=16384-16385");
+    assert_eq!(bytes(interior().await).await, &data[PIECE..PIECE + 2]);
+    for at in [PIECE - 1, 2 * PIECE + 5] {
+        let mut bad = data.clone();
+        bad[at] ^= 1;
+        std::fs::write(&file, bad).unwrap();
+        assert_eq!(interior().await.status(), 503);
+    }
+    std::fs::write(&file, &data).unwrap();
+    sqlx::query("UPDATE indexers SET tracker='private' WHERE id=8")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(interior().await.status(), 503);
+    sqlx::query("UPDATE indexers SET tracker='public'; UPDATE searches SET searched_at=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(interior().await.status(), 503);
+    sqlx::query("UPDATE searches SET searched_at=0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(interior().await.status(), 206);
+}
