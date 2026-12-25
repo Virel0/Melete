@@ -369,6 +369,7 @@ pub(super) async fn play(
             video.folder,
             video.size,
             video.mapping.map(|m| (m, video.index)),
+            watch_only::support(&state, &login, selection.clone()),
         )
         .await
         .map_err(|_| unavailable())

@@ -1,5 +1,7 @@
 use super::*;
 use serde_json::Value;
+mod recovery;
+
 const START: &str = "/api/v1/releases/7/stream";
 const LIST: &str = "/api/v1/streams";
 
@@ -27,8 +29,15 @@ async fn json_response(response: Response) -> Value {
 }
 
 async fn release(pool: &SqlitePool, revoke_during_fetch: bool) -> String {
-    let mut torrent =
-        b"d4:infod6:lengthi7e4:name8:clip.mp412:piece lengthi16384e6:pieces20:".to_vec();
+    publish(pool, 7, "clip.mp4", revoke_during_fetch).await
+}
+
+async fn publish(pool: &SqlitePool, id: i64, name: &str, revoke_during_fetch: bool) -> String {
+    let mut torrent = format!(
+        "d4:infod6:lengthi7e4:name{}:{name}12:piece lengthi16384e6:pieces20:",
+        name.len()
+    )
+    .into_bytes();
     torrent.extend_from_slice(&sha1::Sha1::digest(b"example"));
     torrent.extend_from_slice(b"ee");
     let hash = deluge::torrent_hash(&torrent).unwrap();
@@ -50,13 +59,13 @@ async fn release(pool: &SqlitePool, revoke_during_fetch: bool) -> String {
     let link = format!("http://{}/secret-link", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, feed).await.unwrap() });
     sqlx::query(
-        "INSERT INTO searches (id,wanted_movie_id,searched_at,indexers) VALUES(1,1,0,'[]')",
+        "INSERT OR IGNORE INTO searches (id,wanted_movie_id,searched_at,indexers) VALUES(1,1,0,'[]')",
     )
     .execute(pool)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO release_decisions(id,search_id,title,download_url,accepted,decision) VALUES(7,1,'Example',?,1,'{}')")
-        .bind(link).execute(pool).await.unwrap();
+    sqlx::query("INSERT INTO release_decisions(id,search_id,title,download_url,accepted,decision) VALUES(?,1,'Example',?,1,'{}')")
+        .bind(id).bind(link).execute(pool).await.unwrap();
     hash
 }
 
