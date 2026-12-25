@@ -343,10 +343,10 @@ async fn cleanup_refuses_changed_shared_unseeded_or_adopted_downloads() {
         .unwrap();
     fake.lock().unwrap().watch_next = Some(seeded());
     p.deluge.start_stream(&target, &bytes).await.unwrap();
-    target.enable_cleanup(&p).await;
-    assert!(target.cleanup_enabled());
     let second = "1".repeat(40);
     fake.lock().unwrap().torrents.get_mut(&second).unwrap()["save_path"] = json!("/elsewhere");
+    target.enable_cleanup(&p).await;
+    assert!(target.cleanup_enabled());
     let temp = root.join(target.folder.strip_prefix("/downloads/").unwrap());
     std::fs::create_dir(&temp).unwrap();
     let file = temp.join("clip.mp4");
@@ -438,4 +438,30 @@ async fn cleanup_refuses_changed_shared_unseeded_or_adopted_downloads() {
     assert!(target.cleanup(&pool, &p, async { true }).await.is_some());
     assert_eq!(fake.lock().unwrap().data_removed, [hash]);
     assert_eq!(std::fs::read(other).unwrap(), b"example");
+}
+
+#[tokio::test]
+async fn shared_parent_declines_cleanup_without_blocking_the_stream_or_holding_a_slot() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("Completed")).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _, _) = setup(dir.path(), &pool).await;
+    let hash = release(&pool, false).await;
+    let admin = login(&pool, "alice", true).await;
+    for _ in 0..5 {
+        fake.lock().unwrap().watch_next = Some(seeded());
+        let ticket =
+            json_response(request(&app, "POST", &format!("{START}?cleanup=true"), &admin).await)
+                .await;
+        assert_eq!(ticket["cleanup"], false);
+        let path = format!("{LIST}/{}", ticket["id"].as_str().unwrap());
+        let items = json_response(request(&app, "GET", LIST, &admin).await).await;
+        assert_eq!(items["items"][0]["cleanup"], false);
+        assert!(!items.to_string().contains("/downloads"));
+        assert_eq!(request(&app, "GET", &path, &admin).await.status(), 200);
+        assert_eq!(request(&app, "DELETE", &path, &admin).await.status(), 204);
+        let mut state = fake.lock().unwrap();
+        assert!(state.data_removed.is_empty());
+        assert!(state.torrents.remove(&hash).is_some());
+    }
 }
