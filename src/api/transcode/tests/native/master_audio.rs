@@ -2,9 +2,22 @@
 //! The helper never receives a local file name.
 use super::*;
 
-async fn source(asset: &std::path::Path, hevc: bool, audio_seconds: &str) -> Fixture {
+#[derive(Clone, Copy, PartialEq)]
+enum Picture {
+    Avc,
+    OpenAvc,
+    Mp4Avc,
+    Hevc,
+}
+
+async fn source(asset: &std::path::Path, picture: Picture, audio_seconds: &str) -> Fixture {
     let f = fixture().await;
-    let path = f._dir.path().join("library/lossless.mkv");
+    let name = if picture == Picture::Mp4Avc {
+        "lossless.mp4"
+    } else {
+        "lossless.mkv"
+    };
+    let path = f._dir.path().join("library").join(name);
     let mut ff = tokio::process::Command::new("ffmpeg");
     ff.args([
         "-nostdin",
@@ -24,13 +37,24 @@ async fn source(asset: &std::path::Path, hevc: bool, audio_seconds: &str) -> Fix
     ])
     .arg(asset)
     .args(["-t", "12", "-c:a", "copy", "-c:v"]);
-    if hevc {
+    if picture == Picture::Hevc {
         ff.args(["libx265","-x265-params","pools=1:frame-threads=1:keyint=144:min-keyint=144:scenecut=0:bframes=0:log-level=error:repeat-headers=0"]);
+    } else if matches!(picture, Picture::OpenAvc | Picture::Mp4Avc) {
+        ff.args([
+            "libx264",
+            "-x264-params",
+            "open-gop=1:keyint=48:min-keyint=48:scenecut=0:bframes=3:b-adapt=0",
+            "-force_key_frames",
+            "0,8",
+            "-forced-idr",
+            "1",
+        ]);
     } else {
         ff.args(["libx264", "-g", "144", "-bf", "0"]);
     }
     assert!(ff.arg(&path).status().await.unwrap().success());
-    sqlx::query("UPDATE media_files SET rel_path='lossless.mkv',size=? WHERE id=1")
+    sqlx::query("UPDATE media_files SET rel_path=?,size=? WHERE id=1")
+        .bind(name)
         .bind(std::fs::metadata(path).unwrap().len() as i64)
         .execute(&f.pool)
         .await
@@ -47,12 +71,19 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
         ("xll-prediction.dtshd", 6),
         ("xll-71.dtshd", 8),
     ] {
-        for (hevc, opt_in) in [(false, false), (true, false), (false, true)] {
+        for (picture, opt_in) in [
+            (Picture::Avc, false),
+            (Picture::Hevc, false),
+            (Picture::Avc, true),
+            (Picture::OpenAvc, true),
+            (Picture::Mp4Avc, true),
+        ] {
+            let hevc = picture == Picture::Hevc;
             if opt_in && channels != 8 {
                 continue;
             }
             let fragmented = hevc || opt_in;
-            let f = source(&root.join(name), hevc, "12").await;
+            let f = source(&root.join(name), picture, "12").await;
             let mut settings =
                 json!({"video_codec":"copy","audio_stream":1,"audio_channels":channels});
             if opt_in {
@@ -67,6 +98,10 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
             if std::env::var_os("MELETE_PIERIA_REMUX").is_none() || (!fragmented && channels == 8) {
                 assert!(!text.contains("-init.mp4") && !text.contains("-0.ts"));
                 continue;
+            }
+            if matches!(picture, Picture::OpenAvc | Picture::Mp4Avc) {
+                // Six seconds is an open group. Only eight seconds resets references.
+                assert!(text.contains("#EXTINF:8.000000,"));
             }
             let init = if fragmented {
                 let map = text
@@ -145,7 +180,7 @@ async fn master_audio_with_a_missing_tail_plays_to_the_end() {
     let root = std::path::PathBuf::from(std::env::var_os("MELETE_TEST_DTS_FIXTURES").unwrap());
     // The sound stops one second into the second cut. The rest must be silent, not
     // missing or refused, or playback would stop before the picture ends.
-    let f = source(&root.join("xll-stereo.dtshd"), false, "7").await;
+    let f = source(&root.join("xll-stereo.dtshd"), Picture::Avc, "7").await;
     let settings = json!({"video_codec":"copy","audio_stream":1,"audio_channels":2});
     let (status, body) = transcode_answer(&f, &settings).await;
     assert_eq!(status, StatusCode::OK);

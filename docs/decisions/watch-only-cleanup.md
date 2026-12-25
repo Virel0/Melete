@@ -18,7 +18,10 @@ or label and an exact ordered v1 manifest of up to 256 ordinary files.
 Reject skipped, empty or padding files. Check only the declared folders
 under this temporary destination for extra entries, links and changed
 sizes. SFTP never writes. Ask for only the save paths of other torrents.
-A shared path, ancestor or descendant blocks cleanup. This includes an
+Check for overlap when granting permission and again before removal.
+An existing overlap starts the stream with cleanup off. Closing that
+stream releases its slot immediately. A shared path, ancestor or
+descendant blocks cleanup. This includes an
 ordinary torrent saving directly to the parent. Use a dedicated mapped
 folder if needed. An existing Melete download also blocks cleanup.
 
