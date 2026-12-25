@@ -276,16 +276,34 @@ async fn webvtt_of(
         }
         // Keyed to the file's version, so a replaced file is converted afresh.
         let key = embedded_key(file.id, index, file.size, file.modified_at);
-        subtitles::webvtt(
-            &state.ffmpeg,
-            &state.cache,
-            &key,
-            Source::Embedded {
-                video: &video,
-                index,
-            },
-        )
-        .await
+        let source = Source::Embedded {
+            video: &video,
+            index,
+        };
+        #[cfg(feature = "pieria")]
+        let program = std::env::var_os("MELETE_PIERIA_SUBTITLES").map(std::path::PathBuf::from);
+        #[cfg(feature = "pieria")]
+        let (source, key) = match (program.as_deref(), &file.media) {
+            // A track ffmpeg already converted is served as it is.
+            (Some(program), Some(media))
+                if crate::probe::pieria::source::library_text::supported(program, stream)
+                    && !tokio::fs::try_exists(state.cache.join(format!("{key}.vtt")))
+                        .await
+                        .unwrap_or(false) =>
+            {
+                (
+                    Source::LibraryText {
+                        video: &video,
+                        media,
+                        track: stream,
+                        program,
+                    },
+                    crate::probe::pieria::source::library_text::key(&key),
+                )
+            }
+            _ => (source, key),
+        };
+        subtitles::webvtt(&state.ffmpeg, &state.cache, &key, source).await
     } else if name.starts_with('o') {
         let fetched = crate::opensubtitles::fetched_for(&state.pool, file.id).await?;
         let fetched = fetched

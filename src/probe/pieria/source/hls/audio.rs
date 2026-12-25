@@ -1,0 +1,294 @@
+//! Match the requested track against the open source before deciding whether
+//! Pieria can carry it. Never change a lossless or filtered playback plan.
+use crate::probe::{AudioStream, MediaInfo};
+use crate::transcode::{AudioCodec, Plan};
+use pieria_probe::{AudioProfile, Codec, Details, Report};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Selection {
+    Silent,
+    Copy(i64),
+    Stereo(i64),
+    Surround51(i64),
+    Surround71(i64),
+}
+
+fn preview(track: &AudioStream, channels: i64, fmp4: bool) -> Option<Selection> {
+    if !matches!(
+        (track.codec.as_str(), track.profile.as_deref()),
+        ("truehd", None) | ("dts", Some("DTS-HD MA"))
+    ) || track.channels != Some(channels)
+        || !matches!(track.bit_depth, Some(16 | 24))
+    {
+        return None;
+    }
+    match (channels, track.channel_layout.as_deref()?) {
+        (2, "stereo") => Some(Selection::Stereo(track.index)),
+        (6, "5.1(side)") => Some(Selection::Surround51(track.index)),
+        // ADTS does not have enough bits for channel configuration 12.
+        (8, "7.1") if fmp4 => Some(Selection::Surround71(track.index)),
+        _ => None,
+    }
+}
+
+/// Avoid opening a file for an audio conversion we cannot serve.
+pub(crate) fn eligible(plan: &Plan, media: Option<&MediaInfo>) -> bool {
+    let Some(index) = plan.audio else { return true };
+    match plan.audio_codec {
+        AudioCodec::Copy => true,
+        AudioCodec::Aac if plan.audio_filter.is_none() => {
+            // A native-only header repair has no ordinary conversion fallback.
+            media.is_some_and(|m| {
+                !m.video.iter().any(|v| v.parameter_sets_in_stream_only)
+                    && m.audio
+                        .iter()
+                        .any(|a| a.index == index && preview(a, plan.channels, plan.fmp4).is_some())
+            })
+        }
+        _ => false,
+    }
+}
+
+impl Selection {
+    pub(super) fn select(plan: &Plan, media: &MediaInfo, report: &Report) -> Option<Self> {
+        let Some(index) = plan.audio else {
+            return media.audio.is_empty().then_some(Self::Silent);
+        };
+        let track = media.audio.iter().find(|a| a.index == index)?;
+        match plan.audio_codec {
+            AudioCodec::Copy
+                if track.codec == "aac"
+                    || (plan.fmp4 && matches!(track.codec.as_str(), "ac3" | "eac3")) =>
+            {
+                Some(Self::Copy(index))
+            }
+            AudioCodec::Aac if eligible(plan, Some(media)) => {
+                // The library record doesn't store the sample rate. Check it
+                // on this exact stream in the freshly opened source.
+                let stream = report.streams.get(usize::try_from(index).ok()?)?;
+                let Details::Audio(a) = &stream.details else {
+                    return None;
+                };
+                let supported = match (track.codec.as_str(), &stream.codec) {
+                    ("truehd", Codec::TrueHd) => a.atmos == Some(false),
+                    ("dts", Codec::Dts) => {
+                        a.profile == Some(AudioProfile::DtsHdMa) && a.dts_x == Some(false)
+                    }
+                    _ => false,
+                };
+                if a.sample_rate != Some(48_000) || !supported {
+                    return None;
+                }
+                preview(track, plan.channels, plan.fmp4)
+            }
+            _ => None,
+        }
+    }
+
+    pub(super) fn argument(self) -> String {
+        match self {
+            Self::Silent => "none".to_owned(),
+            Self::Copy(i) => i.to_string(),
+            Self::Stereo(i) => format!("aac:{i}"),
+            Self::Surround51(i) => format!("aac51:{i}"),
+            Self::Surround71(i) => format!("aac71:{i}"),
+        }
+    }
+
+    /// Expected channel count for a converted soundtrack.
+    pub(super) fn converted_channels(self) -> Option<u8> {
+        match self {
+            Self::Stereo(_) => Some(2),
+            Self::Surround51(_) => Some(6),
+            Self::Surround71(_) => Some(8),
+            _ => None,
+        }
+    }
+
+    // Reject a stale or incompatible helper returning video alone. Check
+    // each TS cut and the fMP4 initialization map before giving it to a player.
+    pub(super) async fn verify(self, data: Vec<u8>) -> Option<Vec<u8>> {
+        let Some(channels) = self.converted_channels() else {
+            return Some(data);
+        };
+        tokio::task::spawn_blocking(move || {
+            let configuration = if channels == 8 {
+                seven_one_map(&data)?;
+                12
+            } else {
+                channels
+            };
+            let report = pieria_probe::probe(data.as_slice(), &Default::default()).ok()?;
+            let mut audio = report
+                .streams
+                .iter()
+                .filter(|s| matches!(s.details, Details::Audio(_)));
+            let track = audio.next()?;
+            (audio.next().is_none()
+                && track.codec == Codec::Aac
+                && matches!(&track.details, Details::Audio(a)
+                    if a.sample_rate == Some(48_000) && a.channels == Some(channels.into())
+                        && a.speakers == pieria_probe::speakers::from_aac(configuration)))
+            .then_some(data)
+        })
+        .await
+        .ok()?
+    }
+}
+
+// The probe reports the same speaker mask for configurations 7 and 12.
+// Only 12 tells all players that the second pair is at the sides. Verify
+// the exact shape of Pieria's second track, never marker bytes in media.
+fn seven_one_map(mut data: &[u8]) -> Option<()> {
+    use super::take_box;
+    take_box(&mut data, b"ftyp")?;
+    let mut movie = take_box(&mut data, b"moov")?;
+    take_box(&mut movie, b"mvhd")?;
+    take_box(&mut movie, b"trak")?;
+    let mut audio = take_box(&mut movie, b"trak")?;
+    for kind in [b"mdia", b"minf", b"stbl", b"stsd"] {
+        loop {
+            let current = audio.get(4..8)?.try_into().ok()?;
+            let body = take_box(&mut audio, current)?;
+            if current == kind {
+                audio = body;
+                break;
+            }
+        }
+    }
+    let mut entries = audio.strip_prefix(&[0, 0, 0, 0, 0, 0, 0, 1])?;
+    let entry = take_box(&mut entries, b"mp4a")?;
+    if !entries.is_empty() || entry.get(16..18)? != [0, 8] {
+        return None;
+    }
+    let mut extra = entry.get(28..)?;
+    let desc = take_box(&mut extra, b"esds")?;
+    (extra.is_empty() && config_twelve(desc)).then_some(())
+}
+
+// FullBox, ES and decoder descriptors, buffer and bit rates, then
+// decoder-specific AAC LC at 48 kHz with configuration 12 and SL config.
+fn config_twelve(desc: &[u8]) -> bool {
+    // Pieria uses four bytes for every descriptor length. Leave the
+    // two-byte ES ID and the eleven bytes of buffer and rate data free.
+    desc.len() == 43
+        && desc.starts_with(&[0, 0, 0, 0, 3, 128, 128, 128, 34])
+        && desc.get(11..19) == Some(&[0, 4, 128, 128, 128, 20, 0x40, 0x15][..])
+        && desc.ends_with(&[5, 128, 128, 128, 2, 0x11, 0xe0, 6, 128, 128, 128, 1, 2])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truehd_preview_needs_the_exact_requested_bed() {
+        let mut track = AudioStream {
+            index: 3,
+            codec: "truehd".into(),
+            profile: None,
+            channels: Some(2),
+            channel_layout: Some("stereo".into()),
+            bit_depth: Some(24),
+            language: None,
+            title: None,
+            default: false,
+        };
+        assert_eq!(preview(&track, 2, false), Some(Selection::Stereo(3)));
+        assert_eq!(Selection::Stereo(track.index).argument(), "aac:3");
+        assert_eq!(Selection::Copy(track.index).argument(), "3");
+        track.profile = Some("Dolby TrueHD + Dolby Atmos".into());
+        assert_eq!(preview(&track, 2, false), None);
+        track.profile = None;
+        track.channels = Some(6);
+        assert_eq!(preview(&track, 2, false), None);
+        assert_eq!(preview(&track, 6, false), None);
+        track.channel_layout = Some("5.1(side)".into());
+        assert_eq!(preview(&track, 6, false), Some(Selection::Surround51(3)));
+        assert_eq!(Selection::Surround51(3).argument(), "aac51:3");
+        assert_eq!(preview(&track, 2, false), None);
+        track.profile = Some("Dolby TrueHD + Dolby Atmos".into());
+        assert_eq!(preview(&track, 6, false), None);
+        track.profile = None;
+        track.channel_layout = Some("5.1".into());
+        assert_eq!(preview(&track, 6, false), None);
+        track.channels = Some(8);
+        track.channel_layout = Some("7.1".into());
+        assert_eq!(preview(&track, 6, false), None);
+        track.channels = Some(2);
+        track.channel_layout = None;
+        assert_eq!(preview(&track, 2, false), None);
+        track.channel_layout = Some("stereo".into());
+        track.bit_depth = None;
+        assert_eq!(preview(&track, 2, false), None);
+        track.bit_depth = Some(16);
+        track.codec = "dts".into();
+        assert_eq!(preview(&track, 2, false), None);
+    }
+
+    #[test]
+    fn master_audio_preserves_an_exact_unfiltered_bed_only() {
+        let mut track = AudioStream {
+            index: 2,
+            codec: "dts".into(),
+            profile: Some("DTS-HD MA".into()),
+            channels: Some(6),
+            channel_layout: Some("5.1(side)".into()),
+            bit_depth: Some(24),
+            language: None,
+            title: None,
+            default: true,
+        };
+        assert_eq!(preview(&track, 6, false), Some(Selection::Surround51(2)));
+        assert_eq!(preview(&track, 2, false), None);
+        for profile in [
+            None,
+            Some("DTS"),
+            Some("DTS-HD HRA"),
+            Some("DTS-HD MA + DTS:X"),
+        ] {
+            track.profile = profile.map(String::from);
+            assert_eq!(preview(&track, 6, false), None);
+        }
+        track.profile = Some("DTS-HD MA".into());
+        track.channels = Some(2);
+        track.channel_layout = Some("stereo".into());
+        assert_eq!(preview(&track, 2, false), Some(Selection::Stereo(2)));
+        track.channels = Some(8);
+        track.channel_layout = Some("7.1".into());
+        assert_eq!(preview(&track, 8, false), None);
+        assert_eq!(preview(&track, 8, true), Some(Selection::Surround71(2)));
+        assert_eq!(Selection::Surround71(2).argument(), "aac71:2");
+        track.profile = Some("DTS-HD MA + DTS:X".into());
+        assert_eq!(preview(&track, 8, true), None);
+        track.codec = "truehd".into();
+        track.profile = Some("Dolby TrueHD + Dolby Atmos".into());
+        assert_eq!(preview(&track, 8, true), None);
+        track.profile = None;
+        assert_eq!(preview(&track, 8, true), Some(Selection::Surround71(2)));
+        track.channel_layout = Some("7.1(wide)".into());
+        assert_eq!(preview(&track, 8, true), None);
+        assert_eq!(preview(&track, 6, false), None);
+    }
+
+    #[test]
+    fn aac_71_requires_an_explicit_side_and_rear_pair() {
+        let mut desc = [
+            0, 0, 0, 0, 3, 128, 128, 128, 34, 0, 2, 0, 4, 128, 128, 128, 20, 64, 21, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 5, 128, 128, 128, 2, 17, 224, 6, 128, 128, 128, 1, 2,
+        ];
+        assert!(config_twelve(&desc));
+        for n in 0..desc.len() {
+            assert!(!config_twelve(&desc[..n]));
+        }
+        for id in 0..16 {
+            desc[36] = 0x80 | (id << 3);
+            assert_eq!(config_twelve(&desc), id == 12);
+        }
+    }
+
+    #[tokio::test]
+    async fn conversion_refuses_unidentified_audio_even_with_aligned_packets() {
+        assert!(Selection::Stereo(1).verify(vec![0x47; 376]).await.is_none());
+    }
+}

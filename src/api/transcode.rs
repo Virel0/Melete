@@ -29,6 +29,9 @@ use crate::subtitles::{self, Format, Source};
 use crate::transcode::{self, Burn, Keyframes, Settings, TranscodeError, Transcoder, VideoCodec};
 
 mod ass_burn;
+mod delivery;
+#[cfg(feature = "pieria")]
+mod native;
 mod shared;
 use ass_burn::TextTrack;
 
@@ -44,6 +47,8 @@ struct TranscodeState {
     ffprobe: Arc<PathBuf>,
     transcoder: Arc<Transcoder>,
     subtitle_cache: Arc<PathBuf>,
+    #[cfg(feature = "pieria")]
+    remux: Arc<native::Library>,
     keyframes: Arc<Mutex<HashMap<FileVersion, Arc<Keyframes>>>>,
     /// Whether each ASS/SSA track looked at is styled, by its subtitle cache key.
     styled: Arc<Mutex<HashMap<String, bool>>>,
@@ -91,6 +96,8 @@ pub fn routes(
             ffprobe: Arc::new(ffprobe),
             transcoder,
             subtitle_cache: Arc::new(subtitle_cache),
+            #[cfg(feature = "pieria")]
+            remux: Arc::default(),
             keyframes: Arc::default(),
             styled: Arc::default(),
         })
@@ -242,18 +249,7 @@ async fn prepare(
     )
     .await?;
     let duration_seconds = media.duration_seconds;
-    // Checks the file can be transcoded with these settings before handing out a URL.
-    transcode::plan(
-        PathBuf::new(),
-        media,
-        &settings,
-        state.transcoder.hardware(),
-    )
-    .map_err(unprocessable)?;
-    if settings.video_codec == Some(VideoCodec::Copy) {
-        let video = resolve(&file.root, &file.rel_path).await?;
-        keyframes_of(&state, &file, &video, media).await?;
-    }
+    delivery::check(&state, &file, media, &settings).await?;
     if let Some(id) = settings
         .burn_subtitle
         .as_deref()
@@ -380,9 +376,7 @@ async fn hls(
             "this playlist link is unknown or has expired; ask to transcode again",
         )
     };
-    let Some((file_id, settings, token_id, guest_id)) = row else {
-        return Err(gone());
-    };
+    let (file_id, settings, token_id, guest_id) = row.ok_or_else(gone)?;
     if !link_sees(&state.pool, (token_id, guest_id), file_id).await? {
         return Err(gone());
     }
@@ -406,30 +400,38 @@ async fn hls(
         }
     }
     let path = resolve(&file.root, &file.rel_path).await?;
-    let mut plan = transcode::plan(path.clone(), &media, &settings, state.transcoder.hardware())
-        .map_err(unprocessable)?;
+    let (mut plan, native_only) = delivery::plan(&state, path.clone(), &media, &settings)?;
     if plan.codec == VideoCodec::Copy {
         plan.keyframes = Some(keyframes_of(&state, &file, &path, &media).await?);
     }
     plan.about.source_bitrate = overall_bitrate(file.size, Some(&media));
 
+    #[cfg(feature = "pieria")]
+    let (plan, fallback) = native::candidate(plan, &settings, &file);
+
+    // Native parts go through the same link, library and bitrate checks.
+    #[cfg(feature = "pieria")]
+    if plan.codec == VideoCodec::Copy
+        && settings.burn_subtitle.is_none()
+        // The planner marks Profile 5 for DV signalling even for unknown
+        // players. Only use native DV when the client opted in to it.
+        && (!plan.dolby_vision || settings.dolby_vision == Some(true))
+        && let Some(response) = state.remux.serve(&key, &name, &file, &plan).await?
+    {
+        return Ok(response);
+    }
+    if native_only {
+        return Err(unprocessable(
+            "could not rebuild Dolby Vision headers; ask for hevc or h264",
+        ));
+    }
+    #[cfg(feature = "pieria")]
+    let mut plan = fallback.unwrap_or(plan);
     if name == "main.m3u8" {
         let headers = [(header::CONTENT_TYPE, "application/vnd.apple.mpegurl")];
         return Ok((headers, plan.playlist()).into_response());
     }
-    let ask = if name == "init.mp4" && plan.fmp4 {
-        Ask::Init
-    } else {
-        let segment = name
-            .strip_suffix(plan.extension())
-            .and_then(|n| n.strip_suffix('.'))
-            .and_then(|n| n.parse::<i64>().ok())
-            .filter(|n| (0..plan.segment_count()).contains(n));
-        let Some(n) = segment else {
-            return Err(ApiError::new(StatusCode::NOT_FOUND, "no such segment"));
-        };
-        Ask::Segment(n)
-    };
+    let ask = resource(&name, &plan)?;
     if plan.burn.is_none() {
         plan.burn = text_burn(&state, &file, path, &settings).await?;
     }
@@ -464,6 +466,22 @@ async fn hls(
     Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
 }
 
+fn resource(name: &str, plan: &transcode::Plan) -> Result<Ask, ApiError> {
+    Ok(if name == "init.mp4" && plan.fmp4 {
+        Ask::Init
+    } else {
+        let segment = name
+            .strip_suffix(plan.extension())
+            .and_then(|n| n.strip_suffix('.'))
+            .and_then(|n| n.parse::<i64>().ok())
+            .filter(|n| (0..plan.segment_count()).contains(n));
+        let Some(n) = segment else {
+            return Err(ApiError::new(StatusCode::NOT_FOUND, "no such segment"));
+        };
+        Ask::Segment(n)
+    })
+}
+
 enum Ask {
     Init,
     Segment(i64),
@@ -472,6 +490,8 @@ enum Ask {
 #[cfg(test)]
 mod tests {
     mod guests;
+    #[cfg(feature = "pieria")]
+    mod native;
 
     use axum::body::Body;
     use axum::extract::Request;

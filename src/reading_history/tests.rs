@@ -110,3 +110,23 @@ async fn it_goes_with_the_account() {
         .unwrap();
     assert!(sittings(&pool).await.is_empty());
 }
+
+#[tokio::test]
+async fn what_was_read_while_its_off_is_never_added_later() {
+    let pool = pool().await;
+    let turn = async |on: bool, second: i64| {
+        crate::own_history::keep(&pool, 1, on, START + second * 1000)
+            .await
+            .unwrap();
+    };
+    keep(&pool, 1, "tablet", &[(0, 0.1), (60, 0.2)]).await;
+    turn(false, 60).await;
+    keep(&pool, 1, "tablet", &[(120, 0.3)]).await;
+    turn(true, 200).await;
+    // A place from meanwhile, sent only now, and then a page turned since.
+    keep(&pool, 1, "tablet", &[(180, 0.35), (210, 0.4), (240, 0.5)]).await;
+    assert_eq!(
+        sittings(&pool).await,
+        [(60, 0.1, 0.2, 0.2), (30, 0.4, 0.5, 0.5)]
+    );
+}

@@ -1,16 +1,5 @@
 import { clock, h } from "/web/lib.js";
-
-// TimeRanges can contain an earlier and a later island after a seek. Only
-// report media the browser can play from the current position without a gap.
-function secondsAhead(video) {
-  const ranges = video.buffered;
-  for (let i = 0; i < ranges.length; ++i) {
-    if (ranges.start(i) <= video.currentTime && video.currentTime < ranges.end(i)) {
-      return ranges.end(i) - video.currentTime;
-    }
-  }
-  return 0;
-}
+import { secondsAhead, watchReadiness } from "/web/preview-readiness.js";
 
 // Compare new playable media with media consumed, so a bitrate change
 // affects the next refill without sending a playhead or estimating file size.
@@ -152,6 +141,7 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
     since = null;
     retry.hidden = true;
     ahead.textContent = "";
+    readiness.clear();
     show();
   }
   function halt(message) {
@@ -306,6 +296,7 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
     generation++;
     wanted = false;
     since = null;
+    readiness.clear();
     cancel();
     plan.clear();
     show();
@@ -343,5 +334,6 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
     reload();
   }, { signal });
   signal.addEventListener("abort", reset, { once: true });
-  return panel;
+  const readiness = watchReadiness(video, signal, current, () => wanted);
+  return { panel, readiness: readiness.row, observeDownload: readiness.observeDownload };
 }

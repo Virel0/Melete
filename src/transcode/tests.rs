@@ -69,6 +69,7 @@ fn plan_applies_settings() {
         burn_subtitle: None,
         video_codec: None,
         audio_mode: None,
+        avc_fmp4: None,
         audio_codecs: None,
         dolby_vision: None,
     };
@@ -2034,3 +2035,24 @@ async fn a_viewer_behind_a_shared_run_gets_their_own_rather_than_moving_it() {
 }
 
 mod av1;
+
+#[cfg(feature = "pieria")]
+#[test]
+fn rebuilding_headers_is_only_available_for_explicit_native_dolby_vision() {
+    for (profile, fallback) in [(5, None), (7, Some("hdr10")), (8, Some("hdr10"))] {
+        let mut source = dolby_vision(profile, fallback);
+        source.container = Some("mov,mp4".into());
+        source.video[0].parameter_sets_in_stream_only = true;
+        for requested in [None, Some(false), Some(true)] {
+            let settings = Settings {
+                video_codec: Some(VideoCodec::Copy),
+                dolby_vision: requested,
+                ..Settings::default()
+            };
+            assert!(plan("clip.mp4".into(), &source, &settings, Hardware::Software).is_err());
+            let native =
+                rebuilding_headers("clip.mp4".into(), &source, &settings, Hardware::Software);
+            assert_eq!(native.is_ok(), profile != 7 && requested == Some(true));
+        }
+    }
+}

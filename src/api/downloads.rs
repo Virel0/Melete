@@ -49,6 +49,15 @@ pub fn routes(
             get(whole_series::preview).post(whole_series::replace),
         )
         .route("/api/v1/downloads", get(list))
+        .route(
+            "/api/v1/releases/{id}/stream",
+            post(streaming::watch_only::start),
+        )
+        .route("/api/v1/streams", get(streaming::watch_only::list))
+        .route(
+            "/api/v1/streams/{id}",
+            get(streaming::watch_only::files).delete(streaming::watch_only::close),
+        )
         .route("/api/v1/downloads/{id}/preview", post(streaming::prepare))
         .route("/api/v1/watch/{id}", get(streaming::play))
         .route("/api/v1/downloads/{id}", delete(remove))
@@ -277,18 +286,24 @@ async fn list(
     State(state): State<DownloadState>,
     limit: Option<Extension<crate::ways_in::VideoLimit>>,
 ) -> Result<Json<Vec<Download>>, ApiError> {
-    let enabled = state
+    let client = state
         .pipeline
         .as_deref()
-        .is_some_and(|p| p.deluge.previews && p.seedbox.is_some())
-        && limit.is_none_or(|Extension(l)| l.0.is_none());
+        .filter(|p| p.deluge.previews && p.seedbox.is_some())
+        .filter(|_| limit.is_none_or(|Extension(l)| l.0.is_none()))
+        .map(|p| &p.deluge);
     let mut rows = downloads::list(&state.pool).await?;
     for download in &mut rows {
-        download.preview = enabled
-            && download.source == "torrent"
-            && download.infohash.is_some()
-            && matches!(download.state.as_str(), "completed" | "transferring")
-            && (download.wanted_movie_id.is_some() || download.wanted_series_id.is_some());
+        let (Some(client), Some(hash)) = (client, download.infohash.as_deref()) else {
+            continue;
+        };
+        download.preview = download.source == "torrent"
+            && (download.wanted_movie_id.is_some() || download.wanted_series_id.is_some())
+            && match download.state.as_str() {
+                "completed" | "transferring" => true,
+                "downloading" => client.recent.get(download.id, hash).is_some(),
+                _ => false,
+            };
     }
     Ok(Json(rows))
 }
