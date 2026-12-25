@@ -2,6 +2,9 @@
 use super::*;
 use tokio::{sync::Notify, time::Instant};
 
+mod recovery;
+pub(super) use recovery::support;
+
 const LIFETIME: Duration = Duration::from_secs(6 * 3600);
 const MAX: usize = 4;
 

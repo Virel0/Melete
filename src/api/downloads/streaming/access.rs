@@ -41,6 +41,16 @@ impl Lease {
         (self.token_hash.clone(), id.to_owned())
     }
 
+    pub(super) fn unbound(&self) -> Self {
+        Self {
+            pool: self.pool.clone(),
+            user: self.user,
+            token_hash: self.token_hash.clone(),
+            stream: None,
+            shelf: self.shelf.clone(),
+        }
+    }
+
     pub(super) fn owns(&self, owner: &[u8]) -> bool {
         self.token_hash == owner
     }

@@ -34,6 +34,7 @@ pub(crate) async fn remote(
     folder: usize,
     size: u64,
     mapping: Option<(Arc<verified::Mapping>, usize)>,
+    recovery: Option<Box<dyn verified::Recovery>>,
 ) -> io::Result<Shared> {
     let connection = Arc::new(connection);
     let source = open(connection.clone(), path, folder, size, mapping.is_some()).await?;
@@ -43,6 +44,7 @@ pub(crate) async fn remote(
             set.manifest.clone(),
             index,
             Some(Neighbors { set, connection }),
+            recovery,
         ),
         None => Ok(source),
     }

@@ -11,6 +11,8 @@ use std::{
 use tokio::time::Instant;
 
 mod metainfo;
+mod recovery;
+pub(crate) use recovery::{Missing, Recovery};
 
 const LIFETIME: Duration = Duration::from_secs(6 * 3600);
 
@@ -124,6 +126,7 @@ pub(super) fn verify(
     manifest: Arc<Manifest>,
     index: usize,
     neighbors: Option<super::remote::Neighbors>,
+    recovery: Option<Box<dyn Recovery>>,
 ) -> io::Result<Shared> {
     if !manifest.selectable(index) || source.size() != manifest.files[index].size {
         return Err(ErrorKind::InvalidData.into());
@@ -133,6 +136,7 @@ pub(super) fn verify(
         manifest,
         index,
         neighbors,
+        recovery,
         last: Default::default(),
     }))
 }
@@ -142,6 +146,7 @@ struct Verified {
     manifest: Arc<Manifest>,
     index: usize,
     neighbors: Option<super::remote::Neighbors>,
+    recovery: Option<Box<dyn Recovery>>,
     last: tokio::sync::Mutex<Option<(u64, Vec<u8>)>>,
 }
 
@@ -230,7 +235,7 @@ impl MediaSource for Verified {
                 let index = at / self.manifest.piece_len;
                 if last.as_ref().is_none_or(|(i, _)| *i != index) {
                     *last = None;
-                    *last = Some((index, self.piece(index).await?));
+                    *last = Some((index, self.available(index).await?));
                 }
                 let bytes = &last.as_ref().expect("verified piece").1;
                 let from = (at - base.max(index * self.manifest.piece_len)) as usize;
@@ -310,6 +315,7 @@ mod tests {
             crate::media_source::local(&file).await.unwrap(),
             Arc::new(manifest),
             0,
+            None,
             None,
         )
         .unwrap();
