@@ -1,5 +1,6 @@
 use super::*;
 
+mod m2ts;
 mod master_audio;
 
 #[tokio::test]

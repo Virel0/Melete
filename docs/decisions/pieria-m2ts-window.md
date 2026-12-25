@@ -1,0 +1,21 @@
+Decision: Request a provisional schedule for M2TS sources above 12 MiB
+and at most 64 GiB. Keep the complete short-clip index for smaller
+files and preserve the existing opt-in, selected tracks and host limits.
+
+Why: A full movie scan exceeds the playback budget. Check the helper
+response against the authorized video duration, including up to one
+lead-in frame of 48 kHz AAC. Require a regular bounded cadence. Before
+issuing a link, check the middle and final cuts within the same deadline
+as the opening cut. The helper seeks and checks each requested range
+independently, using only the authorized source.
+
+A damaged or irregular group elsewhere can still stop playback. If
+verification fails, explicit copy can be refused and the client may
+request re-encoding. Never fall through to an unchecked copy. Older
+helpers cannot opt into this route by returning an ordinary index.
+
+Check: Generate an oversized transport, fetch its final, opening and
+middle cuts, decode both tracks and revoke access. Repeat with no
+native helper and check for a refusal.
+
+Date: 2026-12-24

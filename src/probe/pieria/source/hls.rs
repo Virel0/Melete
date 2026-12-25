@@ -5,6 +5,7 @@ use axum::body::Bytes;
 use std::fmt::Write;
 
 mod audio;
+mod schedule;
 mod vision;
 use audio::Selection;
 pub(crate) use audio::eligible;
@@ -15,7 +16,7 @@ const MAX_DURATION: f64 = 24.0 * 3600.0;
 
 pub(crate) struct Plan {
     generation: u64,
-    m2ts: bool,
+    m2ts: Option<&'static str>,
     vision: Option<vision::Signal>,
     video: i64,
     audio: Selection,
@@ -84,13 +85,9 @@ pub(crate) async fn prepare(
     {
         return None;
     }
-    let list = keyframes(program, file, video.index, avc_map, m2ts).await?;
-    let target = if copy.fmp4 {
-        fragment_target(file.size(), duration)
-    } else {
-        6 * SECOND
-    };
-    let boundaries = cuts(list.keyframes.iter().map(|k| k.pts_ns), duration, target).ok()?;
+    let index = video.index;
+    let (boundaries, m2ts) =
+        schedule::boundaries(program, file, index, avc_map, copy.fmp4, m2ts, duration).await?;
     let mut plan = Plan {
         vision,
         generation: getrandom::u64().ok()?,
@@ -125,6 +122,9 @@ pub(crate) async fn prepare(
         plan.segment(program, file, plan.boundaries.len() - 2)
             .await?;
     }
+    if plan.m2ts == Some("--m2ts-window") {
+        schedule::check_distant(&plan, program, file).await?;
+    }
     Some(plan)
 }
 
@@ -133,9 +133,8 @@ async fn probe_for_copy(
     file: &dyn MediaSource,
     m2ts: bool,
 ) -> Option<pieria_probe::Report> {
-    // Each M2TS job reads a whole short clip. Check the authorized size
-    // before probing and require the fresh container to agree.
-    if m2ts && (file.size() > 12 * 1024 * 1024 || !file.size().is_multiple_of(192)) {
+    // Both transport paths require complete 192-byte packets.
+    if m2ts && (file.size() > 64 << 30 || !file.size().is_multiple_of(192)) {
         return None;
     }
     let mut probe = Command::new(program);
@@ -283,8 +282,8 @@ fn valid_fragment(mut data: &[u8], seq: u32, require_audio: bool) -> Option<()> 
 impl Plan {
     // Pieria requires this flag last, after any boundaries and sequence.
     fn finish(&self, command: &mut Command) {
-        if self.m2ts {
-            command.arg("--m2ts-avc");
+        if let Some(mode) = self.m2ts {
+            command.arg(mode);
         } else if self.vision.is_some() {
             command.arg("--dolby-vision");
         }
@@ -438,7 +437,7 @@ mod tests {
             assert!(cuts_at(bad).is_err());
         }
         let plan = Plan {
-            m2ts: false,
+            m2ts: None,
             vision: None,
             generation: 7,
             video: 0,
