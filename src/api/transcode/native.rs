@@ -159,13 +159,12 @@ impl Library {
             || !hls::eligible(copy, file.media.as_ref()))
     }
 
-    pub(super) async fn check_headers(
+    pub(super) async fn check_required_copy(
         &self,
         file: &LoadedFile,
         copy: &transcode::Plan,
     ) -> Result<(), ApiError> {
-        let unsupported =
-            || unprocessable("could not rebuild Dolby Vision headers; ask for hevc or h264");
+        let unsupported = || delivery::unavailable(copy);
         let program = self
             .program
             .as_ref()
