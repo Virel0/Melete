@@ -78,7 +78,7 @@ function keepResumeEarlier(seconds) {
 
 // A checkbox shaped like a form field, so `form` can clear it with the rest, with a hint under
 // it when there's one.
-function checkField(id, label, checked, hint) {
+export function checkField(id, label, checked, hint) {
   const input = h("input", { type: "checkbox", id, checked });
   const row = h("div", { class: "check" }, input, h("label", { for: id }, label));
   if (!hint) return { box: row, input, clear() {} };
