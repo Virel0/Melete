@@ -362,14 +362,14 @@ pub(super) async fn play(
         .ok_or_else(missing)?;
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
     let open = async {
-        let connection = seed.connect_stream().await.map_err(|_| unavailable())?;
+        let connection = Arc::new(seed.connect_stream().await.map_err(|_| unavailable())?);
         crate::media_source::remote(
-            connection,
+            connection.clone(),
             &video.mapped,
             video.folder,
             video.size,
             video.mapping.map(|m| (m, video.index)),
-            watch_only::support(&state, &login, selection.clone()),
+            watch_only::support(&state, &login, selection.clone(), connection),
         )
         .await
         .map_err(|_| unavailable())
