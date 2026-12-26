@@ -123,10 +123,12 @@ fn number(s: &str) -> Result<u64, ()> {
     Ok(s.parse().unwrap_or(u64::MAX))
 }
 
-// Keep the first read unchanged. If it takes half a second to fill a block, try
+// When a full block takes half a second to arrive, try
 // delivering half as many bytes at a time. Some sources pay a fixed cost (a round
 // trip or a whole torrent piece). Stay at full size if the trial barely helps.
 enum Window {
+    Opening,
+    Ramp(Duration),
     Full,
     Trial(Duration),
     Half,
@@ -137,6 +139,7 @@ enum Window {
 impl Window {
     fn bytes(&self) -> usize {
         match self {
+            Self::Opening => MAX_READ / 4,
             Self::Full | Self::FixedCost => MAX_READ,
             _ => MAX_READ / 2,
         }
@@ -144,6 +147,13 @@ impl Window {
 
     fn observed(&mut self, elapsed: Duration) {
         *self = match *self {
+            // A quarter block taking 125 ms suggests a full block could
+            // take 500 ms. Try half next. If doubling the bytes costs little
+            // more time, the wait is probably dominated by a fixed cost.
+            Self::Opening if elapsed >= Duration::from_millis(125) => Self::Ramp(elapsed),
+            Self::Opening => Self::Full,
+            Self::Ramp(first) if elapsed <= first + first / 4 => Self::FixedCost,
+            Self::Ramp(_) => Self::Half,
             Self::Full if elapsed >= Duration::from_millis(500) => Self::Trial(elapsed),
             Self::Full => Self::Full,
             Self::Trial(full) if elapsed >= full - full / 4 => Self::FixedCost,
@@ -179,7 +189,14 @@ async fn stream(
     range: Range<u64>,
     permit: OwnedSemaphorePermit,
 ) -> io::Result<Body> {
-    let mut window = Window::Full;
+    // Keep short requests in one read. Only a source that can benefit from
+    // an early prefix opts in. A verified source retains the full first check.
+    let mut window =
+        if range.end - range.start > MAX_READ as u64 && source.prefers_small_first_read() {
+            Window::Opening
+        } else {
+            Window::Full
+        };
     let first = read(&source, &range, &mut window).await?;
     let state = (source, range, Some(first), window, permit);
     Ok(Body::from_stream(try_unfold(
