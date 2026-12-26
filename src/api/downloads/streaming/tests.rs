@@ -97,7 +97,7 @@ async fn completed_sftp_seeks_send_an_early_prefix_and_keep_short_ranges_whole()
     let data: Vec<_> = (0..MAX_READ * 3).map(|i| (i % 251) as u8).collect();
     std::fs::write(base.join("clip.mp4"), &data).unwrap();
     let pool = db::open_in_memory().await;
-    let (app, fake, _server, hash, _) = setup(dir.path(), &pool).await;
+    let (app, fake, server, hash, _) = setup(dir.path(), &pool).await;
     fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][2]["size"] = json!(data.len());
     let admin = login(&pool, "alice", true).await;
     let list = call(&app, POST, &admin, None).await;
@@ -105,11 +105,15 @@ async fn completed_sftp_seeks_send_an_early_prefix_and_keep_short_ranges_whole()
     let id = items["items"][0]["id"].as_str().unwrap();
     let path = format!("/api/v1/watch/{id}");
 
+    // Check the first SFTP request itself. A small HTTP prefix alone
+    // cannot return early if the client waits for a larger SFTP reply.
     for (start, length, first) in [
         (0, data.len(), 64 * 1024),
         (19, MAX_READ + 1, 64 * 1024),
         (71, MAX_READ, MAX_READ),
     ] {
+        use std::sync::atomic::Ordering;
+        server.first_read.store(0, Ordering::Relaxed);
         let end = start + length;
         let range = format!("bytes={start}-{}", end - 1);
         let response = call(&app, &path, &admin, Some(&range)).await;
@@ -121,6 +125,12 @@ async fn completed_sftp_seeks_send_an_early_prefix_and_keep_short_ranges_whole()
         let mut body = response.into_body();
         let prefix = body.frame().await.unwrap().unwrap().into_data().unwrap();
         assert_eq!(prefix.len(), first);
+        let requested = server.first_read.load(Ordering::Relaxed);
+        if length > MAX_READ {
+            assert_eq!(requested, 64 * 1024);
+        } else {
+            assert!(requested > 64 * 1024);
+        }
         assert!(prefix.as_ref() == &data[start..start + first]);
         let rest = body.collect().await.unwrap().to_bytes();
         assert!(rest.as_ref() == &data[start + first..end]);
