@@ -273,14 +273,16 @@ fn check_copyable(
     if mode == CopyInput::Transport {
         return if info.container.as_deref() == Some("mpegts")
             && info.video.len() == 1
-            && video.codec == "h264"
             && video.index == 0
-            && video.hdr.is_none()
+            && matches!(
+                (video.codec.as_str(), video.hdr.as_deref()),
+                ("h264", None) | ("hevc", None | Some("HDR10" | "HLG"))
+            )
             && video.dolby_vision.is_none()
         {
             Ok(())
         } else {
-            Err("transport copy requires a single SDR H.264 video")
+            Err("transport copy requires one SDR H.264 or supported HEVC video")
         };
     }
     let indexed = info.container.as_deref().is_some_and(|c| {
