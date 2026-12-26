@@ -19,6 +19,7 @@ use crate::rankings::{Answer, Feeling, Kind, List, Next, Ranking, Title};
 use crate::rankings::{next, put, ranked, remove, score, tier};
 
 mod titles;
+mod unranked;
 
 /// More answers than any list needs.
 const MOST_ANSWERS: usize = 64;
@@ -38,6 +39,7 @@ pub fn routes(pool: SqlitePool, archive: bool) -> Router {
     };
     Router::new()
         .route("/api/v1/me/rankings", get(list))
+        .route("/api/v1/me/rankings/unranked", get(unranked::unranked))
         .route(
             "/api/v1/me/rankings/{kind}/{id}",
             axum::routing::post(rank).delete(unrank),

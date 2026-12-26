@@ -16323,6 +16323,24 @@
         }
       }
     },
+    "/api/v1/me/rankings/unranked": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've finished and not ranked yet",
+        "description": "Yours alone, last finished first. Finished goes by what's in the library now: a movie watched, a series with every episode watched (specials aside), a book read to its end, a manga or comic series with every volume read, an album with every song played.",
+        "parameters": [
+          {"name": "list", "in": "query", "required": true, "description": "Which list they'd go in.", "schema": {"$ref": "#/components/schemas/RankingListName"}},
+          {"name": "limit", "in": "query", "required": false, "description": "How many to give.", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UnrankedList"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/rankings/{kind}/{id}": {
       "post": {
         "tags": ["Accounts"],
@@ -19824,6 +19842,28 @@
         "properties": {
           "list": {"$ref": "#/components/schemas/RankingListName"},
           "items": {"type": "array", "description": "Best first.", "items": {"$ref": "#/components/schemas/Ranking"}}
+        },
+        "additionalProperties": false
+      },
+      "UnrankedList": {
+        "type": "object",
+        "required": ["list", "total", "items"],
+        "properties": {
+          "list": {"$ref": "#/components/schemas/RankingListName"},
+          "total": {"type": "integer", "description": "All of them, given or not."},
+          "items": {
+            "type": "array",
+            "description": "Last finished first.",
+            "items": {
+              "type": "object",
+              "required": ["title", "finished_at"],
+              "properties": {
+                "title": {"$ref": "#/components/schemas/RankedTitle"},
+                "finished_at": {"type": "integer", "description": "Unix seconds."}
+              },
+              "additionalProperties": false
+            }
+          }
         },
         "additionalProperties": false
       },
