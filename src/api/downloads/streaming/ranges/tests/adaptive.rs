@@ -74,3 +74,28 @@ async fn a_stalled_range_shrinks_on_demand_and_a_seek_starts_fresh() {
     let expected: Vec<_> = (11..=end).map(|i| (i % 251) as u8).collect();
     assert_eq!([first, tail].concat(), expected);
 }
+
+#[test]
+fn an_early_prefix_grows_with_the_link_and_backs_off_on_fixed_latency() {
+    let mut fast = Window::Opening;
+    assert_eq!(fast.bytes(), 64 * 1024);
+    fast.observed(Duration::from_millis(70));
+    assert_eq!(fast.bytes(), MAX_READ);
+
+    let mut slow = Window::Opening;
+    slow.observed(Duration::from_millis(280));
+    assert_eq!(slow.bytes(), MAX_READ / 2);
+    slow.observed(Duration::from_millis(470));
+    assert_eq!(slow.bytes(), MAX_READ / 2);
+    slow.observed(Duration::from_millis(80));
+    slow.observed(Duration::from_millis(80));
+    assert_eq!(slow.bytes(), MAX_READ);
+
+    let mut fixed = Window::Opening;
+    fixed.observed(Duration::from_millis(600));
+    assert_eq!(fixed.bytes(), MAX_READ / 2);
+    fixed.observed(Duration::from_millis(610));
+    assert_eq!(fixed.bytes(), MAX_READ);
+    fixed.observed(Duration::from_millis(600));
+    assert_eq!(fixed.bytes(), MAX_READ);
+}

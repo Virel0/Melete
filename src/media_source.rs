@@ -23,6 +23,12 @@ pub(crate) type Shared = Arc<dyn MediaSource>;
 pub(crate) trait MediaSource: Send + Sync {
     fn size(&self) -> u64;
 
+    /// Can a smaller first block avoid waiting on network data? Leave this
+    /// off for readers that have to verify whole pieces before releasing bytes.
+    fn prefers_small_first_read(&self) -> bool {
+        false
+    }
+
     /// Return exactly the requested bytes up to EOF, empty at or beyond EOF.
     /// Reject oversized requests before reading or allocating the byte buffer.
     fn read_at(&self, offset: u64, length: usize) -> BoxFuture<'_, io::Result<Vec<u8>>>;
