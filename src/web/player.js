@@ -4,7 +4,7 @@
 // Progress goes back to the server every 10 seconds and on leaving.
 
 import { SignedOut, announce, api, episodeLabel, h, loading, show } from "/web/lib.js";
-import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, describe, fellBack, mse, probe, subtitleLabel } from "/web/player-choice.js";
+import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, copyRefused, describe, fellBack, mse, probe, stuckOnCopy, subtitleLabel, transportFallback } from "/web/player-choice.js";
 import { playerKeys, shortcutsHelp, stageFullscreen } from "/web/player-keys.js";
 import { nextSubtitle, subtitleChips } from "/web/player-chips.js";
 import { controlBar } from "/web/player-controls.js";
@@ -139,7 +139,7 @@ export async function playerPage(fileId, params, ctx) {
 function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top }) {
   const over = h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card, upNext.panel, s.status);
   // A stall lowers Auto's quality, or offers Settings, where the quality is chosen.
-  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null), stuck: () => retry(s) });
+  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null), stuck: () => unstick(s) });
   // Loading again after the connection dropped (party-intent.js), afresh once it plays.
   s.again = retrier(() => s.ctx.current() && retry(s));
   s.video.addEventListener("playing", () => s.again.reset());
@@ -243,10 +243,17 @@ async function attachHls(s, url, at, mine) {
     if (Hls.isSupported()) {
       s.hls = new Hls({ enableWorker: false, startPosition: at });
       s.hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!s.ctx.current() || mine !== s.loads) return;
         s.log.note("conversion_error", { type: data.type, details: data.details, fatal: data.fatal, status: data.response?.code ?? null });
+        if (copyRefused(data)) s.refused = mine;
+        if (data.fatal && copyRefused(data) && transportFallback(s)) return resume(s, at);
         if (data.fatal && !toH264(s, data.details)) failed(s, "The converted video stopped loading. Try again, or pick other settings.");
       });
-      s.hls.on(Hls.Events.FRAG_LOADED, (_, data) => s.auto.heard(data.frag?.stats));
+      s.hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+        if (!s.ctx.current() || mine !== s.loads) return;
+        s.refused = null;
+        s.auto.heard(data.frag?.stats);
+      });
       s.hls.loadSource(url);
       s.hls.attachMedia(s.video);
       return;
@@ -266,7 +273,7 @@ function seekWhenReady(video, at) {
 }
 
 // Puts the source the current choices call for in place, keeping the position.
-async function load(s, at) {
+async function load(s, at, play = true) {
   const { mode: next, why } = chooseWithWhy(s.info, s.choice);
   if (s.mode && JSON.stringify(next) === JSON.stringify(s.mode)) return;
   s.mode = next;
@@ -275,25 +282,32 @@ async function load(s, at) {
   s.burned = null;
   const mine = ++s.loads;
   s.status.textContent = s.mode.direct ? "Starting…" : "Asking the server to convert the video…";
-  if (!s.mode.direct) s.state?.show("opening", { heading: "Getting the video ready", text: "The server is converting it for this browser. It starts in a moment." });
+  if (!s.mode.direct && play) s.state?.show("opening", { heading: "Getting the video ready", text: "The server is converting it for this browser. It starts in a moment." });
   detach(s);
   if (s.mode.direct) {
     s.video.src = s.streamBase;
     seekWhenReady(s.video, at);
   } else {
     const { direct: _, ...request } = s.mode;
-    const answer = await api(`/files/${s.fileId}/transcode`, { method: "POST", body: request });
+    let answer;
+    try {
+      answer = await api(`/files/${s.fileId}/transcode`, { method: "POST", body: request });
+    } catch (err) {
+      if (!s.ctx.current() || mine !== s.loads) return;
+      if (err.status === 422 && transportFallback(s)) return load(s, at, play);
+      throw err;
+    }
     if (!s.ctx.current() || mine !== s.loads) return;
     // A track the server drew into the picture isn't also shown on top.
     s.burned = answer.burned_subtitle ?? null;
     await attachHls(s, answer.playlist_url, at, mine);
-    if (mine !== s.loads) return;
+    if (!s.ctx.current() || mine !== s.loads) return;
   }
   s.status.textContent = describe(s.mode);
   showTracks(s);
   // The click that opened the player lets it start with sound; if the browser still says no,
   // the picture asks for a press of Play.
-  s.video.play().catch((err) => err?.name === "NotAllowedError" && blocked(s.state, s.video));
+  if (play) s.video.play().catch((err) => err?.name === "NotAllowedError" && blocked(s.state, s.video));
 }
 
 // Says what went wrong, on the picture and in the status, with a button to try again.
@@ -309,6 +323,11 @@ function retry(s) {
   s.mode = null;
   load(s, at).catch((err) => onError(s, err));
 }
+
+const unstick = (s) => (stuckOnCopy(s) ? resume(s, s.start) : retry(s));
+
+// Loads other choices from where the video is (`at` when it hasn't got anywhere), still paused if it was.
+const resume = (s, at) => load(s, s.video.readyState > 0 || s.video.currentTime > 0 ? s.video.currentTime : at, !s.video.paused).catch((err) => onError(s, err));
 
 // A load that failed: back to sign-in when signed out, otherwise said under the video.
 function onError(s, err) {
