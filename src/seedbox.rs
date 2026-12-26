@@ -434,8 +434,9 @@ impl Handshake<'_> {
     }
 }
 
-/// An SSH server with SFTP over a folder, for tests: user "user", password "pw", and an
-/// Ed25519 host key made from a fixed seed. It notes every password it's offered.
+/// An SSH server with SFTP over a folder, for tests: user "user", password "pw" unless a test
+/// chooses one, and an Ed25519 host key made from a fixed seed. It notes every password it's
+/// offered.
 #[cfg(test)]
 pub mod testing {
     use std::collections::HashMap;
@@ -467,7 +468,12 @@ pub mod testing {
 
     /// [`start`], listening at `bind` (e.g. "[::1]:0").
     pub async fn start_at(root: &Path, bind: &str) -> Running {
-        serve(root, bind, russh::Preferred::default()).await
+        serve(root, bind, russh::Preferred::default(), "pw").await
+    }
+
+    /// [`start`], accepting only the password `accepts`, e.g. one made at run time.
+    pub async fn start_accepting(root: &Path, accepts: &str) -> Running {
+        serve(root, "127.0.0.1:0", russh::Preferred::default(), accepts).await
     }
 
     /// [`start`] for a server that offers only a classical key exchange, as OpenSSH before 9.9
@@ -481,10 +487,10 @@ pub mod testing {
             ]),
             ..Default::default()
         };
-        serve(root, "127.0.0.1:0", preferred).await
+        serve(root, "127.0.0.1:0", preferred, "pw").await
     }
 
-    async fn serve(root: &Path, bind: &str, preferred: russh::Preferred) -> Running {
+    async fn serve(root: &Path, bind: &str, preferred: russh::Preferred, accepts: &str) -> Running {
         let key = host_key(7);
         let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
         let config = Arc::new(russh::server::Config {
@@ -497,6 +503,7 @@ pub mod testing {
         let passwords = Arc::new(Mutex::new(Vec::new()));
         let mut server = Server {
             root: root.to_path_buf(),
+            accepts: accepts.to_owned(),
             passwords: passwords.clone(),
         };
         let listener = tokio::net::TcpListener::bind(bind).await.unwrap();
@@ -512,6 +519,7 @@ pub mod testing {
     #[derive(Clone)]
     struct Server {
         root: PathBuf,
+        accepts: String,
         passwords: Arc<Mutex<Vec<String>>>,
     }
 
@@ -540,12 +548,13 @@ pub mod testing {
                 .lock()
                 .unwrap()
                 .push(password.to_owned());
-            Ok(match (user, password) {
-                ("user", "pw") => Auth::Accept,
-                _ => Auth::Reject {
+            Ok(if user == "user" && password == self.server.accepts {
+                Auth::Accept
+            } else {
+                Auth::Reject {
                     proceed_with_methods: None,
                     partial_success: false,
-                },
+                }
             })
         }
 
@@ -799,8 +808,9 @@ mod tests {
     #[tokio::test]
     async fn the_pinned_handshake_does_not_sign_in_until_allowed() {
         let dir = tempfile::tempdir().unwrap();
-        let server = testing::start(dir.path()).await;
-        let seed = Seedbox::new(settings(server.port, &server.fingerprint, "pw"));
+        let password = crate::auth::testing::password();
+        let server = testing::start_accepting(dir.path(), &password).await;
+        let seed = Seedbox::new(settings(server.port, &server.fingerprint, &password));
         let pending = seed.handshake().await.unwrap();
         assert!(server.passwords.lock().unwrap().is_empty());
         drop(pending);
