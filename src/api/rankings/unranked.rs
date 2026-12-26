@@ -1,7 +1,8 @@
-//! What you've finished and not ranked yet. Each list's rule is what's here now: a film
-//! watched, a series with every episode here watched, a book read to its end, a comic series
-//! with every volume here read, an album with every song here played. All of them count
-//! whether or not a history is kept, and what an import brought too.
+//! What you've finished and not ranked yet, but for what you keep out of your stats. Each
+//! list's rule is what's here now: a film watched, a series with every episode here watched, a
+//! book read to its end, a comic series with every volume here read, an album with every song
+//! here played. All of them count whether or not a history is kept, and what an import brought
+//! too.
 
 use super::super::media::anime_sql;
 use super::super::music_replay::IS_PLAY;
@@ -120,7 +121,8 @@ async fn finished(
     let column = kind.column();
     let rows: Vec<(i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT d.id, d.at FROM ({sql}) d WHERE d.id NOT IN (SELECT r.{column} FROM rankings r
-             WHERE r.user_id = ?1 AND r.{column} IS NOT NULL)"
+             WHERE r.user_id = ?1 AND r.{column} IS NOT NULL) AND NOT {}",
+        crate::left_out::sql(kind, "d.id")
     )))
     .bind(me)
     .fetch_all(pool)

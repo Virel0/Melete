@@ -135,7 +135,10 @@ async fn viewings(
          LEFT JOIN libraries sl ON sl.id = s.library_id
          WHERE h.user_id = ?1 AND (?2 IS NULL OR h.started_at < ?2)
              AND (h.movie_id IS NOT NULL OR h.series_id IS NOT NULL) AND {of_kind}
-         ORDER BY h.started_at, h.id"
+             AND NOT {} AND NOT {}
+         ORDER BY h.started_at, h.id",
+        crate::left_out::sql(crate::rankings::Kind::Movie, "h.movie_id"),
+        crate::left_out::sql(crate::rankings::Kind::Series, "h.series_id"),
     )))
     .bind(me)
     .bind(to)

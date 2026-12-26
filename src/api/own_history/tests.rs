@@ -48,7 +48,10 @@ async fn send(
 ) -> (StatusCode, Value) {
     let request = Request::builder()
         .method(method)
-        .uri(format!("/api/v1/me/history{query}"))
+        .uri(match query.strip_prefix("me/") {
+            Some(elsewhere) => format!("/api/v1/me/{elsewhere}"),
+            None => format!("/api/v1/me/history{query}"),
+        })
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .header(header::CONTENT_TYPE, "application/json")
         .body(body.map_or_else(Body::empty, |b| Body::from(b.to_string())))
@@ -244,4 +247,128 @@ async fn entries_name_only_what_may_be_seen() {
         (&Value::Null, &Value::Null)
     );
     assert_eq!(first["minutes"], 1);
+}
+
+/// A film, a series, and a book series of two with a book apart, each watched or read for ten
+/// minutes by both people.
+async fn with_titles() -> (SqlitePool, Router, [String; 2]) {
+    let (pool, app, tokens) = people().await;
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'shows', 'shows', '/s'),
+             (2, 'books', 'books', '/b'), (3, 'films', 'movies', '/f');
+         INSERT INTO movies (id, library_id, rel_path, parsed_title, seen_generation)
+             VALUES (1, 3, 'o', 'One', 1);
+         INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation)
+             VALUES (1, 1, 'f', 'Ferry', 1);
+         INSERT INTO book_series (id, key, name) VALUES (1, 'tide', 'Tide');
+         INSERT INTO book_works (id, key, title, series_id) VALUES (1, 'a', 'Tide 1', 1),
+             (2, 'b', 'Tide 2', 1), (3, 'c', 'Salt', NULL);
+         INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+             first_seen_generation, seen_generation, read_version, work_id, title)
+             SELECT id, 2, key, 'epub', 1, 1, 1, 1, 1, id, title FROM book_works;
+         INSERT INTO media_files (id, library_id, rel_path, size, modified_at, movie_id,
+             first_seen_generation, seen_generation) VALUES (1, 3, 'o', 1, 1, 1, 1, 1);
+         INSERT INTO playback_progress (user_id, file_id, position_seconds, watched, updated_at)
+             SELECT id, 1, 0, 1, 1 FROM users;
+         DELETE FROM watch_history; DELETE FROM reading_history;
+         INSERT INTO watch_history (user_id, file_id, movie_id, series_id, season, episode,
+             started_at, last_at, played_ms, position_seconds, finished)
+             SELECT id, 1, 1, NULL, NULL, NULL, 0, 0, 600000, 0, 1 FROM users
+             UNION ALL SELECT id, 2, NULL, 1, 1, 1, 0, 0, 600000, 0, 1 FROM users;
+         INSERT INTO reading_history (user_id, edition_id, work_id, device, started_at, last_at,
+             read_ms, from_progression, progression, furthest)
+             SELECT u.id, w.id, w.id, '', 0, 0, 600000, 0, 1, 1 FROM users u, book_works w;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = app
+        .merge(crate::api::watch_stats::routes(pool.clone()))
+        .merge(crate::api::reading_stats::routes(pool.clone()))
+        .merge(crate::api::rankings::routes(pool.clone(), false));
+    (pool, app, tokens)
+}
+
+#[tokio::test]
+async fn whats_left_out_counts_nowhere_until_its_let_back_in() {
+    let (_pool, app, [alice, bob]) = with_titles().await;
+    // Minutes of films, shows and reading, and films to rank.
+    let figures = |token: String| {
+        let app = app.clone();
+        async move {
+            let mut all = Vec::new();
+            for (path, field) in [
+                ("stats/watching?kind=movies", "minutes"),
+                ("stats/watching?kind=shows", "minutes"),
+                ("stats/reading", "minutes"),
+                ("rankings/unranked?list=movies", "total"),
+            ] {
+                let (status, said) = send(&app, &token, ("GET", &format!("me/{path}")), None).await;
+                assert_eq!(status, StatusCode::OK, "{path}");
+                all.push(said[field].as_i64().unwrap());
+            }
+            all
+        }
+    };
+    assert_eq!(figures(alice.clone()).await, [10, 10, 30, 1]);
+    for (title, left) in [
+        ("movie/1", [0, 10, 30, 0]),
+        ("series/1", [0, 0, 30, 0]),
+        ("book/3", [0, 0, 20, 0]),
+        ("book_series/1", [0, 0, 0, 0]),
+        // Again, which changes nothing.
+        ("movie/1", [0, 0, 0, 0]),
+    ] {
+        let path = format!("/left-out/{title}");
+        let (status, _) = send(&app, &alice, ("PUT", &path), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(figures(alice.clone()).await, left, "{title}");
+    }
+    let (_, out) = send(&app, &alice, ("GET", "/left-out"), None).await;
+    let names: Vec<&str> = out["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["title"]["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Tide", "Salt", "Ferry", "One"]);
+    let spec: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let item = &spec["components"]["schemas"]["LeftOutTitles"]["properties"]["items"]["items"];
+    let fields = |of: &Value| of.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(fields(&out["items"][0]), fields(&item["properties"]));
+    // Its entries are still there, and still counted for someone else.
+    assert_eq!(
+        page(&send(&app, &alice, ("GET", "/viewings"), None).await.1)
+            .0
+            .len(),
+        2
+    );
+    assert_eq!(figures(bob).await, [10, 10, 30, 1]);
+    for title in ["movie/1", "series/1", "book/3", "book_series/1"] {
+        let path = format!("/left-out/{title}");
+        let (status, _) = send(&app, &alice, ("DELETE", &path), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+    }
+    assert_eq!(figures(alice).await, [10, 10, 30, 1]);
+}
+
+#[tokio::test]
+async fn only_a_title_one_may_see_is_left_out() {
+    let (_pool, app, [alice, _]) = with_titles().await;
+    for (title, wanted) in [
+        ("movie/9", StatusCode::NOT_FOUND),
+        ("album/1", StatusCode::BAD_REQUEST),
+        ("person/1", StatusCode::BAD_REQUEST),
+    ] {
+        let path = format!("/left-out/{title}");
+        assert_eq!(
+            send(&app, &alice, ("PUT", &path), None).await.0,
+            wanted,
+            "{title}"
+        );
+    }
+    let (status, _) = send(&app, "nobody", ("PUT", "/left-out/movie/1"), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (_, out) = send(&app, &alice, ("GET", "/left-out"), None).await;
+    assert_eq!(out, json!({ "items": [] }));
 }

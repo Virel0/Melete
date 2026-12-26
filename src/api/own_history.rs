@@ -1,10 +1,10 @@
-//! Your viewing and reading history: whether it's kept, and deleting it. Yours alone: an admin
-//! has no way to another person's.
+//! Your viewing and reading history: whether it's kept, deleting it, and what's left out of the
+//! stats made of it. Yours alone: an admin has no way to another person's.
 
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, put};
 use axum::{Extension, Json, Router, middleware};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ use super::{ApiError, bad_request};
 use crate::own_history::{Kept, forget, forget_sitting, forget_viewing, keep, kept};
 
 mod entries;
+mod left_out;
 
 /// The routes, for everyone signed in.
 pub fn routes(pool: SqlitePool) -> Router {
@@ -33,6 +34,11 @@ pub fn routes(pool: SqlitePool) -> Router {
         .route(
             "/api/v1/me/history/sittings/{id}",
             delete(entries::delete_sitting),
+        )
+        .route("/api/v1/me/history/left-out", get(left_out::list))
+        .route(
+            "/api/v1/me/history/left-out/{kind}/{id}",
+            put(left_out::leave_out).delete(left_out::let_in),
         )
         .route_layer(middleware::from_fn_with_state(auth, require_user))
         .with_state(pool)
