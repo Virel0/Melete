@@ -5,7 +5,7 @@ use super::*;
 async fn dual_layer_profile_7_is_opt_in_and_native_only() {
     let f = fixture().await;
     let path = f._dir.path().join("library/dual.mp4");
-    let size = std::fs::copy(std::env::var_os("MELETE_TEST_PROFILE_7").unwrap(), path).unwrap();
+    let size = std::fs::copy(std::env::var_os("MELETE_TEST_PROFILE_7").unwrap(), &path).unwrap();
     sqlx::query("UPDATE media_files SET rel_path='dual.mp4',size=? WHERE id=1")
         .bind(i64::try_from(size).unwrap())
         .execute(&f.pool)
@@ -40,11 +40,7 @@ async fn dual_layer_profile_7_is_opt_in_and_native_only() {
         (7, 7, 6)
     );
     let cuts: Vec<_> = list.lines().filter(|p| p.ends_with(".m4s")).collect();
-    assert!(!cuts.is_empty());
-    for part in cuts.iter().rev() {
-        let bytes = get_bytes(&f, &url.replace("main.m3u8", part), "video/mp4").await;
-        assert!(bytes.windows(4).any(|w| w == b"mdat"));
-    }
+    check_seeks(&f, &path, url, &init, &cuts).await;
     for name in ["init.mp4", "0.m4s"] {
         assert!(
             !call(&f, "GET", &url.replace("main.m3u8", name), None)
@@ -71,8 +67,8 @@ async fn vision_fallback_links_require_the_requested_map_and_native_segments() {
         ("MELETE_TEST_DOLBY_VISION", "base"),
     ] {
         let f = fixture().await;
-        let path = f._dir.path().join("library/vision.mp4");
-        let size = std::fs::copy(std::env::var_os(sample).unwrap(), path).unwrap();
+        let source = f._dir.path().join("library/vision.mp4");
+        let size = std::fs::copy(std::env::var_os(sample).unwrap(), &source).unwrap();
         sqlx::query("UPDATE media_files SET rel_path='vision.mp4',size=? WHERE id=1")
             .bind(i64::try_from(size).unwrap())
             .execute(&f.pool)
@@ -109,11 +105,7 @@ async fn vision_fallback_links_require_the_requested_map_and_native_segments() {
             assert!(!init.windows(4).any(|w| matches!(w, b"dvcC" | b"dvvC")));
         }
         let cuts: Vec<_> = list.lines().filter(|p| p.ends_with(".m4s")).collect();
-        assert!(!cuts.is_empty());
-        for part in cuts.iter().rev() {
-            let cut = get_bytes(&f, &url.replace("main.m3u8", part), "video/mp4").await;
-            assert!(cut.windows(4).any(|w| w == b"mdat"));
-        }
+        check_seeks(&f, &source, url, &init, &cuts).await;
         for name in ["init.mp4", "0.m4s"] {
             assert!(
                 !call(&f, "GET", &url.replace("main.m3u8", name), None)
@@ -129,5 +121,83 @@ async fn vision_fallback_links_require_the_requested_map_and_native_segments() {
             .unwrap();
         assert_eq!(call(&f, "GET", &path, None).await.status(), 404);
         assert_eq!(f.transcoder.running_count(), 0);
+    }
+}
+
+// Hash decoded base pictures separately from the Dolby Vision metadata
+// checks above. Keep the MP4 presentation clock across independent seeks.
+async fn pictures(path: &std::path::Path, first_only: bool) -> Vec<(i64, String)> {
+    let mut decoder = tokio::process::Command::new("ffmpeg");
+    decoder
+        .args(["-nostdin", "-v", "error", "-xerror", "-copyts"])
+        .args(["-protocol_whitelist", "file", "-i"])
+        .arg(path)
+        .args(["-map", "0:v:0", "-fps_mode", "passthrough"])
+        .args(["-enc_time_base", "1:90000"]);
+    if first_only {
+        decoder.args(["-frames:v", "1"]);
+    }
+    let output = decoder
+        .args(["-f", "framehash", "-hash", "murmur3", "-"])
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "could not decode HEVC base pictures"
+    );
+    let mut frames = Vec::new();
+    for row in String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+    {
+        let mut fields = row.split(',').map(str::trim);
+        let pts = fields.nth(2).unwrap().parse().unwrap();
+        let hash = fields.nth(2).unwrap().to_owned();
+        frames.push((pts, hash));
+    }
+    assert!(!frames.is_empty());
+    frames
+}
+
+async fn check_seeks(f: &Fixture, source: &std::path::Path, url: &str, init: &[u8], cuts: &[&str]) {
+    use std::io::{Seek, SeekFrom, Write};
+
+    assert!(!cuts.is_empty());
+    let mut seeks = Vec::new();
+    for (i, part) in cuts.iter().enumerate().rev() {
+        let cut = get_bytes(f, &url.replace("main.m3u8", part), "video/mp4").await;
+        assert!(cut.windows(4).any(|w| w == b"mdat"));
+        let path = f._dir.path().join(format!("seek-{i}.mp4"));
+        std::fs::write(&path, [init, cut.as_slice()].concat()).unwrap();
+        let first = pictures(&path, true).await.pop().unwrap();
+        seeks.push((path, first));
+    }
+
+    // An open GOP can carry leading pictures before the seek point.
+    // A fresh decoder skips those. Continuous playback must keep them.
+    let joined = f._dir.path().join("joined.mp4");
+    let mut file = std::fs::File::create(&joined).unwrap();
+    file.write_all(init).unwrap();
+    seeks.reverse();
+    for (path, _) in &seeks {
+        let mut part = std::fs::File::open(path).unwrap();
+        part.seek(SeekFrom::Start(init.len() as u64)).unwrap();
+        std::io::copy(&mut part, &mut file).unwrap();
+    }
+    drop(file);
+    let actual = pictures(&joined, false).await;
+    let expected = pictures(source, false).await;
+    assert_eq!(actual.len(), expected.len());
+    for (i, (a, b)) in actual.iter().zip(expected).enumerate() {
+        assert!(a.1 == b.1, "base picture {i} changed during playback");
+    }
+    let mut remaining = actual.iter();
+    for (i, (_, first)) in seeks.iter().enumerate() {
+        assert!(
+            remaining.any(|frame| frame == first),
+            "seek {i} did not match playback"
+        );
     }
 }
