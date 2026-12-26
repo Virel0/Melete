@@ -28,6 +28,7 @@ pub(super) fn music_routes(
         .merge(music_household::routes(pool.clone()))
         .merge(music_likes::routes(pool.clone(), coverart.is_some()))
         .merge(music_replay::routes(pool.clone(), coverart.is_some()))
+        .merge(rankings::routes(pool.clone(), coverart.is_some()))
         .merge(music_flags::routes(pool.clone()))
         .merge(music_collections::routes(pool.clone()))
         .merge(music_recent::routes(pool.clone(), coverart.is_some()))

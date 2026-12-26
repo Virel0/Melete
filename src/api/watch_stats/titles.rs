@@ -6,14 +6,14 @@ use crate::stats::Share;
 
 /// A movie or a series.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) enum Title {
+pub(in crate::api) enum Title {
     Movie(i64),
     Series(i64),
 }
 
 /// A title this person may see.
 #[derive(sqlx::FromRow)]
-pub(super) struct Known {
+pub(in crate::api) struct Known {
     pub(super) id: i64,
     series: bool,
     tmdb_id: Option<i64>,
@@ -25,7 +25,7 @@ pub(super) struct Known {
 }
 
 impl Known {
-    pub(super) fn json(&self) -> Value {
+    pub(in crate::api) fn json(&self) -> Value {
         json!({
             "kind": if self.series { "series" } else { "movie" },
             "id": self.id,
@@ -37,7 +37,7 @@ impl Known {
 }
 
 /// Those of `titles` this person may see, whether or not a file of them is still there.
-pub(super) async fn known(
+pub(in crate::api) async fn known(
     pool: &SqlitePool,
     access: &Access,
     titles: impl Iterator<Item = &Title>,
