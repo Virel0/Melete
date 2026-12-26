@@ -409,13 +409,13 @@ async fn it_answers_as_documented() {
         (&list["items"][0], &schemas["Ranking"]["properties"]),
         (
             &list["items"][0]["title"],
-            &schemas["RankedTitle"]["properties"],
+            &schemas["BriefTitle"]["properties"],
         ),
         (&asked, &schemas["RankingStep"]["properties"]),
         (&asked["question"], question),
         (
             &asked["question"]["title"],
-            &schemas["RankedTitle"]["properties"],
+            &schemas["BriefTitle"]["properties"],
         ),
     ] {
         assert_eq!(fields(value), fields(documented));

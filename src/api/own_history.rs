@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use axum::routing::get;
+use axum::routing::{delete, get};
 use axum::{Extension, Json, Router, middleware};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -12,7 +12,9 @@ use sqlx::SqlitePool;
 
 use super::auth::{AppState, CurrentUser, require_user};
 use super::{ApiError, bad_request};
-use crate::own_history::{Kept, forget, keep, kept};
+use crate::own_history::{Kept, forget, forget_sitting, forget_viewing, keep, kept};
+
+mod entries;
 
 /// The routes, for everyone signed in.
 pub fn routes(pool: SqlitePool) -> Router {
@@ -22,6 +24,16 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/me/history", get(show).put(change).delete(clear))
+        .route("/api/v1/me/history/viewings", get(entries::viewings))
+        .route(
+            "/api/v1/me/history/viewings/{id}",
+            delete(entries::delete_viewing),
+        )
+        .route("/api/v1/me/history/sittings", get(entries::sittings))
+        .route(
+            "/api/v1/me/history/sittings/{id}",
+            delete(entries::delete_sitting),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_user))
         .with_state(pool)
 }
