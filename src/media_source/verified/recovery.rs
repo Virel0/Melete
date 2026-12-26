@@ -11,8 +11,27 @@ pub(crate) struct Missing {
     expected: [u8; 20],
 }
 
+/// Scheduling advice tied to the previous verified piece of one response.
+pub(crate) struct Gaps {
+    pub(crate) at: Instant,
+    pub(crate) missing: Vec<bool>,
+}
+
+impl Gaps {
+    fn missing(&self, index: u64) -> bool {
+        self.at.elapsed() < Duration::from_secs(30)
+            && self.missing.get(index as usize) == Some(&true)
+    }
+}
+
+/// Candidate bytes still subject to the primary digest check.
+pub(crate) struct Recovered {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) gaps: Option<Gaps>,
+}
+
 pub(crate) trait Recovery: Send + Sync {
-    fn read(&self, piece: Missing) -> BoxFuture<'_, Option<Vec<u8>>>;
+    fn read(&self, piece: Missing) -> BoxFuture<'_, Option<Recovered>>;
 }
 
 impl Missing {
@@ -78,30 +97,41 @@ impl Missing {
 }
 
 impl Verified {
-    pub(super) async fn available(&self, piece: u64) -> io::Result<Vec<u8>> {
-        let error = match self.piece(piece).await {
-            Ok(data) => return Ok(data),
-            Err(e) => e,
+    pub(super) async fn available(&self, piece: u64, gaps: Option<&Gaps>) -> io::Result<Recovered> {
+        // Advice only survives a verified recovery and an adjacent read.
+        // Fall back to the primary if the supporting ticket has stopped.
+        let primary = || async {
+            self.piece(piece)
+                .await
+                .map(|bytes| Recovered { bytes, gaps: None })
         };
-        if error.kind() != ErrorKind::WouldBlock {
-            return Err(error);
+        if gaps.is_some_and(|g| g.missing(piece)) {
+            if let Some(data) = self.rescue(piece).await {
+                return Ok(data);
+            }
+            return primary().await;
         }
-        let Some(recovery) = &self.recovery else {
-            return Err(error);
-        };
-        let Some(missing) = Missing::whole(&self.manifest, self.index, piece) else {
-            return Err(error);
-        };
+        match primary().await {
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                self.rescue(piece).await.ok_or(error)
+            }
+            other => other,
+        }
+    }
+
+    async fn rescue(&self, piece: u64) -> Option<Recovered> {
+        let recovery = self.recovery.as_ref()?;
+        let missing = Missing::whole(&self.manifest, self.index, piece)?;
         // The primary verifier is the final authority, even if the other
         // reader has already verified its own copy.
         if let Ok(Some(data)) =
             tokio::time::timeout(Duration::from_secs(8), recovery.read(missing)).await
-            && data.len() == missing.length
-            && Sha1::digest(&data)[..] == missing.expected
+            && data.bytes.len() == missing.length
+            && Sha1::digest(&data.bytes)[..] == missing.expected
         {
-            return Ok(data);
+            return Some(data);
         }
-        Err(error)
+        None
     }
 }
 
@@ -109,7 +139,7 @@ impl Verified {
 mod tests {
     use super::*;
 
-    fn manifest() -> Manifest {
+    pub(super) fn manifest() -> Manifest {
         Manifest {
             private: false,
             name: [0; 32],
@@ -154,8 +184,13 @@ mod tests {
 
     struct Untrusted;
     impl Recovery for Untrusted {
-        fn read(&self, _: Missing) -> BoxFuture<'_, Option<Vec<u8>>> {
-            Box::pin(async { Some(b"examplX".to_vec()) })
+        fn read(&self, _: Missing) -> BoxFuture<'_, Option<Recovered>> {
+            Box::pin(async {
+                Some(Recovered {
+                    bytes: b"examplX".to_vec(),
+                    gaps: None,
+                })
+            })
         }
     }
 
@@ -179,3 +214,6 @@ mod tests {
         assert_eq!(reader.read_at(0, 1).await.unwrap(), b"e");
     }
 }
+
+#[cfg(test)]
+mod paused;

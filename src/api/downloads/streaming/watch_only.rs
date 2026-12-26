@@ -281,6 +281,23 @@ pub(super) async fn lookup(
     login: &mut Lease,
     key: &str,
 ) -> Result<(String, Vec<Video>), ApiError> {
+    let view = view(state, p, login, key, false).await?;
+    Ok((view.hash, view.files))
+}
+
+struct View {
+    hash: String,
+    files: Vec<Video>,
+    gaps: Option<crate::media_source::verified::Gaps>,
+}
+
+async fn view(
+    state: &DownloadState,
+    p: &Pipeline,
+    login: &mut Lease,
+    key: &str,
+    recovering: bool,
+) -> Result<View, ApiError> {
     let target = state.watch.streams.get(&login.key(key))?;
     login.bind(key, target.clone());
     let managed: bool =
@@ -295,16 +312,26 @@ pub(super) async fn lookup(
     {
         return Err(missing());
     }
-    let status = watch_status(p, &target.hash).await?;
-    Ok((
-        target.hash.clone(),
-        videos(
+    // Request a map only while rechecking a public primary with a
+    // potential helper. Normal playback and file listings do not need it.
+    let count = recovering
+        .then(|| target.manifest.public_piece_count())
+        .flatten();
+    let at = Instant::now();
+    let status = watch_status(p, &target.hash, count.is_some()).await?;
+    let gaps = count
+        .and_then(|n| status.gaps(n))
+        .map(|missing| crate::media_source::verified::Gaps { at, missing });
+    Ok(View {
+        gaps,
+        hash: target.hash.clone(),
+        files: videos(
             p,
             status,
             Some(target.manifest.clone()),
             Some(&target.folder),
         )?,
-    ))
+    })
 }
 
 pub(in crate::api::downloads) async fn files(

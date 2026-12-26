@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 mod metainfo;
 mod recovery;
-pub(crate) use recovery::{Missing, Recovery};
+pub(crate) use recovery::{Gaps, Missing, Recovered, Recovery};
 
 const LIFETIME: Duration = Duration::from_secs(6 * 3600);
 
@@ -33,6 +33,12 @@ pub(crate) struct Manifest {
 }
 
 impl Manifest {
+    /// Limit the size of any optional Deluge scheduling map.
+    pub(crate) fn public_piece_count(&self) -> Option<usize> {
+        let count = self.hashes.len() / 20;
+        (!self.private && count <= 32768).then_some(count)
+    }
+
     pub(crate) fn count(&self) -> usize {
         self.files.len()
     }
@@ -147,7 +153,7 @@ struct Verified {
     index: usize,
     neighbors: Option<super::remote::Neighbors>,
     recovery: Option<Box<dyn Recovery>>,
-    last: tokio::sync::Mutex<Option<(u64, Vec<u8>)>>,
+    last: tokio::sync::Mutex<Option<(u64, Recovered)>>,
 }
 
 async fn append(
@@ -234,10 +240,15 @@ impl MediaSource for Verified {
                 let at = base + offset + out.len() as u64;
                 let index = at / self.manifest.piece_len;
                 if last.as_ref().is_none_or(|(i, _)| *i != index) {
-                    *last = None;
-                    *last = Some((index, self.available(index).await?));
+                    let gaps =
+                        last.take().and_then(
+                            |(prev, data)| {
+                                if prev + 1 == index { data.gaps } else { None }
+                            },
+                        );
+                    *last = Some((index, self.available(index, gaps.as_ref()).await?));
                 }
-                let bytes = &last.as_ref().expect("verified piece").1;
+                let bytes = &last.as_ref().expect("verified piece").1.bytes;
                 let from = (at - base.max(index * self.manifest.piece_len)) as usize;
                 let take = (count - out.len()).min(bytes.len() - from);
                 out.extend_from_slice(&bytes[from..from + take]);
