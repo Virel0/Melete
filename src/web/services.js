@@ -9,7 +9,7 @@
 import { form, group, secret } from "/web/forms.js";
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { emptyState, stateLabel } from "/web/page-parts.js";
-import { input, values } from "/web/service-fields.js";
+import { input, setupAddress, values } from "/web/service-fields.js";
 import { certificateCard } from "/web/certificate-card.js";
 import { vpnCard } from "/web/vpn-card.js";
 import { localAiCard } from "/web/local-ai-card.js";
@@ -103,7 +103,14 @@ function covers(parent, child) {
   return nested.startsWith(from + "/") && mapped === to + nested.slice(from.length);
 }
 
+function cleanupHint(state) {
+  if (state === "shared") return "Another torrent uses this folder or a parent. Melete will leave watch-only files in Deluge. For automatic cleanup, choose a dedicated folder outside shared destinations.";
+  if (state === "no_overlap") return "No shared destination found. Cleanup still requires permission for each stream, seeding checks and a fresh folder check.";
+  return "Could not verify cleanup eligibility. Plan to manage watch-only files in Deluge.";
+}
+
 function folderDiscovery(ctx, inputs) {
+  const check = h("input", { type: "checkbox", id: "check-watch-cleanup", autocomplete: "off" });
   const folders = inputs.find(([name]) => name === "MELETE_SEEDBOX_PATHS")[1];
   const connection = inputs.filter(([name]) => /^MELETE_SEEDBOX_(HOST|PORT|USER|HOST_KEY|PASSWORD)$/.test(name));
   const find = h("button", { type: "button", class: "quiet" }, "Find download folders");
@@ -117,7 +124,9 @@ function folderDiscovery(ctx, inputs) {
     field.box.addEventListener("input", reset);
     field.box.addEventListener("change", reset);
   }
+  check.addEventListener("change", reset);
   find.addEventListener("click", async () => {
+    const checking = check.checked;
     if (find.disabled) return;
     const current = ++revision;
     const relevant = () => current === revision && ctx.current();
@@ -125,8 +134,8 @@ function folderDiscovery(ctx, inputs) {
     const note = (text) => h("p", { class: "note" }, text);
     result.replaceChildren(note("Checking Deluge and SFTP folders…"));
     try {
-      const { completed, active, separate, ambiguous } = await api("/settings/seedbox-folders", {
-        method: "POST", body: { values: values(connection) },
+      const { completed, active, separate, ambiguous, cleanup } = await api("/settings/seedbox-folders", {
+        method: "POST", body: { values: values(connection), ...(checking ? { check_cleanup: true } : {}) },
       });
       if (!relevant()) return;
       if (ambiguous || (!completed && !active)) {
@@ -137,12 +146,13 @@ function folderDiscovery(ctx, inputs) {
       }
       result.replaceChildren(note("Check that the two paths point to the same private download folder. A matching name alone cannot prove this."));
       const both = separate && (covers(completed, active) || covers(active, completed));
-      const proposal = (label, mapping, allow) => {
+      const proposal = (label, mapping, allow, state) => {
         if (!mapping) {
           result.append(note(label + " · no match found"));
           return;
         }
         result.append(h("p", {}, label, " · ", h("code", {}, mapping)));
+        if (checking) result.append(note(cleanupHint(state)));
         if (folders.input.disabled || !allow) return;
         result.append(h("button", { type: "button", class: "quiet", onclick: () => {
           if (!relevant() || folders.input.disabled) return;
@@ -150,11 +160,12 @@ function folderDiscovery(ctx, inputs) {
           folders.input.dispatchEvent(new Event("input", { bubbles: true }));
           folders.input.focus();
           result.replaceChildren(note("Review the Folders field. Save the download server to apply it."));
+          if (checking) result.append(note(cleanupHint(state)));
         } }, "Use " + label.toLowerCase()));
       };
-      proposal(separate ? "Completed folder" : "Download folder", completed, true);
+      proposal(separate ? "Completed folder" : "Download folder", completed, true, cleanup?.completed);
       if (separate) {
-        proposal("Active folder", active, covers(active, completed));
+        proposal("Active folder", active, covers(active, completed), cleanup?.active);
         if (both) result.append(note("The outer folder covers both paths. Use it only if the whole folder is dedicated to downloads."));
         else result.append(note("The completed mapping alone does not cover active downloads here. Use a dedicated folder for both stages or map their shared downloads folder manually."));
       }
@@ -168,6 +179,8 @@ function folderDiscovery(ctx, inputs) {
   });
   return h("div", {},
     h("p", { class: "note" }, "Use saved Deluge settings and the pinned SFTP login above to check directory names. The SFTP server sees candidate paths. No files are listed or copied, and nothing is saved."),
+    h("div", { class: "check" }, check, h("label", { for: "check-watch-cleanup" },
+      "Check watch-only cleanup too. Melete reads each torrent’s save path from Deluge without saving it or enabling deletion.")),
     find, result);
 }
 
@@ -198,6 +211,7 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
     }
   });
   if (s.key === "seedbox") {
+    setupAddress(inputs);
     const folders = inputs.find(([name]) => name === "MELETE_SEEDBOX_PATHS")?.[1];
     if (folders) folders.box.append(folderDiscovery(ctx, inputs));
   }

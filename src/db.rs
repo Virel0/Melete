@@ -131,12 +131,47 @@ where
 }
 
 /// A migrated in-memory database, for tests. One connection, since each would get its own.
+///
+/// The migrations run once in each test program, and every test gets its own copy of what they
+/// made: running all of them took most of each test's time.
 #[cfg(test)]
 pub async fn open_in_memory() -> SqlitePool {
+    static MIGRATED: tokio::sync::OnceCell<Vec<u8>> = tokio::sync::OnceCell::const_new();
+    let migrated = MIGRATED
+        .get_or_init(async || {
+            let pool = migrated_in_memory().await;
+            let mut db = pool.acquire().await.expect("its only connection is free");
+            let bytes = db.serialize(None).await.expect("it fits in memory twice");
+            bytes.to_vec()
+        })
+        .await;
+    let pool = empty_in_memory().await;
+    let copy = migrated.as_slice().try_into().expect("it isn't empty");
+    let mut db = pool.acquire().await.expect("its only connection is free");
+    db.deserialize(None, copy, false)
+        .await
+        .expect("SQLite reads what it wrote");
+    drop(db);
+    pool
+}
+
+/// An empty in-memory database with every migration run on it.
+#[cfg(test)]
+async fn migrated_in_memory() -> SqlitePool {
+    let pool = empty_in_memory().await;
+    sqlx::migrate!()
+        .run(&pool)
+        .await
+        .expect("the migrations apply cleanly to an empty database");
+    pool
+}
+
+#[cfg(test)]
+async fn empty_in_memory() -> SqlitePool {
     let options = SqliteConnectOptions::new()
         .in_memory(true)
         .foreign_keys(true);
-    let pool = SqlitePoolOptions::new()
+    SqlitePoolOptions::new()
         .max_connections(1)
         // Retiring the only connection would discard the schema and session
         // rows in a long playback test. The pool still closes with the test.
@@ -144,12 +179,7 @@ pub async fn open_in_memory() -> SqlitePool {
         .idle_timeout(None)
         .connect_with(options)
         .await
-        .expect("an in-memory database needs no file, so it opens");
-    sqlx::migrate!()
-        .run(&pool)
-        .await
-        .expect("the migrations apply cleanly to an empty database");
-    pool
+        .expect("an in-memory database needs no file, so it opens")
 }
 
 #[cfg(test)]
@@ -162,6 +192,52 @@ mod tests {
         let pool = super::open_in_memory().await;
         assert_eq!(pool.options().get_max_lifetime(), None);
         assert_eq!(pool.options().get_idle_timeout(), None);
+    }
+
+    /// Every test's database is one the migrations made, and only its own.
+    #[tokio::test]
+    async fn each_test_gets_its_own_copy_of_a_migrated_database() {
+        async fn holds(pool: &sqlx::SqlitePool) -> Vec<String> {
+            let mut db = pool.acquire().await.unwrap();
+            let tables: Vec<(String, String, String)> = sqlx::query_as(
+                "SELECT type, name, coalesce(sql, '') FROM sqlite_schema ORDER BY type, name",
+            )
+            .fetch_all(&mut *db)
+            .await
+            .unwrap();
+            let mut held = Vec::new();
+            for (kind, name, sql) in tables {
+                // When each migration ran, and how long it took, differ.
+                if kind == "table" && name != "_sqlx_migrations" {
+                    let count = format!("SELECT count(*) FROM \"{name}\"");
+                    let rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(count))
+                        .fetch_one(&mut *db)
+                        .await
+                        .unwrap();
+                    held.push(format!("{name}: {rows} rows"));
+                }
+                held.push(sql);
+            }
+            for pragma in ["foreign_keys", "user_version", "page_size", "encoding"] {
+                let set: String = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                    "SELECT CAST({pragma} AS TEXT) FROM pragma_{pragma}"
+                )))
+                .fetch_one(&mut *db)
+                .await
+                .unwrap();
+                held.push(format!("{pragma} {set}"));
+            }
+            held
+        }
+        let one = super::open_in_memory().await;
+        let fresh = holds(&super::migrated_in_memory().await).await;
+        assert!(fresh.len() > 100 && fresh.contains(&"foreign_keys 1".to_owned()));
+        assert_eq!(holds(&one).await, fresh);
+        sqlx::query("CREATE TABLE only_here (id INTEGER)")
+            .execute(&one)
+            .await
+            .unwrap();
+        assert_eq!(holds(&super::open_in_memory().await).await, fresh);
     }
 
     /// The indexers rebuild (0020) keeps every row, and what other tables link to them.
