@@ -9,7 +9,7 @@
 import { form, group, secret } from "/web/forms.js";
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { emptyState, stateLabel } from "/web/page-parts.js";
-import { input, values } from "/web/service-fields.js";
+import { input, setupAddress, values } from "/web/service-fields.js";
 import { certificateCard } from "/web/certificate-card.js";
 import { vpnCard } from "/web/vpn-card.js";
 import { localAiCard } from "/web/local-ai-card.js";
@@ -211,6 +211,7 @@ export function serviceSection(ctx, s, { needed = null, features = [], heading =
     }
   });
   if (s.key === "seedbox") {
+    setupAddress(inputs);
     const folders = inputs.find(([name]) => name === "MELETE_SEEDBOX_PATHS")?.[1];
     if (folders) folders.box.append(folderDiscovery(ctx, inputs));
   }

@@ -41,6 +41,8 @@ async fn folder_discovery_uses_only_unsaved_pinned_sftp_and_connected_deluge() {
     );
     for unsafe_body in [
         json!({"values":{"MELETE_DELUGE_URL":"http://127.0.0.1/"}}),
+        json!({"values":{"MELETE_SEEDBOX_HOST":"sftp://user:private@box.example"}}),
+        json!({"values":{"MELETE_SEEDBOX_PORT":"65536"}}),
         json!({"values":{"MELETE_SEEDBOX_PATHS":"/anything=/"}}),
         json!({"values":{},"remove_agent":true}),
     ] {

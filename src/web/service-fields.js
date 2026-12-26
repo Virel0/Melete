@@ -19,6 +19,77 @@ export function clearedWith(service, f) {
 // Why a setting given in .env can't be changed here: its variable, and the way back.
 const locked = (f) => ["Locked by ", h("code", {}, f.name), " in .env. Remove that line and restart Melete to change it here."];
 
+// Keep provider sign-in links out of the visible connection fields. This also
+// runs before Test and discovery, which do not submit the settings form.
+const hostName = (s) => s.length <= 254 && s.replace(/\.$/, "").split(".").every(
+  (part) => /^[\p{L}\p{N}_-]{1,63}$/u.test(part) && !part.startsWith("-") && !part.endsWith("-"),
+);
+const portNumber = (s) => /^\d{1,5}$/.test(s) && Number(s) >= 1 && Number(s) <= 65535;
+
+function ipv6(s) {
+  if (!/^[\da-f:.]+$/i.test(s) || !s.includes(":")) return false;
+  try {
+    return Boolean(new URL("http://[" + s + "]/").hostname);
+  } catch {
+    return false;
+  }
+}
+
+// Only split an unambiguous provider address. An unbracketed IPv6
+// address may already end in what looks like a port.
+function providerAddress(text) {
+  const match = /^([^:\s]+|\[[\da-f:.]+\]):(\d{1,5})$/i.exec(text.trim());
+  if (!match || !portNumber(match[2])) return null;
+  const host = match[1];
+  if (hostName(host)) return [host, match[2]];
+  if (host.startsWith("[") && ipv6(host.slice(1, -1))) return [host.slice(1, -1), match[2]];
+  return null;
+}
+
+function addressIssue(name, value) {
+  if (!value) return null;
+  if (name === "MELETE_SEEDBOX_HOST" && !hostName(value) && !ipv6(value)) {
+    return "Enter the SFTP host alone. Split the port into its own field and keep login links out of Host.";
+  }
+  if (name === "MELETE_SEEDBOX_PORT" && !portNumber(value)) return "Enter an SFTP port from 1 to 65535.";
+  if (name === "MELETE_DELUGE_URL") {
+    if (/^https?:\/\/[^/?#]+/i.test(value) && !/[\s\\@?#]/.test(value)) {
+      try {
+        if (new URL(value).hostname) return null;
+      } catch { /* Use the same message for every invalid URL. */ }
+    }
+    return "Use the Deluge Web address without a login, query or fragment. Enter its password separately.";
+  }
+  return null;
+}
+
+// Never silently change a destination or submit a discovered address.
+export function setupAddress(inputs) {
+  const host = inputs.find(([name]) => name === "MELETE_SEEDBOX_HOST")?.[1];
+  const port = inputs.find(([name]) => name === "MELETE_SEEDBOX_PORT")?.[1];
+  if (!host || !port || host.input.disabled || port.input.disabled) return;
+  const split = h("button", { class: "quiet", type: "button", hidden: true }, "Split host and port");
+  const status = h("p", { class: "note", role: "status" });
+  const changed = () => {
+    split.hidden = !providerAddress(host.input.value);
+    status.textContent = "";
+  };
+  host.input.addEventListener("input", changed);
+  port.input.addEventListener("input", changed);
+  split.addEventListener("click", () => {
+    const parsed = providerAddress(host.input.value);
+    if (!parsed || host.input.disabled || port.input.disabled) return;
+    [host.input.value, port.input.value] = parsed;
+    for (const field of [host, port]) {
+      field.clear();
+      field.input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    port.input.focus();
+    status.textContent = "Check the new host and port. Confirm the SSH fingerprint with your provider before entering the login. Nothing was saved.";
+  });
+  host.box.append(split, status);
+}
+
 // One field's input, and how to read what's to be saved from it: a value, null to clear, or
 // undefined to leave it as it is.
 export function input(service, f) {
@@ -72,7 +143,30 @@ export function input(service, f) {
     }),
     fixed ? locked(f) : f.hint || null,
   );
-  return { ...made, read: () => (fixed ? undefined : made.input.value.trim() || null) };
+  if (!fixed && ["MELETE_SEEDBOX_HOST", "MELETE_SEEDBOX_PORT", "MELETE_DELUGE_URL"].includes(f.name)) {
+    made.input.addEventListener("paste", (event) => {
+      const value = event.clipboardData?.getData("text/plain")?.trim();
+      // Permit partial pastes. Stop full sign-in links before displaying them.
+      if (!value || !/[\\/@?#]/.test(value)) return;
+      const reason = addressIssue(f.name, value);
+      if (reason) {
+        event.preventDefault();
+        made.fail(reason);
+      }
+    });
+    made.input.addEventListener("input", made.clear);
+    if (f.set && f.value == null) made.fail("The saved address cannot be shown. Replace it with a plain address before saving.");
+  }
+  return { ...made, read: () => {
+    if (fixed) return undefined;
+    const value = made.input.value.trim();
+    const reason = addressIssue(f.name, value);
+    if (reason) {
+      made.fail(reason);
+      throw new Error(reason);
+    }
+    return value || null;
+  } };
 }
 
 // The values to send: only what's changed or to be cleared.

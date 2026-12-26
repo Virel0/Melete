@@ -37,9 +37,11 @@ fn connection_settings(
     for (name, value) in &request.values {
         if !FIELDS.contains(&name.as_str())
             || env(name).is_some_and(|s| !s.trim().is_empty())
-            || value
-                .as_deref()
-                .is_some_and(|s| s.len() > 4096 || s.contains(['\n', '\r', '\0']))
+            || value.as_deref().is_some_and(|s| {
+                settings::address_error(name, s).is_some()
+                    || s.len() > 4096
+                    || s.contains(['\n', '\r', '\0'])
+            })
         {
             return Err(invalid());
         }
@@ -128,10 +130,12 @@ pub(super) async fn suggest(
 fn changing_the_identity_never_reuses_a_login() {
     let mut stored = HashMap::new();
     for name in ["HOST", "PORT", "USER", "HOST_KEY", "PASSWORD"] {
-        stored.insert(format!("MELETE_SEEDBOX_{name}"), "old".into());
+        let old = if name == "PORT" { "22" } else { "old" };
+        stored.insert(format!("MELETE_SEEDBOX_{name}"), old.into());
     }
     for changed in ["HOST", "PORT", "USER", "HOST_KEY"] {
-        let values = HashMap::from([(format!("MELETE_SEEDBOX_{changed}"), Some("new".into()))]);
+        let new = if changed == "PORT" { "2222" } else { "new" };
+        let values = HashMap::from([(format!("MELETE_SEEDBOX_{changed}"), Some(new.into()))]);
         let result = connection_settings(
             &stored,
             &|_| None,

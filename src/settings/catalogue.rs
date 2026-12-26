@@ -285,7 +285,12 @@ pub const SERVICES: &[Service] = &[
         purpose: "Copying finished torrents home",
         about: "Copying finished torrents home from the download server. Without it, downloads are followed but stay on the download server. Find download folders reads the saved Deluge folder settings and checks candidate directories on the pinned SFTP server. Review the mapping before saving.",
         fields: &[
-            field("MELETE_SEEDBOX_HOST", "Host", "", Input::Text),
+            field(
+                "MELETE_SEEDBOX_HOST",
+                "Host",
+                "For RapidSeedbox and similar providers, copy the SFTP host:port from the service list and choose Split host and port. Never paste a dashboard login link. For a private network, use the host or IP reachable from Melete.",
+                Input::Text,
+            ),
             field(
                 "MELETE_SEEDBOX_PORT",
                 "Port",
