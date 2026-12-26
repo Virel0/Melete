@@ -4,7 +4,7 @@
 // Progress goes back to the server every 10 seconds and on leaving.
 
 import { SignedOut, announce, api, episodeLabel, h, loading, show } from "/web/lib.js";
-import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, describe, fellBack, mse, probe, subtitleLabel } from "/web/player-choice.js";
+import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, describe, fellBack, mse, probe, subtitleLabel, transportFallback } from "/web/player-choice.js";
 import { playerKeys, shortcutsHelp, stageFullscreen } from "/web/player-keys.js";
 import { nextSubtitle, subtitleChips } from "/web/player-chips.js";
 import { controlBar } from "/web/player-controls.js";
@@ -243,10 +243,20 @@ async function attachHls(s, url, at, mine) {
     if (Hls.isSupported()) {
       s.hls = new Hls({ enableWorker: false, startPosition: at });
       s.hls.on(Hls.Events.ERROR, (_, data) => {
+        if (!s.ctx.current() || mine !== s.loads) return;
         s.log.note("conversion_error", { type: data.type, details: data.details, fatal: data.fatal, status: data.response?.code ?? null });
+        if (data.fatal && ["fragLoadError", "manifestLoadError"].includes(data.details)
+            && [422, 502].includes(data.response?.code) && transportFallback(s)) {
+          const ready = s.video.readyState > 0;
+          const position = ready || s.video.currentTime > 0 ? s.video.currentTime : at;
+          load(s, position, !s.video.paused).catch((err) => onError(s, err));
+          return;
+        }
         if (data.fatal && !toH264(s, data.details)) failed(s, "The converted video stopped loading. Try again, or pick other settings.");
       });
-      s.hls.on(Hls.Events.FRAG_LOADED, (_, data) => s.auto.heard(data.frag?.stats));
+      s.hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
+        if (s.ctx.current() && mine === s.loads) s.auto.heard(data.frag?.stats);
+      });
       s.hls.loadSource(url);
       s.hls.attachMedia(s.video);
       return;
@@ -266,7 +276,7 @@ function seekWhenReady(video, at) {
 }
 
 // Puts the source the current choices call for in place, keeping the position.
-async function load(s, at) {
+async function load(s, at, play = true) {
   const { mode: next, why } = chooseWithWhy(s.info, s.choice);
   if (s.mode && JSON.stringify(next) === JSON.stringify(s.mode)) return;
   s.mode = next;
@@ -275,25 +285,32 @@ async function load(s, at) {
   s.burned = null;
   const mine = ++s.loads;
   s.status.textContent = s.mode.direct ? "Starting…" : "Asking the server to convert the video…";
-  if (!s.mode.direct) s.state?.show("opening", { heading: "Getting the video ready", text: "The server is converting it for this browser. It starts in a moment." });
+  if (!s.mode.direct && play) s.state?.show("opening", { heading: "Getting the video ready", text: "The server is converting it for this browser. It starts in a moment." });
   detach(s);
   if (s.mode.direct) {
     s.video.src = s.streamBase;
     seekWhenReady(s.video, at);
   } else {
     const { direct: _, ...request } = s.mode;
-    const answer = await api(`/files/${s.fileId}/transcode`, { method: "POST", body: request });
+    let answer;
+    try {
+      answer = await api(`/files/${s.fileId}/transcode`, { method: "POST", body: request });
+    } catch (err) {
+      if (!s.ctx.current() || mine !== s.loads) return;
+      if (err.status === 422 && transportFallback(s)) return load(s, at, play);
+      throw err;
+    }
     if (!s.ctx.current() || mine !== s.loads) return;
     // A track the server drew into the picture isn't also shown on top.
     s.burned = answer.burned_subtitle ?? null;
     await attachHls(s, answer.playlist_url, at, mine);
-    if (mine !== s.loads) return;
+    if (!s.ctx.current() || mine !== s.loads) return;
   }
   s.status.textContent = describe(s.mode);
   showTracks(s);
   // The click that opened the player lets it start with sound; if the browser still says no,
   // the picture asks for a press of Play.
-  s.video.play().catch((err) => err?.name === "NotAllowedError" && blocked(s.state, s.video));
+  if (play) s.video.play().catch((err) => err?.name === "NotAllowedError" && blocked(s.state, s.video));
 }
 
 // Says what went wrong, on the picture and in the status, with a button to try again.
