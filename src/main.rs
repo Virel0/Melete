@@ -62,6 +62,7 @@ mod jellyfin_import;
 mod jobs;
 mod koreader;
 mod languages;
+mod left_out;
 mod library;
 mod libretranslate;
 mod listen;

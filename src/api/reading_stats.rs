@@ -89,7 +89,7 @@ impl Sitting {
 /// Every sitting begun before `to`, oldest first: earlier ones than a period's tell what was
 /// finished before it.
 async fn sittings(pool: &SqlitePool, me: i64, to: Option<i64>) -> sqlx::Result<Vec<Sitting>> {
-    sqlx::query_as(
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT h.edition_id, h.work_id, h.started_at, h.read_ms, h.from_progression, h.furthest,
              CASE WHEN e.duration_seconds IS NOT NULL OR l.kind = 'audiobooks' THEN 'audiobooks'
                   WHEN l.kind = 'comics' AND l.category IS 'manga' THEN 'manga'
@@ -99,9 +99,10 @@ async fn sittings(pool: &SqlitePool, me: i64, to: Option<i64>) -> sqlx::Result<V
          FROM reading_history h
          LEFT JOIN book_editions e ON e.id = h.edition_id
          LEFT JOIN libraries l ON l.id = e.library_id
-         WHERE h.user_id = ?1 AND (?2 IS NULL OR h.started_at < ?2)
+         WHERE h.user_id = ?1 AND (?2 IS NULL OR h.started_at < ?2) AND NOT {}
          ORDER BY h.started_at, h.id",
-    )
+        crate::left_out::sql(crate::rankings::Kind::Book, "h.work_id")
+    )))
     .bind(me)
     .bind(to)
     .fetch_all(pool)

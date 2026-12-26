@@ -16314,6 +16314,54 @@
         }
       }
     },
+    "/api/v1/me/history/left-out": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Titles you keep out of your stats",
+        "description": "Your own, the last left out first; nobody else can ask for them, admins included.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LeftOutTitles"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/history/left-out/{kind}/{id}": {
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Keep a title out of your stats",
+        "description": "It counts in none of your stats, totals included, nor in your yearly recap, and isn't offered for ranking. Your history of it is still kept (GET /api/v1/me/history has whether any is), so letting it back in brings it all back.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work) or book series'.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It counts in none of your stats"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such title", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Let a title back into your stats",
+        "description": "With everything kept of it meanwhile. One that isn't left out stays as it is.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work) or book series'.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It counts again"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/stats/watching": {
       "get": {
         "tags": ["Accounts"],
@@ -20009,6 +20057,27 @@
             }
           },
           "next": {"type": ["string", "null"], "description": "For `before`, when there are more."}
+        },
+        "additionalProperties": false
+      },
+      "LeftOutTitles": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "id", "title", "left_out_at"],
+              "properties": {
+                "kind": {"type": "string", "enum": ["movie", "series", "book", "book_series"]},
+                "id": {"type": "integer"},
+                "title": {"description": "Null when you may no longer see it; it can still be let back in.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]},
+                "left_out_at": {"type": "integer", "description": "Unix seconds."}
+              },
+              "additionalProperties": false
+            }
+          }
         },
         "additionalProperties": false
       },

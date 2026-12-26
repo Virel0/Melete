@@ -9,7 +9,7 @@ use crate::access::Access;
 /// The list a title counts under, as the stats pages tell them apart: anime is a series wanted
 /// as anime, or anything in an anime library. None for one that isn't there, or that this
 /// person may not see.
-pub(super) async fn list_of(
+pub(in crate::api) async fn list_of(
     pool: &SqlitePool,
     access: &Access,
     (kind, id): Title,
