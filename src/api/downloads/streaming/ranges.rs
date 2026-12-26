@@ -3,7 +3,7 @@
 
 use std::io::{self, ErrorKind};
 use std::ops::Range;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::Request;
@@ -123,8 +123,55 @@ fn number(s: &str) -> Result<u64, ()> {
     Ok(s.parse().unwrap_or(u64::MAX))
 }
 
-async fn read(source: &Shared, range: &Range<u64>) -> io::Result<Vec<u8>> {
-    let count = (range.end - range.start).min(MAX_READ as u64) as usize;
+// When a full block takes half a second to arrive, try
+// delivering half as many bytes at a time. Some sources pay a fixed cost (a round
+// trip or a whole torrent piece). Stay at full size if the trial barely helps.
+enum Window {
+    Opening,
+    Ramp(Duration),
+    Full,
+    Trial(Duration),
+    Half,
+    Recovering,
+    FixedCost,
+}
+
+impl Window {
+    fn bytes(&self) -> usize {
+        match self {
+            Self::Opening => MAX_READ / 4,
+            Self::Full | Self::FixedCost => MAX_READ,
+            _ => MAX_READ / 2,
+        }
+    }
+
+    fn observed(&mut self, elapsed: Duration) {
+        *self = match *self {
+            // A quarter block taking 125 ms suggests a full block could
+            // take 500 ms. Try half next. If doubling the bytes costs little
+            // more time, the wait is probably dominated by a fixed cost.
+            Self::Opening if elapsed >= Duration::from_millis(125) => Self::Ramp(elapsed),
+            Self::Opening => Self::Full,
+            Self::Ramp(first) if elapsed <= first + first / 4 => Self::FixedCost,
+            Self::Ramp(_) => Self::Half,
+            Self::Full if elapsed >= Duration::from_millis(500) => Self::Trial(elapsed),
+            Self::Full => Self::Full,
+            Self::Trial(full) if elapsed >= full - full / 4 => Self::FixedCost,
+            Self::FixedCost if elapsed >= Duration::from_millis(250) => Self::FixedCost,
+            Self::FixedCost => Self::Full,
+            // Require two quick half blocks before growing again. A single read
+            // can come straight from an already verified piece.
+            _ if elapsed > Duration::from_millis(150) => Self::Half,
+            Self::Recovering => Self::Full,
+            _ => Self::Recovering,
+        };
+    }
+}
+
+async fn read(source: &Shared, range: &Range<u64>, window: &mut Window) -> io::Result<Vec<u8>> {
+    let count = (range.end - range.start).min(window.bytes() as u64) as usize;
+    // Measure only time spent reading, excluding pauses between body polls.
+    let start = Instant::now();
     let result = tokio::time::timeout(Duration::from_secs(25), source.read_at(range.start, count))
         .await
         .map_err(|_| ErrorKind::TimedOut)?;
@@ -133,6 +180,7 @@ async fn read(source: &Shared, range: &Range<u64>) -> io::Result<Vec<u8>> {
     if bytes.len() != count {
         return Err(ErrorKind::UnexpectedEof.into());
     }
+    window.observed(start.elapsed());
     Ok(bytes)
 }
 
@@ -141,20 +189,28 @@ async fn stream(
     range: Range<u64>,
     permit: OwnedSemaphorePermit,
 ) -> io::Result<Body> {
-    let first = read(&source, &range).await?;
-    let state = (source, range, Some(first), permit);
+    // Keep short requests in one read. Only a source that can benefit from
+    // an early prefix opts in. A verified source retains the full first check.
+    let mut window =
+        if range.end - range.start > MAX_READ as u64 && source.prefers_small_first_read() {
+            Window::Opening
+        } else {
+            Window::Full
+        };
+    let first = read(&source, &range, &mut window).await?;
+    let state = (source, range, Some(first), window, permit);
     Ok(Body::from_stream(try_unfold(
         state,
-        |(source, mut range, first, permit)| async move {
+        |(source, mut range, first, mut window, permit)| async move {
             if range.is_empty() {
                 return Ok::<_, io::Error>(None);
             }
             let bytes = match first {
                 Some(bytes) => bytes,
-                None => read(&source, &range).await?,
+                None => read(&source, &range, &mut window).await?,
             };
             range.start += bytes.len() as u64;
-            Ok(Some((bytes, (source, range, None, permit))))
+            Ok(Some((bytes, (source, range, None, window, permit))))
         },
     )))
 }
@@ -169,10 +225,13 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::sync::Semaphore;
 
+    mod adaptive;
+
     struct Sample {
         size: u64,
         reads: AtomicUsize,
         fail: Option<(usize, ErrorKind)>,
+        first_delay: Option<Duration>,
     }
 
     impl Sample {
@@ -181,6 +240,7 @@ mod tests {
                 size,
                 reads: AtomicUsize::new(0),
                 fail: None,
+                first_delay: None,
             }
         }
     }
@@ -198,12 +258,19 @@ mod tests {
             Box::pin(async move {
                 assert!(length <= MAX_READ && offset + length as u64 <= self.size);
                 let n = self.reads.fetch_add(1, Ordering::Relaxed);
+                if n == 0
+                    && let Some(delay) = self.first_delay
+                {
+                    tokio::time::sleep(delay).await;
+                }
                 if let Some((at, kind)) = self.fail
                     && n == at
                 {
                     return Err(io::Error::new(kind, "private details"));
                 }
-                Ok((0..length).map(|i| (offset + i as u64) as u8).collect())
+                Ok((0..length)
+                    .map(|i| ((offset + i as u64) % 251) as u8)
+                    .collect())
             })
         }
     }

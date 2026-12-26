@@ -265,9 +265,9 @@ pub fn views(
                         hint: f.hint,
                         input: f.input,
                         set: value.is_some(),
-                        value: value
-                            .or_else(|| f.default.map(str::to_owned))
-                            .filter(|_| f.input != Input::Secret),
+                        value: value.or_else(|| f.default.map(str::to_owned)).filter(|v| {
+                            f.input != Input::Secret && address_error(f.name, v).is_none()
+                        }),
                         from,
                         clears,
                     }
