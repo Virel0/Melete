@@ -1,5 +1,5 @@
 //! Ask a trusted local CLI for status without peers. No request data goes to
-//! the process. Return only a fixed diagnosis, even on a malformed response.
+//! the process. Return only a fixed diagnosis or one requested server address.
 use std::net::IpAddr;
 use std::path::Path;
 use std::process::Stdio;
@@ -27,8 +27,7 @@ struct Status {
     _peers: Option<EmptyPeers>,
 }
 
-fn classify(bytes: &[u8], server: IpAddr) -> Option<&'static str> {
-    let status: Status = serde_json::from_slice(bytes).ok()?;
+fn classify(status: Status, server: IpAddr) -> Option<&'static str> {
     let addresses = status.addresses.unwrap_or_default();
     match status.backend.as_str() {
         "Running" if addresses.is_empty() => Some("running_unassigned"),
@@ -42,7 +41,7 @@ fn classify(bytes: &[u8], server: IpAddr) -> Option<&'static str> {
     }
 }
 
-async fn inspect(program: &Path, server: IpAddr) -> Option<&'static str> {
+async fn inspect(program: &Path) -> Option<Status> {
     let mut child = Command::new(program)
         .args(["status", "--json", "--peers=false"])
         .env_clear()
@@ -64,21 +63,50 @@ async fn inspect(program: &Path, server: IpAddr) -> Option<&'static str> {
     if count as u64 > MAX_BYTES || !child.wait().await.ok()?.success() {
         return None;
     }
-    classify(&bytes, server)
+    serde_json::from_slice(&bytes).ok()
 }
 
-async fn diagnose(program: Option<&Path>, server: IpAddr, limit: Duration) -> &'static str {
+async fn read(program: Option<&Path>, limit: Duration) -> Result<Status, &'static str> {
     let Some(program) = program.filter(|p| p.is_absolute()) else {
-        return "disabled";
+        return Err("disabled");
     };
     let Ok(_guard) = CHECK.try_acquire() else {
-        return "busy";
+        return Err("busy");
     };
-    tokio::time::timeout(limit, inspect(program, server))
+    tokio::time::timeout(limit, inspect(program))
         .await
         .ok()
         .flatten()
-        .unwrap_or("unavailable")
+        .ok_or("unavailable")
+}
+
+async fn diagnose(program: Option<&Path>, server: IpAddr, limit: Duration) -> &'static str {
+    match read(program, limit).await {
+        Ok(status) => classify(status, server).unwrap_or("unavailable"),
+        Err(label) => label,
+    }
+}
+
+// Select by family, never by list order. Reuse the preview's address rules
+// and refuse ambiguous results rather than guessing which interface to use.
+fn select(status: Status, device: IpAddr) -> Option<IpAddr> {
+    if status.backend != "Running" {
+        return None;
+    }
+    let mut family = status
+        .addresses?
+        .into_iter()
+        .filter(|ip| ip.is_ipv4() == device.is_ipv4());
+    let server = family.next()?;
+    (family.next().is_none() && super::device_ip(server) && server != device).then_some(server)
+}
+
+pub(super) async fn find(device: IpAddr) -> Option<IpAddr> {
+    let program = std::env::var_os("MELETE_TAILSCALE_CLI");
+    let status = read(program.as_deref().map(Path::new), Duration::from_secs(2))
+        .await
+        .ok()?;
+    select(status, device)
 }
 
 /// Read the administrator-configured executable only for a requested check.
@@ -95,6 +123,42 @@ pub(super) async fn check(server: IpAddr) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn classify(bytes: &[u8], server: IpAddr) -> Option<&'static str> {
+        super::classify(serde_json::from_slice(bytes).ok()?, server)
+    }
+
+    #[test]
+    fn discovery_returns_only_a_unique_running_server_of_the_requested_family() {
+        let run = |state: &str, addresses: &[&str], device: &str| {
+            let data = serde_json::json!({"BackendState": state, "TailscaleIPs": addresses, "Self":{"HostName":"hidden"}});
+            select(
+                serde_json::from_value(data).unwrap(),
+                device.parse().unwrap(),
+            )
+        };
+        let v4 = "100.84.7.1";
+        let v6 = "fd7a:115c:a1e0::1";
+        let client = "100.84.7.2";
+        assert_eq!(run("Running", &[v6, v4], client), v4.parse().ok());
+        assert_eq!(
+            run("Running", &[v4, v6], "fd7a:115c:a1e0::2"),
+            v6.parse().ok()
+        );
+        for state in ["Starting", "Stopped", "NeedsLogin", "unknown"] {
+            assert_eq!(run(state, &[v4], client), None);
+        }
+        for invalid in [
+            &[][..],
+            &[v6],
+            &[v4, "100.84.7.3"],
+            &[client],
+            &["127.0.0.1"],
+            &["100.100.100.100"],
+        ] {
+            assert_eq!(run("Running", invalid, client), None);
+        }
+    }
 
     #[test]
     fn only_the_local_address_counts_and_no_identity_or_error_text_escapes() {

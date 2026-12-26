@@ -112,3 +112,27 @@ test("a requested check with no local match withholds the suggestion even on an 
     assert.doesNotMatch(page.displayed(), /stale rule|private daemon output|MELETE_WAYS_IN/);
   }
 });
+
+test("finding one server address requires the local check and clears on close", async () => {
+  const calls = [];
+  const page = setup(async (_, request) => {
+    calls.push(request.body);
+    return { current_parts: [], local_status: "running_match", server: "100.84.7.1:8100" };
+  });
+  const server = page.fields["ts-server"];
+  server.value = "";
+  assert.equal(server.required, true);
+  page.fields["ts-local"].checked = true;
+  page.edit();
+  assert.equal(server.required, false);
+  assert.equal(calls.length, 0);
+  await page.check();
+  assert.equal(calls[0].server, "auto");
+  assert.equal(calls[0].local_status, true);
+  assert.match(page.displayed(), /100\.84\.7\.1:8100/);
+  assert.equal(server.value, "");
+  page.collapse();
+  assert.equal(server.required, true);
+  assert.equal(page.displayed(), "[]");
+  assert.equal(page.fields["ts-local"].checked, false);
+});

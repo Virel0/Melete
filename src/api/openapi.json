@@ -685,7 +685,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Check the ways in for one direct Tailscale device",
-        "description": "Preview address rules and prepare an example MELETE_WAYS_IN entry. With explicit server and admin opt-in, compare the server address against local Tailscale status without peers. Never contacts the supplied device or changes settings. The address match compares the direct peer only. Sign-in and library access still apply.",
+        "description": "Preview address rules and prepare an example MELETE_WAYS_IN entry. With explicit server and admin opt-in, check the server address or find the unique local address matching the device IP version. No peer list is requested. Never contacts the supplied device or changes settings. The address match compares the direct peer only. Sign-in and library access still apply.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {
@@ -693,8 +693,8 @@
               "additionalProperties": false,
               "required": ["server", "device", "port", "access", "video_mbps"],
               "properties": {
-                "server": {"type": "string", "description": "Server Tailscale IP literal."},
-                "local_status": {"type": "boolean", "default": false, "description": "Ask the opt-in local Tailscale CLI to check the entered server IP without peers."},
+                "server": {"type": "string", "description": "Server Tailscale IP literal, or auto with local_status enabled to find a single running server address."},
+                "local_status": {"type": "boolean", "default": false, "description": "Ask the opt-in local Tailscale CLI to verify or find the server address without requesting peers."},
                 "device": {"type": "string", "description": "Different Tailscale device IP of the same address family."},
                 "port": {"type": "integer", "minimum": 1, "maximum": 65535},
                 "access": {"type": "string", "enum": ["music", "video", "both"]},
@@ -18001,7 +18001,7 @@
         "type": "object",
         "required": ["server", "same_peer", "unrestricted", "matched", "trusted_proxy", "current_parts", "max_bitrate", "rule", "local_status"],
         "properties": {
-          "server": {"type": "string", "description": "Entered server IP with port."},
+          "server": {"type": "string", "description": "Entered or locally selected server IP with port."},
           "same_peer": {"type": "boolean", "description": "The TCP peer address matched the submitted device IP."},
           "unrestricted": {"type": "boolean", "description": "No ways in configured."},
           "matched": {"type": "boolean", "description": "At least one current rule matches this address."},

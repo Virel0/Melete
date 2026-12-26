@@ -65,7 +65,7 @@ export function tailscale(ctx) {
   const result = h("div", { role: "status" });
   const button = h("button", { type: "submit" }, "Check access");
   const form = h("form", { autocomplete: "off" },
-    field("ts-server", "Server Tailscale IP", server).box,
+    field("ts-server", "Server Tailscale IP", server, "Leave blank with the local check enabled to find one server IP matching the device’s IP version.").box,
     field("ts-port", "Melete port", port).box,
     field("ts-device", "Device Tailscale IP", device, "Use two different IPv4 addresses or two different IPv6 addresses.").box,
     field("ts-access", "Proposed access", access).box,
@@ -77,6 +77,7 @@ export function tailscale(ctx) {
   let version = 0;
   form.addEventListener("input", () => {
     ++version;
+    server.required = !local.checked;
     limit.disabled = access.value === "music";
     result.replaceChildren();
   });
@@ -89,7 +90,7 @@ export function tailscale(ctx) {
     result.replaceChildren(note(requested ? "Checking local Tailscale and access rules…" : "Checking access rules…"));
     try {
       const answer = await api("/tunnel/tailscale", { method: "POST", body: {
-        server: server.value.trim(), device: device.value.trim(), port: Number(port.value),
+        server: server.value.trim() || (requested ? "auto" : ""), device: device.value.trim(), port: Number(port.value),
         access: access.value, video_mbps: limit.disabled ? 0 : Number(limit.value),
         ...(requested ? { local_status: true } : {}),
       } });
@@ -103,7 +104,7 @@ export function tailscale(ctx) {
   });
   const panel = h("details", {},
     h("summary", {}, "Check one device on an existing tailnet"),
-    note("For direct connections only. Restrict access with your tailnet policy and host firewall first. Check access sends both IPs to this Melete server to preview its current rules. Melete saves neither input and never contacts the supplied addresses."),
+    note("For direct connections only. Restrict access with your tailnet policy and host firewall first. Check access sends the entered addresses to this Melete server to preview its current rules. Melete saves neither input and never contacts the supplied addresses."),
     form,
   );
   panel.addEventListener("toggle", () => {
@@ -111,6 +112,7 @@ export function tailscale(ctx) {
     ++version;
     form.reset();
     local.checked = false;
+    server.required = true;
     limit.disabled = true;
     result.replaceChildren();
   });

@@ -26,7 +26,7 @@ fn reserves_service_addresses_and_rejects_mapped_ips() {
 #[test]
 fn a_rule_for_one_device_reuses_the_way_parser_and_never_grants_admin() {
     let ask = Check {
-        server: "fd7a:115c:a1e0::1".parse().unwrap(),
+        server: "fd7a:115c:a1e0::1".into(),
         device: "fd7a:115c:a1e0::2".parse().unwrap(),
         port: 8100,
         access: Access::Both,
@@ -34,7 +34,7 @@ fn a_rule_for_one_device_reuses_the_way_parser_and_never_grants_admin() {
         local_status: false,
     };
     let device = ask.device;
-    let Ok(answer) = evaluate(&WaysIn::default(), device, ask) else {
+    let Ok(answer) = evaluate(&WaysIn::default(), device, ask.server.parse().unwrap(), ask) else {
         panic!("valid addresses should yield a rule");
     };
     assert_eq!(answer["server"], "[fd7a:115c:a1e0::1]:8100");
@@ -72,7 +72,7 @@ async fn only_admins_can_preview_and_forwarded_addresses_cannot_prove_a_route() 
     });
     let app = super::super::routes(pool, Arc::default())
         .layer(middleware::from_fn_with_state(ways.clone(), guard));
-    let call = async |device: &str, login: bool| {
+    let send = async |device: &str, login: bool, server: &str| {
         let mut request = Request::builder()
             .uri("/api/v1/tunnel/tailscale")
             .method("POST")
@@ -82,7 +82,8 @@ async fn only_admins_can_preview_and_forwarded_addresses_cannot_prove_a_route() 
         if login {
             request = request.header("authorization", format!("Bearer {token}"));
         }
-        let body = json!({"server":"100.84.7.1","device":device,"port":8100,"access":"video","video_mbps":9});
+        let body =
+            json!({"server":server,"device":device,"port":8100,"access":"video","video_mbps":9});
         let response = app
             .clone()
             .oneshot(request.body(Body::from(body.to_string())).unwrap())
@@ -98,6 +99,11 @@ async fn only_admins_can_preview_and_forwarded_addresses_cannot_prove_a_route() 
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (code, serde_json::from_slice::<Value>(&bytes).unwrap())
     };
+    assert_eq!(
+        send("100.84.7.2", true, "auto").await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let call = async |device: &str, login: bool| send(device, login, "100.84.7.1").await;
     assert_eq!(call("100.84.7.2", false).await.0, StatusCode::UNAUTHORIZED);
     let (code, answer) = call("100.84.7.2", true).await;
     assert_eq!(code, StatusCode::OK);
@@ -148,7 +154,7 @@ async fn a_signed_in_non_admin_cannot_request_local_status() {
             .await
             .unwrap();
     let app = super::super::routes(pool, Arc::default());
-    let body = json!({"server":"100.84.7.1","device":"100.84.7.2","port":8100,
+    let body = json!({"server":"auto","device":"100.84.7.2","port":8100,
         "access":"music","video_mbps":0,"local_status":true});
     let request = Request::builder()
         .uri("/api/v1/tunnel/tailscale")
