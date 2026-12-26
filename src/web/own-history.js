@@ -1,5 +1,5 @@
 // Your viewing and reading history: whether it's kept, how much there is, and deleting it by
-// period or whole. A part of Your account.
+// period or whole. A part of Your account; history-list.js adds the entries one by one.
 
 import { confirmInline, field, form, group } from "/web/forms.js";
 import { announce, api, h } from "/web/lib.js";
@@ -23,11 +23,19 @@ export function historySummary({ keeping, viewings, sittings, since }) {
   return `${parts.filter(Boolean).join(" and ")}, since ${from}.`;
 }
 
+// Says again how much is kept, for when an entry was deleted from the list; and what the list
+// does when some were deleted here.
+let summarise = () => {};
+export const refreshHistory = () => summarise();
+let forgotten = () => {};
+export const onForgotten = (fn) => (forgotten = fn);
+
 export async function ownHistoryGroup() {
   const summary = h("p", { role: "status" });
   const draw = (kept) => (summary.textContent = historySummary(kept));
   const saved = await api("/me/history");
   draw(saved);
+  summarise = () => api("/me/history").then(draw, () => {});
 
   const keeping = checkField(
     "keep-history",
@@ -56,6 +64,7 @@ export async function ownHistoryGroup() {
         remove.focus();
         announce(`Deleted ${counted(deleted, "entry", "entries")}`);
         draw(await api("/me/history"));
+        forgotten();
       },
     });
   });

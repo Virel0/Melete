@@ -26,7 +26,7 @@ use styles::{MORE_STYLES, STYLES};
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 223] = [
+const MODULES: [(&str, &str); 224] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -320,6 +320,7 @@ const MODULES: [(&str, &str); 223] = [
     ("wanted-books.js", include_str!("../web/wanted-books.js")),
     ("book-volumes.js", include_str!("../web/book-volumes.js")),
     ("own-history.js", include_str!("../web/own-history.js")),
+    ("history-list.js", include_str!("../web/history-list.js")),
     ("reading-prefs.js", include_str!("../web/reading-prefs.js")),
     ("progress.js", include_str!("../web/progress.js")),
     ("requests.js", include_str!("../web/requests.js")),
