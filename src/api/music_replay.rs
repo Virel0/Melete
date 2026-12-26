@@ -58,7 +58,7 @@ const LISTENS: &str = "FROM music_plays p
 /// Whether listen `p` of track `t` counts as a play, as the Aoide apps decide it: it reached
 /// the end, or it wasn't skipped, ended, and ran at least half the track or four minutes,
 /// whichever is less (four minutes when the length isn't known).
-const IS_PLAY: &str = "(p.completed = 1 OR (p.skipped = 0 AND p.ended_at IS NOT NULL
+pub(super) const IS_PLAY: &str = "(p.completed = 1 OR (p.skipped = 0 AND p.ended_at IS NOT NULL
      AND coalesce(p.position_ms, 0) >= CASE
          WHEN t.duration_seconds IS NULL OR t.duration_seconds <= 0 THEN 240000
          ELSE min(CAST(t.duration_seconds * 1000 AS INTEGER) / 2, 240000) END))";

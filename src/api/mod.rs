@@ -34,6 +34,7 @@ mod indexers;
 mod koreader;
 mod languages;
 mod listen;
+mod listening_stats;
 mod lists;
 mod local_ai;
 mod local_artwork;
