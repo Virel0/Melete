@@ -125,7 +125,7 @@ pub(crate) async fn prepare(
     };
     if copy.fmp4 {
         plan.init = Some(
-            plan.checked_map(program, file, avc_map, video.hdr.as_deref())
+            plan.checked_map(program, file, avc_map, video.hdr.as_deref(), copy.channels)
                 .await?,
         );
     }
@@ -308,6 +308,7 @@ impl Plan {
         file: &dyn MediaSource,
         avc_map: bool,
         hdr: Option<&str>,
+        channels: i64,
     ) -> Option<Bytes> {
         let mut command = self.command(program, "init-source");
         self.finish(&mut command);
@@ -320,6 +321,11 @@ impl Plan {
                 .is_some_and(|v| !v.accepts(&init) || !vision::has_headers(&init))
         {
             return None;
+        }
+        if self.m2ts == Some(schedule::HEVC) {
+            // Pin the output map to the requested layout, including when an
+            // older helper silently describes just two channels.
+            audio::transport_map(&init, channels)?;
         }
         Some(Bytes::from(self.audio.verify(init).await?))
     }
