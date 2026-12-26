@@ -89,13 +89,52 @@ async fn setup(
 }
 
 #[tokio::test]
+async fn completed_sftp_seeks_send_an_early_prefix_and_keep_short_ranges_whole() {
+    use crate::media_source::MAX_READ;
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("Completed/hidden");
+    std::fs::create_dir_all(&base).unwrap();
+    let data: Vec<_> = (0..MAX_READ * 3).map(|i| (i % 251) as u8).collect();
+    std::fs::write(base.join("clip.mp4"), &data).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, hash, _) = setup(dir.path(), &pool).await;
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][2]["size"] = json!(data.len());
+    let admin = login(&pool, "alice", true).await;
+    let list = call(&app, POST, &admin, None).await;
+    let items: serde_json::Value = serde_json::from_slice(&bytes(list).await).unwrap();
+    let id = items["items"][0]["id"].as_str().unwrap();
+    let path = format!("/api/v1/watch/{id}");
+
+    for (start, length, first) in [
+        (0, data.len(), 64 * 1024),
+        (19, MAX_READ + 1, 64 * 1024),
+        (71, MAX_READ, MAX_READ),
+    ] {
+        let end = start + length;
+        let range = format!("bytes={start}-{}", end - 1);
+        let response = call(&app, &path, &admin, Some(&range)).await;
+        assert_eq!(response.status(), 206);
+        assert_eq!(
+            response.headers()[header::CONTENT_LENGTH],
+            length.to_string()
+        );
+        let mut body = response.into_body();
+        let prefix = body.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert_eq!(prefix.len(), first);
+        assert!(prefix.as_ref() == &data[start..start + first]);
+        let rest = body.collect().await.unwrap().to_bytes();
+        assert!(rest.as_ref() == &data[start + first..end]);
+    }
+}
+
+#[tokio::test]
 async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
     let dir = tempfile::tempdir().unwrap();
     let base = dir.path().join("Completed/hidden");
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("clip.mp4"), b"example").unwrap();
     let pool = db::open_in_memory().await;
-    let (app, fake, _server, hash, _) = setup(dir.path(), &pool).await;
+    let (app, fake, server, hash, _) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
     let other = login(&pool, "charlie", true).await;
     let r = call(&app, POST, &admin, None).await;
@@ -110,6 +149,7 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
     );
     let path = format!("/api/v1/watch/{id}");
     assert_eq!(call(&app, &path, &other, None).await.status(), 404);
+    assert!(server.passwords.lock().unwrap().is_empty());
     let r = call(&app, &path, &admin, Some("bytes=3-5")).await;
     assert_eq!(r.status(), 206);
     assert_eq!(bytes(r).await, b"mpl");
@@ -135,6 +175,8 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
         .await
         .unwrap();
     assert_eq!(call(&app, &path, &admin, None).await.status(), 404);
+    // Only the one successful range was allowed to authenticate.
+    assert_eq!(server.passwords.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
