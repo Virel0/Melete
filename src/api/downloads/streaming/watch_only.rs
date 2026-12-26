@@ -240,15 +240,56 @@ pub(in crate::api::downloads) async fn list(
         .pipeline
         .as_ref()
         .is_some_and(|p| p.deluge.previews && p.seedbox.is_some());
-    let tickets = state.watch.streams.tickets.lock().expect("stream tickets");
+    let search = request
+        .uri()
+        .query()
+        .and_then(|q| q.strip_prefix("candidates="))
+        .and_then(|n| n.parse::<i64>().ok())
+        .filter(|n| *n > 0);
+    drop(request);
+    let streams = &state.watch.streams;
+    let mut suggestions = HashMap::new();
+    if enabled && let Some(search) = search {
+        // Snapshot only this login. Listing hints must not reset an idle
+        // timer or hold the ticket lock while waiting on the database.
+        let snapshot: Vec<_> = streams
+            .tickets
+            .lock()
+            .expect("stream tickets")
+            .iter()
+            .filter(|((owner, _), t)| login.owns(owner) && !t.closed && t.until > Instant::now())
+            .map(|((_, key), t)| (key.clone(), t.stream.clone()))
+            .collect();
+        let mut open: HashSet<_> = snapshot.iter().map(|(_, s)| s.hash.clone()).collect();
+        let _ = tokio::time::timeout(Duration::from_millis(500), async {
+            for (key, stream) in snapshot {
+                if let Ok(ids) = stream.candidates(&state.pool, search, &mut open).await {
+                    suggestions.insert(key, ids);
+                }
+            }
+        })
+        .await;
+        login.check().await?;
+    }
+    let tickets = streams.tickets.lock().expect("stream tickets");
+    let mut candidates = Vec::new();
     let items: Vec<_> = tickets
         .iter()
-        .filter(|((owner, _), t)| enabled && !t.closed && login.owns(owner) && t.until > Instant::now())
-        .map(|((_, key), t)| json!({"id":key,"title":t.stream.title,"cleanup":t.stream.cleanup_enabled()}))
+        .filter(|((owner, _), t)| {
+            enabled && !t.closed && login.owns(owner) && t.until > Instant::now()
+        })
+        .map(|((_, key), t)| {
+            if let Some(ids) = suggestions.remove(key) {
+                candidates.extend(ids);
+            }
+            json!({"id":key,"title":t.stream.title,"cleanup":t.stream.cleanup_enabled()})
+        })
         .collect();
-    Ok(private(
-        json!({"enabled":enabled,"cleanup":enabled,"items":items}),
-    ))
+    let mut result = json!({"enabled":enabled,"cleanup":enabled,"items":items});
+    if search.is_some() {
+        result["candidates"] = json!(candidates);
+    }
+    Ok(private(result))
 }
 
 pub(in crate::api::downloads) async fn close(

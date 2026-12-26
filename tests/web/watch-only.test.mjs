@@ -15,6 +15,7 @@ const ctx = { current: () => true, onLeave() {} };
 function h(tag, props, ...nodes) {
   const el = {
     tag, ...props, focus() {}, querySelector() { return null; },
+    setAttribute(key, value) { this[key] = value; },
     addEventListener(name, fn) { this["on" + name] = fn; },
     replaceChildren(...children) {
       this.childNodes = children.flat();
@@ -195,4 +196,35 @@ test("only the server can confirm remote deletion permission", async () => {
     end.childNodes[1].onclick();
     assert.equal(end.childNodes[0].childNodes[0].includes("delete the entire torrent"), cleanup);
   }
+});
+
+test("possible backups require confirmation and update after a successful start", async () => {
+  const p = page();
+  const action = p.streamActions(ctx, { id: 5, wanted_movie_id: 2 });
+  const start = action(release);
+  const second = action({ ...release, id: 15 });
+  const actions = h("div", {}, start);
+  const backup = h("div", {}, second);
+  assert.equal(p.calls.length, 1);
+  assert.equal(p.calls[0].path, "/streams?candidates=5");
+  p.calls[0].resolve({ enabled: true });
+  await tick();
+  start.onclick();
+  const pending = actions.childNodes[1].onclick();
+  p.calls[1].resolve({ id });
+  await pending;
+  assert.equal(p.calls[2].path, "/streams?candidates=5");
+  p.calls[2].resolve({ enabled: true, candidates: [15] });
+  await tick();
+  assert.match(second.textContent, /possible backup/);
+  assert.match(second["aria-label"], /without importing/);
+  second.onclick();
+  assert.match(backup.childNodes[0].childNodes[0], /verifies each replacement/);
+  assert.equal(p.calls.length, 3);
+  const next = backup.childNodes[1].onclick();
+  assert.equal(p.calls[3].path, "/releases/15/stream");
+  assert.equal(p.calls[3].method, "POST");
+  p.calls[3].reject(new Error("aborted"));
+  await next;
+  assert.equal(p.calls.length, 4);
 });

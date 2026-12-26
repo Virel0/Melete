@@ -1,3 +1,4 @@
+mod suggestions;
 use super::*;
 use serde_json::Value;
 mod recovery;
