@@ -290,6 +290,103 @@ async fn an_account_takes_its_rankings_along() {
     assert_eq!(left, 0);
 }
 
+/// Watched films, episodes, books and plays, each list's rule on its own.
+#[tokio::test]
+async fn whats_finished_waits_until_its_ranked() {
+    let (pool, alice) = setup().await;
+    let bob = Person::new(&pool, "bob").await;
+    let me = alice.id;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        r#"INSERT INTO media_files (id, library_id, rel_path, size, modified_at, movie_id,
+             series_id, season, episode, first_seen_generation, seen_generation) VALUES
+             (1, 1, '1', 1, 1, 1, NULL, NULL, NULL, 1, 1),
+             (2, 1, '2', 1, 1, 2, NULL, NULL, NULL, 1, 1),
+             (7, 2, '7', 1, 1, 7, NULL, NULL, NULL, 1, 1),
+             (10, 4, 'k0', 1, 1, NULL, 1, 0, 1, 1, 1), (11, 4, 'k1', 1, 1, NULL, 1, 1, 1, 1, 1),
+             (12, 4, 'k2', 1, 1, NULL, 1, 1, 2, 1, 1), (13, 4, 'k2 b', 1, 1, NULL, 1, 1, 2, 1, 1),
+             (21, 3, 'f1', 1, 1, NULL, 2, 1, 1, 1, 1), (22, 3, 'f2', 1, 1, NULL, 2, 1, 2, 1, 1);
+         INSERT INTO playback_progress (user_id, file_id, position_seconds, watched, updated_at)
+             VALUES ({me}, 1, 0, 1, 100), ({me}, 2, 60, 0, 200), ({me}, 7, 0, 1, 300),
+                 ({me}, 11, 0, 1, 400), ({me}, 13, 0, 1, 500), ({me}, 21, 0, 1, 600);
+         INSERT INTO book_progress (user_id, edition_id, href, progression, total_progression,
+             updated_at) VALUES ({me}, 3, 'a', 0, 0.96, 700000), ({me}, 2, 'a', 0, 0.1, 800000);
+         INSERT INTO reading_history (user_id, edition_id, work_id, device, started_at, last_at,
+             read_ms, from_progression, progression, furthest) VALUES
+             ({me}, 2, 2, '', 0, 750000, 1, 0, 1, 1);
+         UPDATE libraries SET kind = 'comics' WHERE id = 5;
+         UPDATE book_editions SET pages = 20;
+         INSERT INTO music_tracks (id, library_id, rel_path, size, modified_at,
+             first_seen_generation, seen_generation, album_id, tagged, title, artist) VALUES
+             (1, 6, 'h/1', 1, 1, 1, 1, 1, 1, 'A', 'June'), (2, 6, 'h/2', 1, 1, 1, 1, 1, 1, 'B', 'June');
+         INSERT INTO music_plays (user_id, source, event_id, track_key, track_id, device,
+             started_at, ended_at, position_ms, completed, skipped) VALUES
+             ({me}, 'api', 'x', 'x', 1, '', 900000, 1, 1, 1, 0);"#
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    let ask = |list: &'static str| {
+        let alice = &alice;
+        async move {
+            let path = format!("/unranked?list={list}");
+            let (status, said) = alice.send("GET", &path, Value::Null).await;
+            assert_eq!(status, StatusCode::OK, "{said}");
+            let items = said["items"].as_array().unwrap().clone();
+            assert_eq!(said["total"], items.len());
+            let each = |i: &Value| {
+                let title = i["title"]["title"].as_str().unwrap().to_owned();
+                (title, i["finished_at"].as_i64().unwrap())
+            };
+            items.iter().map(each).collect::<Vec<(String, i64)>>()
+        }
+    };
+    let is = |title: &str, at: i64| (title.to_owned(), at);
+    assert_eq!(ask("movies").await, [is("One", 100)]);
+    // An unwatched special, and a second copy of an episode, don't matter.
+    assert_eq!(ask("anime").await, [is("Kites", 500), is("Seven", 300)]);
+    assert_eq!(ask("shows").await, []);
+    // The first volume, finished and opened again, isn't its whole series.
+    assert_eq!(ask("books").await, [is("Salt", 700)]);
+    assert_eq!(ask("albums").await, []);
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO playback_progress (user_id, file_id, position_seconds, watched, updated_at)
+             VALUES ({me}, 22, 0, 1, 1000);
+         INSERT INTO book_progress (user_id, edition_id, href, progression, total_progression,
+             updated_at) VALUES ({me}, 1, 'a', 0, 0.93, 1100000);
+         INSERT INTO music_plays (user_id, source, event_id, track_key, track_id, device,
+             started_at, ended_at, position_ms, completed, skipped) VALUES
+             ({me}, 'api', 'y', 'y', 2, '', 1200000, 1, 1, 1, 0);"
+    )))
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(ask("shows").await, [is("Ferry", 1000)]);
+    // On the last of its 20 pages.
+    assert_eq!(ask("books").await, [is("Low Tide", 1100), is("Salt", 700)]);
+    assert_eq!(ask("albums").await, [is("Harbour", 1200)]);
+    alice.rank("/book_series/1", "liked", &[]).await;
+    assert_eq!(ask("books").await, [is("Salt", 700)]);
+    let (_, one) = alice
+        .send("GET", "/unranked?list=anime&limit=1", Value::Null)
+        .await;
+    assert_eq!(
+        (&one["total"], one["items"].as_array().unwrap().len()),
+        (&json!(2), 1)
+    );
+    let (_, none) = bob.send("GET", "/unranked?list=anime", Value::Null).await;
+    assert_eq!(none["total"], 0);
+    let (status, _) = alice
+        .send("GET", "/unranked?list=anime&limit=0", Value::Null)
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let spec: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let documented = &spec["components"]["schemas"]["UnrankedList"];
+    let fields = |of: &Value| of.as_object().unwrap().keys().cloned().collect::<Vec<_>>();
+    assert_eq!(fields(&one), fields(&documented["properties"]));
+    let item = &documented["properties"]["items"]["items"]["properties"];
+    assert_eq!(fields(&one["items"][0]), fields(item));
+}
+
 /// Every object in the answers has exactly the fields the contract gives it.
 #[tokio::test]
 async fn it_answers_as_documented() {

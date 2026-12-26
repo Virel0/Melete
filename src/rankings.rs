@@ -31,7 +31,7 @@ pub enum Kind {
 
 impl Kind {
     /// Its column in `rankings`. Constants only, never user input.
-    fn column(self) -> &'static str {
+    pub fn column(self) -> &'static str {
         match self {
             Kind::Movie => "movie_id",
             Kind::Series => "series_id",

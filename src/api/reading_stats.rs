@@ -20,7 +20,7 @@ use crate::access::Access;
 use crate::stats::{Clock, Named, Times, day_name, minutes};
 
 /// How far through a work counts as finished: what's after is mostly notes and adverts.
-const END: f64 = 0.95;
+pub(super) const END: f64 = 0.95;
 /// Begun again: a sitting that starts before this far, in a work finished earlier.
 const OVER_AGAIN: f64 = 0.5;
 
