@@ -11,7 +11,7 @@ pub(crate) struct Identity {
 
 // The web UI can switch daemons. Allow only one configured host and keep
 // just a digest of its id, address, port and user for this ticket.
-fn daemon(hosts: Value) -> Option<[u8; 32]> {
+pub(in crate::deluge) fn daemon(hosts: Value) -> Option<[u8; 32]> {
     use sha2::{Digest, Sha256};
     let [host] = hosts.as_array()?.as_slice() else {
         return None;
@@ -89,6 +89,17 @@ impl Snapshot {
     }
 }
 
+pub(in crate::deluge) fn checked_path<'a>(key: &str, path: &'a str) -> Option<&'a str> {
+    let path = path.trim_end_matches('/');
+    (is_hash(key)
+        && !path.contains('\\')
+        && !path.chars().any(char::is_control)
+        && path
+            .strip_prefix('/')
+            .is_some_and(|p| p.split('/').all(|n| !matches!(n, "" | "." | ".."))))
+    .then_some(path)
+}
+
 // Ask only for save paths, never another torrent's name, files or tracker.
 fn isolated(rows: &Value, stream: &Stream) -> bool {
     let Some(paths) = rows.as_object() else {
@@ -102,14 +113,10 @@ fn isolated(rows: &Value, stream: &Stream) -> bool {
             if key == &stream.hash {
                 return path == stream.folder;
             }
-            let path = path.trim_end_matches('/');
-            is_hash(key)
-                && !key.eq_ignore_ascii_case(&stream.hash)
-                && !path.contains('\\')
-                && !path.chars().any(char::is_control)
-                && path
-                    .strip_prefix('/')
-                    .is_some_and(|p| p.split('/').all(|n| !matches!(n, "" | "." | "..")))
+            let Some(path) = checked_path(key, path) else {
+                return false;
+            };
+            !key.eq_ignore_ascii_case(&stream.hash)
                 && !Path::new(path).starts_with(&stream.folder)
                 && !Path::new(&stream.folder).starts_with(path)
         })
