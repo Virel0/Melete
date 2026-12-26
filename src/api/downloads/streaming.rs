@@ -344,6 +344,7 @@ pub(super) async fn play(
         s.clone()
     };
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
+    let (method, headers) = (request.method(), request.headers());
     // Only a live choice from this login can start key exchange. Recheck
     // Deluge concurrently. Do not send credentials until both checks pass.
     let open = async {
@@ -371,13 +372,14 @@ pub(super) async fn play(
         let exchange = async { Ok::<_, ApiError>(seed.handshake().await) };
         let (video, pending) = tokio::try_join!(biased; validate, exchange)?;
         login.check().await?;
-        let connection = Arc::new(
-            pending
-                .map_err(|_| unavailable())?
-                .stream()
-                .await
-                .map_err(|_| unavailable())?,
-        );
+        let pending = pending.map_err(|_| unavailable())?;
+        let connection =
+            if video.mapping.is_none() && ranges::early_prefix(method, headers, video.size) {
+                pending.preview().await
+            } else {
+                pending.stream().await
+            };
+        let connection = Arc::new(connection.map_err(|_| unavailable())?);
         login.check().await?;
         let mime = video.mime;
         let file = crate::media_source::remote(

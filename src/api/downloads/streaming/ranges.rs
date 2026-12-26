@@ -115,6 +115,16 @@ fn requested(headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, ()> {
     Ok(Some(range))
 }
 
+/// Choose the SFTP packet size before opening a completed preview. A
+/// short range still gets one HTTP block, so keep its usual SFTP settings.
+pub(super) fn early_prefix(method: &Method, headers: &HeaderMap, size: u64) -> bool {
+    method != Method::HEAD
+        && requested(headers, size).is_ok_and(|range| {
+            let range = range.unwrap_or(0..size);
+            range.end - range.start > MAX_READ as u64
+        })
+}
+
 fn number(s: &str) -> Result<u64, ()> {
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
         return Err(());

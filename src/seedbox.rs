@@ -403,6 +403,20 @@ impl Handshake<'_> {
         .await
     }
 
+    /// The SFTP reader waits for a complete reply before returning even a
+    /// prefix. Match the first HTTP block rather than waiting for almost
+    /// 256 KiB. The DATA frame adds length, type, request ID and data length.
+    pub(crate) async fn preview(self) -> Result<Connection, Error> {
+        const DATA_HEADER: u32 = 4 + 1 + 4 + 4;
+        self.sign_in(russh_sftp::client::Config {
+            max_packet_len: 64 * 1024 + DATA_HEADER,
+            // Up to 1.5 MiB in flight, below the usual streaming budget.
+            max_concurrent_reads: 24,
+            ..Default::default()
+        })
+        .await
+    }
+
     async fn sign_in(self, config: russh_sftp::client::Config) -> Result<Connection, Error> {
         let mut handle = self.handle;
         let settings = &self.seed.settings;
@@ -441,6 +455,7 @@ impl Handshake<'_> {
 pub mod testing {
     use std::collections::HashMap;
     use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex};
 
     use russh::keys::ssh_key::private::Ed25519Keypair;
@@ -453,6 +468,7 @@ pub mod testing {
 
     pub struct Running {
         pub port: u16,
+        pub first_read: Arc<AtomicU32>,
         pub fingerprint: String,
         /// Passwords offered, in order.
         pub passwords: Arc<Mutex<Vec<String>>>,
@@ -501,7 +517,9 @@ pub mod testing {
             ..Default::default()
         });
         let passwords = Arc::new(Mutex::new(Vec::new()));
+        let first_read = Arc::new(AtomicU32::new(0));
         let mut server = Server {
+            first_read: first_read.clone(),
             root: root.to_path_buf(),
             accepts: accepts.to_owned(),
             passwords: passwords.clone(),
@@ -510,6 +528,7 @@ pub mod testing {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { server.run_on_socket(config, &listener).await });
         Running {
+            first_read,
             port,
             fingerprint,
             passwords,
@@ -518,6 +537,7 @@ pub mod testing {
 
     #[derive(Clone)]
     struct Server {
+        first_read: Arc<AtomicU32>,
         root: PathBuf,
         accepts: String,
         passwords: Arc<Mutex<Vec<String>>>,
@@ -579,6 +599,7 @@ pub mod testing {
                 ("sftp", Some(channel)) => {
                     session.channel_success(id)?;
                     let sftp = Sftp {
+                        first_read: Some(self.server.first_read.clone()),
                         root: self.server.root.clone(),
                         dirs: HashMap::new(),
                         files: HashMap::new(),
@@ -594,6 +615,7 @@ pub mod testing {
 
     /// SFTP over a folder; paths are taken as relative to it, and ".." is refused.
     struct Sftp {
+        first_read: Option<Arc<AtomicU32>>,
         root: PathBuf,
         /// Open directory handles: their path, and whether they were listed already.
         dirs: HashMap<String, (String, bool)>,
@@ -680,6 +702,9 @@ pub mod testing {
             len: u32,
         ) -> Result<Data, Self::Error> {
             use std::io::{Read, Seek, SeekFrom};
+            if let Some(first) = self.first_read.take() {
+                first.store(len, Ordering::Relaxed);
+            }
             let path = self.files.get(&handle).ok_or(StatusCode::Failure)?;
             let mut file = std::fs::File::open(path).map_err(|_| StatusCode::Failure)?;
             file.seek(SeekFrom::Start(offset))
