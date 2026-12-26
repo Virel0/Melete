@@ -203,27 +203,57 @@ fn add_up(viewings: &[Viewing], from: Option<i64>, clock: &Clock) -> Added {
     added
 }
 
+/// What a stats question asks about, checked: when, on whose clock, and how long its lists are.
+pub(super) struct Period {
+    /// Milliseconds since the epoch.
+    pub(super) from: Option<i64>,
+    pub(super) to: Option<i64>,
+    pub(super) clock: Clock,
+    pub(super) limit: usize,
+}
+
+impl Period {
+    /// `times` in Unix seconds; `offsets` as [`Clock::parse`] takes them.
+    pub(super) fn of(
+        (from, to): (Option<i64>, Option<i64>),
+        (offset, changes): (i64, Option<&str>),
+        limit: Option<usize>,
+    ) -> Result<Period, ApiError> {
+        let limit = limit.unwrap_or(10);
+        if !(1..=50).contains(&limit) {
+            return Err(bad_request("limit must be from 1 to 50"));
+        }
+        if let (Some(from), Some(to)) = (from, to)
+            && to <= from
+        {
+            return Err(bad_request("to must be after from"));
+        }
+        let clock = Clock::parse(offset, changes).ok_or_else(|| {
+            bad_request("offsets are minutes from UTC, -840 to 840, in order of time")
+        })?;
+        let ms = |t: Option<i64>| t.map(|t| t.saturating_mul(1000));
+        Ok(Period {
+            from: ms(from),
+            to: ms(to),
+            clock,
+            limit,
+        })
+    }
+}
+
 async fn watching(
     State(pool): State<SqlitePool>,
     Extension(current): Extension<CurrentUser>,
     Query(asked): Query<Asked>,
 ) -> Result<Json<Value>, ApiError> {
-    let limit = asked.limit.unwrap_or(10);
-    if !(1..=50).contains(&limit) {
-        return Err(bad_request("limit must be from 1 to 50"));
-    }
-    if let (Some(from), Some(to)) = (asked.from, asked.to)
-        && to <= from
-    {
-        return Err(bad_request("to must be after from"));
-    }
-    let clock =
-        Clock::parse(asked.offset_minutes, asked.offset_changes.as_deref()).ok_or_else(|| {
-            bad_request("offsets are minutes from UTC, -840 to 840, in order of time")
-        })?;
-    let ms = |t: Option<i64>| t.map(|t| t.saturating_mul(1000));
-    let viewings = viewings(&pool, current.user.id, asked.kind, ms(asked.to)).await?;
-    let added = add_up(&viewings, ms(asked.from), &clock);
+    let period = Period::of(
+        (asked.from, asked.to),
+        (asked.offset_minutes, asked.offset_changes.as_deref()),
+        asked.limit,
+    )?;
+    let limit = period.limit;
+    let viewings = viewings(&pool, current.user.id, asked.kind, period.to).await?;
+    let added = add_up(&viewings, period.from, &period.clock);
     let known = titles::known(&pool, &current.access, added.titles.keys()).await?;
     let breakdown = titles::breakdown(&pool, &added.titles, &known, limit).await?;
     Ok(Json(json!({

@@ -16264,6 +16264,27 @@
         }
       }
     },
+    "/api/v1/me/stats/reading": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've read and listened to over a period: books, manga, comics and audiobooks",
+        "description": "Worked out from your own reading history (GET /api/v1/me/history), which nobody else can ask about, admins included. Leave `from` and `to` out for all time. Time counts where a sitting began. A work counts as finished on reaching 95% of it, or a short comic's last page; finishing it again counts once it has been begun again from its first half. A work you may no longer see counts in the totals, but nothing names it, its authors or its genres. Music's figures are apart (GET /api/v1/music/replay).",
+        "parameters": [
+          {"name": "from", "in": "query", "required": false, "description": "Only sittings begun at or after this (Unix seconds).", "schema": {"type": "integer"}},
+          {"name": "to", "in": "query", "required": false, "description": "Only sittings begun before this (Unix seconds); after `from`.", "schema": {"type": "integer"}},
+          {"name": "offset_minutes", "in": "query", "required": false, "description": "Your offset from UTC in minutes (60 for UTC+1), for days, months and hours.", "schema": {"type": "integer", "minimum": -840, "maximum": 840, "default": 0}},
+          {"name": "offset_changes", "in": "query", "required": false, "description": "Where that offset changes, as clocks do in spring and autumn: up to 200 of `time:offset` (Unix seconds and minutes), comma-separated, in order of time. `offset_minutes` holds until the first.", "schema": {"type": "string"}, "example": "1806195600:120,1824944400:60"},
+          {"name": "limit", "in": "query", "required": false, "description": "How many of each top list.", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingStats"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/reading": {
       "get": {
         "tags": ["Accounts"],
@@ -19663,6 +19684,90 @@
         "properties": {
           "date": {"type": "string", "format": "date"},
           "minutes": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "ReadingStatsTitle": {
+        "type": "object",
+        "required": ["edition_id", "title", "series", "number", "authors"],
+        "properties": {
+          "edition_id": {"type": "integer", "description": "The edition last read."},
+          "title": {"type": "string"},
+          "series": {"type": ["string", "null"]},
+          "number": {"type": ["string", "null"], "description": "Its place in the series as written (\"10.5\")."},
+          "authors": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      },
+      "ReadingStats": {
+        "type": "object",
+        "description": "Minutes are whole, rounded down. Every date and hour is on the clock asked with. A volume of a manga or comic is a work of its own.",
+        "required": ["minutes", "sittings", "started", "finished", "again", "pages", "days", "months", "week", "busiest_day", "longest_sitting", "forms", "top_titles", "authors", "genres"],
+        "properties": {
+          "minutes": {"type": "integer"},
+          "sittings": {"type": "integer"},
+          "started": {"type": "integer", "description": "Different works read or listened to."},
+          "finished": {"type": "integer", "description": "Different works finished."},
+          "again": {"type": "integer", "description": "Different works finished in the period that had been finished before, in it or earlier."},
+          "pages": {"type": "integer", "description": "Pages moved on by, in comics and PDFs; other books have no fixed pages."},
+          "days": {"type": "array", "description": "Each day with any time, oldest first.", "items": {"$ref": "#/components/schemas/StatsDay"}},
+          "months": {
+            "type": "array",
+            "description": "Each month with any time, oldest first.",
+            "items": {
+              "type": "object",
+              "required": ["month", "minutes"],
+              "properties": {
+                "month": {"type": "string", "description": "YYYY-MM"},
+                "minutes": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "week": {"type": "array", "description": "Minutes in each hour of the week: seven days, Monday first, of 24 hours.", "minItems": 7, "maxItems": 7, "items": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "integer"}}},
+          "busiest_day": {"description": "The day with the most time, the latest of a tie; null with none.", "oneOf": [{"$ref": "#/components/schemas/StatsDay"}, {"type": "null"}]},
+          "longest_sitting": {
+            "type": ["object", "null"],
+            "description": "Null with no time at all. Its title is null when you may no longer see it.",
+            "required": ["date", "minutes", "title"],
+            "properties": {
+              "date": {"type": "string", "format": "date"},
+              "minutes": {"type": "integer"},
+              "title": {"oneOf": [{"$ref": "#/components/schemas/ReadingStatsTitle"}, {"type": "null"}]}
+            },
+            "additionalProperties": false
+          },
+          "forms": {
+            "type": "array",
+            "description": "Each form read or listened to. Manga is what's in a comics library of that category.",
+            "items": {
+              "type": "object",
+              "required": ["form", "minutes", "started", "finished"],
+              "properties": {
+                "form": {"type": "string", "enum": ["audiobooks", "books", "comics", "manga"]},
+                "minutes": {"type": "integer"},
+                "started": {"type": "integer"},
+                "finished": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "top_titles": {
+            "type": "array",
+            "description": "Most time first, the latest read first in a tie.",
+            "items": {
+              "type": "object",
+              "required": ["title", "minutes", "finished"],
+              "properties": {
+                "title": {"$ref": "#/components/schemas/ReadingStatsTitle"},
+                "minutes": {"type": "integer"},
+                "finished": {"type": "boolean"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "authors": {"type": "array", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "genres": {"type": "array", "description": "The subjects the files give.", "items": {"$ref": "#/components/schemas/StatsShare"}}
         },
         "additionalProperties": false
       },
