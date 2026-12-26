@@ -130,6 +130,7 @@ mod soulseek_again;
 mod soulseek_downloads;
 mod soulseek_import;
 mod sound;
+mod stats;
 mod stems;
 mod still_image;
 mod styled_subtitles;

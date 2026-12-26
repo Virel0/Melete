@@ -37,6 +37,7 @@ pub(super) use artwork::*;
 use bonus::*;
 pub(super) use browse::*;
 use lists::*;
+pub(super) use titles::episode_range;
 use titles::*;
 
 /// The sizes each kind of image is served at: answers give the first (the poster's is chosen
