@@ -246,12 +246,24 @@ impl MediaSource for Verified {
                                 if prev + 1 == index { data.gaps } else { None }
                             },
                         );
-                    *last = Some((index, self.available(index, gaps.as_ref()).await?));
+                    *last = Some((
+                        index,
+                        self.available(index, gaps.as_ref(), base + offset + count as u64)
+                            .await?,
+                    ));
                 }
-                let bytes = &last.as_ref().expect("verified piece").1.bytes;
+                let (cached, data) = last.as_mut().expect("verified piece");
+                let bytes = &mut data.bytes;
                 let from = (at - base.max(index * self.manifest.piece_len)) as usize;
                 let take = (count - out.len()).min(bytes.len() - from);
                 out.extend_from_slice(&bytes[from..from + take]);
+                // A batch never crosses this request. Retain just its last
+                // piece and the scheduling advice for the next read.
+                let size = self.manifest.piece_len as usize;
+                if bytes.len() > size {
+                    *cached += (bytes.len() / size - 1) as u64;
+                    *bytes = bytes.split_off(bytes.len() - size);
+                }
             }
             Ok(out)
         })
