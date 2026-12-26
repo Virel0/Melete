@@ -271,7 +271,10 @@ async fn of_other_episodes(
         .collect())
 }
 
-pub(super) fn episode_range(first: i64, last: Option<i64>) -> std::ops::RangeInclusive<i64> {
+pub(in super::super) fn episode_range(
+    first: i64,
+    last: Option<i64>,
+) -> std::ops::RangeInclusive<i64> {
     first..=last.unwrap_or(first).min(first + MAX_EPISODES_PER_FILE - 1)
 }
 

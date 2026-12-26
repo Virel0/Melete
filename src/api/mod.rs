@@ -101,6 +101,7 @@ mod wanted_books;
 mod wanted_removed;
 mod watch_home;
 mod watch_parties;
+mod watch_stats;
 pub(crate) mod web;
 mod wrong_file;
 
