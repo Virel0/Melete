@@ -113,7 +113,7 @@ impl Selection {
         };
         tokio::task::spawn_blocking(move || {
             let configuration = if channels == 8 {
-                seven_one_map(&data)?;
+                aac_map(&data, 8, 12)?;
                 12
             } else {
                 channels
@@ -136,10 +136,19 @@ impl Selection {
     }
 }
 
-// The probe reports the same speaker mask for configurations 7 and 12.
-// Only 12 tells all players that the second pair is at the sides. Verify
-// the exact shape of Pieria's second track, never marker bytes in media.
-fn seven_one_map(mut data: &[u8]) -> Option<()> {
+// The map alone cannot establish whether a mono core will expand to
+// stereo. The source probe checks the actual frames. Here require the
+// exact fixed layout that Pieria must have copied into the map.
+pub(super) fn transport_map(data: &[u8], channels: i64) -> Option<()> {
+    let n = u8::try_from(channels)
+        .ok()
+        .filter(|n| (1..=6).contains(n))?;
+    aac_map(data, n, n)
+}
+
+// Verify the exact shape of Pieria's second track, never marker bytes in
+// media. For converted 7.1 only configuration 12 signals side and rear.
+fn aac_map(mut data: &[u8], channels: u8, configuration: u8) -> Option<()> {
     use super::take_box;
     take_box(&mut data, b"ftyp")?;
     let mut movie = take_box(&mut data, b"moov")?;
@@ -158,23 +167,37 @@ fn seven_one_map(mut data: &[u8]) -> Option<()> {
     }
     let mut entries = audio.strip_prefix(&[0, 0, 0, 0, 0, 0, 0, 1])?;
     let entry = take_box(&mut entries, b"mp4a")?;
-    if !entries.is_empty() || entry.get(16..18)? != [0, 8] {
+    if !entries.is_empty() || entry.get(16..18)? != [0, channels] {
         return None;
     }
     let mut extra = entry.get(28..)?;
     let desc = take_box(&mut extra, b"esds")?;
-    (extra.is_empty() && config_twelve(desc)).then_some(())
+    (extra.is_empty() && fixed_config(desc, configuration)).then_some(())
 }
 
 // FullBox, ES and decoder descriptors, buffer and bit rates, then
-// decoder-specific AAC LC at 48 kHz with configuration 12 and SL config.
-fn config_twelve(desc: &[u8]) -> bool {
+// decoder-specific AAC LC at 48 kHz with the selected layout and SL config.
+fn fixed_config(desc: &[u8], configuration: u8) -> bool {
     // Pieria uses four bytes for every descriptor length. Leave the
     // two-byte ES ID and the eleven bytes of buffer and rate data free.
     desc.len() == 43
         && desc.starts_with(&[0, 0, 0, 0, 3, 128, 128, 128, 34])
         && desc.get(11..19) == Some(&[0, 4, 128, 128, 128, 20, 0x40, 0x15][..])
-        && desc.ends_with(&[5, 128, 128, 128, 2, 0x11, 0xe0, 6, 128, 128, 128, 1, 2])
+        && desc.ends_with(&[
+            5,
+            128,
+            128,
+            128,
+            2,
+            0x11,
+            0x80 | (configuration << 3),
+            6,
+            128,
+            128,
+            128,
+            1,
+            2,
+        ])
 }
 
 #[cfg(test)]
@@ -277,13 +300,16 @@ mod tests {
             0, 0, 0, 0, 3, 128, 128, 128, 34, 0, 2, 0, 4, 128, 128, 128, 20, 64, 21, 0, 0, 0, 0, 0,
             0, 0, 0, 0, 0, 0, 5, 128, 128, 128, 2, 17, 224, 6, 128, 128, 128, 1, 2,
         ];
-        assert!(config_twelve(&desc));
+        assert!(fixed_config(&desc, 12));
         for n in 0..desc.len() {
-            assert!(!config_twelve(&desc[..n]));
+            assert!(!fixed_config(&desc[..n], 12));
         }
         for id in 0..16 {
             desc[36] = 0x80 | (id << 3);
-            assert_eq!(config_twelve(&desc), id == 12);
+            assert_eq!(fixed_config(&desc, 12), id == 12);
+            for layout in 1..=6 {
+                assert_eq!(fixed_config(&desc, layout), id == layout);
+            }
         }
     }
 

@@ -343,27 +343,44 @@ pub(super) async fn play(
         s.activity.touch();
         s.clone()
     };
-    let (hash, files) = match &selection.origin {
-        Origin::Download { id, added } => {
-            let (hash, when, files) = lookup(&state.pool, p, *id, Some(selection.verified)).await?;
-            if *added != when {
+    let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
+    // Only a live choice from this login can start key exchange. Recheck
+    // Deluge concurrently. Do not send credentials until both checks pass.
+    let open = async {
+        let validate = async {
+            let (hash, files) = match &selection.origin {
+                Origin::Download { id, added } => {
+                    let (hash, when, files) =
+                        lookup(&state.pool, p, *id, Some(selection.verified)).await?;
+                    if *added != when {
+                        return Err(missing());
+                    }
+                    (hash, files)
+                }
+                Origin::Stream(key) => watch_only::lookup(&state, p, &mut login, key).await?,
+            };
+            if hash != selection.hash {
                 return Err(missing());
             }
-            (hash, files)
-        }
-        Origin::Stream(key) => watch_only::lookup(&state, p, &mut login, key).await?,
-    };
-    if hash != selection.hash {
-        return Err(missing());
-    }
-    let video = files
-        .into_iter()
-        .find(|f| f.index == selection.index && f.fingerprint == selection.fingerprint)
-        .ok_or_else(missing)?;
-    let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
-    let open = async {
-        let connection = Arc::new(seed.connect_stream().await.map_err(|_| unavailable())?);
-        crate::media_source::remote(
+            let video = files
+                .into_iter()
+                .find(|f| f.index == selection.index && f.fingerprint == selection.fingerprint)
+                .ok_or_else(missing)?;
+            Ok(video)
+        };
+        let exchange = async { Ok::<_, ApiError>(seed.handshake().await) };
+        let (video, pending) = tokio::try_join!(biased; validate, exchange)?;
+        login.check().await?;
+        let connection = Arc::new(
+            pending
+                .map_err(|_| unavailable())?
+                .stream()
+                .await
+                .map_err(|_| unavailable())?,
+        );
+        login.check().await?;
+        let mime = video.mime;
+        let file = crate::media_source::remote(
             connection.clone(),
             &video.mapped,
             video.folder,
@@ -372,12 +389,13 @@ pub(super) async fn play(
             watch_only::support(&state, &login, selection.clone(), connection),
         )
         .await
-        .map_err(|_| unavailable())
+        .map_err(|_| unavailable())?;
+        Ok::<_, ApiError>((file, mime))
     };
-    let file = tokio::time::timeout(Duration::from_secs(30), open)
+    let (file, mime) = tokio::time::timeout(Duration::from_secs(30), open)
         .await
         .map_err(|_| unavailable())??;
-    let response = ranges::serve(request, file, video.mime, permit).await;
+    let response = ranges::serve(request, file, mime, permit).await;
     login.check().await?;
     Ok(selection.activity.track(login.guard(response)))
 }
