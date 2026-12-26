@@ -1,7 +1,7 @@
 //! Only a second live watch ticket from this exact login can supply a piece.
 //! Hold both leases across SFTP so cleanup cannot remove either source.
 use super::*;
-use crate::media_source::verified::{Missing, Recovery};
+use crate::media_source::verified::{Missing, Recovered, Recovery};
 use crate::seedbox::Connection;
 use futures_util::future::BoxFuture;
 use std::sync::Weak;
@@ -35,13 +35,13 @@ pub(in crate::api::downloads::streaming) fn support(
 }
 
 impl Recovery for Support {
-    fn read(&self, piece: Missing) -> BoxFuture<'_, Option<Vec<u8>>> {
+    fn read(&self, piece: Missing) -> BoxFuture<'_, Option<Recovered>> {
         Box::pin(self.find(piece))
     }
 }
 
 impl Support {
-    async fn find(&self, piece: Missing) -> Option<Vec<u8>> {
+    async fn find(&self, piece: Missing) -> Option<Recovered> {
         let shelf = self.shelf.upgrade()?;
         let p = self.pipeline.upgrade()?;
         let Origin::Stream(id) = &self.target.origin else {
@@ -85,7 +85,7 @@ impl Support {
         };
         let mut primary = self.login.unbound();
         primary.check().await.ok()?;
-        let (hash, files) = lookup(&state, &p, &mut primary, id).await.ok()?;
+        let View { hash, files, gaps } = view(&state, &p, &mut primary, id, true).await.ok()?;
         if hash != self.target.hash
             || !files
                 .iter()
@@ -104,7 +104,7 @@ impl Support {
                 }
                 primary.check().await.ok()?;
                 if state.watch.streams.get(&self.login.key(&id)).is_ok() {
-                    return Some(bytes);
+                    return Some(Recovered { bytes, gaps });
                 }
             }
         }

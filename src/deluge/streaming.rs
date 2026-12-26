@@ -19,9 +19,27 @@ pub(crate) struct WatchStatus {
     is_finished: bool,
     file_progress: Vec<f64>,
     file_priorities: Vec<u8>,
+    pieces: Option<Value>,
 }
 
 impl WatchStatus {
+    /// Deluge reports absent, available, downloading and complete pieces.
+    /// Only paused holes can guide the order in which we try verified sources.
+    pub(crate) fn gaps(&self, count: usize) -> Option<Vec<bool>> {
+        let pieces = self.pieces.as_ref()?.as_array()?;
+        if self.is_finished || self.state != "Paused" || pieces.len() != count {
+            return None;
+        }
+        pieces
+            .iter()
+            .map(|piece| match piece.as_u64()? {
+                0 | 1 => Some(true),
+                2 | 3 => Some(false),
+                _ => None,
+            })
+            .collect()
+    }
+
     pub(crate) fn active(&self, index: usize) -> bool {
         !self.is_finished
             && matches!(self.state.as_str(), "Downloading" | "Paused" | "Queued")
@@ -77,11 +95,15 @@ impl Client {
     }
 
     /// Never substitute another torrent if the server ignores the requested filter.
-    pub(crate) async fn watch_files(&self, hash: &str) -> Result<Option<WatchStatus>, Error> {
+    pub(crate) async fn watch_files(
+        &self,
+        hash: &str,
+        pieces: bool,
+    ) -> Result<Option<WatchStatus>, Error> {
         if !self.previews || !is_hash(hash) {
             return Ok(None);
         }
-        let fields = [
+        let mut fields = vec![
             "save_path",
             "files",
             "file_progress",
@@ -89,9 +111,18 @@ impl Client {
             "state",
             "is_finished",
         ];
-        let mut result = self
-            .call("core.get_torrents_status", json!([{"id":[hash]},fields]))
-            .await?;
+        if pieces {
+            fields.push("pieces");
+        }
+        let query =
+            |fields: &[&str]| self.call("core.get_torrents_status", json!([{"id":[hash]},fields]));
+        let mut result = match query(&fields).await {
+            Err(Error::Deluge { .. }) if pieces => {
+                fields.pop();
+                query(&fields).await?
+            }
+            other => other?,
+        };
         let row = result.as_object_mut().and_then(|m| m.remove(hash));
         row.map(serde_json::from_value)
             .transpose()
@@ -147,6 +178,28 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_complete_known_states_from_a_paused_unfinished_torrent_can_guide_recovery() {
+        let mut status: WatchStatus = serde_json::from_value(json!({
+            "save_path":"/test","files":[],"file_progress":[],"file_priorities":[],
+            "is_finished":false,"state":"Paused","pieces":[0,1,2,3]
+        }))
+        .unwrap();
+        assert_eq!(status.gaps(4).unwrap(), [true, true, false, false]);
+        assert!(status.gaps(3).is_none());
+        assert!(status.gaps(5).is_none());
+        status.is_finished = true;
+        assert!(status.gaps(4).is_none());
+        status.is_finished = false;
+        status.state = "Downloading".into();
+        assert!(status.gaps(4).is_none());
+        status.state = "Paused".into();
+        for pieces in [json!(null), json!([0, 0, 0, 4]), json!([0, 0, 0, "1"])] {
+            status.pieces = Some(pieces);
+            assert!(status.gaps(4).is_none());
+        }
+    }
 
     #[test]
     fn reserve_only_whole_directory_names() {

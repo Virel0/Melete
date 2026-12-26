@@ -251,11 +251,11 @@ async fn lookup(
     } else {
         None
     };
-    let status = watch_status(p, &hash).await?;
+    let status = watch_status(p, &hash, false).await?;
     Ok((hash, added, videos(p, status, manifest, None)?))
 }
-async fn watch_status(p: &Pipeline, hash: &str) -> Result<WatchStatus, ApiError> {
-    tokio::time::timeout(Duration::from_secs(15), p.deluge.watch_files(hash))
+async fn watch_status(p: &Pipeline, hash: &str, pieces: bool) -> Result<WatchStatus, ApiError> {
+    tokio::time::timeout(Duration::from_secs(15), p.deluge.watch_files(hash, pieces))
         .await
         .map_err(|_| unavailable())?
         .map_err(|_| unavailable())?
