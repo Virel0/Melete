@@ -24,7 +24,7 @@ function setup(answer) {
     loadSource(url) { this.url = url; }
     attachMedia() {}
   }
-  const { load } = runInNewContext(player + "\n({ load })", {
+  const { load, unstick } = runInNewContext(player + "\n({ load, unstick })", {
     window: { MediaSource: { isTypeSupported: () => true } },
     document: { createElement: () => ({ canPlayType: () => "" }) },
     moduleStub: { default: Hls },
@@ -43,7 +43,7 @@ function setup(answer) {
     ctx: { current: () => true }, log: { note: (...args) => events.push(args) },
     status: { append() {} }, video: { plays: 0, paused: false, async play() { this.plays++; }, removeAttribute() {}, textTracks: [] },
   };
-  return { s, load: () => load(s, 12), requests, events, instances };
+  return { s, load: () => load(s, 12), stuck: () => unstick(s), requests, events, instances };
 }
 
 test("a refused transport copy asks for a fresh conversion at the requested start", async () => {
@@ -130,4 +130,34 @@ test("a paused seek without metadata keeps the target, tracks and paused state",
   assert.equal(p.s.video.textTracks[0].mode, "showing");
   assert.deepEqual(p.requests[1], { video_codec: "h264", audio_stream: 1 });
   assert.equal(p.requests.length, 2);
+});
+
+test("a stuck seek into a refused part converts at once and stays paused", async () => {
+  const p = setup();
+  await p.load();
+  Object.assign(p.s.video, { readyState: 1, currentTime: 100, paused: true });
+  p.instances[0].fail(502, false);
+  p.stuck();
+  await settle();
+  assert.deepEqual(p.requests.map((r) => r.video_codec), ["copy", "h264"]);
+  assert.equal(p.instances[1].at, 100);
+  assert.equal(p.s.video.plays, 1);
+});
+
+test("a stuck seek the server didn't refuse, or no longer refuses, loads the copy again", async () => {
+  for (const recovered of [false, true]) {
+    const p = setup();
+    p.s.auto = { heard() {} };
+    await p.load();
+    Object.assign(p.s.video, { readyState: 1, currentTime: 100 });
+    if (recovered) {
+      p.instances[0].fail(502, false);
+      p.instances[0].loaded(null, {});
+    } else {
+      p.instances[0].fail(503, false);
+    }
+    p.stuck();
+    await settle();
+    assert.deepEqual(p.requests.map((r) => r.video_codec), ["copy", "copy"]);
+  }
 });

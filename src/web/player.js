@@ -4,7 +4,7 @@
 // Progress goes back to the server every 10 seconds and on leaving.
 
 import { SignedOut, announce, api, episodeLabel, h, loading, show } from "/web/lib.js";
-import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, describe, fellBack, mse, probe, subtitleLabel, transportFallback } from "/web/player-choice.js";
+import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, copyRefused, describe, fellBack, mse, probe, stuckOnCopy, subtitleLabel, transportFallback } from "/web/player-choice.js";
 import { playerKeys, shortcutsHelp, stageFullscreen } from "/web/player-keys.js";
 import { nextSubtitle, subtitleChips } from "/web/player-chips.js";
 import { controlBar } from "/web/player-controls.js";
@@ -139,7 +139,7 @@ export async function playerPage(fileId, params, ctx) {
 function framed(s, { segments, episodes, upNext, pickSubtitles, panels, seek, top }) {
   const over = h("div", { class: "stage-over" }, skipButtons(s.video, segments, s.fileId), upNext.card, upNext.panel, s.status);
   // A stall lowers Auto's quality, or offers Settings, where the quality is chosen.
-  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null), stuck: () => retry(s) });
+  s.state = stateCard(s, { lowered: () => s.auto.stalled(), lowerQuality: () => (s.info.media?.video.length ? { label: "Choose a lower quality", choose: () => panels.open("settings") } : null), stuck: () => unstick(s) });
   // Loading again after the connection dropped (party-intent.js), afresh once it plays.
   s.again = retrier(() => s.ctx.current() && retry(s));
   s.video.addEventListener("playing", () => s.again.reset());
@@ -245,17 +245,14 @@ async function attachHls(s, url, at, mine) {
       s.hls.on(Hls.Events.ERROR, (_, data) => {
         if (!s.ctx.current() || mine !== s.loads) return;
         s.log.note("conversion_error", { type: data.type, details: data.details, fatal: data.fatal, status: data.response?.code ?? null });
-        if (data.fatal && ["fragLoadError", "manifestLoadError"].includes(data.details)
-            && [422, 502].includes(data.response?.code) && transportFallback(s)) {
-          const ready = s.video.readyState > 0;
-          const position = ready || s.video.currentTime > 0 ? s.video.currentTime : at;
-          load(s, position, !s.video.paused).catch((err) => onError(s, err));
-          return;
-        }
+        if (copyRefused(data)) s.refused = mine;
+        if (data.fatal && copyRefused(data) && transportFallback(s)) return resume(s, at);
         if (data.fatal && !toH264(s, data.details)) failed(s, "The converted video stopped loading. Try again, or pick other settings.");
       });
       s.hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
-        if (s.ctx.current() && mine === s.loads) s.auto.heard(data.frag?.stats);
+        if (!s.ctx.current() || mine !== s.loads) return;
+        s.refused = null;
+        s.auto.heard(data.frag?.stats);
       });
       s.hls.loadSource(url);
       s.hls.attachMedia(s.video);
@@ -326,6 +323,11 @@ function retry(s) {
   s.mode = null;
   load(s, at).catch((err) => onError(s, err));
 }
+
+const unstick = (s) => (stuckOnCopy(s) ? resume(s, s.start) : retry(s));
+
+// Loads other choices from where the video is (`at` when it hasn't got anywhere), still paused if it was.
+const resume = (s, at) => load(s, s.video.readyState > 0 || s.video.currentTime > 0 ? s.video.currentTime : at, !s.video.paused).catch((err) => onError(s, err));
 
 // A load that failed: back to sign-in when signed out, otherwise said under the video.
 function onError(s, err) {

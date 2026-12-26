@@ -3,7 +3,9 @@ copy to H.264 once for the current file. Request a new playlist on
 a 422 at link creation or a fatal hls.js manifest or fragment load
 failure with a 422 or 502 response. Keep the selected tracks and ask
 for the current playhead, including zero. Before metadata arrives,
-use the requested position when there is no current seek.
+use the requested position when there is no current seek. When a seek
+stays stuck while hls.js still retries a refused fragment, switch then
+rather than loading the same copy again, and keep a paused film paused.
 
 Why: A transport schedule can verify the opening and still encounter
 a later group that exceeds a copy limit. The next player request

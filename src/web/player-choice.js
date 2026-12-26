@@ -124,6 +124,10 @@ export function fellBack(s, error, reload) {
   return true;
 }
 
+// Whether hls.js reports (in `data`) that the server refused part of a copy.
+export const copyRefused = (data) =>
+  ["fragLoadError", "manifestLoadError"].includes(data.details) && [422, 502].includes(data.response?.code);
+
 // A provisional transport schedule can pass its opening check and later
 // refuse a burst. Request a new rendition from the authorized endpoint.
 // Never splice a converted fragment into the copy's playlist.
@@ -133,6 +137,10 @@ export function transportFallback(s) {
   s.log.note("codec_fallback", { from: "copy", error: "transport copy unavailable" });
   return true;
 }
+
+// A seek that never ended (`s.refused`: the load the server refused part of). hls.js may still be
+// retrying that part, for longer than a stuck seek waits: ask for H.264 then, not the copy again.
+export const stuckOnCopy = (s) => s.refused === s.loads && transportFallback(s);
 
 // Direct, copied or converted (as H.264), as the choices call for.
 function playWay(info, choice) {
