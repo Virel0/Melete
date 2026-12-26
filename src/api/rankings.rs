@@ -18,7 +18,7 @@ use super::{ApiError, bad_request};
 use crate::rankings::{Answer, Feeling, Kind, List, Next, Ranking, Title};
 use crate::rankings::{next, put, ranked, remove, score, tier};
 
-mod titles;
+pub(super) mod titles;
 mod unranked;
 
 /// More answers than any list needs.

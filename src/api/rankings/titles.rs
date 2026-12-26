@@ -57,7 +57,7 @@ fn json_of(
 }
 
 /// Those of `titles` this person may see, whether or not their files are still there.
-pub(super) async fn known(
+pub(in crate::api) async fn known(
     pool: &SqlitePool,
     access: &Access,
     archive: bool,

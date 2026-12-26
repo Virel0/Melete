@@ -16211,6 +16211,78 @@
         }
       }
     },
+    "/api/v1/me/history/viewings": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've watched, one viewing at a time",
+        "description": "Your own, newest first, and nobody else's to ask for, admins included. A title you may no longer see is listed without its name or episode, so you can still delete the entry.",
+        "parameters": [
+          {"name": "before", "in": "query", "required": false, "description": "The last page's `next`, for the page after it.", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "required": false, "description": "How many to give.", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnViewings"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/history/viewings/{id}": {
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Delete one viewing",
+        "description": "It can't be undone, and counts in none of your stats any more. What's marked watched, and where you are in the file, stay. The server's own backups hold it until newer ones replace them, about five weeks.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The entry's id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It's deleted"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "None of your entries has that id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/me/history/sittings": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've read and listened to, one sitting at a time",
+        "description": "Your own sittings with books, comics and audiobooks, newest first, and nobody else's to ask for, admins included. A book you may no longer see is listed without its name, so you can still delete the entry.",
+        "parameters": [
+          {"name": "before", "in": "query", "required": false, "description": "The last page's `next`, for the page after it.", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "required": false, "description": "How many to give.", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnSittings"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/history/sittings/{id}": {
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Delete one sitting with a book",
+        "description": "It can't be undone, and counts in none of your stats any more. Where you are in the book stays. The server's own backups hold it until newer ones replace them, about five weeks.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The entry's id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It's deleted"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "None of your entries has that id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/me/stats/watching": {
       "get": {
         "tags": ["Accounts"],
@@ -19778,7 +19850,7 @@
       },
       "RankingListName": {"type": "string", "enum": ["anime", "movies", "shows", "books", "albums"]},
       "RankingFeeling": {"type": "string", "enum": ["liked", "fine", "disliked"], "description": "Everything liked comes before everything fine, and that before everything disliked."},
-      "RankedTitle": {
+      "BriefTitle": {
         "type": "object",
         "required": ["kind", "id", "title", "by", "year", "poster"],
         "properties": {
@@ -19801,7 +19873,7 @@
           "score": {"type": "number", "description": "To a tenth, worked out from its place: evenly from 10 to 7 over those liked, 6.9 to 4 fine and 3.9 to 1 disliked."},
           "tier": {"type": "string", "enum": ["S", "A", "B", "C", "D"], "description": "From the score: S from 9, A from 7, B from 5, C from 3.5, D below."},
           "ranked_at": {"type": "integer", "description": "Unix seconds."},
-          "title": {"$ref": "#/components/schemas/RankedTitle"}
+          "title": {"$ref": "#/components/schemas/BriefTitle"}
         },
         "additionalProperties": false
       },
@@ -19827,7 +19899,7 @@
               "type": "object",
               "required": ["title", "finished_at"],
               "properties": {
-                "title": {"$ref": "#/components/schemas/RankedTitle"},
+                "title": {"$ref": "#/components/schemas/BriefTitle"},
                 "finished_at": {"type": "integer", "description": "Unix seconds."}
               },
               "additionalProperties": false
@@ -19841,7 +19913,7 @@
         "required": ["than", "title", "left"],
         "properties": {
           "than": {"type": "integer", "description": "The ranking to hold it against, for the answer."},
-          "title": {"$ref": "#/components/schemas/RankedTitle"},
+          "title": {"$ref": "#/components/schemas/BriefTitle"},
           "left": {"type": "integer", "description": "Questions left at most, this one included."}
         },
         "additionalProperties": false
@@ -19854,6 +19926,58 @@
           "list": {"$ref": "#/components/schemas/RankingListName"},
           "ranked": {"description": "Its place, once found and kept.", "oneOf": [{"$ref": "#/components/schemas/Ranking"}, {"type": "null"}]},
           "question": {"oneOf": [{"$ref": "#/components/schemas/RankingQuestion"}, {"type": "null"}]}
+        },
+        "additionalProperties": false
+      },
+      "OwnViewings": {
+        "type": "object",
+        "required": ["items", "next"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "title", "season", "episode", "episode_end", "started_at", "minutes", "finished", "by_hand"],
+              "properties": {
+                "id": {"type": "integer"},
+                "title": {"description": "Null when you may no longer see it.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]},
+                "season": {"type": ["integer", "null"]},
+                "episode": {"type": ["integer", "null"]},
+                "episode_end": {"type": ["integer", "null"], "description": "The last episode of a file with several."},
+                "started_at": {"type": "integer", "description": "Unix seconds."},
+                "minutes": {"type": "integer", "description": "Time really played."},
+                "finished": {"type": "boolean"},
+                "by_hand": {"type": "boolean", "description": "Marked watched by hand, with no time."}
+              },
+              "additionalProperties": false
+            }
+          },
+          "next": {"type": ["string", "null"], "description": "For `before`, when there are more."}
+        },
+        "additionalProperties": false
+      },
+      "OwnSittings": {
+        "type": "object",
+        "required": ["items", "next"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "title", "device", "started_at", "minutes", "from", "to"],
+              "properties": {
+                "id": {"type": "integer"},
+                "title": {"description": "Null when you may no longer see it.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]},
+                "device": {"type": ["string", "null"], "description": "As the device names itself."},
+                "started_at": {"type": "integer", "description": "Unix seconds."},
+                "minutes": {"type": "integer", "description": "Time really spent."},
+                "from": {"type": "number", "description": "How far through it began, 0 to 1."},
+                "to": {"type": "number", "description": "How far through it ended, 0 to 1."}
+              },
+              "additionalProperties": false
+            }
+          },
+          "next": {"type": ["string", "null"], "description": "For `before`, when there are more."}
         },
         "additionalProperties": false
       },
