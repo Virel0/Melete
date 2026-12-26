@@ -288,7 +288,7 @@ pub const SERVICES: &[Service] = &[
             field(
                 "MELETE_SEEDBOX_HOST",
                 "Host",
-                "For RapidSeedbox and similar providers, copy the SFTP host:port from the service list and choose Split host and port. Never paste a dashboard login link. For a private network, use the host or IP reachable from Melete.",
+                "With a hosted download server, copy the SFTP host:port from the service list and choose Split host and port. Never paste a dashboard login link. For a private network, use the host or IP reachable from Melete.",
                 Input::Text,
             ),
             field(

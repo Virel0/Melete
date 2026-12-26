@@ -73,7 +73,7 @@ ask the provider for the equivalent absolute paths and enter them manually.
 The response is private and marked no-store. Errors omit paths and service
 replies. Edits clear the displayed results and invalidate pending checks.
 
-## RapidSeedbox and similar providers
+## Hosted download servers
 
 In the provider's service list, use the **Deluge** and **SFTP** rows.
 Avoid dashboard and file-browser links, which can include an embedded
@@ -97,8 +97,8 @@ login. Melete does not need the provider's account password.
    watch-only files manually. Making a child folder there leaves the
    shared parent in place.
 
-This setup works without a shell or a custom agent. RapidSeedbox
-[documents the shell limits for Lean plans](https://help.rapidseedbox.com/en/articles/903924-how-to-connect-to-your-seedbox-using-ssh).
+This setup works without a shell or a custom agent, which some hosted
+plans don't offer.
 If both servers already use a private network such as Tailscale, enter
 the SFTP address reachable from Melete's process or container. Review
 the SFTP proxy setting before testing. A proxy can receive the destination
