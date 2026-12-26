@@ -8,6 +8,7 @@
 import { confirmInline, group } from "/web/forms.js";
 import { SignedOut, announce, api, append, h, plural, size } from "/web/lib.js";
 import { emptyState, stateLabel } from "/web/page-parts.js";
+import { tailscale } from "/web/tailscale.js";
 import { ago } from "/web/manage-parts.js";
 
 const EVERY_MS = 4000;
@@ -174,7 +175,7 @@ export async function tunnelPage(ctx) {
   try {
     first = await api("/tunnel/peers");
   } catch (err) {
-    if (err.status === 409) return [group("Peers", off)];
+    if (err.status === 409) return [group("Peers", off), tailscale(ctx)];
     throw err;
   }
   if (!ctx.current()) return [];
@@ -189,6 +190,7 @@ export async function tunnelPage(ctx) {
       empty,
       table,
     ),
+    tailscale(ctx),
   ];
 }
 

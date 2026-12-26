@@ -1,0 +1,172 @@
+//! Ask a trusted local CLI for status without peers. No request data goes to
+//! the process. Return only a fixed diagnosis, even on a malformed response.
+use std::net::IpAddr;
+use std::path::Path;
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
+use tokio::sync::Semaphore;
+
+const MAX_BYTES: u64 = 128 * 1024;
+static CHECK: Semaphore = Semaphore::const_new(1);
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EmptyPeers {}
+
+#[derive(serde::Deserialize)]
+struct Status {
+    #[serde(rename = "BackendState")]
+    backend: String,
+    #[serde(rename = "TailscaleIPs")]
+    addresses: Option<Vec<IpAddr>>,
+    // Reject a CLI that ignores --peers=false. Never fall back to full status.
+    #[serde(rename = "Peer")]
+    _peers: Option<EmptyPeers>,
+}
+
+fn classify(bytes: &[u8], server: IpAddr) -> Option<&'static str> {
+    let status: Status = serde_json::from_slice(bytes).ok()?;
+    let addresses = status.addresses.unwrap_or_default();
+    match status.backend.as_str() {
+        "Running" if addresses.is_empty() => Some("running_unassigned"),
+        "Running" if addresses.contains(&server) => Some("running_match"),
+        "Running" => Some("running_mismatch"),
+        "Starting" => Some("starting"),
+        "NeedsLogin" => Some("sign_in"),
+        "NeedsMachineAuth" => Some("approval"),
+        "Stopped" => Some("stopped"),
+        _ => None,
+    }
+}
+
+async fn inspect(program: &Path, server: IpAddr) -> Option<&'static str> {
+    let mut child = Command::new(program)
+        .args(["status", "--json", "--peers=false"])
+        .env_clear()
+        .current_dir("/")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .ok()?;
+    let mut bytes = Vec::new();
+    let count = child
+        .stdout
+        .take()?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .ok()?;
+    if count as u64 > MAX_BYTES || !child.wait().await.ok()?.success() {
+        return None;
+    }
+    classify(&bytes, server)
+}
+
+async fn diagnose(program: Option<&Path>, server: IpAddr, limit: Duration) -> &'static str {
+    let Some(program) = program.filter(|p| p.is_absolute()) else {
+        return "disabled";
+    };
+    let Ok(_guard) = CHECK.try_acquire() else {
+        return "busy";
+    };
+    tokio::time::timeout(limit, inspect(program, server))
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or("unavailable")
+}
+
+/// Read the administrator-configured executable only for a requested check.
+pub(super) async fn check(server: IpAddr) -> &'static str {
+    let program = std::env::var_os("MELETE_TAILSCALE_CLI");
+    diagnose(
+        program.as_deref().map(Path::new),
+        server,
+        Duration::from_secs(2),
+    )
+    .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_local_address_counts_and_no_identity_or_error_text_escapes() {
+        let server = "100.84.7.1".parse().unwrap();
+        let report = br#"{"BackendState":"Running","TailscaleIPs":["100.84.7.1","fd7a:115c:a1e0::1"],"Self":{"HostName":"secret"},"AuthURL":"private","Peer":null}"#;
+        assert_eq!(classify(report, server), Some("running_match"));
+        assert_eq!(
+            classify(report, "fd7a:115c:a1e0::1".parse().unwrap()),
+            Some("running_match")
+        );
+        assert_eq!(
+            classify(report, "100.84.7.2".parse().unwrap()),
+            Some("running_mismatch")
+        );
+        for (state, want) in [
+            ("Running", "running_unassigned"),
+            ("Starting", "starting"),
+            ("Stopped", "stopped"),
+            ("NeedsLogin", "sign_in"),
+            ("NeedsMachineAuth", "approval"),
+        ] {
+            let data = serde_json::json!({"BackendState":state,"TailscaleIPs":null,"Peer":{}});
+            assert_eq!(classify(data.to_string().as_bytes(), server), Some(want));
+        }
+        for invalid in [
+            r#"{"BackendState":"Running","TailscaleIPs":["not-an-ip"]}"#,
+            r#"{"BackendState":"Running","Peer":{"secret":{}}}"#,
+            r#"{"BackendState":"private error"}"#,
+            "private",
+        ] {
+            assert!(classify(invalid.as_bytes(), server).is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn an_explicit_local_program_has_fixed_arguments_and_bounded_output_and_time() {
+        use std::os::unix::fs::PermissionsExt;
+        let server = "100.84.7.1".parse().unwrap();
+        let limit = Duration::from_secs(2);
+        assert_eq!(diagnose(None, server, limit).await, "disabled");
+        assert_eq!(
+            diagnose(Some(Path::new("tailscale")), server, limit).await,
+            "disabled"
+        );
+
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("fake tailscale");
+        let script = |text: &str| {
+            std::fs::write(&file, format!("#!/bin/sh\n{text}\n")).unwrap();
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        script(
+            r#"
+            test "$#" = 3 && test "$1" = status && test "$2" = --json && test "$3" = --peers=false || exit 1
+            test -z "$HOME" && test -z "$CARGO_HOME" && test "$PWD" = / || exit 1
+            echo 'secret' >&2
+            echo '{"BackendState":"Running","TailscaleIPs":["100.84.7.1"]}'
+        "#,
+        );
+        assert_eq!(diagnose(Some(&file), server, limit).await, "running_match");
+        let busy = CHECK.try_acquire().unwrap();
+        assert_eq!(diagnose(Some(&file), server, limit).await, "busy");
+        drop(busy);
+        script(r#"echo '{"BackendState":"Running","TailscaleIPs":["100.84.7.1"]}'; exit 1"#);
+        assert_eq!(diagnose(Some(&file), server, limit).await, "unavailable");
+        script(r#"echo '{"BackendState":"Starting"}'; printf '%140000s' ' '"#);
+        assert_eq!(diagnose(Some(&file), server, limit).await, "unavailable");
+        script("exec /bin/sleep 5");
+        let short = diagnose(Some(&file), server, Duration::from_millis(50));
+        assert_eq!(
+            tokio::time::timeout(limit, short).await.unwrap(),
+            "unavailable"
+        );
+    }
+}

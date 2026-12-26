@@ -7,9 +7,9 @@ use std::collections::HashMap;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::StatusCode;
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router, middleware};
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
@@ -18,6 +18,8 @@ use super::auth::{AppState, require_admin};
 use super::{ApiError, bad_request};
 use crate::tunnel::{self, Kind, MAX_PEERS, PeerNow, Slot, Tunnel};
 use crate::watch_party::guests;
+
+mod tailscale;
 
 #[derive(Clone)]
 struct PeersState {
@@ -32,6 +34,10 @@ pub fn routes(pool: SqlitePool, tunnel: Arc<Slot>) -> Router {
         limiter: Arc::default(),
     };
     Router::new()
+        .route(
+            "/api/v1/tunnel/tailscale",
+            post(tailscale::check).layer(DefaultBodyLimit::max(1024)),
+        )
         .route("/api/v1/tunnel/peers", get(list))
         .route("/api/v1/tunnel/peers/{address}", delete(remove))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
