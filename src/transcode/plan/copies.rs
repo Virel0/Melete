@@ -104,9 +104,52 @@ pub(crate) fn transport_copy(
         || plan.audio_filter.is_some()
         || plan.audio_codec != AudioCodec::Copy
         || plan.audio != Some(1)
-        || !matches!(info.audio.as_slice(), [a] if a.index==1 && a.codec=="aac" && a.channels==Some(2))
+        || !matches!(info.audio.as_slice(), [a] if a.index==1 && a.codec=="aac"
+            && a.channels==Some(plan.channels)
+            && if plan.fmp4 {transport_layout(plan.channels,a.channel_layout.as_deref())} else {plan.channels==2})
     {
-        return Err("transport copy needs supported video with stereo AAC");
+        return Err("transport copy needs supported video and a compatible AAC layout");
     }
     Ok(plan)
+}
+
+// AAC configurations 1 to 6 have a direct channel-count mapping. Reject
+// same-size alternatives such as quad or 2.1 and all configuration elements.
+fn transport_layout(channels: i64, layout: Option<&str>) -> bool {
+    matches!(
+        (channels, layout),
+        (1, Some("mono"))
+            | (2, Some("stereo"))
+            | (3, Some("3.0"))
+            | (4, Some("4.0"))
+            | (5, Some("5.0"))
+            | (6, Some("5.1"))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::transport_layout;
+
+    #[test]
+    fn m2ts_copy_requires_the_declared_aac_speaker_layout() {
+        for (i, name) in ["mono", "stereo", "3.0", "4.0", "5.0", "5.1"]
+            .into_iter()
+            .enumerate()
+        {
+            let n = i as i64 + 1;
+            assert!(transport_layout(n, Some(name)));
+            assert!(!transport_layout(n, None));
+            assert!(!transport_layout(n + 1, Some(name)));
+        }
+        for (n, name) in [
+            (3, "2.1"),
+            (4, "quad"),
+            (5, "5.0(side)"),
+            (6, "5.1(side)"),
+            (8, "7.1"),
+        ] {
+            assert!(!transport_layout(n, Some(name)));
+        }
+    }
 }

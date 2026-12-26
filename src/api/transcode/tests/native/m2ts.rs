@@ -96,11 +96,25 @@ async fn window(rate: &str, group: &str, extra: &[&str]) {
 
 #[tokio::test]
 async fn m2ts_hdr_map_and_distant_cuts() {
+    hdr_window("stereo", 2).await;
+}
+
+#[tokio::test]
+async fn m2ts_hdr_preserves_mono() {
+    hdr_window("mono", 1).await;
+}
+
+#[tokio::test]
+async fn m2ts_hdr_preserves_the_requested_three_front_speakers() {
+    hdr_window("3.0", 3).await;
+}
+
+async fn hdr_window(layout: &str, channels: i64) {
     let f = fixture().await;
     let path = f._dir.path().join("library/hdr.m2ts");
     let status=tokio::process::Command::new("ffmpeg")
         .args(["-nostdin","-v","error","-f","lavfi","-i","testsrc2=size=640x360:rate=24:duration=36",
-        "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=36",
+        "-f","lavfi","-i",&format!("anullsrc=r=48000:cl={layout}:d=36"),
         "-c:v","libx265","-preset","ultrafast","-pix_fmt","yuv420p10le","-b:v","4200k",
         "-x265-params","pools=1:frame-threads=1:keyint=48:min-keyint=48:scenecut=0:open-gop=0:\
         log-level=error:repeat-headers=1:aud=1:colorprim=9:colormatrix=9:transfer=16:max-cll=1000,400",
@@ -114,7 +128,12 @@ async fn m2ts_hdr_map_and_distant_cuts() {
         .execute(&f.pool)
         .await
         .unwrap();
-    let request = json!({"video_codec":"copy","audio_codecs":["aac"]});
+    let mut request = json!({"video_codec":"copy","audio_codecs":["aac"]});
+    if channels > 2 {
+        let (status, _) = transcode_answer(&f, &request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        request["audio_channels"] = json!(channels);
+    }
     let (status, body) = transcode_answer(&f, &request).await;
     if std::env::var_os("MELETE_PIERIA_REMUX").is_none() {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -140,6 +159,8 @@ async fn m2ts_hdr_map_and_distant_cuts() {
             .unwrap();
         assert_eq!(info.video[0].hdr.as_deref(), Some("HDR10"));
         assert_eq!(info.audio[0].codec, "aac");
+        assert_eq!(info.audio[0].channels, Some(channels));
+        assert_eq!(info.audio[0].channel_layout.as_deref(), Some(layout));
         assert!(
             tokio::process::Command::new("ffmpeg")
                 .args(["-nostdin", "-v", "error", "-xerror", "-i"])
