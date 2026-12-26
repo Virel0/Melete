@@ -3829,11 +3829,7 @@ mod openapi {
                 .iter()
                 .map(|v| v.as_str().unwrap())
                 .collect();
-            let mut all: BTreeSet<&str> = properties.keys().map(String::as_str).collect();
-            if name == "TailscaleCheck" {
-                assert_eq!(properties["local_status"]["default"], false);
-                assert!(all.remove("local_status"));
-            }
+            let all: BTreeSet<&str> = properties.keys().map(String::as_str).collect();
             assert_eq!(required, all, "{name}: every field is always present");
         }
     }

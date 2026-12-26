@@ -688,7 +688,19 @@
         "description": "Preview address rules and prepare an example MELETE_WAYS_IN entry. With explicit server and admin opt-in, compare the server address against local Tailscale status without peers. Never contacts the supplied device or changes settings. The address match compares the direct peer only. Sign-in and library access still apply.",
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailscaleCheck"}}}
+          "content": {"application/json": {"schema": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["server", "device", "port", "access", "video_mbps"],
+              "properties": {
+                "server": {"type": "string", "description": "Server Tailscale IP literal."},
+                "local_status": {"type": "boolean", "default": false, "description": "Ask the opt-in local Tailscale CLI to check the entered server IP without peers."},
+                "device": {"type": "string", "description": "Different Tailscale device IP of the same address family."},
+                "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+                "access": {"type": "string", "enum": ["music", "video", "both"]},
+                "video_mbps": {"type": "integer", "minimum": 0, "maximum": 200, "description": "0 for no limit. Music alone requires 0."}
+              }
+            }}}
         },
         "responses": {
           "200": {
@@ -17650,19 +17662,6 @@
           "wireguard_config_qr": {"type": ["string", "null"], "description": "The same config as a QR code, for a phone's WireGuard app to scan: an SVG element (`<svg …>`, no XML prolog) drawn by the server, one unit of its viewBox per module with the quiet zone around it, black on white. It holds the device's private key as the config does, and is shown this once. Null when there's no config, or if it were ever too long for one code."}
         },
         "additionalProperties": false
-      },
-      "TailscaleCheck": {
-        "type": "object",
-        "additionalProperties": false,
-        "required": ["server", "device", "port", "access", "video_mbps"],
-        "properties": {
-          "server": {"type": "string", "description": "Server Tailscale IP literal."},
-          "local_status": {"type": "boolean", "default": false, "description": "Ask the opt-in local Tailscale CLI to check the entered server IP without peers."},
-          "device": {"type": "string", "description": "Different Tailscale device IP of the same address family."},
-          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
-          "access": {"type": "string", "enum": ["music", "video", "both"]},
-          "video_mbps": {"type": "integer", "minimum": 0, "maximum": 200, "description": "0 for no limit. Music alone requires 0."}
-        }
       },
       "TailscalePreview": {
         "type": "object",
