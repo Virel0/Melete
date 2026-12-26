@@ -12596,6 +12596,11 @@
                   "values"
                 ],
                 "properties": {
+                  "check_cleanup": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also compare Deluge save paths with each destination. No deletion is enabled."
+                  },
                   "values": {
                     "type": "object",
                     "properties": {
@@ -12651,6 +12656,32 @@
                     "ambiguous"
                   ],
                   "properties": {
+                    "cleanup": {
+                      "type": "object",
+                      "description": "Advisory only, returned on request. Unverified folders are unknown.",
+                      "required": [
+                        "completed",
+                        "active"
+                      ],
+                      "properties": {
+                        "completed": {
+                          "type": "string",
+                          "enum": [
+                            "shared",
+                            "no_overlap",
+                            "unknown"
+                          ]
+                        },
+                        "active": {
+                          "type": "string",
+                          "enum": [
+                            "shared",
+                            "no_overlap",
+                            "unknown"
+                          ]
+                        }
+                      }
+                    },
                     "completed": {
                       "type": [
                         "string",
@@ -16249,6 +16280,309 @@
         }
       }
     },
+    "/api/v1/me/history/viewings": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've watched, one viewing at a time",
+        "description": "Your own, newest first, and nobody else's to ask for, admins included. A title you may no longer see is listed without its name or episode, so you can still delete the entry.",
+        "parameters": [
+          {"name": "before", "in": "query", "required": false, "description": "The last page's `next`, for the page after it.", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "required": false, "description": "How many to give.", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnViewings"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/history/viewings/{id}": {
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Delete one viewing",
+        "description": "It can't be undone, and counts in none of your stats any more. What's marked watched, and where you are in the file, stay. The server's own backups hold it until newer ones replace them, about five weeks.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The entry's id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It's deleted"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "None of your entries has that id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/me/history/sittings": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've read and listened to, one sitting at a time",
+        "description": "Your own sittings with books, comics and audiobooks, newest first, and nobody else's to ask for, admins included. A book you may no longer see is listed without its name, so you can still delete the entry.",
+        "parameters": [
+          {"name": "before", "in": "query", "required": false, "description": "The last page's `next`, for the page after it.", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "required": false, "description": "How many to give.", "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OwnSittings"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/history/sittings/{id}": {
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Delete one sitting with a book",
+        "description": "It can't be undone, and counts in none of your stats any more. Where you are in the book stays. The server's own backups hold it until newer ones replace them, about five weeks.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The entry's id.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It's deleted"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "None of your entries has that id", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/me/history/left-out": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Titles you keep out of your stats",
+        "description": "Your own, the last left out first; nobody else can ask for them, admins included.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LeftOutTitles"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/history/left-out/{kind}/{id}": {
+      "put": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Keep a title out of your stats",
+        "description": "It counts in none of your stats, totals included, nor in your yearly recap, and isn't offered for ranking. Your history of it is still kept (GET /api/v1/me/history has whether any is), so letting it back in brings it all back.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work) or book series'.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It counts in none of your stats"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such title", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Let a title back into your stats",
+        "description": "With everything kept of it meanwhile. One that isn't left out stays as it is.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work) or book series'.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It counts again"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/stats/watching": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've watched over a period: anime, films or shows",
+        "description": "Worked out from your own viewing history (GET /api/v1/me/history), which nobody else can ask about, admins included. Leave `from` and `to` out for all time. Anime is a series wanted as anime, or anything in an anime library, films too, and counts under neither of the others. Only time really played counts, all of it where the viewing began. What's marked watched by hand counts as started and finished, with no time. A title you may no longer see counts in the totals, but no list names it or its genres, studios and people. Breakdowns count a title's whole time for each of its genres, studios and people, so they can add up to more than `minutes`.",
+        "parameters": [
+          {"name": "kind", "in": "query", "required": true, "schema": {"type": "string", "enum": ["anime", "movies", "shows"]}},
+          {"name": "from", "in": "query", "required": false, "description": "Only viewings begun at or after this (Unix seconds).", "schema": {"type": "integer"}},
+          {"name": "to", "in": "query", "required": false, "description": "Only viewings begun before this (Unix seconds); after `from`.", "schema": {"type": "integer"}},
+          {"name": "offset_minutes", "in": "query", "required": false, "description": "Your offset from UTC in minutes (60 for UTC+1), for days, months and hours.", "schema": {"type": "integer", "minimum": -840, "maximum": 840, "default": 0}},
+          {"name": "offset_changes", "in": "query", "required": false, "description": "Where that offset changes, as clocks do in spring and autumn: up to 200 of `time:offset` (Unix seconds and minutes), comma-separated, in order of time. `offset_minutes` holds until the first.", "schema": {"type": "string"}, "example": "1806195600:120,1824944400:60"},
+          {"name": "limit", "in": "query", "required": false, "description": "How many of each top list.", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WatchStats"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/stats/reading": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've read and listened to over a period: books, manga, comics and audiobooks",
+        "description": "Worked out from your own reading history (GET /api/v1/me/history), which nobody else can ask about, admins included. Leave `from` and `to` out for all time. Time counts where a sitting began. A work counts as finished on reaching 95% of it, or a short comic's last page; finishing it again counts once it has been begun again from its first half. A work you may no longer see counts in the totals, but nothing names it, its authors or its genres. Music's figures are apart (GET /api/v1/music/replay).",
+        "parameters": [
+          {"name": "from", "in": "query", "required": false, "description": "Only sittings begun at or after this (Unix seconds).", "schema": {"type": "integer"}},
+          {"name": "to", "in": "query", "required": false, "description": "Only sittings begun before this (Unix seconds); after `from`.", "schema": {"type": "integer"}},
+          {"name": "offset_minutes", "in": "query", "required": false, "description": "Your offset from UTC in minutes (60 for UTC+1), for days, months and hours.", "schema": {"type": "integer", "minimum": -840, "maximum": 840, "default": 0}},
+          {"name": "offset_changes", "in": "query", "required": false, "description": "Where that offset changes, as clocks do in spring and autumn: up to 200 of `time:offset` (Unix seconds and minutes), comma-separated, in order of time. `offset_minutes` holds until the first.", "schema": {"type": "string"}, "example": "1806195600:120,1824944400:60"},
+          {"name": "limit", "in": "query", "required": false, "description": "How many of each top list.", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadingStats"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/stats/listening": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "When you listen to music, your genres and the artists you found, over a period",
+        "description": "What the music stats page shows beyond Replay (GET /api/v1/music/replay), which has the top songs, artists and albums. From your own play history, which nobody else can ask about, admins included. Leave `from` and `to` out for all time. As in Replay, time counts every listen, skips too, and a play is a listen that reached the end or most of it. What you may no longer see counts in the totals, but isn't named.",
+        "parameters": [
+          {"name": "from", "in": "query", "required": false, "description": "Only listens started at or after this (Unix seconds).", "schema": {"type": "integer"}},
+          {"name": "to", "in": "query", "required": false, "description": "Only listens started before this (Unix seconds); after `from`.", "schema": {"type": "integer"}},
+          {"name": "offset_minutes", "in": "query", "required": false, "description": "Your offset from UTC in minutes (60 for UTC+1), for days, months and hours.", "schema": {"type": "integer", "minimum": -840, "maximum": 840, "default": 0}},
+          {"name": "offset_changes", "in": "query", "required": false, "description": "Where that offset changes, as clocks do in spring and autumn: up to 200 of `time:offset` (Unix seconds and minutes), comma-separated, in order of time. `offset_minutes` holds until the first.", "schema": {"type": "string"}, "example": "1806195600:120,1824944400:60"},
+          {"name": "limit", "in": "query", "required": false, "description": "How many of each top list.", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ListeningStats"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/replay": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your year, as a story of cards",
+        "description": "What each app's yearly Replay shows: `watching` for films, shows and anime, `reading` for books, comics and audiobooks, `listening` for music, and `everything` for all of them as one story. The figures and the order come from here, so every app tells the same one in its own words. Worked out from your own history, as the stats are (GET /api/v1/me/stats/watching), and nobody else can ask about it, admins included. What you keep out of your stats is out of this too. A title you may no longer see counts in the totals but is never named. A card with too little behind it is left out.",
+        "parameters": [
+          {"name": "year", "in": "query", "required": true, "schema": {"type": "integer", "minimum": 2000, "maximum": 2200}},
+          {"name": "story", "in": "query", "required": true, "schema": {"type": "string", "enum": ["everything", "watching", "reading", "listening"]}},
+          {"name": "offset_minutes", "in": "query", "required": false, "description": "Your offset from UTC in minutes (60 for UTC+1), for days, months and hours.", "schema": {"type": "integer", "minimum": -840, "maximum": 840, "default": 0}},
+          {"name": "offset_changes", "in": "query", "required": false, "description": "Where that offset changes, as clocks do in spring and autumn: up to 200 of `time:offset` (Unix seconds and minutes), comma-separated, in order of time. `offset_minutes` holds until the first. Send those of the year before too, for its comparison.", "schema": {"type": "string"}, "example": "1806195600:120,1824944400:60"}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/YearReplay"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/rankings": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "One of your ranked lists, best first",
+        "description": "Your own order of the titles you've ranked, which nobody else can ask about, admins included. Anime is a series wanted as anime, or anything in an anime library, films too. Only the order is kept: scores and tiers follow from it, so they move when the list does. A title you may no longer see keeps its place but isn't listed.",
+        "parameters": [
+          {"name": "list", "in": "query", "required": true, "description": "Which list.", "schema": {"$ref": "#/components/schemas/RankingListName"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RankingList"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/rankings/unranked": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've finished and not ranked yet",
+        "description": "Yours alone, last finished first. Finished goes by what's in the library now: a movie watched, a series with every episode watched (specials aside), a book read to its end, a manga or comic series with every volume read, an album with every song played.",
+        "parameters": [
+          {"name": "list", "in": "query", "required": true, "description": "Which list they'd go in.", "schema": {"$ref": "#/components/schemas/RankingListName"}},
+          {"name": "limit", "in": "query", "required": false, "description": "How many to give.", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UnrankedList"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/rankings/{kind}/{id}": {
+      "post": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Rank a title, one question at a time",
+        "description": "Say how you felt about it, and Melete asks which of two you liked more until its place is found, about six questions among 60. Send every answer so far each time: nothing is kept until `ranked` comes back, so leave the last answer out to undo it. A title ranked before stays where it was until then, and then moves.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. A manga, comic or book series is ranked as one, or its books one by one.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series", "album"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work), book series' or album's.", "schema": {"type": "integer"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["feeling"],
+              "properties": {
+                "feeling": {"$ref": "#/components/schemas/RankingFeeling"},
+                "answers": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "description": "Every question answered so far; none at first.",
+                  "items": {
+                    "type": "object",
+                    "required": ["than", "prefer"],
+                    "properties": {
+                      "than": {"type": "integer", "description": "The question's `than`."},
+                      "prefer": {"type": "string", "enum": ["this", "that", "neither"], "description": "Which you liked more: the title being ranked, the one it was held against, or neither, which puts it straight after that one."}
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "example": {"feeling": "liked", "answers": [{"than": 12, "prefer": "this"}]}
+          }}
+        },
+        "responses": {
+          "200": {"description": "The next question, or its place", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RankingStep"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such title", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "The answers don't fit the list as it is now, as when it changed on another device: begin again", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Take a title out of your rankings",
+        "description": "One that isn't ranked is left as it is.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. A manga, comic or book series is ranked as one, or its books one by one.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series", "album"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work), book series' or album's.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It isn't ranked"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/reading": {
       "get": {
         "tags": ["Accounts"],
@@ -19645,6 +19979,530 @@
             "oneOf": [{"$ref": "#/components/schemas/TrackPick"}, {"type": "null"}],
             "description": "The tracks to play the file with for you; null until the file has been probed as it is now (asking for the file's info probes it)."
           }
+        },
+        "additionalProperties": false
+      },
+      "StatsShare": {
+        "type": "object",
+        "required": ["name", "minutes"],
+        "properties": {
+          "name": {"type": "string"},
+          "minutes": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "StatsDay": {
+        "type": "object",
+        "required": ["date", "minutes"],
+        "properties": {
+          "date": {"type": "string", "format": "date"},
+          "minutes": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "RankingListName": {"type": "string", "enum": ["anime", "movies", "shows", "books", "albums"]},
+      "RankingFeeling": {"type": "string", "enum": ["liked", "fine", "disliked"], "description": "Everything liked comes before everything fine, and that before everything disliked."},
+      "BriefTitle": {
+        "type": "object",
+        "required": ["kind", "id", "title", "by", "year", "poster"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["movie", "series", "book", "book_series", "album"]},
+          "id": {"type": "integer"},
+          "title": {"type": "string"},
+          "by": {"type": ["string", "null"], "description": "A book's authors or an album's artist; null for a movie or series."},
+          "year": {"type": ["integer", "null"], "description": "Null for books."},
+          "poster": {"type": ["string", "null"], "description": "Where to get its poster or cover."}
+        },
+        "additionalProperties": false
+      },
+      "ReplayTitle": {
+        "type": "object",
+        "description": "A title and what it took of the year. A manga or comic is its whole series.",
+        "required": ["title", "minutes", "finished", "last_on"],
+        "properties": {"title": {"$ref": "#/components/schemas/BriefTitle"}, "minutes": {"type": "integer", "description": "Time it took in the year."}, "finished": {"type": "integer", "description": "Episodes finished of a series, books of a book series, songs played of an album; 1 for a film or book finished, else 0."}, "last_on": {"type": "string", "format": "date", "description": "The last day it was watched, read or played in the year."}},
+        "additionalProperties": false
+      },
+      "YearReplay": {
+        "type": "object",
+        "description": "One year as a story of cards. Every date, month and hour is on the clock asked with. Minutes are whole, rounded down.",
+        "required": ["year", "story", "over", "years", "cards", "total", "guess", "top", "top_five", "music", "months", "hours", "surprise", "last_year", "ranked", "summary"],
+        "properties": {
+          "year": {"type": "integer"},
+          "story": {"type": "string", "enum": ["everything", "watching", "reading", "listening"]},
+          "over": {"type": "boolean", "description": "Whether the year has ended on your clock. Before that, its figures are the year so far."},
+          "years": {"type": "array", "description": "Every year with anything in it for this story, oldest first.", "items": {"type": "integer"}},
+          "cards": {"type": "array", "description": "The cards to show, in order. Empty with less than an hour in the year. Any other card is null.", "items": {"type": "string", "enum": ["total", "guess", "top", "top_five", "music", "months", "hours", "surprise", "last_year", "ranked", "summary"]}},
+          "total": {
+            "type": ["object", "null"],
+            "description": "Always first.",
+            "required": ["minutes", "days", "parts"],
+            "properties": {
+              "minutes": {"type": "integer"},
+              "days": {"type": "integer", "description": "Days with any time."},
+              "parts": {
+                "type": "array",
+                "description": "Most time first.",
+                "items": {
+                  "type": "object",
+                  "required": ["pastime", "minutes", "finished", "since"],
+                  "properties": {"pastime": {"type": "string", "enum": ["anime", "movies", "shows", "books", "music"]}, "minutes": {"type": "integer"}, "finished": {"type": "integer", "description": "Films, episodes or books finished, or songs played."}, "since": {"type": ["string", "null"], "format": "date", "description": "The first day on record, when that's in this year, so it holds only part of it; null when the record goes back further."}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "guess": {
+            "type": ["object", "null"],
+            "description": "Which took the most time? The answer is `top`.",
+            "required": ["titles"],
+            "properties": {"titles": {"type": "array", "description": "Three titles, by name.", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/components/schemas/BriefTitle"}}},
+            "additionalProperties": false
+          },
+          "top": {"description": "The title with the most time.", "oneOf": [{"$ref": "#/components/schemas/ReplayTitle"}, {"type": "null"}]},
+          "top_five": {"type": ["array", "null"], "description": "Three to five titles, most time first.", "minItems": 3, "maxItems": 5, "items": {"$ref": "#/components/schemas/ReplayTitle"}},
+          "music": {
+            "type": ["object", "null"],
+            "description": "What was played most, counted as GET /api/v1/music/replay does.",
+            "required": ["top_artists", "top_songs"],
+            "properties": {
+              "top_artists": {
+                "type": "array",
+                "description": "Three to five, most played first.",
+                "items": {
+                  "type": "object",
+                  "required": ["plays", "artist"],
+                  "properties": {"plays": {"type": "integer"}, "artist": {"$ref": "#/components/schemas/MusicArtist"}},
+                  "additionalProperties": false
+                }
+              },
+              "top_songs": {
+                "type": "array",
+                "description": "Five at most, most played first.",
+                "items": {
+                  "type": "object",
+                  "required": ["plays", "track"],
+                  "properties": {"plays": {"type": "integer"}, "track": {"$ref": "#/components/schemas/MusicTrack"}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "months": {
+            "type": ["object", "null"],
+            "required": ["minutes", "fullest"],
+            "properties": {"minutes": {"type": "array", "description": "January to December.", "minItems": 12, "maxItems": 12, "items": {"type": "integer"}}, "fullest": {"type": "integer", "description": "The month with the most, 1 to 12."}},
+            "additionalProperties": false
+          },
+          "hours": {
+            "type": ["object", "null"],
+            "required": ["minutes", "fullest"],
+            "properties": {"minutes": {"type": "array", "description": "By the hour of the day it began, from midnight.", "minItems": 24, "maxItems": 24, "items": {"type": "integer"}}, "fullest": {"type": "integer", "description": "The hour with the most, 0 to 23."}},
+            "additionalProperties": false
+          },
+          "surprise": {
+            "type": ["object", "null"],
+            "description": "Four or more episodes of one series in a day; else an hour or more with a book in one sitting; else a day with at least twice the time of an average one.",
+            "required": ["what", "date", "amount", "title"],
+            "properties": {"what": {"type": "string", "enum": ["episodes_in_a_day", "long_sitting", "busiest_day"]}, "date": {"type": "string", "format": "date"}, "amount": {"type": "integer", "description": "Episodes for `episodes_in_a_day`, else minutes."}, "title": {"description": "Null for `busiest_day`.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]}},
+            "additionalProperties": false
+          },
+          "last_year": {
+            "type": ["object", "null"],
+            "description": "Only what was already on record when the year before began, so part of a year is never held against a whole one.",
+            "required": ["parts"],
+            "properties": {
+              "parts": {
+                "type": "array",
+                "description": "The biggest change first.",
+                "items": {
+                  "type": "object",
+                  "required": ["pastime", "minutes", "last_minutes"],
+                  "properties": {"pastime": {"type": "string", "enum": ["anime", "movies", "shows", "books", "music"]}, "minutes": {"type": "integer"}, "last_minutes": {"type": "integer", "description": "In the year before, up to the same day while this one isn't over."}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ranked": {
+            "type": ["object", "null"],
+            "description": "Titles of the year you ranked highest (GET /api/v1/me/rankings), of those you liked.",
+            "required": ["titles"],
+            "properties": {"titles": {"type": "array", "description": "Three at most: each list's best, then each one's second.", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/components/schemas/BriefTitle"}}},
+            "additionalProperties": false
+          },
+          "summary": {
+            "type": ["object", "null"],
+            "description": "Always last.",
+            "required": ["minutes", "days", "parts"],
+            "properties": {
+              "minutes": {"type": "integer"},
+              "days": {"type": "integer"},
+              "parts": {
+                "type": "array",
+                "description": "Most time first.",
+                "items": {
+                  "type": "object",
+                  "required": ["pastime", "minutes", "top"],
+                  "properties": {"pastime": {"type": "string", "enum": ["anime", "movies", "shows", "books", "music"]}, "minutes": {"type": "integer"}, "top": {"description": "Its title with the most time; null when none may be named.", "oneOf": [{"$ref": "#/components/schemas/ReplayTitle"}, {"type": "null"}]}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "Ranking": {
+        "type": "object",
+        "required": ["id", "place", "feeling", "score", "tier", "ranked_at", "title"],
+        "properties": {
+          "id": {"type": "integer"},
+          "place": {"type": "integer", "minimum": 1, "description": "In the whole list, 1 for the best."},
+          "feeling": {"$ref": "#/components/schemas/RankingFeeling"},
+          "score": {"type": "number", "description": "To a tenth, worked out from its place: evenly from 10 to 7 over those liked, 6.9 to 4 fine and 3.9 to 1 disliked."},
+          "tier": {"type": "string", "enum": ["S", "A", "B", "C", "D"], "description": "From the score: S from 9, A from 7, B from 5, C from 3.5, D below."},
+          "ranked_at": {"type": "integer", "description": "Unix seconds."},
+          "title": {"$ref": "#/components/schemas/BriefTitle"}
+        },
+        "additionalProperties": false
+      },
+      "RankingList": {
+        "type": "object",
+        "required": ["list", "items"],
+        "properties": {
+          "list": {"$ref": "#/components/schemas/RankingListName"},
+          "items": {"type": "array", "description": "Best first.", "items": {"$ref": "#/components/schemas/Ranking"}}
+        },
+        "additionalProperties": false
+      },
+      "UnrankedList": {
+        "type": "object",
+        "required": ["list", "total", "items"],
+        "properties": {
+          "list": {"$ref": "#/components/schemas/RankingListName"},
+          "total": {"type": "integer", "description": "All of them, given or not."},
+          "items": {
+            "type": "array",
+            "description": "Last finished first.",
+            "items": {
+              "type": "object",
+              "required": ["title", "finished_at"],
+              "properties": {
+                "title": {"$ref": "#/components/schemas/BriefTitle"},
+                "finished_at": {"type": "integer", "description": "Unix seconds."}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "RankingQuestion": {
+        "type": "object",
+        "required": ["than", "title", "left"],
+        "properties": {
+          "than": {"type": "integer", "description": "The ranking to hold it against, for the answer."},
+          "title": {"$ref": "#/components/schemas/BriefTitle"},
+          "left": {"type": "integer", "description": "Questions left at most, this one included."}
+        },
+        "additionalProperties": false
+      },
+      "RankingStep": {
+        "type": "object",
+        "description": "Exactly one of `ranked` and `question` is set.",
+        "required": ["list", "ranked", "question"],
+        "properties": {
+          "list": {"$ref": "#/components/schemas/RankingListName"},
+          "ranked": {"description": "Its place, once found and kept.", "oneOf": [{"$ref": "#/components/schemas/Ranking"}, {"type": "null"}]},
+          "question": {"oneOf": [{"$ref": "#/components/schemas/RankingQuestion"}, {"type": "null"}]}
+        },
+        "additionalProperties": false
+      },
+      "OwnViewings": {
+        "type": "object",
+        "required": ["items", "next"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "title", "season", "episode", "episode_end", "started_at", "minutes", "finished", "by_hand"],
+              "properties": {
+                "id": {"type": "integer"},
+                "title": {"description": "Null when you may no longer see it.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]},
+                "season": {"type": ["integer", "null"]},
+                "episode": {"type": ["integer", "null"]},
+                "episode_end": {"type": ["integer", "null"], "description": "The last episode of a file with several."},
+                "started_at": {"type": "integer", "description": "Unix seconds."},
+                "minutes": {"type": "integer", "description": "Time really played."},
+                "finished": {"type": "boolean"},
+                "by_hand": {"type": "boolean", "description": "Marked watched by hand, with no time."}
+              },
+              "additionalProperties": false
+            }
+          },
+          "next": {"type": ["string", "null"], "description": "For `before`, when there are more."}
+        },
+        "additionalProperties": false
+      },
+      "OwnSittings": {
+        "type": "object",
+        "required": ["items", "next"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "title", "device", "started_at", "minutes", "from", "to"],
+              "properties": {
+                "id": {"type": "integer"},
+                "title": {"description": "Null when you may no longer see it.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]},
+                "device": {"type": ["string", "null"], "description": "As the device names itself."},
+                "started_at": {"type": "integer", "description": "Unix seconds."},
+                "minutes": {"type": "integer", "description": "Time really spent."},
+                "from": {"type": "number", "description": "How far through it began, 0 to 1."},
+                "to": {"type": "number", "description": "How far through it ended, 0 to 1."}
+              },
+              "additionalProperties": false
+            }
+          },
+          "next": {"type": ["string", "null"], "description": "For `before`, when there are more."}
+        },
+        "additionalProperties": false
+      },
+      "LeftOutTitles": {
+        "type": "object",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["kind", "id", "title", "left_out_at"],
+              "properties": {
+                "kind": {"type": "string", "enum": ["movie", "series", "book", "book_series"]},
+                "id": {"type": "integer"},
+                "title": {"description": "Null when you may no longer see it; it can still be let back in.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]},
+                "left_out_at": {"type": "integer", "description": "Unix seconds."}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ListeningStats": {
+        "type": "object",
+        "description": "Minutes are whole, rounded down. Every date and hour is on the clock asked with.",
+        "required": ["minutes", "plays", "since", "days", "months", "week", "busiest_day", "genres", "new_artists", "top_new_artists"],
+        "properties": {
+          "minutes": {"type": "integer"},
+          "plays": {"type": "integer"},
+          "since": {"type": ["string", "null"], "format": "date", "description": "The day of your first listen before `to`, in the period or earlier. In a period that begins before it, every artist is new."},
+          "days": {"type": "array", "description": "Each day with any time, oldest first.", "items": {"$ref": "#/components/schemas/StatsDay"}},
+          "months": {
+            "type": "array",
+            "description": "Each month with any time, oldest first.",
+            "items": {
+              "type": "object",
+              "required": ["month", "minutes"],
+              "properties": {
+                "month": {"type": "string", "description": "YYYY-MM"},
+                "minutes": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "week": {"type": "array", "description": "Minutes in each hour of the week: seven days, Monday first, of 24 hours.", "minItems": 7, "maxItems": 7, "items": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "integer"}}},
+          "busiest_day": {"description": "The day with the most time, the latest of a tie; null with none.", "oneOf": [{"$ref": "#/components/schemas/StatsDay"}, {"type": "null"}]},
+          "genres": {"type": "array", "description": "A song's whole time counts for each of its genres.", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "new_artists": {"type": "integer", "description": "Artists (each song's first credited one) whose first ever play is in the period."},
+          "top_new_artists": {
+            "type": "array",
+            "description": "Those of them played most since, in the period, the first found first in a tie.",
+            "items": {
+              "type": "object",
+              "required": ["artist", "plays", "first_played"],
+              "properties": {
+                "artist": {"$ref": "#/components/schemas/MusicArtist"},
+                "plays": {"type": "integer"},
+                "first_played": {"type": "string", "format": "date"}
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReadingStatsTitle": {
+        "type": "object",
+        "required": ["edition_id", "title", "series", "number", "authors"],
+        "properties": {
+          "edition_id": {"type": "integer", "description": "The edition last read."},
+          "title": {"type": "string"},
+          "series": {"type": ["string", "null"]},
+          "number": {"type": ["string", "null"], "description": "Its place in the series as written (\"10.5\")."},
+          "authors": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      },
+      "ReadingStats": {
+        "type": "object",
+        "description": "Minutes are whole, rounded down. Every date and hour is on the clock asked with. A volume of a manga or comic is a work of its own.",
+        "required": ["minutes", "sittings", "started", "finished", "again", "pages", "days", "months", "week", "busiest_day", "longest_sitting", "forms", "top_titles", "authors", "genres"],
+        "properties": {
+          "minutes": {"type": "integer"},
+          "sittings": {"type": "integer"},
+          "started": {"type": "integer", "description": "Different works read or listened to."},
+          "finished": {"type": "integer", "description": "Different works finished."},
+          "again": {"type": "integer", "description": "Different works finished in the period that had been finished before, in it or earlier."},
+          "pages": {"type": "integer", "description": "Pages moved on by, in comics and PDFs; other books have no fixed pages."},
+          "days": {"type": "array", "description": "Each day with any time, oldest first.", "items": {"$ref": "#/components/schemas/StatsDay"}},
+          "months": {
+            "type": "array",
+            "description": "Each month with any time, oldest first.",
+            "items": {
+              "type": "object",
+              "required": ["month", "minutes"],
+              "properties": {
+                "month": {"type": "string", "description": "YYYY-MM"},
+                "minutes": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "week": {"type": "array", "description": "Minutes in each hour of the week: seven days, Monday first, of 24 hours.", "minItems": 7, "maxItems": 7, "items": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "integer"}}},
+          "busiest_day": {"description": "The day with the most time, the latest of a tie; null with none.", "oneOf": [{"$ref": "#/components/schemas/StatsDay"}, {"type": "null"}]},
+          "longest_sitting": {
+            "type": ["object", "null"],
+            "description": "Null with no time at all. Its title is null when you may no longer see it.",
+            "required": ["date", "minutes", "title"],
+            "properties": {
+              "date": {"type": "string", "format": "date"},
+              "minutes": {"type": "integer"},
+              "title": {"oneOf": [{"$ref": "#/components/schemas/ReadingStatsTitle"}, {"type": "null"}]}
+            },
+            "additionalProperties": false
+          },
+          "forms": {
+            "type": "array",
+            "description": "Each form read or listened to. Manga is what's in a comics library of that category.",
+            "items": {
+              "type": "object",
+              "required": ["form", "minutes", "started", "finished"],
+              "properties": {
+                "form": {"type": "string", "enum": ["audiobooks", "books", "comics", "manga"]},
+                "minutes": {"type": "integer"},
+                "started": {"type": "integer"},
+                "finished": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "top_titles": {
+            "type": "array",
+            "description": "Most time first, the latest read first in a tie.",
+            "items": {
+              "type": "object",
+              "required": ["title", "minutes", "finished"],
+              "properties": {
+                "title": {"$ref": "#/components/schemas/ReadingStatsTitle"},
+                "minutes": {"type": "integer"},
+                "finished": {"type": "boolean"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "authors": {"type": "array", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "genres": {"type": "array", "description": "The subjects the files give.", "items": {"$ref": "#/components/schemas/StatsShare"}}
+        },
+        "additionalProperties": false
+      },
+      "WatchStatsTitle": {
+        "type": "object",
+        "required": ["kind", "id", "title", "year", "poster"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["movie", "series"]},
+          "id": {"type": "integer"},
+          "title": {"type": "string"},
+          "year": {"type": ["integer", "null"]},
+          "poster": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      },
+      "WatchStats": {
+        "type": "object",
+        "description": "Minutes are whole, rounded down. Every date and hour is on the clock asked with.",
+        "required": ["minutes", "titles", "started", "finished", "again", "days", "months", "week", "busiest_day", "longest_run", "top_titles", "genres", "studios", "directors", "cast", "decades", "audio"],
+        "properties": {
+          "minutes": {"type": "integer"},
+          "titles": {"type": "integer", "description": "Different films and series."},
+          "started": {"type": "integer", "description": "Different films and episodes begun."},
+          "finished": {"type": "integer", "description": "Different films and episodes watched to the end, or marked watched."},
+          "again": {"type": "integer", "description": "Different films and episodes finished in the period that had been finished before, in it or earlier."},
+          "days": {"type": "array", "description": "Each day with any time, oldest first.", "items": {"$ref": "#/components/schemas/StatsDay"}},
+          "months": {
+            "type": "array",
+            "description": "Each month with any time, oldest first.",
+            "items": {
+              "type": "object",
+              "required": ["month", "minutes"],
+              "properties": {
+                "month": {"type": "string", "description": "YYYY-MM"},
+                "minutes": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "week": {"type": "array", "description": "Minutes in each hour of the week: seven days, Monday first, of 24 hours.", "minItems": 7, "maxItems": 7, "items": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "integer"}}},
+          "busiest_day": {"description": "The day with the most time, the latest of a tie; null with none.", "oneOf": [{"$ref": "#/components/schemas/StatsDay"}, {"type": "null"}]},
+          "longest_run": {
+            "type": ["object", "null"],
+            "description": "The most different episodes of one series finished in a day, not counting those marked by hand; null when no day had two.",
+            "required": ["date", "episodes", "title"],
+            "properties": {
+              "date": {"type": "string", "format": "date"},
+              "episodes": {"type": "integer"},
+              "title": {"$ref": "#/components/schemas/WatchStatsTitle"}
+            },
+            "additionalProperties": false
+          },
+          "top_titles": {
+            "type": "array",
+            "description": "Most time first, the latest watched first in a tie.",
+            "items": {
+              "type": "object",
+              "required": ["title", "minutes", "finished"],
+              "properties": {
+                "title": {"$ref": "#/components/schemas/WatchStatsTitle"},
+                "minutes": {"type": "integer"},
+                "finished": {"type": "integer", "description": "Its different episodes finished in the period; 1 or 0 for a film."}
+              },
+              "additionalProperties": false
+            }
+          },
+          "genres": {"type": "array", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "studios": {"type": "array", "description": "The companies behind the titles, a series' networks among them.", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "directors": {"type": "array", "description": "Mostly for films: TMDB seldom names a series' directors.", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "cast": {"type": "array", "description": "From each title's top-billed cast. Two people of one name are two entries.", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "decades": {
+            "type": "array",
+            "description": "By when the titles came out, oldest first.",
+            "items": {
+              "type": "object",
+              "required": ["decade", "minutes"],
+              "properties": {
+                "decade": {"type": "integer", "description": "Its first year."},
+                "minutes": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "audio": {"type": "array", "description": "By the language of the audio, as the player gave it; time without one isn't here.", "items": {"$ref": "#/components/schemas/StatsShare"}}
         },
         "additionalProperties": false
       },

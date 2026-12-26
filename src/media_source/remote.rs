@@ -121,6 +121,10 @@ impl MediaSource for Remote {
         self.size
     }
 
+    fn prefers_small_first_read(&self) -> bool {
+        true
+    }
+
     fn read_at(&self, offset: u64, length: usize) -> BoxFuture<'_, io::Result<Vec<u8>>> {
         Box::pin(async move {
             let count = read_len(self.size, offset, length)?;
