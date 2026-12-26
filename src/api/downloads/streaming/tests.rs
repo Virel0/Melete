@@ -95,7 +95,7 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
     std::fs::create_dir_all(&base).unwrap();
     std::fs::write(base.join("clip.mp4"), b"example").unwrap();
     let pool = db::open_in_memory().await;
-    let (app, fake, _server, hash, _) = setup(dir.path(), &pool).await;
+    let (app, fake, server, hash, _) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
     let other = login(&pool, "charlie", true).await;
     let r = call(&app, POST, &admin, None).await;
@@ -110,6 +110,7 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
     );
     let path = format!("/api/v1/watch/{id}");
     assert_eq!(call(&app, &path, &other, None).await.status(), 404);
+    assert!(server.passwords.lock().unwrap().is_empty());
     let r = call(&app, &path, &admin, Some("bytes=3-5")).await;
     assert_eq!(r.status(), 206);
     assert_eq!(bytes(r).await, b"mpl");
@@ -135,6 +136,8 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
         .await
         .unwrap();
     assert_eq!(call(&app, &path, &admin, None).await.status(), 404);
+    // Only the one successful range was allowed to authenticate.
+    assert_eq!(server.passwords.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]

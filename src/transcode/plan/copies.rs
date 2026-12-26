@@ -89,8 +89,8 @@ pub(crate) fn rebuilding_headers(
     Ok(plan)
 }
 
-/// This copy requires the helper to provide and verify a complete transport
-/// index before issuing a link. Never send this plan to the ordinary muxer.
+/// This copy requires the helper to check the transport and proposed cuts
+/// before issuing a link. Never send this plan to the ordinary muxer.
 pub(crate) fn transport_copy(
     input: PathBuf,
     info: &MediaInfo,
@@ -99,7 +99,6 @@ pub(crate) fn transport_copy(
 ) -> Result<Plan, &'static str> {
     let plan = make_plan(input, info, settings, hw, CopyInput::Transport)?;
     if plan.codec != VideoCodec::Copy
-        || plan.fmp4
         || plan.burn.is_some()
         || settings.burn_subtitle.is_some()
         || plan.audio_filter.is_some()
@@ -107,7 +106,7 @@ pub(crate) fn transport_copy(
         || plan.audio != Some(1)
         || !matches!(info.audio.as_slice(), [a] if a.index==1 && a.codec=="aac" && a.channels==Some(2))
     {
-        return Err("transport copy needs H.264 with stereo AAC");
+        return Err("transport copy needs supported video with stereo AAC");
     }
     Ok(plan)
 }

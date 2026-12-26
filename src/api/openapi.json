@@ -12558,6 +12558,11 @@
                   "values"
                 ],
                 "properties": {
+                  "check_cleanup": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Also compare Deluge save paths with each destination. No deletion is enabled."
+                  },
                   "values": {
                     "type": "object",
                     "properties": {
@@ -12613,6 +12618,32 @@
                     "ambiguous"
                   ],
                   "properties": {
+                    "cleanup": {
+                      "type": "object",
+                      "description": "Advisory only, returned on request. Unverified folders are unknown.",
+                      "required": [
+                        "completed",
+                        "active"
+                      ],
+                      "properties": {
+                        "completed": {
+                          "type": "string",
+                          "enum": [
+                            "shared",
+                            "no_overlap",
+                            "unknown"
+                          ]
+                        },
+                        "active": {
+                          "type": "string",
+                          "enum": [
+                            "shared",
+                            "no_overlap",
+                            "unknown"
+                          ]
+                        }
+                      }
+                    },
                     "completed": {
                       "type": [
                         "string",

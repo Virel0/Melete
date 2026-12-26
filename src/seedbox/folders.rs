@@ -1,7 +1,7 @@
 //! Test directory names from a connected Deluge daemon against pinned SFTP.
 //! No listings, file reads, writes, external lookups or agent commands.
 use super::*;
-use crate::deluge::folders::Locations;
+use crate::deluge::folders::{Check, Isolation, Locations};
 use std::collections::BTreeSet;
 
 #[derive(Serialize)]
@@ -10,6 +10,22 @@ pub(crate) struct Suggestions {
     active: Option<String>,
     separate: bool,
     ambiguous: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cleanup: Option<Check>,
+}
+
+impl Suggestions {
+    pub(crate) fn set_check(&mut self, check: Option<Check>) {
+        self.cleanup = check.map(|mut result| {
+            if self.completed.is_none() {
+                result.completed = Isolation::Unknown;
+            }
+            if self.active.is_none() {
+                result.active = Isolation::Unknown;
+            }
+            result
+        });
+    }
 }
 
 // Never offer an account root, a hidden directory, a mapping separator or an
@@ -124,12 +140,13 @@ impl Seedbox {
     ) -> Result<Suggestions, ()> {
         // A daemon may see the root of a restricted volume as its active
         // folder. Skip that mapping while still checking its completed folder.
-        let active = match (own, settings.download_location.as_str()) {
+        let (active, completed) = settings.targets(own);
+        let active = match (own, active) {
             (None, "/") => "/",
-            _ => folder(own.unwrap_or(&settings.download_location)).ok_or(())?,
+            _ => folder(active).ok_or(())?,
         };
         let completed = if settings.move_completed && own.is_none() {
-            folder(settings.move_completed_path.as_deref().ok_or(())?).ok_or(())?
+            folder(completed).ok_or(())?
         } else {
             active
         };
@@ -163,6 +180,7 @@ impl Seedbox {
                 .map(|p| format!("{active}={p}")),
             separate,
             ambiguous,
+            cleanup: None,
         })
     }
 }

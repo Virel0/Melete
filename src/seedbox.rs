@@ -220,6 +220,15 @@ pub struct Seedbox {
     settings: config::Seedbox,
 }
 
+/// A connection to the pinned server before any credentials are sent.
+/// Keep it bound to the same settings and consume it at most once.
+pub(crate) struct Handshake<'a> {
+    seed: &'a Seedbox,
+    handle: client::Handle<Pin>,
+    #[cfg(test)]
+    key_exchange: Option<String>,
+}
+
 /// A signed-in SFTP session.
 pub struct Connection {
     /// The SFTP session, for reading the seedbox's files.
@@ -271,20 +280,14 @@ impl Seedbox {
     /// user name and password are refused, [`Error::Unreachable`] when connecting or signing in
     /// fails or takes over 30 seconds, and [`Error::Sftp`] when the SFTP session can't be opened.
     pub async fn connect(&self) -> Result<Connection, Error> {
-        self.connect_with(sftp_config()).await
+        self.handshake().await?.sign_in(sftp_config()).await
     }
 
-    /// A short range must not start a full transfer's read-ahead queue: [`STREAM_READS`] at
-    /// once, after a first read on its own.
     pub(crate) async fn connect_stream(&self) -> Result<Connection, Error> {
-        self.connect_with(russh_sftp::client::Config {
-            max_concurrent_reads: STREAM_READS,
-            ..Default::default()
-        })
-        .await
+        self.handshake().await?.stream().await
     }
 
-    async fn connect_with(&self, config: russh_sftp::client::Config) -> Result<Connection, Error> {
+    pub(crate) async fn handshake(&self) -> Result<Handshake<'_>, Error> {
         let presented = Arc::new(Mutex::new(None));
         let key_exchange = Arc::new(Mutex::new(None));
         let pin = Pin {
@@ -297,7 +300,7 @@ impl Seedbox {
             open(&self.settings.host, self.settings.port, pin),
         )
         .await;
-        let mut handle = match connected {
+        let handle = match connected {
             Err(_) => return Err(Error::Unreachable("timed out".into())),
             Ok(Ok(handle)) => handle,
             Ok(Err(err)) => {
@@ -318,31 +321,11 @@ impl Seedbox {
         if let Some(name) = &key_exchange {
             agreed(name);
         }
-        let signed_in = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            handle
-                .authenticate_password(self.settings.user.clone(), self.settings.password.expose()),
-        )
-        .await
-        .map_err(|_| Error::Unreachable("signing in timed out".into()))?
-        .map_err(|err| Error::Unreachable(err.to_string()))?;
-        if !signed_in.success() {
-            return Err(Error::Rejected);
-        }
-        let sftp_error = |err: russh::Error| Error::Sftp(err.to_string());
-        let channel = handle.channel_open_session().await.map_err(sftp_error)?;
-        channel
-            .request_subsystem(true, "sftp")
-            .await
-            .map_err(sftp_error)?;
-        let sftp = SftpSession::new_with_config(channel.into_stream(), config)
-            .await
-            .map_err(|err| Error::Sftp(err.to_string()))?;
-        Ok(Connection {
-            sftp,
+        Ok(Handshake {
+            seed: self,
+            handle,
             #[cfg(test)]
             key_exchange,
-            _handle: handle,
         })
     }
 
@@ -410,8 +393,50 @@ impl Seedbox {
     }
 }
 
-/// An SSH server with SFTP over a folder, for tests: user "user", password "pw", and an
-/// Ed25519 host key made from a fixed seed. It notes every password it's offered.
+impl Handshake<'_> {
+    /// A short range must not start a full transfer's read-ahead queue.
+    pub(crate) async fn stream(self) -> Result<Connection, Error> {
+        self.sign_in(russh_sftp::client::Config {
+            max_concurrent_reads: STREAM_READS,
+            ..Default::default()
+        })
+        .await
+    }
+
+    async fn sign_in(self, config: russh_sftp::client::Config) -> Result<Connection, Error> {
+        let mut handle = self.handle;
+        let settings = &self.seed.settings;
+        let signed_in = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            handle.authenticate_password(settings.user.clone(), settings.password.expose()),
+        )
+        .await
+        .map_err(|_| Error::Unreachable("signing in timed out".into()))?
+        .map_err(|err| Error::Unreachable(err.to_string()))?;
+        if !signed_in.success() {
+            return Err(Error::Rejected);
+        }
+        let sftp_error = |err: russh::Error| Error::Sftp(err.to_string());
+        let channel = handle.channel_open_session().await.map_err(sftp_error)?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(sftp_error)?;
+        let sftp = SftpSession::new_with_config(channel.into_stream(), config)
+            .await
+            .map_err(|err| Error::Sftp(err.to_string()))?;
+        Ok(Connection {
+            sftp,
+            #[cfg(test)]
+            key_exchange: self.key_exchange,
+            _handle: handle,
+        })
+    }
+}
+
+/// An SSH server with SFTP over a folder, for tests: user "user", password "pw" unless a test
+/// chooses one, and an Ed25519 host key made from a fixed seed. It notes every password it's
+/// offered.
 #[cfg(test)]
 pub mod testing {
     use std::collections::HashMap;
@@ -443,7 +468,12 @@ pub mod testing {
 
     /// [`start`], listening at `bind` (e.g. "[::1]:0").
     pub async fn start_at(root: &Path, bind: &str) -> Running {
-        serve(root, bind, russh::Preferred::default()).await
+        serve(root, bind, russh::Preferred::default(), "pw").await
+    }
+
+    /// [`start`], accepting only the password `accepts`, e.g. one made at run time.
+    pub async fn start_accepting(root: &Path, accepts: &str) -> Running {
+        serve(root, "127.0.0.1:0", russh::Preferred::default(), accepts).await
     }
 
     /// [`start`] for a server that offers only a classical key exchange, as OpenSSH before 9.9
@@ -457,10 +487,10 @@ pub mod testing {
             ]),
             ..Default::default()
         };
-        serve(root, "127.0.0.1:0", preferred).await
+        serve(root, "127.0.0.1:0", preferred, "pw").await
     }
 
-    async fn serve(root: &Path, bind: &str, preferred: russh::Preferred) -> Running {
+    async fn serve(root: &Path, bind: &str, preferred: russh::Preferred, accepts: &str) -> Running {
         let key = host_key(7);
         let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
         let config = Arc::new(russh::server::Config {
@@ -473,6 +503,7 @@ pub mod testing {
         let passwords = Arc::new(Mutex::new(Vec::new()));
         let mut server = Server {
             root: root.to_path_buf(),
+            accepts: accepts.to_owned(),
             passwords: passwords.clone(),
         };
         let listener = tokio::net::TcpListener::bind(bind).await.unwrap();
@@ -488,6 +519,7 @@ pub mod testing {
     #[derive(Clone)]
     struct Server {
         root: PathBuf,
+        accepts: String,
         passwords: Arc<Mutex<Vec<String>>>,
     }
 
@@ -516,12 +548,13 @@ pub mod testing {
                 .lock()
                 .unwrap()
                 .push(password.to_owned());
-            Ok(match (user, password) {
-                ("user", "pw") => Auth::Accept,
-                _ => Auth::Reject {
+            Ok(if user == "user" && password == self.server.accepts {
+                Auth::Accept
+            } else {
+                Auth::Reject {
                     proceed_with_methods: None,
                     partial_success: false,
-                },
+                }
             })
         }
 
@@ -770,6 +803,21 @@ mod tests {
         // Reads ahead fill the window, which is what one copy moves per round trip.
         assert!(ssh_config().window_size >= 32 * 1024 * 1024);
         assert!(sftp_config().max_concurrent_reads as u64 * 255 * 1024 >= u64::from(WINDOW));
+    }
+
+    #[tokio::test]
+    async fn the_pinned_handshake_does_not_sign_in_until_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let password = crate::auth::testing::password();
+        let server = testing::start_accepting(dir.path(), &password).await;
+        let seed = Seedbox::new(settings(server.port, &server.fingerprint, &password));
+        let pending = seed.handshake().await.unwrap();
+        assert!(server.passwords.lock().unwrap().is_empty());
+        drop(pending);
+        let next = seed.handshake().await.unwrap();
+        assert!(server.passwords.lock().unwrap().is_empty());
+        let _open = next.stream().await.unwrap();
+        assert_eq!(server.passwords.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
