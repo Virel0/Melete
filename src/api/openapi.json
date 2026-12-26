@@ -16242,6 +16242,28 @@
         }
       }
     },
+    "/api/v1/me/stats/watching": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you've watched over a period: anime, films or shows",
+        "description": "Worked out from your own viewing history (GET /api/v1/me/history), which nobody else can ask about, admins included. Leave `from` and `to` out for all time. Anime is a series wanted as anime, or anything in an anime library, films too, and counts under neither of the others. Only time really played counts, all of it where the viewing began. What's marked watched by hand counts as started and finished, with no time. A title you may no longer see counts in the totals, but no list names it or its genres, studios and people. Breakdowns count a title's whole time for each of its genres, studios and people, so they can add up to more than `minutes`.",
+        "parameters": [
+          {"name": "kind", "in": "query", "required": true, "schema": {"type": "string", "enum": ["anime", "movies", "shows"]}},
+          {"name": "from", "in": "query", "required": false, "description": "Only viewings begun at or after this (Unix seconds).", "schema": {"type": "integer"}},
+          {"name": "to", "in": "query", "required": false, "description": "Only viewings begun before this (Unix seconds); after `from`.", "schema": {"type": "integer"}},
+          {"name": "offset_minutes", "in": "query", "required": false, "description": "Your offset from UTC in minutes (60 for UTC+1), for days, months and hours.", "schema": {"type": "integer", "minimum": -840, "maximum": 840, "default": 0}},
+          {"name": "offset_changes", "in": "query", "required": false, "description": "Where that offset changes, as clocks do in spring and autumn: up to 200 of `time:offset` (Unix seconds and minutes), comma-separated, in order of time. `offset_minutes` holds until the first.", "schema": {"type": "string"}, "example": "1806195600:120,1824944400:60"},
+          {"name": "limit", "in": "query", "required": false, "description": "How many of each top list.", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WatchStats"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/reading": {
       "get": {
         "tags": ["Accounts"],
@@ -19623,6 +19645,108 @@
             "oneOf": [{"$ref": "#/components/schemas/TrackPick"}, {"type": "null"}],
             "description": "The tracks to play the file with for you; null until the file has been probed as it is now (asking for the file's info probes it)."
           }
+        },
+        "additionalProperties": false
+      },
+      "StatsShare": {
+        "type": "object",
+        "required": ["name", "minutes"],
+        "properties": {
+          "name": {"type": "string"},
+          "minutes": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "StatsDay": {
+        "type": "object",
+        "required": ["date", "minutes"],
+        "properties": {
+          "date": {"type": "string", "format": "date"},
+          "minutes": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "WatchStatsTitle": {
+        "type": "object",
+        "required": ["kind", "id", "title", "year", "poster"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["movie", "series"]},
+          "id": {"type": "integer"},
+          "title": {"type": "string"},
+          "year": {"type": ["integer", "null"]},
+          "poster": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      },
+      "WatchStats": {
+        "type": "object",
+        "description": "Minutes are whole, rounded down. Every date and hour is on the clock asked with.",
+        "required": ["minutes", "titles", "started", "finished", "again", "days", "months", "week", "busiest_day", "longest_run", "top_titles", "genres", "studios", "directors", "cast", "decades", "audio"],
+        "properties": {
+          "minutes": {"type": "integer"},
+          "titles": {"type": "integer", "description": "Different films and series."},
+          "started": {"type": "integer", "description": "Different films and episodes begun."},
+          "finished": {"type": "integer", "description": "Different films and episodes watched to the end, or marked watched."},
+          "again": {"type": "integer", "description": "Different films and episodes finished in the period that had been finished before, in it or earlier."},
+          "days": {"type": "array", "description": "Each day with any time, oldest first.", "items": {"$ref": "#/components/schemas/StatsDay"}},
+          "months": {
+            "type": "array",
+            "description": "Each month with any time, oldest first.",
+            "items": {
+              "type": "object",
+              "required": ["month", "minutes"],
+              "properties": {
+                "month": {"type": "string", "description": "YYYY-MM"},
+                "minutes": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "week": {"type": "array", "description": "Minutes in each hour of the week: seven days, Monday first, of 24 hours.", "minItems": 7, "maxItems": 7, "items": {"type": "array", "minItems": 24, "maxItems": 24, "items": {"type": "integer"}}},
+          "busiest_day": {"description": "The day with the most time, the latest of a tie; null with none.", "oneOf": [{"$ref": "#/components/schemas/StatsDay"}, {"type": "null"}]},
+          "longest_run": {
+            "type": ["object", "null"],
+            "description": "The most different episodes of one series finished in a day, not counting those marked by hand; null when no day had two.",
+            "required": ["date", "episodes", "title"],
+            "properties": {
+              "date": {"type": "string", "format": "date"},
+              "episodes": {"type": "integer"},
+              "title": {"$ref": "#/components/schemas/WatchStatsTitle"}
+            },
+            "additionalProperties": false
+          },
+          "top_titles": {
+            "type": "array",
+            "description": "Most time first, the latest watched first in a tie.",
+            "items": {
+              "type": "object",
+              "required": ["title", "minutes", "finished"],
+              "properties": {
+                "title": {"$ref": "#/components/schemas/WatchStatsTitle"},
+                "minutes": {"type": "integer"},
+                "finished": {"type": "integer", "description": "Its different episodes finished in the period; 1 or 0 for a film."}
+              },
+              "additionalProperties": false
+            }
+          },
+          "genres": {"type": "array", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "studios": {"type": "array", "description": "The companies behind the titles, a series' networks among them.", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "directors": {"type": "array", "description": "Mostly for films: TMDB seldom names a series' directors.", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "cast": {"type": "array", "description": "From each title's top-billed cast. Two people of one name are two entries.", "items": {"$ref": "#/components/schemas/StatsShare"}},
+          "decades": {
+            "type": "array",
+            "description": "By when the titles came out, oldest first.",
+            "items": {
+              "type": "object",
+              "required": ["decade", "minutes"],
+              "properties": {
+                "decade": {"type": "integer", "description": "Its first year."},
+                "minutes": {"type": "integer"}
+              },
+              "additionalProperties": false
+            }
+          },
+          "audio": {"type": "array", "description": "By the language of the audio, as the player gave it; time without one isn't here.", "items": {"$ref": "#/components/schemas/StatsShare"}}
         },
         "additionalProperties": false
       },
