@@ -107,6 +107,7 @@ mod watch_parties;
 mod watch_stats;
 pub(crate) mod web;
 mod wrong_file;
+mod year_replay;
 
 use std::path::PathBuf;
 use std::sync::Arc;
