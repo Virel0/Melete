@@ -59,6 +59,17 @@ impl Manifest {
             }
     }
 
+    pub(crate) fn release_sizes(&self) -> (u64, u64) {
+        let largest = self
+            .files
+            .iter()
+            .filter(|p| !p.padding)
+            .map(|p| p.size)
+            .max()
+            .unwrap_or(0);
+        (largest, self.size)
+    }
+
     pub(crate) fn selectable(&self, index: usize) -> bool {
         self.files
             .get(index)

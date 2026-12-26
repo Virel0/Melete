@@ -10,7 +10,22 @@ const cleanupTerms = "After you end access or 30 minutes without video requests,
 // Both result views share one capability check per displayed search.
 export function streamActions(ctx, search) {
   const area = search.wanted_movie_id ? "movies" : search.wanted_series_id ? (ctx.service?.key === "anime" ? "anime" : "series") : null;
-  let capability;
+  const hints = Number.isSafeInteger(search.id) && search.id > 0;
+  const endpoint = hints ? `/streams?candidates=${search.id}` : "/streams";
+  let capability, generation = 0;
+  const labels = [];
+  function refresh() {
+    const run = ++generation;
+    return api(endpoint).then(data => {
+      if (!ctx.current() || run !== generation || data.enabled !== true) return null;
+      const ids = new Set(hints && Array.isArray(data.candidates) ? data.candidates : []);
+      for (const update of labels) update(ids);
+      return { cleanup: data.cleanup === true };
+    }).catch(err => {
+      if (ctx.current() && err instanceof SignedOut) ctx.signedOut();
+      return null;
+    });
+  }
   return (release) => {
     if (!area || release.source !== "torrent" || !release.accepted || release.blocklisted || !Number.isSafeInteger(release.id)) return null;
     const button = h("button", {
@@ -18,10 +33,17 @@ export function streamActions(ctx, search) {
       "aria-label": `Stream ${release.title} without importing`,
     }, "Stream without importing");
     let canClean = false;
-    capability ??= api("/streams").then(data => data.enabled === true ? { cleanup: data.cleanup === true } : null).catch(err => {
-      if (ctx.current() && err instanceof SignedOut) ctx.signedOut();
-      return null;
+    let candidate = false;
+    labels.push(ids => {
+      const match = ids.has(release.id);
+      if (match === candidate) return;
+      candidate = match;
+      button.textContent = match ? "Stream as possible backup" : "Stream without importing";
+      button.setAttribute("aria-label", match
+        ? `Stream ${release.title} as a possible backup without importing`
+        : `Stream ${release.title} without importing`);
     });
+    capability ??= refresh();
     capability.then(options => {
       if (!options || !ctx.current()) return;
       canClean = options.cleanup;
@@ -30,7 +52,9 @@ export function streamActions(ctx, search) {
     button.addEventListener("click", () => {
       const actions = button.parentNode;
       if (button.hidden || !ctx.current() || actions.querySelector("button:disabled")) return;
-      const question = "Start this torrent in Deluge without importing it into the library? Deluge can download the whole torrent and keep seeding after you close the stream. Manage its files in Deluge.";
+      const question = (candidate
+        ? "This release may fill gaps in an open stream. Melete verifies each replacement piece before use. Compatibility is not guaranteed. "
+        : "") + "Start this torrent in Deluge without importing it into the library? Deluge can download the whole torrent and keep seeding after you close the stream. Manage its files in Deluge.";
       const cleanup = canClean ? h("input", { type: "checkbox" }) : null;
       if (cleanup) cleanup.checked = false;
       confirmInline(actions, {
@@ -47,6 +71,7 @@ export function streamActions(ctx, search) {
             const path = `/releases/${release.id}/stream`;
             const result = await api(requested ? path + "?cleanup=true" : path, { method: "POST" });
             if (!ticket(result.id)) throw new Error();
+            if (hints && ctx.current()) void refresh();
             message = "Stream started. Choose a video in the Queue.";
             if (requested) message += result.cleanup === true
               ? " Remote deletion authorized under the seeding rules."

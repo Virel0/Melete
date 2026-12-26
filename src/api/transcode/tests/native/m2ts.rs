@@ -2,6 +2,15 @@ use super::*;
 
 #[tokio::test]
 async fn m2ts_window_seeks_and_revocation() {
+    window("24", "48", &[]).await;
+}
+
+#[tokio::test]
+async fn m2ts_fractional_window_seeks_and_revocation() {
+    window("24000/1001", "29", &["-pes_payload_size", "128"]).await;
+}
+
+async fn window(rate: &str, group: &str, extra: &[&str]) {
     let f = fixture().await;
     let path = f._dir.path().join("library/long.m2ts");
     let ok = tokio::process::Command::new("ffmpeg")
@@ -12,7 +21,7 @@ async fn m2ts_window_seeks_and_revocation() {
             "-f",
             "lavfi",
             "-i",
-            "testsrc2=size=320x180:rate=24:duration=180",
+            &format!("testsrc2=size=320x180:rate={rate}:duration=180"),
             "-f",
             "lavfi",
             "-i",
@@ -24,18 +33,16 @@ async fn m2ts_window_seeks_and_revocation() {
             "-preset",
             "ultrafast",
             "-g",
-            "48",
+            group,
             "-sc_threshold",
             "0",
             "-bf",
             "2",
             "-c:a",
             "aac",
-            "-mpegts_m2ts_mode",
-            "1",
-            "-f",
-            "mpegts",
         ])
+        .args(extra)
+        .args(["-mpegts_m2ts_mode", "1", "-f", "mpegts"])
         .arg(&path)
         .status()
         .await
