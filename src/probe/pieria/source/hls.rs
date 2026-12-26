@@ -86,19 +86,27 @@ pub(crate) async fn prepare(
         return None;
     }
 
-    if m2ts
-        && (copy.fmp4
-            || video.index != 0
-            || video.codec != "h264"
+    let transport = if m2ts {
+        if video.index != 0
             || audio != Selection::Copy(1)
-            || info.audio.len() != 1)
-    {
-        return None;
-    }
+            || info.audio.len() != 1
+            || vision.is_some()
+        {
+            return None;
+        }
+        Some(schedule::transport(
+            &video.codec,
+            video.hdr.as_deref(),
+            copy.fmp4,
+            file.size(),
+        )?)
+    } else {
+        None
+    };
     let index = video.index;
     let (boundaries, m2ts) =
-        schedule::boundaries(program, file, index, avc_map, m2ts, duration).await?;
-    let limit = if m2ts == Some(schedule::WINDOW) {
+        schedule::boundaries(program, file, index, avc_map, transport, duration).await?;
+    let limit = if schedule::window(m2ts) {
         schedule::MAX_PART
     } else {
         part_limit(vision.is_some())
@@ -116,16 +124,10 @@ pub(crate) async fn prepare(
         init: None,
     };
     if copy.fmp4 {
-        let mut command = plan.command(program, "init-source");
-        plan.finish(&mut command);
-        let init = invoke(command, file, 1024 * 1024).await.ok()?;
-        if !valid_init(&init)
-            || (avc_map && !avc_entry(&init))
-            || vision.is_some_and(|v| !v.accepts(&init) || !vision::has_headers(&init))
-        {
-            return None;
-        }
-        plan.init = Some(Bytes::from(audio.verify(init).await?));
+        plan.init = Some(
+            plan.checked_map(program, file, avc_map, video.hdr.as_deref())
+                .await?,
+        );
     }
     // A quiet opening can convert while a later passage or the end can't, which would stop
     // playback there. Check a distant cut too, under the same deadline.
@@ -133,7 +135,7 @@ pub(crate) async fn prepare(
         let last = plan.boundaries.len() - 2;
         plan.segment(program, file, last).await?;
     }
-    if plan.m2ts == Some(schedule::WINDOW) {
+    if schedule::window(plan.m2ts) {
         schedule::check_distant(&plan, program, file).await?;
     }
     Some(plan)
@@ -300,6 +302,28 @@ fn valid_fragment(mut data: &[u8], seq: u32, require_audio: bool) -> Option<()> 
 }
 
 impl Plan {
+    async fn checked_map(
+        &self,
+        program: &Path,
+        file: &dyn MediaSource,
+        avc_map: bool,
+        hdr: Option<&str>,
+    ) -> Option<Bytes> {
+        let mut command = self.command(program, "init-source");
+        self.finish(&mut command);
+        let init = invoke(command, file, 1024 * 1024).await.ok()?;
+        if !valid_init(&init)
+            || (avc_map && !avc_entry(&init))
+            || (self.m2ts == Some(schedule::HEVC) && !schedule::accepts_map(&init, hdr))
+            || self
+                .vision
+                .is_some_and(|v| !v.accepts(&init) || !vision::has_headers(&init))
+        {
+            return None;
+        }
+        Some(Bytes::from(self.audio.verify(init).await?))
+    }
+
     // Pieria requires this flag last, after any boundaries and sequence.
     fn finish(&self, command: &mut Command) {
         if let Some(mode) = self.m2ts {
@@ -431,7 +455,11 @@ impl Plan {
         .ok()?
         .ok()?;
         if self.init.is_some() {
-            valid_fragment(&data, sequence, self.audio.converted_channels().is_some())?;
+            valid_fragment(
+                &data,
+                sequence,
+                self.audio.converted_channels().is_some() || self.m2ts == Some(schedule::HEVC),
+            )?;
             return Some(data);
         }
         valid(&data).then_some(())?;
