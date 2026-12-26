@@ -220,6 +220,15 @@ pub struct Seedbox {
     settings: config::Seedbox,
 }
 
+/// A connection to the pinned server before any credentials are sent.
+/// Keep it bound to the same settings and consume it at most once.
+pub(crate) struct Handshake<'a> {
+    seed: &'a Seedbox,
+    handle: client::Handle<Pin>,
+    #[cfg(test)]
+    key_exchange: Option<String>,
+}
+
 /// A signed-in SFTP session.
 pub struct Connection {
     /// The SFTP session, for reading the seedbox's files.
@@ -271,20 +280,14 @@ impl Seedbox {
     /// user name and password are refused, [`Error::Unreachable`] when connecting or signing in
     /// fails or takes over 30 seconds, and [`Error::Sftp`] when the SFTP session can't be opened.
     pub async fn connect(&self) -> Result<Connection, Error> {
-        self.connect_with(sftp_config()).await
+        self.handshake().await?.sign_in(sftp_config()).await
     }
 
-    /// A short range must not start a full transfer's read-ahead queue: [`STREAM_READS`] at
-    /// once, after a first read on its own.
     pub(crate) async fn connect_stream(&self) -> Result<Connection, Error> {
-        self.connect_with(russh_sftp::client::Config {
-            max_concurrent_reads: STREAM_READS,
-            ..Default::default()
-        })
-        .await
+        self.handshake().await?.stream().await
     }
 
-    async fn connect_with(&self, config: russh_sftp::client::Config) -> Result<Connection, Error> {
+    pub(crate) async fn handshake(&self) -> Result<Handshake<'_>, Error> {
         let presented = Arc::new(Mutex::new(None));
         let key_exchange = Arc::new(Mutex::new(None));
         let pin = Pin {
@@ -297,7 +300,7 @@ impl Seedbox {
             open(&self.settings.host, self.settings.port, pin),
         )
         .await;
-        let mut handle = match connected {
+        let handle = match connected {
             Err(_) => return Err(Error::Unreachable("timed out".into())),
             Ok(Ok(handle)) => handle,
             Ok(Err(err)) => {
@@ -318,31 +321,11 @@ impl Seedbox {
         if let Some(name) = &key_exchange {
             agreed(name);
         }
-        let signed_in = tokio::time::timeout(
-            CONNECT_TIMEOUT,
-            handle
-                .authenticate_password(self.settings.user.clone(), self.settings.password.expose()),
-        )
-        .await
-        .map_err(|_| Error::Unreachable("signing in timed out".into()))?
-        .map_err(|err| Error::Unreachable(err.to_string()))?;
-        if !signed_in.success() {
-            return Err(Error::Rejected);
-        }
-        let sftp_error = |err: russh::Error| Error::Sftp(err.to_string());
-        let channel = handle.channel_open_session().await.map_err(sftp_error)?;
-        channel
-            .request_subsystem(true, "sftp")
-            .await
-            .map_err(sftp_error)?;
-        let sftp = SftpSession::new_with_config(channel.into_stream(), config)
-            .await
-            .map_err(|err| Error::Sftp(err.to_string()))?;
-        Ok(Connection {
-            sftp,
+        Ok(Handshake {
+            seed: self,
+            handle,
             #[cfg(test)]
             key_exchange,
-            _handle: handle,
         })
     }
 
@@ -406,6 +389,47 @@ impl Seedbox {
             folder,
             entries,
             completed,
+        })
+    }
+}
+
+impl Handshake<'_> {
+    /// A short range must not start a full transfer's read-ahead queue.
+    pub(crate) async fn stream(self) -> Result<Connection, Error> {
+        self.sign_in(russh_sftp::client::Config {
+            max_concurrent_reads: STREAM_READS,
+            ..Default::default()
+        })
+        .await
+    }
+
+    async fn sign_in(self, config: russh_sftp::client::Config) -> Result<Connection, Error> {
+        let mut handle = self.handle;
+        let settings = &self.seed.settings;
+        let signed_in = tokio::time::timeout(
+            CONNECT_TIMEOUT,
+            handle.authenticate_password(settings.user.clone(), settings.password.expose()),
+        )
+        .await
+        .map_err(|_| Error::Unreachable("signing in timed out".into()))?
+        .map_err(|err| Error::Unreachable(err.to_string()))?;
+        if !signed_in.success() {
+            return Err(Error::Rejected);
+        }
+        let sftp_error = |err: russh::Error| Error::Sftp(err.to_string());
+        let channel = handle.channel_open_session().await.map_err(sftp_error)?;
+        channel
+            .request_subsystem(true, "sftp")
+            .await
+            .map_err(sftp_error)?;
+        let sftp = SftpSession::new_with_config(channel.into_stream(), config)
+            .await
+            .map_err(|err| Error::Sftp(err.to_string()))?;
+        Ok(Connection {
+            sftp,
+            #[cfg(test)]
+            key_exchange: self.key_exchange,
+            _handle: handle,
         })
     }
 }
@@ -770,6 +794,20 @@ mod tests {
         // Reads ahead fill the window, which is what one copy moves per round trip.
         assert!(ssh_config().window_size >= 32 * 1024 * 1024);
         assert!(sftp_config().max_concurrent_reads as u64 * 255 * 1024 >= u64::from(WINDOW));
+    }
+
+    #[tokio::test]
+    async fn the_pinned_handshake_does_not_sign_in_until_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let server = testing::start(dir.path()).await;
+        let seed = Seedbox::new(settings(server.port, &server.fingerprint, "pw"));
+        let pending = seed.handshake().await.unwrap();
+        assert!(server.passwords.lock().unwrap().is_empty());
+        drop(pending);
+        let next = seed.handshake().await.unwrap();
+        assert!(server.passwords.lock().unwrap().is_empty());
+        let _open = next.stream().await.unwrap();
+        assert_eq!(server.passwords.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
