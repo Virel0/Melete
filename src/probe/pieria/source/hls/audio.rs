@@ -9,6 +9,8 @@ pub(super) enum Selection {
     Silent,
     Copy(i64),
     Stereo(i64),
+    Mix30(i64),
+    MixQuad(i64),
     Mix51(i64),
     Mix71(i64),
     Surround51(i64),
@@ -55,6 +57,18 @@ fn conversion(
     if channels != 2 || audio_filter(AudioMode::Normal, source, channels).as_deref() != Some(filter)
     {
         return None;
+    }
+    // The three-front and side-quad beds have a stereo conversion only.
+    // A channel count alone also fits 2.1 and four front/centre speakers.
+    if track.codec == "dts"
+        && track.profile.as_deref() == Some("DTS-HD MA")
+        && matches!(track.bit_depth, Some(16 | 24))
+    {
+        match (source, track.channel_layout.as_deref()?) {
+            (3, "3.0") => return Some(Selection::Mix30(track.index)),
+            (4, "quad(side)") => return Some(Selection::MixQuad(track.index)),
+            _ => {}
+        }
     }
     match bed(track)? {
         Selection::Surround51(i) => Some(Selection::Mix51(i)),
@@ -131,6 +145,8 @@ impl Selection {
             Self::Silent => "none".to_owned(),
             Self::Copy(i) => i.to_string(),
             Self::Stereo(i) => format!("aac:{i}"),
+            Self::Mix30(i) => format!("aac-mix30:{i}"),
+            Self::MixQuad(i) => format!("aac-mixquad:{i}"),
             Self::Mix51(i) => format!("aac-mix51:{i}"),
             Self::Mix71(i) => format!("aac-mix71:{i}"),
             Self::Surround51(i) => format!("aac51:{i}"),
@@ -141,7 +157,11 @@ impl Selection {
     /// Expected channel count for a converted soundtrack.
     pub(super) fn converted_channels(self) -> Option<u8> {
         match self {
-            Self::Stereo(_) | Self::Mix51(_) | Self::Mix71(_) => Some(2),
+            Self::Stereo(_)
+            | Self::Mix30(_)
+            | Self::MixQuad(_)
+            | Self::Mix51(_)
+            | Self::Mix71(_) => Some(2),
             Self::Surround51(_) => Some(6),
             Self::Surround71(_) => Some(8),
             _ => None,
@@ -359,6 +379,41 @@ mod tests {
         assert_eq!(selected.converted_channels(), Some(2));
         track.profile = Some("DTS-HD MA + DTS:X".into());
         assert_eq!(check(&track), None);
+    }
+
+    #[test]
+    fn smaller_beds_require_a_normal_stereo_mix_and_exact_positions() {
+        for (count, layout, selector, wrong) in [
+            (3, "3.0", "aac-mix30:4", "2.1"),
+            (4, "quad(side)", "aac-mixquad:4", "quad"),
+        ] {
+            let mut track = AudioStream {
+                index: 4,
+                codec: "dts".into(),
+                profile: Some("DTS-HD MA".into()),
+                channels: Some(count),
+                channel_layout: Some(layout.into()),
+                bit_depth: Some(24),
+                language: None,
+                title: None,
+                default: false,
+            };
+            let mix = audio_filter(AudioMode::Normal, count, 2);
+            let select = |track: &AudioStream| conversion(track, 2, false, mix.as_deref());
+            let selection = select(&track).unwrap();
+            assert_eq!(selection.argument(), selector);
+            assert_eq!(selection.converted_channels(), Some(2));
+            assert_eq!(conversion(&track, count, true, None), None);
+            assert_eq!(conversion(&track, 2, false, None), None);
+            track.channel_layout = Some(wrong.into());
+            assert_eq!(select(&track), None);
+            track.channel_layout = Some(layout.into());
+            track.bit_depth = None;
+            assert_eq!(select(&track), None);
+            track.bit_depth = Some(16);
+            track.profile = Some("DTS-HD MA + DTS:X".into());
+            assert_eq!(select(&track), None);
+        }
     }
 
     #[test]
