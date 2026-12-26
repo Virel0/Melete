@@ -679,6 +679,32 @@
         }
       }
     },
+    "/api/v1/tunnel/tailscale": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Check the ways in for one direct Tailscale device",
+        "description": "Preview address rules and prepare an example MELETE_WAYS_IN entry. With explicit server and admin opt-in, compare the server address against local Tailscale status without peers. Never contacts the supplied device or changes settings. The address match compares the direct peer only. Sign-in and library access still apply.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailscaleCheck"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Current access and a proposed rule",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TailscalePreview"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {
+            "description": "The server cannot check this connection",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/tunnel/peers": {
       "get": {
         "tags": ["Admin"],
@@ -17624,6 +17650,34 @@
           "wireguard_config_qr": {"type": ["string", "null"], "description": "The same config as a QR code, for a phone's WireGuard app to scan: an SVG element (`<svg …>`, no XML prolog) drawn by the server, one unit of its viewBox per module with the quiet zone around it, black on white. It holds the device's private key as the config does, and is shown this once. Null when there's no config, or if it were ever too long for one code."}
         },
         "additionalProperties": false
+      },
+      "TailscaleCheck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["server", "device", "port", "access", "video_mbps"],
+        "properties": {
+          "server": {"type": "string", "description": "Server Tailscale IP literal."},
+          "local_status": {"type": "boolean", "default": false, "description": "Ask the opt-in local Tailscale CLI to check the entered server IP without peers."},
+          "device": {"type": "string", "description": "Different Tailscale device IP of the same address family."},
+          "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "access": {"type": "string", "enum": ["music", "video", "both"]},
+          "video_mbps": {"type": "integer", "minimum": 0, "maximum": 200, "description": "0 for no limit. Music alone requires 0."}
+        }
+      },
+      "TailscalePreview": {
+        "type": "object",
+        "required": ["server", "same_peer", "unrestricted", "matched", "trusted_proxy", "current_parts", "max_bitrate", "rule", "local_status"],
+        "properties": {
+          "server": {"type": "string", "description": "Entered server IP with port."},
+          "same_peer": {"type": "boolean", "description": "The TCP peer address matched the submitted device IP."},
+          "unrestricted": {"type": "boolean", "description": "No ways in configured."},
+          "matched": {"type": "boolean", "description": "At least one current rule matches this address."},
+          "trusted_proxy": {"type": "boolean"},
+          "current_parts": {"type": "array", "items": {"type": "string"}},
+          "max_bitrate": {"type": ["integer", "null"], "description": "Current video cap in bits per second."},
+          "rule": {"type": ["string", "null"], "description": "Proposed exact-address rule. Null for a trusted proxy or an unsuccessful requested local check."},
+          "local_status": {"type": ["string", "null"], "enum": [null, "disabled", "busy", "unavailable", "stopped", "starting", "sign_in", "approval", "running_match", "running_mismatch", "running_unassigned"], "description": "Null unless requested. Checks the local server address only. No reachability or identity guarantee."}
+        }
       },
       "TunnelPeers": {
         "type": "object",

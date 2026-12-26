@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 525);
+        assert_eq!(checked, 526);
     }
 
     /// The response's fields are exactly the schema's.
@@ -3829,7 +3829,11 @@ mod openapi {
                 .iter()
                 .map(|v| v.as_str().unwrap())
                 .collect();
-            let all: BTreeSet<&str> = properties.keys().map(String::as_str).collect();
+            let mut all: BTreeSet<&str> = properties.keys().map(String::as_str).collect();
+            if name == "TailscaleCheck" {
+                assert_eq!(properties["local_status"]["default"], false);
+                assert!(all.remove("local_status"));
+            }
             assert_eq!(required, all, "{name}: every field is always present");
         }
     }

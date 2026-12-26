@@ -13,6 +13,8 @@ listed for each (decision 76). A common setup is two ways in, besides home:
   VPS to home. Nothing at home is open to the internet, and you choose what it carries: music
   and requests, for instance, while video stays on WireGuard.
 
+Already using Tailscale? See [section 9](#9-tailscale-for-one-device) for direct access without a VPS.
+
 All addresses below are examples. Pick your own ranges, as long as they don't clash with your
 home network.
 
@@ -464,6 +466,79 @@ choosing between Melete's HTTPS port and the `http` server, moved to another loc
 
 `curl -v https://watch.example.org/api/v1/health` from outside answers, and the certificate it
 shows is the one at home. No certificate for `watch.example.org` is on the VPS.
+
+## 9. Tailscale for one device
+
+Use this when both Melete's host and the playback device are already on your tailnet.
+Melete's own WireGuard tunnel can stay off.
+
+1. In Tailscale, restrict who can connect to the server's Melete port. Keep the host
+   firewall restricted to the intended interfaces and sources. Check that traffic reaches
+   Melete directly with the original device address. Leave public port forwarding off.
+2. From a working admin connection, open **Manage → System → Tunnel → Tailscale**.
+   Enter the server and device Tailscale IPs from your own devices, both IPv4 or both
+   IPv6. Enter the port already serving Melete, choose music, video or both, and optionally
+   cap video in Mbps. Choose **Check access**.
+3. Review which parts the running network rules open for that address. The peer check
+   compares the current browser connection with the entered device IP. A mismatch is
+   expected when checking a phone from your laptop. This checks neither connectivity
+   nor Tailscale membership. Normal Melete sign-in and account permissions still apply.
+4. To use the suggestion, back up your configuration and add the entry to
+   `MELETE_WAYS_IN` in `.env`. Keep an admin route you can reach. Enabling these
+   rules for the first time blocks unlisted remote addresses. Put the device entry
+   before any broader match. The first matching rule wins.
+
+```ini
+MELETE_WAYS_IN=home 192.168.0.0/24 all; tailscale-1 100.84.7.2 video,music max=8M
+```
+
+5. Restart Melete with the updated environment. Test your admin route and sign in from
+   the device using the server's Tailscale address and configured protocol, for example
+   `http://100.84.7.1:8100` inside the tunnel. A client using IPv6 needs its own matching
+   IPv6 rule. Restore the previous environment and restart to undo. Remove obsolete
+   rules when devices leave the tailnet.
+
+**Direct connections only.** A proxy or subnet router can obscure the source. A
+loopback proxy can make requests appear local and exempt from network restrictions.
+This recipe does not cover Serve or Funnel. Never add personal devices to
+`MELETE_TRUSTED_PROXIES`. The preview ignores forwarded and identity headers when
+comparing the peer, and withholds the suggestion for a trusted proxy address.
+[Tailscale IP ranges](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
+can overlap other networks. Check the
+[reserved addresses](https://tailscale.com/docs/reference/reserved-ip-addresses)
+and use the actual device IP. Keep network restrictions in place even with a rule.
+
+### Optional local Tailscale check
+
+The preview works without a Tailscale program in Melete's environment. For a
+local daemon check, set `MELETE_TAILSCALE_CLI` to the absolute path of the
+trusted Tailscale executable on the server, such as `/usr/bin/tailscale`, and
+restart Melete. Use an executable and directory that viewers and downloads
+cannot modify. Leave this setting unset to disable the check.
+
+Under **Manage → System → Tunnel → Tailscale**, enter the addresses and choose
+**Also check Tailscale on the server** before selecting **Check access**. This
+reads the local daemon's state and compares its assigned addresses with the
+entered server IP. A match means that the daemon reports running with that IP.
+The browser's direct peer check is separate. Sign in from the intended device
+to test the real connection, port, network policy and firewall.
+
+A stopped daemon, pending approval or sign-in, unavailable CLI, or address
+mismatch withholds the suggested rule when the check was requested. If Melete
+runs in a container without access to the host's daemon, use the manual preview.
+Keep the container unprivileged. Avoid exposing a control socket to the
+container just for this diagnostic.
+
+**Privacy.** The preview sends the two IPs in a POST body to your own Melete
+server and saves neither input. The optional local check runs
+[`tailscale status --json --peers=false`](https://github.com/tailscale/tailscale/blob/main/cmd/tailscale/cli/status.go)
+without request arguments, inherited environment, or a fallback to full status.
+The CLI's output can include private node details. Melete reads at most 128 KiB
+plus one overflow byte, discards diagnostics and returns a fixed status label
+only. It allows one check at a time with a two-second timeout. Melete never
+probes the submitted addresses or enrolls a device. Keep request body logging
+off at intermediaries. A rule you apply stores the address in your configuration.
+Normal connection and refusal logs can contain peer IPs.
 
 ## What each way shows to whom
 
