@@ -16275,6 +16275,87 @@
         }
       }
     },
+    "/api/v1/me/rankings": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "One of your ranked lists, best first",
+        "description": "Your own order of the titles you've ranked, which nobody else can ask about, admins included. Anime is a series wanted as anime, or anything in an anime library, films too. Only the order is kept: scores and tiers follow from it, so they move when the list does. A title you may no longer see keeps its place but isn't listed.",
+        "parameters": [
+          {"name": "list", "in": "query", "required": true, "description": "Which list.", "schema": {"$ref": "#/components/schemas/RankingListName"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RankingList"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/me/rankings/{kind}/{id}": {
+      "post": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Rank a title, one question at a time",
+        "description": "Say how you felt about it, and Melete asks which of two you liked more until its place is found, about six questions among 60. Send every answer so far each time: nothing is kept until `ranked` comes back, so leave the last answer out to undo it. A title ranked before stays where it was until then, and then moves.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. A manga, comic or book series is ranked as one, or its books one by one.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series", "album"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work), book series' or album's.", "schema": {"type": "integer"}}
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {
+            "schema": {
+              "type": "object",
+              "required": ["feeling"],
+              "properties": {
+                "feeling": {"$ref": "#/components/schemas/RankingFeeling"},
+                "answers": {
+                  "type": "array",
+                  "maxItems": 64,
+                  "description": "Every question answered so far; none at first.",
+                  "items": {
+                    "type": "object",
+                    "required": ["than", "prefer"],
+                    "properties": {
+                      "than": {"type": "integer", "description": "The question's `than`."},
+                      "prefer": {"type": "string", "enum": ["this", "that", "neither"], "description": "Which you liked more: the title being ranked, the one it was held against, or neither, which puts it straight after that one."}
+                    },
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "additionalProperties": false
+            },
+            "example": {"feeling": "liked", "answers": [{"than": 12, "prefer": "this"}]}
+          }}
+        },
+        "responses": {
+          "200": {"description": "The next question, or its place", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RankingStep"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such title", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "The answers don't fit the list as it is now, as when it changed on another device: begin again", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "delete": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Take a title out of your rankings",
+        "description": "One that isn't ranked is left as it is.",
+        "parameters": [
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. A manga, comic or book series is ranked as one, or its books one by one.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series", "album"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work), book series' or album's.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "It isn't ranked"},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/reading": {
       "get": {
         "tags": ["Accounts"],
@@ -19674,6 +19755,65 @@
         "properties": {
           "date": {"type": "string", "format": "date"},
           "minutes": {"type": "integer"}
+        },
+        "additionalProperties": false
+      },
+      "RankingListName": {"type": "string", "enum": ["anime", "movies", "shows", "books", "albums"]},
+      "RankingFeeling": {"type": "string", "enum": ["liked", "fine", "disliked"], "description": "Everything liked comes before everything fine, and that before everything disliked."},
+      "RankedTitle": {
+        "type": "object",
+        "required": ["kind", "id", "title", "by", "year", "poster"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["movie", "series", "book", "book_series", "album"]},
+          "id": {"type": "integer"},
+          "title": {"type": "string"},
+          "by": {"type": ["string", "null"], "description": "A book's authors or an album's artist; null for a movie or series."},
+          "year": {"type": ["integer", "null"], "description": "Null for books."},
+          "poster": {"type": ["string", "null"], "description": "Where to get its poster or cover."}
+        },
+        "additionalProperties": false
+      },
+      "Ranking": {
+        "type": "object",
+        "required": ["id", "place", "feeling", "score", "tier", "ranked_at", "title"],
+        "properties": {
+          "id": {"type": "integer"},
+          "place": {"type": "integer", "minimum": 1, "description": "In the whole list, 1 for the best."},
+          "feeling": {"$ref": "#/components/schemas/RankingFeeling"},
+          "score": {"type": "number", "description": "To a tenth, worked out from its place: evenly from 10 to 7 over those liked, 6.9 to 4 fine and 3.9 to 1 disliked."},
+          "tier": {"type": "string", "enum": ["S", "A", "B", "C", "D"], "description": "From the score: S from 9, A from 7, B from 5, C from 3.5, D below."},
+          "ranked_at": {"type": "integer", "description": "Unix seconds."},
+          "title": {"$ref": "#/components/schemas/RankedTitle"}
+        },
+        "additionalProperties": false
+      },
+      "RankingList": {
+        "type": "object",
+        "required": ["list", "items"],
+        "properties": {
+          "list": {"$ref": "#/components/schemas/RankingListName"},
+          "items": {"type": "array", "description": "Best first.", "items": {"$ref": "#/components/schemas/Ranking"}}
+        },
+        "additionalProperties": false
+      },
+      "RankingQuestion": {
+        "type": "object",
+        "required": ["than", "title", "left"],
+        "properties": {
+          "than": {"type": "integer", "description": "The ranking to hold it against, for the answer."},
+          "title": {"$ref": "#/components/schemas/RankedTitle"},
+          "left": {"type": "integer", "description": "Questions left at most, this one included."}
+        },
+        "additionalProperties": false
+      },
+      "RankingStep": {
+        "type": "object",
+        "description": "Exactly one of `ranked` and `question` is set.",
+        "required": ["list", "ranked", "question"],
+        "properties": {
+          "list": {"$ref": "#/components/schemas/RankingListName"},
+          "ranked": {"description": "Its place, once found and kept.", "oneOf": [{"$ref": "#/components/schemas/Ranking"}, {"type": "null"}]},
+          "question": {"oneOf": [{"$ref": "#/components/schemas/RankingQuestion"}, {"type": "null"}]}
         },
         "additionalProperties": false
       },

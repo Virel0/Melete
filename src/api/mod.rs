@@ -75,6 +75,7 @@ mod playlists;
 mod preferences;
 mod profiles;
 mod progress;
+mod rankings;
 mod reading;
 mod reading_stats;
 mod releases;

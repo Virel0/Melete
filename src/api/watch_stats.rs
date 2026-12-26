@@ -17,7 +17,7 @@ use super::auth::{AppState, CurrentUser, require_user};
 use super::{ApiError, bad_request};
 use crate::stats::{Clock, Named, Times, day_name, minutes};
 
-mod titles;
+pub(super) mod titles;
 
 use titles::Title;
 
