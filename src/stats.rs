@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+use crate::backup::dates::days_from_civil;
 use crate::follow::date;
 
 const DAY: i64 = 86_400;
@@ -41,6 +42,28 @@ impl Clock {
     /// The day since 1970 `at_ms` falls on.
     pub fn day(&self, at_ms: i64) -> i64 {
         self.local(at_ms).div_euclid(DAY)
+    }
+
+    /// The year `at_ms` falls in.
+    pub fn year(&self, at_ms: i64) -> i64 {
+        let day = day_name(self.day(at_ms));
+        day.split('-')
+            .next()
+            .and_then(|y| y.parse().ok())
+            .unwrap_or(0)
+    }
+
+    /// When `year` begins on this clock, in milliseconds since the epoch.
+    pub fn new_year(&self, year: i64) -> i64 {
+        let midnight = days_from_civil(year, 1, 1) * DAY;
+        // The offset that holds then is the one that puts it at midnight.
+        let at = |(_, offset): &(i64, i64)| midnight - 60 * offset;
+        let found = self
+            .0
+            .iter()
+            .map(at)
+            .find(|at| self.local(at * 1000) == midnight);
+        found.unwrap_or_else(|| at(&self.0[0])) * 1000
     }
 }
 
@@ -83,8 +106,26 @@ impl Times {
         self.week[weekday][hour] += ms;
     }
 
+    /// Adds what another kind of pastime took.
+    pub fn merge(&mut self, other: &Times) {
+        self.total += other.total;
+        for (day, ms) in &other.days {
+            *self.days.entry(*day).or_default() += ms;
+        }
+        for (hours, more) in self.week.iter_mut().zip(&other.week) {
+            for (hour, ms) in hours.iter_mut().zip(more) {
+                *hour += ms;
+            }
+        }
+    }
+
     pub fn minutes(&self) -> i64 {
         minutes(self.total)
+    }
+
+    /// Minutes in each hour of the day, whichever day it was.
+    pub fn hours(&self) -> [i64; 24] {
+        std::array::from_fn(|hour| minutes(self.week.iter().map(|day| day[hour]).sum()))
     }
 
     /// Each day with any time, oldest first.

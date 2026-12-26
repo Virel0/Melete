@@ -147,18 +147,12 @@ async fn replay(
         top(pool, me, &asked, "ta.artist_id").await?,
         top(pool, me, &asked, "t.album_id").await?,
     );
-    let ids = |rows: &[(i64, i64)]| rows.iter().map(|(id, _)| *id).collect::<Vec<i64>>();
     let tracks = tracks_by_id(pool, &current.access, me, &ids(&songs)).await?;
     let found_artists = artists_by_id(pool, &current.access, &ids(&artists)).await?;
     let shown = Shown {
         archive: state.archive,
     };
     let found_albums = albums_by_id(pool, &current.access, shown, &ids(&albums)).await?;
-    let ranked = |rows: &[(i64, i64)], found: &HashMap<i64, Value>, key: &str| -> Vec<Value> {
-        rows.iter()
-            .filter_map(|(id, plays)| Some(json!({ "plays": plays, key: found.get(id)? })))
-            .collect()
-    };
     Ok(Json(json!({
         "plays": totals.plays,
         "minutes": totals.listened_ms / 60_000,
@@ -171,6 +165,44 @@ async fn replay(
         "top_artists": ranked(&artists, &found_artists, "artist"),
         "top_albums": ranked(&albums, &found_albums, "album"),
     })))
+}
+
+/// The songs and the artists most played in a span of time (milliseconds), as Replay gives them,
+/// `limit` of each at most.
+pub(super) async fn most_played(
+    pool: &SqlitePool,
+    access: &crate::access::Access,
+    me: i64,
+    (from, to): (i64, i64),
+    limit: i64,
+) -> Result<(Vec<Value>, Vec<Value>), ApiError> {
+    let asked = Asked {
+        from: Some(from),
+        to: Some(to),
+        offset: 0,
+        limit,
+        album: None,
+        artist: None,
+    };
+    let songs = top(pool, me, &asked, "p.track_id").await?;
+    let artists = top(pool, me, &asked, "ta.artist_id").await?;
+    let tracks = tracks_by_id(pool, access, me, &ids(&songs)).await?;
+    let found = artists_by_id(pool, access, &ids(&artists)).await?;
+    Ok((
+        ranked(&songs, &tracks, "track"),
+        ranked(&artists, &found, "artist"),
+    ))
+}
+
+fn ids(rows: &[(i64, i64)]) -> Vec<i64> {
+    rows.iter().map(|(id, _)| *id).collect()
+}
+
+/// Those that were found, each with its plays.
+fn ranked(rows: &[(i64, i64)], found: &HashMap<i64, Value>, key: &str) -> Vec<Value> {
+    rows.iter()
+        .filter_map(|(id, plays)| Some(json!({ "plays": plays, key: found.get(id)? })))
+        .collect()
 }
 
 async fn totals(pool: &SqlitePool, me: i64, asked: &Asked) -> sqlx::Result<Totals> {

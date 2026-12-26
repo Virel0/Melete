@@ -14,7 +14,9 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 use super::auth::{AppState, CurrentUser, require_user};
+use super::year_replay::{Past, Record, Span, Spent, Tally};
 use super::{ApiError, bad_request};
+use crate::rankings;
 use crate::stats::{Clock, Named, Times, day_name, minutes};
 
 pub(super) mod titles;
@@ -37,7 +39,7 @@ pub fn routes(pool: SqlitePool) -> Router {
 /// an anime library, films too; it counts under neither of the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub(super) enum Kind {
     Anime,
     Movies,
     Shows,
@@ -204,6 +206,51 @@ fn add_up(viewings: &[Viewing], from: Option<i64>, clock: &Clock) -> Added {
         added.finished.extend(watched);
     }
     added
+}
+
+/// Everything `me` watched of `kind`, and how much of it in each of `spans`.
+pub(super) async fn past(
+    pool: &SqlitePool,
+    me: i64,
+    kind: Kind,
+    spans: [Span; 2],
+    clock: &Clock,
+) -> sqlx::Result<Past> {
+    let all = viewings(pool, me, kind, None).await?;
+    let timed = all.iter().filter(|v| v.played_ms > 0);
+    Ok(Past::of(timed.map(|v| v.started_at), clock, || {
+        spans.map(|(from, to)| {
+            let until = all.partition_point(|v| v.started_at < to);
+            tally(add_up(&all[..until], Some(from), clock))
+        })
+    }))
+}
+
+fn tally(added: Added) -> Tally {
+    let id = |title: Title| match title {
+        Title::Movie(id) => (rankings::Kind::Movie, id),
+        Title::Series(id) => (rankings::Kind::Series, id),
+    };
+    let runs = added.runs.iter().map(|((day, series), episodes)| Record {
+        title: id(Title::Series(*series)),
+        day: *day,
+        amount: episodes.len() as i64,
+    });
+    Tally {
+        records: runs.collect(),
+        finished: added.finished.len(),
+        spent: added
+            .titles
+            .iter()
+            .map(|(title, of)| Spent {
+                title: id(*title),
+                ms: of.ms,
+                finished: of.finished.len(),
+                last_at: of.last_at,
+            })
+            .collect(),
+        times: added.times,
+    }
 }
 
 /// What a stats question asks about, checked: when, on whose clock, and how long its lists are.

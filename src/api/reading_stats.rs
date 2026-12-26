@@ -16,7 +16,9 @@ use sqlx::SqlitePool;
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 use super::watch_stats::Period;
+use super::year_replay::{Past, Record, Span, Spent, Tally};
 use crate::access::Access;
+use crate::rankings::{Kind, Title};
 use crate::stats::{Clock, Named, Times, day_name, minutes};
 
 /// How far through a work counts as finished: what's after is mostly notes and adverts.
@@ -66,9 +68,21 @@ struct Sitting {
     form: String,
     /// A comic's or PDF's pages.
     pages: Option<i64>,
+    /// The series its work is in.
+    series_id: Option<i64>,
 }
 
 impl Sitting {
+    /// What a recap names it by, as rankings do: a volume of a manga or comic by its series.
+    fn title(&self) -> Title {
+        match self.series_id {
+            Some(series) if matches!(self.form.as_str(), "manga" | "comics") => {
+                (Kind::BookSeries, series)
+            }
+            _ => (Kind::Book, self.work_id),
+        }
+    }
+
     /// Whether it got to the end: past [`END`], or to the last page of a short comic, whose
     /// place is where that page begins.
     fn at_end(&self) -> bool {
@@ -95,8 +109,9 @@ async fn sittings(pool: &SqlitePool, me: i64, to: Option<i64>) -> sqlx::Result<V
                   WHEN l.kind = 'comics' AND l.category IS 'manga' THEN 'manga'
                   WHEN l.kind = 'comics' THEN 'comics'
                   ELSE 'books' END AS form,
-             e.pages
+             e.pages, w.series_id
          FROM reading_history h
+         LEFT JOIN book_works w ON w.id = h.work_id
          LEFT JOIN book_editions e ON e.id = h.edition_id
          LEFT JOIN libraries l ON l.id = e.library_id
          WHERE h.user_id = ?1 AND (?2 IS NULL OR h.started_at < ?2) AND NOT {}
@@ -179,6 +194,53 @@ fn add_up(sittings: &[Sitting], from: Option<i64>, clock: &Clock) -> Added {
         }
     }
     added
+}
+
+/// Everything `me` read or listened to, and how much of it in each of `spans`.
+pub(super) async fn past(
+    pool: &SqlitePool,
+    me: i64,
+    spans: [Span; 2],
+    clock: &Clock,
+) -> sqlx::Result<Past> {
+    let all = sittings(pool, me, None).await?;
+    let timed = all.iter().filter(|s| s.read_ms > 0);
+    Ok(Past::of(timed.map(|s| s.started_at), clock, || {
+        spans.map(|(from, to)| {
+            let until = all.partition_point(|s| s.started_at < to);
+            tally(&all[..until], from, clock)
+        })
+    }))
+}
+
+fn tally(sittings: &[Sitting], from: i64, clock: &Clock) -> Tally {
+    let added = add_up(sittings, Some(from), clock);
+    let within = &sittings[sittings.partition_point(|s| s.started_at < from)..];
+    let names: HashMap<i64, Title> = within.iter().map(|s| (s.work_id, s.title())).collect();
+    let mut spent = HashMap::<Title, Spent>::new();
+    for (work, of) in &added.works {
+        let title = names.get(work).copied().unwrap_or((Kind::Book, *work));
+        let one = spent.entry(title).or_insert(Spent {
+            title,
+            ms: 0,
+            finished: 0,
+            last_at: 0,
+        });
+        one.ms += of.ms;
+        one.finished += usize::from(of.finished);
+        one.last_at = one.last_at.max(of.last_at);
+    }
+    let sittings = within.iter().map(|s| Record {
+        title: s.title(),
+        day: clock.day(s.started_at),
+        amount: minutes(s.read_ms),
+    });
+    Tally {
+        records: sittings.collect(),
+        finished: added.works.values().filter(|w| w.finished).count(),
+        spent: spent.into_values().collect(),
+        times: added.times,
+    }
 }
 
 /// An edition this person may see.

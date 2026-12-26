@@ -16426,6 +16426,26 @@
         }
       }
     },
+    "/api/v1/me/replay": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your year, as a story of cards",
+        "description": "What each app's yearly Replay shows: `watching` for films, shows and anime, `reading` for books, comics and audiobooks, `listening` for music, and `everything` for all of them as one story. The figures and the order come from here, so every app tells the same one in its own words. Worked out from your own history, as the stats are (GET /api/v1/me/stats/watching), and nobody else can ask about it, admins included. What you keep out of your stats is out of this too. A title you may no longer see counts in the totals but is never named. A card with too little behind it is left out.",
+        "parameters": [
+          {"name": "year", "in": "query", "required": true, "schema": {"type": "integer", "minimum": 2000, "maximum": 2200}},
+          {"name": "story", "in": "query", "required": true, "schema": {"type": "string", "enum": ["everything", "watching", "reading", "listening"]}},
+          {"name": "offset_minutes", "in": "query", "required": false, "description": "Your offset from UTC in minutes (60 for UTC+1), for days, months and hours.", "schema": {"type": "integer", "minimum": -840, "maximum": 840, "default": 0}},
+          {"name": "offset_changes", "in": "query", "required": false, "description": "Where that offset changes, as clocks do in spring and autumn: up to 200 of `time:offset` (Unix seconds and minutes), comma-separated, in order of time. `offset_minutes` holds until the first. Send those of the year before too, for its comparison.", "schema": {"type": "string"}, "example": "1806195600:120,1824944400:60"}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/YearReplay"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/me/rankings": {
       "get": {
         "tags": ["Accounts"],
@@ -19939,6 +19959,147 @@
           "by": {"type": ["string", "null"], "description": "A book's authors or an album's artist; null for a movie or series."},
           "year": {"type": ["integer", "null"], "description": "Null for books."},
           "poster": {"type": ["string", "null"], "description": "Where to get its poster or cover."}
+        },
+        "additionalProperties": false
+      },
+      "ReplayTitle": {
+        "type": "object",
+        "description": "A title and what it took of the year. A manga or comic is its whole series.",
+        "required": ["title", "minutes", "finished", "last_on"],
+        "properties": {"title": {"$ref": "#/components/schemas/BriefTitle"}, "minutes": {"type": "integer", "description": "Time it took in the year."}, "finished": {"type": "integer", "description": "Episodes finished of a series, books of a book series, songs played of an album; 1 for a film or book finished, else 0."}, "last_on": {"type": "string", "format": "date", "description": "The last day it was watched, read or played in the year."}},
+        "additionalProperties": false
+      },
+      "YearReplay": {
+        "type": "object",
+        "description": "One year as a story of cards. Every date, month and hour is on the clock asked with. Minutes are whole, rounded down.",
+        "required": ["year", "story", "over", "years", "cards", "total", "guess", "top", "top_five", "music", "months", "hours", "surprise", "last_year", "ranked", "summary"],
+        "properties": {
+          "year": {"type": "integer"},
+          "story": {"type": "string", "enum": ["everything", "watching", "reading", "listening"]},
+          "over": {"type": "boolean", "description": "Whether the year has ended on your clock. Before that, its figures are the year so far."},
+          "years": {"type": "array", "description": "Every year with anything in it for this story, oldest first.", "items": {"type": "integer"}},
+          "cards": {"type": "array", "description": "The cards to show, in order. Empty with less than an hour in the year. Any other card is null.", "items": {"type": "string", "enum": ["total", "guess", "top", "top_five", "music", "months", "hours", "surprise", "last_year", "ranked", "summary"]}},
+          "total": {
+            "type": ["object", "null"],
+            "description": "Always first.",
+            "required": ["minutes", "days", "parts"],
+            "properties": {
+              "minutes": {"type": "integer"},
+              "days": {"type": "integer", "description": "Days with any time."},
+              "parts": {
+                "type": "array",
+                "description": "Most time first.",
+                "items": {
+                  "type": "object",
+                  "required": ["pastime", "minutes", "finished", "since"],
+                  "properties": {"pastime": {"type": "string", "enum": ["anime", "movies", "shows", "books", "music"]}, "minutes": {"type": "integer"}, "finished": {"type": "integer", "description": "Films, episodes or books finished, or songs played."}, "since": {"type": ["string", "null"], "format": "date", "description": "The first day on record, when that's in this year, so it holds only part of it; null when the record goes back further."}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "guess": {
+            "type": ["object", "null"],
+            "description": "Which took the most time? The answer is `top`.",
+            "required": ["titles"],
+            "properties": {"titles": {"type": "array", "description": "Three titles, by name.", "minItems": 3, "maxItems": 3, "items": {"$ref": "#/components/schemas/BriefTitle"}}},
+            "additionalProperties": false
+          },
+          "top": {"description": "The title with the most time.", "oneOf": [{"$ref": "#/components/schemas/ReplayTitle"}, {"type": "null"}]},
+          "top_five": {"type": ["array", "null"], "description": "Three to five titles, most time first.", "minItems": 3, "maxItems": 5, "items": {"$ref": "#/components/schemas/ReplayTitle"}},
+          "music": {
+            "type": ["object", "null"],
+            "description": "What was played most, counted as GET /api/v1/music/replay does.",
+            "required": ["top_artists", "top_songs"],
+            "properties": {
+              "top_artists": {
+                "type": "array",
+                "description": "Three to five, most played first.",
+                "items": {
+                  "type": "object",
+                  "required": ["plays", "artist"],
+                  "properties": {"plays": {"type": "integer"}, "artist": {"$ref": "#/components/schemas/MusicArtist"}},
+                  "additionalProperties": false
+                }
+              },
+              "top_songs": {
+                "type": "array",
+                "description": "Five at most, most played first.",
+                "items": {
+                  "type": "object",
+                  "required": ["plays", "track"],
+                  "properties": {"plays": {"type": "integer"}, "track": {"$ref": "#/components/schemas/MusicTrack"}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "months": {
+            "type": ["object", "null"],
+            "required": ["minutes", "fullest"],
+            "properties": {"minutes": {"type": "array", "description": "January to December.", "minItems": 12, "maxItems": 12, "items": {"type": "integer"}}, "fullest": {"type": "integer", "description": "The month with the most, 1 to 12."}},
+            "additionalProperties": false
+          },
+          "hours": {
+            "type": ["object", "null"],
+            "required": ["minutes", "fullest"],
+            "properties": {"minutes": {"type": "array", "description": "By the hour of the day it began, from midnight.", "minItems": 24, "maxItems": 24, "items": {"type": "integer"}}, "fullest": {"type": "integer", "description": "The hour with the most, 0 to 23."}},
+            "additionalProperties": false
+          },
+          "surprise": {
+            "type": ["object", "null"],
+            "description": "Four or more episodes of one series in a day; else an hour or more with a book in one sitting; else a day with at least twice the time of an average one.",
+            "required": ["what", "date", "amount", "title"],
+            "properties": {"what": {"type": "string", "enum": ["episodes_in_a_day", "long_sitting", "busiest_day"]}, "date": {"type": "string", "format": "date"}, "amount": {"type": "integer", "description": "Episodes for `episodes_in_a_day`, else minutes."}, "title": {"description": "Null for `busiest_day`.", "oneOf": [{"$ref": "#/components/schemas/BriefTitle"}, {"type": "null"}]}},
+            "additionalProperties": false
+          },
+          "last_year": {
+            "type": ["object", "null"],
+            "description": "Only what was already on record when the year before began, so part of a year is never held against a whole one.",
+            "required": ["parts"],
+            "properties": {
+              "parts": {
+                "type": "array",
+                "description": "The biggest change first.",
+                "items": {
+                  "type": "object",
+                  "required": ["pastime", "minutes", "last_minutes"],
+                  "properties": {"pastime": {"type": "string", "enum": ["anime", "movies", "shows", "books", "music"]}, "minutes": {"type": "integer"}, "last_minutes": {"type": "integer", "description": "In the year before, up to the same day while this one isn't over."}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "ranked": {
+            "type": ["object", "null"],
+            "description": "Titles of the year you ranked highest (GET /api/v1/me/rankings), of those you liked.",
+            "required": ["titles"],
+            "properties": {"titles": {"type": "array", "description": "Three at most: each list's best, then each one's second.", "minItems": 1, "maxItems": 3, "items": {"$ref": "#/components/schemas/BriefTitle"}}},
+            "additionalProperties": false
+          },
+          "summary": {
+            "type": ["object", "null"],
+            "description": "Always last.",
+            "required": ["minutes", "days", "parts"],
+            "properties": {
+              "minutes": {"type": "integer"},
+              "days": {"type": "integer"},
+              "parts": {
+                "type": "array",
+                "description": "Most time first.",
+                "items": {
+                  "type": "object",
+                  "required": ["pastime", "minutes", "top"],
+                  "properties": {"pastime": {"type": "string", "enum": ["anime", "movies", "shows", "books", "music"]}, "minutes": {"type": "integer"}, "top": {"description": "Its title with the most time; null when none may be named.", "oneOf": [{"$ref": "#/components/schemas/ReplayTitle"}, {"type": "null"}]}},
+                  "additionalProperties": false
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "additionalProperties": false
       },

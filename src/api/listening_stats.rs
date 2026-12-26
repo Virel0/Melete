@@ -18,7 +18,9 @@ use super::auth::{AppState, CurrentUser, require_user};
 use super::music::artists_by_id;
 use super::music_replay::IS_PLAY;
 use super::watch_stats::Period;
+use super::year_replay::{Past, Span, Spent, Tally};
 use crate::access::Access;
+use crate::rankings::Kind;
 use crate::stats::{Clock, Named, Times, day_name};
 
 /// The route, for everyone signed in.
@@ -79,6 +81,7 @@ async fn listens(pool: &SqlitePool, me: i64, to: Option<i64>) -> sqlx::Result<Ve
 struct Track {
     id: i64,
     genres: String,
+    album_id: Option<i64>,
     /// Its first credited artist, as they are now when two were joined.
     artist: Option<i64>,
     /// Whether this person may see it.
@@ -87,7 +90,7 @@ struct Track {
 
 async fn tracks(pool: &SqlitePool, access: &Access, me: i64) -> sqlx::Result<HashMap<i64, Track>> {
     let rows: Vec<Track> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT t.id, t.genres, coalesce(a.merged_into, a.id) AS artist, {} AS seen
+        "SELECT t.id, t.genres, t.album_id, coalesce(a.merged_into, a.id) AS artist, {} AS seen
          FROM music_tracks t
          LEFT JOIN music_track_artists ta ON ta.track_id = t.id AND ta.position = 0
          LEFT JOIN music_artists a ON a.id = ta.artist_id
@@ -149,6 +152,52 @@ fn add_up(
         }
     }
     added
+}
+
+/// Everything `me` listened to, and how much of it in each of `spans`. An album's plays are
+/// what's finished of it.
+pub(super) async fn past(
+    pool: &SqlitePool,
+    access: &Access,
+    me: i64,
+    spans: [Span; 2],
+    clock: &Clock,
+) -> sqlx::Result<Past> {
+    let all = listens(pool, me, None).await?;
+    let tracks = tracks(pool, access, me).await?;
+    let timed = all.iter().filter(|l| l.listened_ms > 0);
+    Ok(Past::of(timed.map(|l| l.started_at), clock, || {
+        spans.map(|(from, to)| {
+            let until = all.partition_point(|l| l.started_at < to);
+            tally(&all[..until], &tracks, from, clock)
+        })
+    }))
+}
+
+fn tally(listens: &[Listen], tracks: &HashMap<i64, Track>, from: i64, clock: &Clock) -> Tally {
+    let added = add_up(listens, tracks, Some(from), clock);
+    let mut spent = HashMap::<i64, Spent>::new();
+    for listen in &listens[listens.partition_point(|l| l.started_at < from)..] {
+        let track = listen.track_id.and_then(|id| tracks.get(&id));
+        let Some(album) = track.and_then(|t| t.album_id) else {
+            continue;
+        };
+        let one = spent.entry(album).or_insert(Spent {
+            title: (Kind::Album, album),
+            ms: 0,
+            finished: 0,
+            last_at: 0,
+        });
+        one.ms += listen.listened_ms;
+        one.finished += usize::from(listen.play);
+        one.last_at = listen.started_at;
+    }
+    Tally {
+        records: Vec::new(),
+        finished: usize::try_from(added.plays).unwrap_or(0),
+        spent: spent.into_values().collect(),
+        times: added.times,
+    }
 }
 
 async fn listening(
