@@ -63,13 +63,13 @@ async fn playlist(f: &Fixture, settings: Value) -> (String, String) {
 #[tokio::test]
 #[ignore = "requires MELETE_PIERIA_REMUX with TrueHD probe and host AAC support"]
 async fn stereo_truehd_uses_the_chosen_track_with_both_video_copies() {
-    check_copies(2).await;
+    check_copies(2, false).await;
 }
 
 #[tokio::test]
 async fn surround_truehd_retains_all_speakers_with_both_video_copies() {
     if std::env::var_os("MELETE_PIERIA_REMUX").is_some() {
-        check_copies(6).await;
+        check_copies(6, true).await;
     } else {
         let f = source(false, true).await;
         let (_, text) = playlist(&f, json!({"video_codec":"copy","audio_channels":6})).await;
@@ -77,9 +77,15 @@ async fn surround_truehd_retains_all_speakers_with_both_video_copies() {
     }
 }
 
-async fn check_copies(channels: i64) {
+#[tokio::test]
+#[ignore = "requires MELETE_PIERIA_REMUX with host stereo mix support"]
+async fn surround_truehd_stereo_mix_preserves_dialogue_and_bass_on_both_copies() {
+    check_copies(2, true).await;
+}
+
+async fn check_copies(channels: i64, surround: bool) {
     for hevc in [false, true] {
-        let f = source(hevc, channels == 6).await;
+        let f = source(hevc, surround).await;
         let (url, text) = playlist(
             &f,
             json!({"video_codec":"copy","audio_stream":1,"audio_channels":channels}),
@@ -119,8 +125,8 @@ async fn check_copies(channels: i64) {
             assert_eq!(info.audio.len(), 1);
             assert_eq!(info.audio[0].codec, "aac");
             assert_eq!(info.audio[0].channels, Some(channels));
-            if channels == 6 {
-                check_speakers(&path).await;
+            if surround {
+                check_speakers(&path, channels == 2).await;
             }
         }
         assert_eq!(f.transcoder.running_count(), 0);
@@ -161,7 +167,7 @@ async fn stereo_truehd_never_replaces_an_audio_filter_or_other_channel_count() {
 
 // Decode a second away from both cut boundaries. AAC codes the centre first
 // while interleaved PCM places it third. Checking the count misses swaps.
-async fn check_speakers(path: &std::path::Path) {
+async fn check_speakers(path: &std::path::Path, stereo: bool) {
     let out = tokio::process::Command::new("ffmpeg")
         .args(["-nostdin", "-v", "error", "-xerror", "-i"])
         .arg(path)
@@ -172,12 +178,11 @@ async fn check_speakers(path: &std::path::Path) {
         .await
         .unwrap();
     assert!(out.status.success());
-    let (frames, tail) = out.stdout.as_chunks::<24>();
-    assert!(tail.is_empty());
-    assert_eq!(frames.len(), 48_000);
-    for (channel, hz) in TONES.into_iter().enumerate() {
+    let stride = if stereo { 8 } else { 24 };
+    assert_eq!(out.stdout.len(), 48_000 * stride);
+    let amplitude = |channel: usize, hz: u32| {
         let mut phase = (0., 0.);
-        for (n, frame) in frames.iter().enumerate() {
+        for (n, frame) in out.stdout.chunks_exact(stride).enumerate() {
             let offset = channel * 4;
             let sample = f32::from_le_bytes(frame[offset..offset + 4].try_into().unwrap());
             let (sin, cos) =
@@ -185,19 +190,43 @@ async fn check_speakers(path: &std::path::Path) {
             phase.0 += sin * f64::from(sample);
             phase.1 += cos * f64::from(sample);
         }
-        let amplitude = phase.0.hypot(phase.1) / 24_000.;
-        assert!(
-            (0.05..0.15).contains(&amplitude),
-            "channel {channel} at {hz} Hz measured {amplitude}"
-        );
+        phase.0.hypot(phase.1) / 24_000.
+    };
+    for (input, hz) in TONES.into_iter().enumerate() {
+        if stereo {
+            // Each original tone has amplitude 0.1. Allow for AAC losses.
+            for (side, weights) in [
+                [0.34125, 0., 0.34125, 0.07625, 0.24126, 0.],
+                [0., 0.34125, 0.34125, 0.07625, 0., 0.24126],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let measured = amplitude(side, hz);
+                assert!(
+                    (measured - 0.1 * weights[input]).abs() < 0.006,
+                    "side {side} at {hz} Hz measured {measured}"
+                );
+            }
+        } else {
+            let measured = amplitude(input, hz);
+            assert!(
+                (0.05..0.15).contains(&measured),
+                "channel {input} at {hz} Hz measured {measured}"
+            );
+        }
     }
 }
 
 #[tokio::test]
-async fn surround_truehd_leaves_downmix_and_level_filters_to_the_existing_route() {
+async fn surround_truehd_leaves_dialogue_and_level_filters_to_the_existing_route() {
     let f = source(false, true).await;
+    if std::env::var_os("MELETE_PIERIA_REMUX").is_none() {
+        let (_, text) = playlist(&f, json!({"video_codec":"copy","audio_channels":2})).await;
+        assert!(text.contains("\n0.ts\n"), "{text}");
+    }
     for settings in [
-        json!({"video_codec":"copy","audio_channels":2}),
+        json!({"video_codec":"copy","audio_channels":2,"audio_mode":"dialogue"}),
         json!({"video_codec":"copy","audio_channels":6,"audio_mode":"levelled"}),
     ] {
         let (_, text) = playlist(&f, settings).await;

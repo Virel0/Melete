@@ -70,6 +70,8 @@ async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
         ("xll-stereo.dtshd", 2),
         ("xll-prediction.dtshd", 6),
         ("xll-71.dtshd", 8),
+        ("xll-prediction.dtshd", 2),
+        ("xll-71.dtshd", 2),
     ] {
         for (picture, opt_in) in [
             (Picture::Avc, false),
