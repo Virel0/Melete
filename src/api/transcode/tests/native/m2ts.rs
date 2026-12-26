@@ -93,3 +93,76 @@ async fn window(rate: &str, group: &str, extra: &[&str]) {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn m2ts_hdr_map_and_distant_cuts() {
+    let f = fixture().await;
+    let path = f._dir.path().join("library/hdr.m2ts");
+    let status=tokio::process::Command::new("ffmpeg")
+        .args(["-nostdin","-v","error","-f","lavfi","-i","testsrc2=size=640x360:rate=24:duration=36",
+        "-f","lavfi","-i","anullsrc=r=48000:cl=stereo:d=36",
+        "-c:v","libx265","-preset","ultrafast","-pix_fmt","yuv420p10le","-b:v","4200k",
+        "-x265-params","pools=1:frame-threads=1:keyint=48:min-keyint=48:scenecut=0:open-gop=0:\
+        log-level=error:repeat-headers=1:aud=1:colorprim=9:colormatrix=9:transfer=16:max-cll=1000,400",
+        "-c:a","aac","-mpegts_m2ts_mode","1","-f","mpegts"])
+        .arg(&path).status().await.unwrap();
+    assert!(status.success());
+    let size = std::fs::metadata(path).unwrap().len();
+    assert!(size > 12 * 1024 * 1024);
+    sqlx::query("UPDATE media_files SET rel_path='hdr.m2ts',size=? WHERE id=1")
+        .bind(size as i64)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    let request = json!({"video_codec":"copy","audio_codecs":["aac"]});
+    let (status, body) = transcode_answer(&f, &request).await;
+    if std::env::var_os("MELETE_PIERIA_REMUX").is_none() {
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        return;
+    }
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let url = body["playlist_url"].as_str().unwrap();
+    let playlist =
+        String::from_utf8(get_bytes(&f, url, "application/vnd.apple.mpegurl").await).unwrap();
+    let map = playlist
+        .lines()
+        .find_map(|l| l.strip_prefix("#EXT-X-MAP:URI=\"")?.strip_suffix('"'))
+        .unwrap();
+    let init = get_bytes(&f, &url.replace("main.m3u8", map), "video/mp4").await;
+    let parts: Vec<_> = playlist.lines().filter(|l| l.ends_with(".m4s")).collect();
+    assert_eq!(parts.len(), 18);
+    for i in [17, 0, 9] {
+        let media = get_bytes(&f, &url.replace("main.m3u8", parts[i]), "video/mp4").await;
+        let path = f._dir.path().join("cut.mp4");
+        std::fs::write(&path, [init.as_slice(), media.as_slice()].concat()).unwrap();
+        let info = crate::probe::probe(std::path::Path::new("ffprobe"), &path)
+            .await
+            .unwrap();
+        assert_eq!(info.video[0].hdr.as_deref(), Some("HDR10"));
+        assert_eq!(info.audio[0].codec, "aac");
+        assert!(
+            tokio::process::Command::new("ffmpeg")
+                .args(["-nostdin", "-v", "error", "-xerror", "-i"])
+                .arg(&path)
+                .args(["-map", "0:v", "-map", "0:a", "-f", "null", "-"])
+                .status()
+                .await
+                .unwrap()
+                .success()
+        );
+    }
+    assert_eq!(f.transcoder.running_count(), 0);
+    sqlx::query("DELETE FROM tokens WHERE id = ?")
+        .bind(f.token_id)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    for part in [map, parts[0]] {
+        assert_eq!(
+            call(&f, "GET", &url.replace("main.m3u8", part), None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+}
