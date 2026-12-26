@@ -1,5 +1,5 @@
 // Your account: your profile picture, password, two-factor sign-in, languages, playback,
-// listening (music-settings.js), your viewing and reading history (own-history.js), how the web UI looks in this browser (appearance.js), a report
+// listening (music-settings.js), your viewing and reading history (own-history.js, history-list.js), how the web UI looks in this browser (appearance.js), a report
 // of the last play in this tab, signing in through an identity provider, sessions and API keys,
 // Quick Connect for signing in another device, your devices on Melete's own tunnel
 // (tunnel-devices.js), your e-readers' keys (reading-keys.js), and Melete's version. Every user
@@ -7,6 +7,7 @@
 
 import { appearanceGroup } from "/web/appearance.js";
 import { confirmInline, field, form, group, secret, when } from "/web/forms.js";
+import { withHistoryList } from "/web/history-list.js";
 import { languagesGroup } from "/web/languages.js";
 import { listeningGroup } from "/web/music-settings.js";
 import { ownHistoryGroup } from "/web/own-history.js";
@@ -53,7 +54,7 @@ export async function account(ctx) {
     reading,
     appearanceGroup(),
     reportGroup(ctx),
-    ownHistory,
+    withHistoryList(ownHistory),
     searchMemoryGroup(),
     linking,
     group("Sessions and API keys", h("p", { class: "note" }, "Each device you sign in on, and each key, until it's signed out or goes unused for 90 days."), sessions.list, signInChanges(twoFactor.changes)),
