@@ -13904,6 +13904,9 @@
         "x-melete-scope": "full",
         "summary": "List watch-only tickets for this uncapped admin login",
         "description": "No contact with Deluge or the seedbox. Tickets do not guarantee that a file is ready.",
+        "parameters": [
+          {"name": "candidates", "in": "query", "schema": {"type": "integer", "minimum": 1}, "description": "Optional search ID. Check local public results for possible backup releases for open streams in this login. Never starts a torrent."}
+        ],
         "responses": {
           "200": {
             "description": "Local tickets and availability of watch-only playback.",
@@ -13913,6 +13916,7 @@
               "properties": {
                 "enabled": {"type": "boolean"},
                 "cleanup": {"type": "boolean", "description": "Whether a new submission can request cleanup. Each item reports its own setting."},
+                "candidates": {"type": "array", "maxItems": 12, "uniqueItems": true, "items": {"type": "integer"}, "description": "Possible release IDs for this search. A hint alone does not establish compatibility or authorize playback."},
                 "items": {"type": "array", "maxItems": 4, "items": {
                   "type": "object",
                   "required": ["id", "title", "cleanup"],
