@@ -33,16 +33,36 @@ impl Schedule {
             return None;
         }
         let period = self.starts_ns[1] - lead;
-        if !(SECOND / 4..=12 * SECOND).contains(&period)
-            || self
-                .starts_ns
-                .windows(2)
-                .any(|pair| (pair[1] - pair[0]).abs_diff(period) > 1)
-            || self.end_ns - self.starts_ns.last()? > period + 1
-        {
+        if !(SECOND / 4..=12 * SECOND).contains(&period) {
+            return None;
+        }
+        let uniform = self
+            .starts_ns
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).abs_diff(period) <= 1)
+            && self.end_ns - self.starts_ns.last()? <= period + 1;
+        if !uniform && !self.film_clock(lead, period) {
             return None;
         }
         cuts(self.starts_ns.into_iter(), self.end_ns as f64 / 1e9, target).ok()
+    }
+
+    // An odd number of 24000/1001 fps pictures can change the interval
+    // by one tick. Check every point against the same original phase.
+    fn film_clock(&self, lead: i64, period: i64) -> bool {
+        // The caller bounds period to 12 s, lead to one audio frame and
+        // the schedule to 32768 entries.
+        let frames = (period * 24000 + 1001 * SECOND / 2) / (1001 * SECOND);
+        let origin = (lead * 9 + 99999) / 100000;
+        let stamp = |i: i64| {
+            let ticks = (i * frames * 15015 + 2) / 4;
+            (origin + ticks) * 100000 / 9
+        };
+        self.starts_ns
+            .iter()
+            .enumerate()
+            .all(|(i, &time)| time == stamp(i as i64))
+            && self.end_ns <= stamp(self.starts_ns.len() as i64)
     }
 }
 
@@ -124,5 +144,27 @@ mod tests {
         ] {
             assert!(schedule(times).boundaries(10.0, 6 * SECOND).is_none());
         }
+    }
+
+    #[test]
+    fn fractional_movie_keeps_the_original_phase_across_odd_sized_groups() {
+        // 47-frame groups, with one AAC frame of lead-in.
+        let at = |i: i64| (1920 + (i * 47 * 15015 + 2) / 4) * 100000 / 9;
+        let sample = || Schedule {
+            schema: 1,
+            starts_ns: (0..2048).map(at).collect(),
+            end_ns: at(2048),
+        };
+        let duration = (at(2048) - at(0)) as f64 / 1e9;
+        let cuts = sample().boundaries(duration, SECOND).unwrap();
+        assert_eq!(cuts[1701], at(1701));
+        for offset in [1, 11111, -11111] {
+            let mut changed = sample();
+            changed.starts_ns[1701] += offset;
+            assert!(changed.boundaries(duration, SECOND).is_none());
+        }
+        let mut over = sample();
+        over.end_ns += 1;
+        assert!(over.boundaries(duration, SECOND).is_none());
     }
 }
