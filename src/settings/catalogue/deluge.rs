@@ -25,13 +25,13 @@ pub(super) const DELUGE: Service = Service {
         field(
             "MELETE_DELUGE_URL",
             "Deluge's web UI",
-            "As Melete reaches it, e.g. https://downloads.example/deluge.",
+            "Use the Deluge Web address as Melete reaches it, e.g. https://downloads.example/deluge. Leave out login details and query strings.",
             Input::Text,
         ),
         field(
             "MELETE_DELUGE_PASSWORD",
             "Web UI password",
-            "",
+            "Use the password for Deluge Web. Your provider may give SFTP a different password.",
             Input::Secret,
         )
         .needed_by(&["MELETE_DOWNLOADS"]),

@@ -129,6 +129,8 @@ pieria = ["dep:pieria-probe"]
 local-ai = ["dep:burn", "dep:helicon-models", "dep:rayon", "helicon-answers/wish"]
 
 [dev-dependencies]
+# Copying a migrated database for each test (`db::open_in_memory`).
+sqlx = { version = "=0.9.1", default-features = false, features = ["sqlite-deserialize"] }
 # Throwaway certificates for the HTTPS tests, and a stand-in CA signing what it's asked to.
 rcgen = { version = "=0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs", "x509-parser"] }
 # Reading back the QR codes Melete draws, as a phone would.
