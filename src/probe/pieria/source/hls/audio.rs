@@ -1,7 +1,7 @@
 //! Match the requested track against the open source before deciding whether
 //! Pieria can carry it. Never change a lossless or filtered playback plan.
 use crate::probe::{AudioStream, MediaInfo};
-use crate::transcode::{AudioCodec, Plan};
+use crate::transcode::{AudioCodec, AudioMode, Plan, audio_filter};
 use pieria_probe::{AudioProfile, Codec, Details, Report};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -9,40 +9,76 @@ pub(super) enum Selection {
     Silent,
     Copy(i64),
     Stereo(i64),
+    Mix51(i64),
+    Mix71(i64),
     Surround51(i64),
     Surround71(i64),
 }
 
 fn preview(track: &AudioStream, channels: i64, fmp4: bool) -> Option<Selection> {
+    // ADTS does not have enough bits for channel configuration 12.
+    if (channels == 8 && !fmp4) || track.channels != Some(channels) {
+        return None;
+    }
+    bed(track)
+}
+
+fn bed(track: &AudioStream) -> Option<Selection> {
     if !matches!(
         (track.codec.as_str(), track.profile.as_deref()),
         ("truehd", None) | ("dts", Some("DTS-HD MA"))
-    ) || track.channels != Some(channels)
-        || !matches!(track.bit_depth, Some(16 | 24))
+    ) || !matches!(track.bit_depth, Some(16 | 24))
     {
         return None;
     }
-    match (channels, track.channel_layout.as_deref()?) {
+    match (track.channels?, track.channel_layout.as_deref()?) {
         (2, "stereo") => Some(Selection::Stereo(track.index)),
         (6, "5.1(side)") => Some(Selection::Surround51(track.index)),
-        // ADTS does not have enough bits for channel configuration 12.
-        (8, "7.1") if fmp4 => Some(Selection::Surround71(track.index)),
+        (8, "7.1") => Some(Selection::Surround71(track.index)),
+        _ => None,
+    }
+}
+
+// Only the normal stereo mix has an equivalent host request. Keep the
+// source layout explicit even though either mix yields two channels in
+// both containers. Never forward the filter text to the helper.
+fn conversion(
+    track: &AudioStream,
+    channels: i64,
+    fmp4: bool,
+    filter: Option<&str>,
+) -> Option<Selection> {
+    let Some(filter) = filter else {
+        return preview(track, channels, fmp4);
+    };
+    let source = track.channels?;
+    if channels != 2 || audio_filter(AudioMode::Normal, source, channels).as_deref() != Some(filter)
+    {
+        return None;
+    }
+    match bed(track)? {
+        Selection::Surround51(i) => Some(Selection::Mix51(i)),
+        Selection::Surround71(i) => Some(Selection::Mix71(i)),
         _ => None,
     }
 }
 
 /// Avoid opening a file for an audio conversion we cannot serve.
 pub(crate) fn eligible(plan: &Plan, media: Option<&MediaInfo>) -> bool {
-    let Some(index) = plan.audio else { return true };
+    let Some(index) = plan.audio else {
+        return plan.audio_filter.is_none();
+    };
     match plan.audio_codec {
-        AudioCodec::Copy => true,
-        AudioCodec::Aac if plan.audio_filter.is_none() => {
+        AudioCodec::Copy => plan.audio_filter.is_none(),
+        AudioCodec::Aac => {
             // A native-only header repair has no ordinary conversion fallback.
             media.is_some_and(|m| {
                 !m.video.iter().any(|v| v.parameter_sets_in_stream_only)
-                    && m.audio
-                        .iter()
-                        .any(|a| a.index == index && preview(a, plan.channels, plan.fmp4).is_some())
+                    && m.audio.iter().any(|a| {
+                        a.index == index
+                            && conversion(a, plan.channels, plan.fmp4, plan.audio_filter.as_deref())
+                                .is_some()
+                    })
             })
         }
         _ => false,
@@ -79,7 +115,12 @@ impl Selection {
                 if a.sample_rate != Some(48_000) || !supported {
                     return None;
                 }
-                preview(track, plan.channels, plan.fmp4)
+                conversion(
+                    track,
+                    plan.channels,
+                    plan.fmp4,
+                    plan.audio_filter.as_deref(),
+                )
             }
             _ => None,
         }
@@ -90,6 +131,8 @@ impl Selection {
             Self::Silent => "none".to_owned(),
             Self::Copy(i) => i.to_string(),
             Self::Stereo(i) => format!("aac:{i}"),
+            Self::Mix51(i) => format!("aac-mix51:{i}"),
+            Self::Mix71(i) => format!("aac-mix71:{i}"),
             Self::Surround51(i) => format!("aac51:{i}"),
             Self::Surround71(i) => format!("aac71:{i}"),
         }
@@ -98,7 +141,7 @@ impl Selection {
     /// Expected channel count for a converted soundtrack.
     pub(super) fn converted_channels(self) -> Option<u8> {
         match self {
-            Self::Stereo(_) => Some(2),
+            Self::Stereo(_) | Self::Mix51(_) | Self::Mix71(_) => Some(2),
             Self::Surround51(_) => Some(6),
             Self::Surround71(_) => Some(8),
             _ => None,
@@ -269,6 +312,53 @@ mod tests {
         track.channel_layout = Some("7.1(wide)".into());
         assert_eq!(preview(&track, 8, true), None);
         assert_eq!(preview(&track, 6, false), None);
+    }
+
+    #[test]
+    fn stereo_mix_requires_the_exact_filter_and_a_matching_plain_bed() {
+        let mut track = AudioStream {
+            index: 3,
+            codec: "truehd".into(),
+            profile: None,
+            channels: Some(6),
+            channel_layout: Some("5.1(side)".into()),
+            bit_depth: Some(24),
+            language: None,
+            title: None,
+            default: false,
+        };
+        // Keep this selector tied to the gains implemented by the helper.
+        assert_eq!(
+            (
+                crate::transcode::CENTRE_LEVEL,
+                crate::transcode::SURROUND_LEVEL,
+                crate::transcode::LFE_LEVEL
+            ),
+            (1.0, 0.707, 0.316)
+        );
+        let normal = audio_filter(AudioMode::Normal, 6, 2);
+        let check = |track: &AudioStream| conversion(track, 2, false, normal.as_deref());
+        assert_eq!(check(&track).unwrap().argument(), "aac-mix51:3");
+        assert_eq!(conversion(&track, 2, false, None), None);
+        assert_eq!(conversion(&track, 6, true, normal.as_deref()), None);
+        for mode in [AudioMode::Dialogue, AudioMode::Levelled] {
+            assert_eq!(
+                conversion(&track, 2, true, audio_filter(mode, 6, 2).as_deref()),
+                None
+            );
+        }
+        track.profile = Some("Dolby TrueHD + Dolby Atmos".into());
+        assert_eq!(check(&track), None);
+        track.codec = "dts".into();
+        track.profile = Some("DTS-HD MA".into());
+        track.channels = Some(8);
+        assert_eq!(check(&track), None);
+        track.channel_layout = Some("7.1".into());
+        let selected = check(&track).unwrap();
+        assert_eq!(selected.argument(), "aac-mix71:3");
+        assert_eq!(selected.converted_channels(), Some(2));
+        track.profile = Some("DTS-HD MA + DTS:X".into());
+        assert_eq!(check(&track), None);
     }
 
     #[test]
