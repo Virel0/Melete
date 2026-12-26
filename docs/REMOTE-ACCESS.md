@@ -516,10 +516,13 @@ trusted Tailscale executable on the server, such as `/usr/bin/tailscale`, and
 restart Melete. Use an executable and directory that viewers and downloads
 cannot modify. Leave this setting unset to disable the check.
 
-Under **Manage → System → Tunnel → Tailscale**, enter the addresses and choose
-**Also check Tailscale on the server** before selecting **Check access**. This
-reads the local daemon's state and compares its assigned addresses with the
-entered server IP. A match means that the daemon reports running with that IP.
+Under **Manage → System → Tunnel → Tailscale**, enter the device IP and choose
+**Also check Tailscale on the server**. Leave the server IP blank and select
+**Check access** to find the server address. Melete requires one eligible
+address of the same IP version as the device. With multiple addresses of that
+version, enter the server IP manually. The local check then verifies the exact
+address you entered. A match means that the daemon reports running with that IP.
+
 The browser's direct peer check is separate. Sign in from the intended device
 to test the real connection, port, network policy and firewall.
 
@@ -529,13 +532,13 @@ runs in a container without access to the host's daemon, use the manual preview.
 Keep the container unprivileged. Avoid exposing a control socket to the
 container just for this diagnostic.
 
-**Privacy.** The preview sends the two IPs in a POST body to your own Melete
+**Privacy.** The preview sends the entered addresses in a POST body to your own Melete
 server and saves neither input. The optional local check runs
 [`tailscale status --json --peers=false`](https://github.com/tailscale/tailscale/blob/main/cmd/tailscale/cli/status.go)
 without request arguments, inherited environment, or a fallback to full status.
 The CLI's output can include private node details. Melete reads at most 128 KiB
-plus one overflow byte, discards diagnostics and returns a fixed status label
-only. It allows one check at a time with a two-second timeout. Melete never
+plus one overflow byte, discards diagnostics and returns a fixed status label. When you request
+discovery, the preview also shows the selected server address with its port. It allows one check at a time with a two-second timeout. Melete never
 probes the submitted addresses or enrolls a device. Keep request body logging
 off at intermediaries. A rule you apply stores the address in your configuration.
 Normal connection and refusal logs can contain peer IPs.

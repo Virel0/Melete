@@ -23,7 +23,7 @@ enum Access {
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Check {
-    server: IpAddr,
+    server: String,
     device: IpAddr,
     port: u16,
     access: Access,
@@ -50,9 +50,8 @@ fn device_ip(ip: IpAddr) -> bool {
     }
 }
 
-fn evaluate(ways: &WaysIn, peer: IpAddr, check: Check) -> Result<Value, ApiError> {
+fn evaluate(ways: &WaysIn, peer: IpAddr, server: IpAddr, check: Check) -> Result<Value, ApiError> {
     let Check {
-        server,
         device,
         port,
         access,
@@ -66,11 +65,6 @@ fn evaluate(ways: &WaysIn, peer: IpAddr, check: Check) -> Result<Value, ApiError
     {
         return Err(bad_request(
             "Use two different Tailscale device IPs, both IPv4 or both IPv6.",
-        ));
-    }
-    if port == 0 || video_mbps > 200 || (matches!(access, Access::Music) && video_mbps != 0) {
-        return Err(bad_request(
-            "Check the server port and video limit. Music alone needs no limit.",
         ));
     }
     let parts = match access {
@@ -141,10 +135,32 @@ pub(super) async fn check(
             "The active ways in are unavailable here.",
         ));
     };
+    if !device_ip(input.device)
+        || input.port == 0
+        || input.video_mbps > 200
+        || (matches!(input.access, Access::Music) && input.video_mbps != 0)
+    {
+        return Err(bad_request(
+            "Check the device IP, port, access and video limit.",
+        ));
+    }
+    let automatic = input.server == "auto" && input.local_status;
+    let server = if automatic {
+        daemon::find(input.device).await.ok_or_else(|| ApiError::new(
+            StatusCode::CONFLICT,
+            "Could not find one running Tailscale address for this device's IP version. Check the local CLI setup or enter the server IP manually.",
+        ))?
+    } else {
+        input
+            .server
+            .parse()
+            .map_err(|_| bad_request("Enter the server IP or enable the local Tailscale check."))?
+    };
     let local = input.local_status;
-    let server = input.server;
-    let result = evaluate(&ways, peer.ip(), input)?;
-    let status = if local {
+    let result = evaluate(&ways, peer.ip(), server, input)?;
+    let status = if automatic {
+        Some("running_match")
+    } else if local {
         Some(daemon::check(server).await)
     } else {
         None
