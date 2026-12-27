@@ -1,4 +1,5 @@
-import { clock, h } from "/web/lib.js";
+import { HLS_MODULE } from "/web/player-choice.js";
+import { announce, clock, h } from "/web/lib.js";
 import { secondsAhead, watchReadiness } from "/web/preview-readiness.js";
 
 // Compare new playable media with media consumed, so a bitrate change
@@ -336,4 +337,47 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
   signal.addEventListener("abort", reset, { once: true });
   const readiness = watchReadiness(video, signal, current, () => wanted);
   return { panel, readiness: readiness.row, observeDownload: readiness.observeDownload };
+}
+
+// The server controls the ceiling. Start each preview at the lowest cost.
+export function conversionQuality(result, files) {
+  const limit = result.hls_max_height;
+  if (result.hls !== true || ![720, 1080].includes(limit) || !files.some(file => file.mime === "video/mp4")) {
+    return { suffix: () => "" };
+  }
+  const heights = [360, 720, 1080].filter(value => value <= limit);
+  const select = h("select", {}, ...heights.map(value => h("option", { value }, `Up to ${value}p`)));
+  const control = h("label", {}, "H.264 conversion quality ", select);
+  return {
+    control,
+    suffix() {
+      const height = Number(select.value);
+      return height !== 360 && heights.includes(height) ? `&height=${height}` : "";
+    },
+  };
+}
+
+export async function playConverted({ video, source, paused, signal, current, stop, closed }) {
+  const failed = () => {
+    if (!current()) return;
+    stop();
+    closed.textContent = "Could not convert this preview. Reopen it to try the original video.";
+    announce(closed.textContent);
+  };
+  video.addEventListener("error", failed, { once: true });
+  try {
+    if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = source;
+    else {
+      const { default: Hls } = await import(HLS_MODULE);
+      if (!current()) return;
+      if (!Hls.isSupported()) return failed();
+      const player = new Hls({ enableWorker: false, autoStartLoad: !paused });
+      signal.addEventListener("abort", () => player.destroy(), { once: true });
+      player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) failed(); });
+      if (paused) video.addEventListener("play", () => player.startLoad(), { once: true });
+      player.loadSource(source);
+      player.attachMedia(video);
+    }
+    if (!paused) video.play().catch(() => {});
+  } catch { failed(); }
 }

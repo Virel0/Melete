@@ -14110,6 +14110,7 @@
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
           {"name": "convert", "in": "query", "required": false, "description": "Optional H.264 preview playlist or one numbered MPEG-TS segment.", "schema": {"type": "string", "pattern": "^(main|0|[1-9][0-9]{0,3})$"}},
+          {"name": "height", "in": "query", "required": false, "description": "Only with convert. Maximum H.264 height in lines, limited by the server offer. Follow the relative segment links in the playlist.", "schema": {"type": "integer", "enum": [360, 720, 1080], "default": 360}},
           {"name": "Range", "in": "header", "required": false, "schema": {"type": "string"}}
         ],
         "responses": {
@@ -17491,6 +17492,7 @@
             "required": ["items", "hls"],
             "properties": {
               "hls": {"type": "boolean", "description": "The server offers trial H.264 conversion for compatible MP4 tracks."},
+              "hls_max_height": {"type": "integer", "enum": [720, 1080], "description": "Highest optional HD preview size. When omitted, H.264 previews are limited to 360 lines."},
               "items": {"type": "array", "maxItems": 128, "items": {
                 "type": "object",
                 "required": ["id", "title", "mime"],
