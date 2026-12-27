@@ -51,6 +51,92 @@ async fn unavailable_program_preserves_reference_failure() {
     assert!(matches!(result, Err(ProbeError::Failed(s)) if s == "reference"));
 }
 
+#[test]
+fn require_an_exact_lossless_clock_and_speaker_mask() {
+    let mut raw = json!({"schema":1,"container":"mp4","duration_ns":2000000000,"start_ns":0,
+        "bit_rate":166664,"chapters":[],"attachments":[],"tags":{},
+        "streams":[{"index":0,"id":1,"codec":"alac","default":true,"forced":false,
+        "language":"eng","title":null,"duration_ns":2000000000,"details":{"kind":"audio","channels":2,"sample_rate":192000,"encoder_delay":null,"speakers":6,"bit_depth":24}}]});
+    for (container, codec) in [("mp4", "alac"), ("flac", "flac")] {
+        raw["container"] = json!(container);
+        raw["streams"][0]["codec"] = json!(codec);
+        let accepted = |v: &Value| accept(&serde_json::to_vec(v).unwrap()).is_ok();
+        assert!(accepted(&raw));
+        for (field, value) in [
+            ("/streams/0/details/speakers", Value::Null),
+            ("/streams/0/details/speakers", json!(24)),
+            ("/streams/0/details/channels", json!(1)),
+            ("/streams/0/details/encoder_delay", json!(12)),
+            ("/streams/0/details/bit_depth", json!(32)),
+            ("/streams/0/details/sample_rate", json!(768000)),
+            ("/streams/0/forced", json!(true)),
+            ("/streams/0/duration_ns", json!(1000000000)),
+        ] {
+            let mut changed = raw.clone();
+            *changed.pointer_mut(field).unwrap() = value;
+            assert!(!accepted(&changed), "{codec} {field}");
+        }
+        for ns in [2_000_000_001u64, 2_000_001_000] {
+            let mut changed = raw.clone();
+            changed["streams"][0]["duration_ns"] = json!(ns);
+            changed["duration_ns"] = json!(ns);
+            assert!(!accepted(&changed));
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs FFmpeg and MELETE_TEST_PIERIA with ALAC cookie support"]
+async fn native_lossless_matches_the_reference() {
+    let cli = PathBuf::from(std::env::var_os("MELETE_TEST_PIERIA").unwrap());
+    let dir = tempfile::tempdir().unwrap();
+    for (name, codec) in [("track.m4a", "alac"), ("track.flac", "flac")] {
+        let path = dir.path().join(name);
+        assert!(
+            Command::new("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-nostdin",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=r=96000:d=1",
+                    "-ac",
+                    "2",
+                    "-c:a",
+                    codec
+                ])
+                .arg(&path)
+                .status()
+                .await
+                .unwrap()
+                .success()
+        );
+        let expected = chapters::reference(Path::new("ffprobe"), &path)
+            .await
+            .unwrap();
+        let found = prefer(&cli, &path, async {
+            panic!("unexpected fallback for {codec}")
+        })
+        .await
+        .unwrap();
+        assert_eq!(expected, found);
+    }
+}
+
+#[test]
+fn library_rate_uses_the_length_and_the_rounded_duration() {
+    let data = json!({"schema":1,"container":"flac","duration_ns":1020708333,"start_ns":0,
+        "bit_rate":141297,"chapters":[],"attachments":[],"tags":{},
+        "streams":[{"index":0,"id":0,"codec":"flac","default":false,"forced":false,
+        "language":null,"title":null,"duration_ns":1020708333,"details":{"kind":"audio","channels":2,"sample_rate":48000,"speakers":6,"bit_depth":24}}]});
+    let bytes = serde_json::to_vec(&data).unwrap();
+    assert_eq!(library(&bytes, 18_028).unwrap().info.bit_rate, Some(141298));
+    assert!(library(&bytes, 0).is_err());
+    assert!(library(&bytes, u64::MAX).is_err());
+}
+
 #[tokio::test]
 async fn real_library_answers_match_without_invoking_the_fallback() {
     let Some(program) = std::env::var_os("MELETE_TEST_PIERIA") else {
