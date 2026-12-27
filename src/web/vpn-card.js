@@ -1,7 +1,8 @@
 // The VPN beside Melete (Gluetun), under Outside services: how it is (running or not, the
 // address the outside world sees, the forwarded port) and starting, stopping or restarting it.
 // Stopping and restarting ask first: what shares its network (Soulseek, the trailer downloader,
-// services sent through its proxy) waits while it's down.
+// services sent through its proxy) waits while it's down. Check for leaks asks outside, so it
+// says who first.
 
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { ago, askFirst } from "/web/manage-parts.js";
@@ -35,9 +36,26 @@ function facts(view, checked) {
   ];
 }
 
+// What a check for leaks found: the verdict in a word, what it means, and who looks names up.
+const VERDICTS = {
+  hidden: ["have", "It hides the server"],
+  exposed: ["failed", "It doesn't hide everything"],
+  unsure: ["off", "Can't say"],
+};
+function leaks(report) {
+  const names = report.resolvers.map((r) => [r.organization || "Someone unnamed", r.country && `(${r.country})`].filter(Boolean).join(" "));
+  return [
+    h("h4", { tabindex: "-1" }, "Check for leaks"),
+    h("p", {}, stateLabel(...VERDICTS[report.verdict])),
+    h("p", {}, report.message),
+    names.length ? h("p", { class: "note" }, `Names are looked up by ${new Intl.ListFormat(undefined).format(names)}.`) : null,
+  ];
+}
+
 export function vpnCard(ctx) {
   const shown = h("div", { role: "status" });
   const room = h("div");
+  const found = h("div");
   const buttons = h("div", { class: "form-actions" });
   let checked = { at: null, trouble: null };
   const draw = (view) => {
@@ -68,8 +86,32 @@ export function vpnCard(ctx) {
     buttons.replaceChildren(
       startOrStop,
       act("Restart…", "restart", "Restart the VPN? What goes through it waits for a few seconds while it reconnects."),
+      check(ready && running),
       h("button", { type: "button", class: "quiet", onclick: () => load() }, "Ask again"),
     );
+  };
+  // It goes outside, so what's asked and what they see is said first.
+  const check = (possible) => {
+    const b = h("button", { type: "button", class: "quiet", disabled: !possible }, "Check for leaks…");
+    const run = async () => {
+      found.replaceChildren();
+      const report = await api("/vpn/leak-check", { method: "POST" });
+      room.replaceChildren();
+      found.replaceChildren(...leaks(report).filter(Boolean));
+      found.firstChild.focus();
+    };
+    b.addEventListener("click", () =>
+      askFirst(room, {
+        question:
+          "This asks two services outside. ipify (api.ipify.org) sees your own address and the VPN's; Mullvad's DNS check (am.i.mullvad.net) sees the VPN's address and a random word. Nothing else goes with it, and your own address isn't kept. It takes up to 15 seconds.",
+        confirm: "Check now",
+        danger: false,
+        back: b,
+        signedOut: ctx.signedOut,
+        run,
+      }),
+    );
+    return b;
   };
   const load = async () => {
     shown.replaceChildren(h("p", { class: "note" }, "Asking Gluetun…"));
@@ -83,5 +125,5 @@ export function vpnCard(ctx) {
     }
   };
   load();
-  return h("div", { class: "vpn-card" }, h("h4", {}, "How it is"), shown, buttons, room);
+  return h("div", { class: "vpn-card" }, h("h4", {}, "How it is"), shown, buttons, room, found);
 }

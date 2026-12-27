@@ -10,7 +10,7 @@
 //   table, for what a row opens (a test's answer, a form, a question).
 // - askFirst(where, { question, confirm, keep, run, back }): a question asked in place before
 //   something that can't be undone, the safe button focused; `back` is where focus goes when
-//   it's not done.
+//   it's not done, and `danger: false` is for a question before something harmless.
 // - ago(unix): how long ago a moment was, in words ("4 minutes ago"), for what happened lately.
 //
 // For Movies, Series, Anime and Music (styles in manage.css): each service's lists and words
@@ -81,8 +81,8 @@ export function ago(unix) {
   return "";
 }
 
-export function askFirst(where, { question, confirm, keep = "Cancel", run, back, signedOut }) {
-  const go = h("button", { type: "button", class: "danger" }, confirm);
+export function askFirst(where, { question, confirm, keep = "Cancel", danger = true, run, back, signedOut }) {
+  const go = h("button", { type: "button", class: danger ? "danger" : null }, confirm);
   const cancel = h("button", { type: "button", class: "quiet" }, keep);
   const said = h("p", { class: "error", role: "alert", hidden: true });
   const close = () => {

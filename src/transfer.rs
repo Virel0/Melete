@@ -304,8 +304,8 @@ pub async fn transfer(
     };
     let expected = verify::expected(pool, &row).await?;
     let needs = needs::needed(pool, &row).await?;
-    // Let in whatever it holds, a film or an episode must still open as one.
-    let opened = anyway && fixes.is_some() && row.target().is_some();
+    let opened = fixes.is_some()
+        && ((anyway && row.target().is_some()) || contents::must_open(pool, &row).await?);
     let check = (expected.is_some() || needs.is_some() || opened).then(|| verify::Check {
         expected,
         needs,

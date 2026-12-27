@@ -83,7 +83,7 @@ async fn read(path: &Path, name: &str) -> Result<Says, String> {
         }
         _ => {
             let ffprobe = crate::library::books::audio::ffprobe();
-            let (_, tags) = crate::probe::probe_tagged(&ffprobe, &path)
+            let (_, tags) = crate::probe::audiobook(&ffprobe, &path, Path::new(name))
                 .await
                 .map_err(|err| format!("its tags can't be read: {err}"))?;
             let tag = |names: &[&str]| names.iter().find_map(|n| tags.get(*n)).cloned();

@@ -338,6 +338,24 @@ mod tests {
         assert!(stats.contains(r#"out: { kind: "edition", id: title.edition_id"#));
     }
 
+    /// Each stats page leads to its ranking, which asks one question at a time and keeps
+    /// nothing of its own.
+    #[test]
+    fn each_kind_has_its_ranking_asked_a_question_at_a_time() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        assert!(module("stats.js").contains("`#/stats/${about.key}/ranking`"));
+        assert!(module("app.js").contains("return rankingPage(id, {"));
+        let ranking = module("ranking.js");
+        for list in ["movies", "shows", "anime", "books", "albums"] {
+            assert!(
+                ranking.contains(&format!("{{ list: \"{list}\", title:")),
+                "{list}"
+            );
+        }
+        assert!(ranking.contains(r#"{ method: "POST", body: { feeling, answers } }"#));
+        assert!(ranking.contains("send(b, now.feeling, now.answers.slice(0, -1))"));
+    }
+
     /// A book or audiobook can be found on Open Library from the ask form and asked for as
     /// the work found, by its id.
     #[test]
