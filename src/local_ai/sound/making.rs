@@ -233,7 +233,7 @@ pub async fn hear<H: Hearer>(
 pub async fn decode(ffmpeg: &Path, file: &Path, start: f64) -> Result<Vec<f32>, String> {
     let mut input = std::ffi::OsString::from("file:");
     input.push(file);
-    let run = tokio::process::Command::new(ffmpeg)
+    let run = crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
         .args([
             "-ss",
