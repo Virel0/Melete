@@ -18,6 +18,7 @@ use crate::search::{self, Target};
 
 mod audio;
 mod compressed;
+mod found;
 mod removing;
 mod retiring;
 mod trash;
@@ -26,6 +27,7 @@ mod wrong_volumes;
 
 pub use audio::check_audio;
 pub use compressed::*;
+pub use found::{FoundMoved, trash_found};
 pub use removing::*;
 pub use retiring::*;
 pub use trash::*;

@@ -1,5 +1,5 @@
-//! What nothing in the libraries uses, or doesn't look right, and dismissing it (admins only).
-//! There's no route here that touches a file.
+//! What nothing in the libraries uses, or doesn't look right (admins only): dismissing it, or
+//! moving files an admin picked to their library's trash (`upgrades::trash_found`).
 
 use std::sync::Arc;
 
@@ -16,6 +16,8 @@ use crate::library::odd::{self, Finding};
 
 /// Most findings one request dismisses.
 const AT_ONCE: usize = 10_000;
+/// Most files one request moves to the trash.
+const MOVED_AT_ONCE: usize = 1_000;
 
 /// The routes, for admins only.
 pub fn routes(pool: SqlitePool) -> Router {
@@ -26,6 +28,7 @@ pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/v1/admin/library-findings", get(list))
         .route("/api/v1/admin/library-findings/dismiss", post(dismiss))
+        .route("/api/v1/admin/library-findings/trash", post(trash))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(pool)
 }
@@ -66,6 +69,28 @@ async fn dismiss(
     }
     let changed = odd::dismiss(&pool, &asked.ids, asked.dismissed).await?;
     Ok(Json(Changed { changed }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Picked {
+    ids: Vec<i64>,
+}
+
+/// Moves the picked files to their library's trash, where they wait 30 days and can be put back.
+async fn trash(
+    State(pool): State<SqlitePool>,
+    Json(picked): Json<Picked>,
+) -> Result<Json<crate::upgrades::FoundMoved>, ApiError> {
+    if picked.ids.len() > MOVED_AT_ONCE {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "at most 1,000 files at once",
+        ));
+    }
+    Ok(Json(
+        crate::upgrades::trash_found(&pool, &picked.ids).await?,
+    ))
 }
 
 #[cfg(test)]

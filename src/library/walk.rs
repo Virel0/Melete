@@ -78,7 +78,7 @@ pub(super) fn walk_from(
             continue;
         }
         if depth > 0 && entries.is_empty() {
-            stray(root, &dir, 0, &mut walked)?;
+            stray(root, &dir, (0, None), &mut walked)?;
         }
         for entry in entries {
             visit(
@@ -155,7 +155,9 @@ fn visit(
     let title_file = media == Media::Video && depth == 1 && title_files::is_title_file(name);
     let extra = media == Media::Video && depth > 0 && is_video(name) && !wanted;
     if !wanted && !title_file && !extra {
-        return stray(root, &path, i64::try_from(metadata.len())?, walked);
+        let modified = unix_seconds(metadata.modified().ok());
+        let stamp = (i64::try_from(metadata.len())?, Some(modified));
+        return stray(root, &path, stamp, walked);
     }
     // Every component was checked to be UTF-8 on the way down.
     let rel_path = path
@@ -177,8 +179,14 @@ fn visit(
 }
 
 /// Notes the file at `path`, which nothing uses, or the empty folder there, unless it's something
-/// libraries ordinarily carry ([`odd::by_name`]) or a file server's own.
-fn stray(root: &Path, path: &Path, size: i64, walked: &mut Walked) -> anyhow::Result<()> {
+/// libraries ordinarily carry ([`odd::by_name`]) or a file server's own. With its size and when
+/// it was last changed.
+fn stray(
+    root: &Path,
+    path: &Path,
+    (size, modified): (i64, Option<i64>),
+    walked: &mut Walked,
+) -> anyhow::Result<()> {
     // Every component was checked to be UTF-8 on the way down.
     let rel_path = path.strip_prefix(root)?.to_str().unwrap_or_default();
     if rel_path.split('/').any(odd::set_apart) {
@@ -195,6 +203,7 @@ fn stray(root: &Path, path: &Path, size: i64, walked: &mut Walked) -> anyhow::Re
             kind,
             why,
             size,
+            modified,
         });
     }
     Ok(())

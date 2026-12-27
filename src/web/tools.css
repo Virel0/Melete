@@ -353,6 +353,11 @@ button.small { min-height: 2rem; padding: var(--space-1) var(--space-3); margin-
    that stays at the foot of the screen, above the music bar, while the list scrolls. */
 .rows > li > div.pick:first-child { flex: 0 0 auto; align-self: flex-start; padding-block-start: var(--space-1); }
 .rows > li > .pick + div { flex: 1 1 16rem; min-width: 0; }
+/* The files that don't look right sit one list deeper: on a phone the box stays beside its file. */
+@media (max-width: 40rem) {
+  [data-kind] .rows > li > .pick + div { flex-basis: 7rem; }
+  [data-kind] .rows > li > .pick ~ .row-actions { flex-basis: 100%; padding-inline-start: calc(1.25rem + var(--space-3)); }
+}
 .pick input { width: 1.25rem; height: 1.25rem; min-height: auto; accent-color: var(--accent); }
 .select-bar {
   position: sticky;

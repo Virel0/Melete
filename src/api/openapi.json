@@ -5924,7 +5924,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Files in the libraries that nothing uses, or that don't look right",
-        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files.",
+        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
         "parameters": [
           {
             "name": "dismissed",
@@ -5970,6 +5970,39 @@
           "200": {
             "description": "Done",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFindingsDismissed"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/library-findings/trash": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Move picked files to the trash",
+        "description": "Moves each finding's file to its library's .melete-trash folder, where it waits 30 days (GET /api/v1/trash) and can be put back (POST /api/v1/trash/{id}/restore). Only a regular file inside its library that is still the size and age it was noted with is moved, never over anything; one that isn't, or whose library can't be written or isn't responding, is left with the reason and the rest go on. An empty folder is never moved. A file the library used (a video that can't be opened, say) then counts as missing. Ids no longer in the report are passed over.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ids"],
+                "properties": {
+                  "ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 1000, "description": "Findings, from GET /api/v1/admin/library-findings."}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was moved, and what was left",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFindingsMoved"}}}
           },
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -22736,6 +22769,27 @@
           "changed": {"type": "integer", "description": "How many findings changed."}
         }
       },
+      "LibraryFindingsMoved": {
+        "type": "object",
+        "required": ["moved", "size", "left"],
+        "properties": {
+          "moved": {"type": "integer", "description": "How many files went to the trash."},
+          "size": {"type": "integer", "description": "Their size together, in bytes."},
+          "left": {
+            "type": "array",
+            "description": "The files left where they are.",
+            "items": {
+              "type": "object",
+              "required": ["id", "path", "why"],
+              "properties": {
+                "id": {"type": "integer"},
+                "path": {"type": "string", "description": "Its path in the library."},
+                "why": {"type": "string", "description": "Why it wasn't moved, in words."}
+              }
+            }
+          }
+        }
+      },
       "RuntimeCheckStatus": {
         "type": "object",
         "required": ["failures", "stopped", "reasons", "overridden", "override_seconds"],
@@ -22802,7 +22856,7 @@
           },
           "reason": {
             "enum": ["upgrade", "wrong", "removed"],
-            "description": "upgrade: replaced by a better release. wrong: set aside by an admin as the wrong file for its title (POST /api/v1/files/{id}/wrong); its history says set_aside, not upgraded. removed: one of the files of a title an admin removed on the Make room page (POST /api/v1/admin/make-room/delete). Kept open: an app should show a reason it doesn't know plainly."
+            "description": "upgrade: replaced by a better release. wrong: set aside by an admin as the wrong file for its title (POST /api/v1/files/{id}/wrong); its history says set_aside, not upgraded. removed: one of the files of a title removed on the Make room page (POST /api/v1/admin/make-room/delete), or a file an admin picked from those that don't look right (POST /api/v1/admin/library-findings/trash). Kept open: an app should show a reason it doesn't know plainly."
           },
           "trashed_at": {"type": "integer", "description": "Unix seconds."},
           "delete_after": {

@@ -10,8 +10,9 @@ SQLite database, so nothing has to guess what another app did.
 
 It adopts an existing library where it is. Library folders are mounted read-only until
 automation is turned on, and Melete never renames, moves or deletes what is already there. The
-one exception, once automation is on: a file replaced by a confirmed upgrade goes to its
-library's `.melete-trash` folder and is deleted 30 days later.
+one exception, once automation is on: a file replaced by a confirmed upgrade, or removed by an
+admin or by the Make room rules an admin turned on, goes to its library's `.melete-trash` folder
+and is deleted 30 days later.
 
 Finding and downloading are optional. Until an admin sets up where to search (indexers or
 Soulseek) and how to download, Melete only serves the library that is already there.

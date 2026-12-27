@@ -198,7 +198,12 @@ fn search_again(
 
 /// Moves the file into the trash if it's still the regular file that was scanned; why not when
 /// it isn't. Blocking.
-fn move_as_scanned(from: &Path, to: &Path, size: i64, modified: i64) -> Result<(), String> {
+pub(super) fn move_as_scanned(
+    from: &Path,
+    to: &Path,
+    size: i64,
+    modified: i64,
+) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(from).map_err(|err| err.to_string())?;
     let seconds = meta
         .modified()

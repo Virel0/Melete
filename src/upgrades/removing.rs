@@ -218,7 +218,7 @@ fn collect(path: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 }
 
 /// Whether a file is the regular file a scan saw: its size and modification time.
-fn as_scanned(path: &Path, size: i64, modified: i64) -> bool {
+pub(super) fn as_scanned(path: &Path, size: i64, modified: i64) -> bool {
     std::fs::symlink_metadata(path).is_ok_and(|m| {
         let at = m
             .modified()
