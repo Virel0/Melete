@@ -1,7 +1,8 @@
 //! Files in a library that nothing uses, or that aren't what they look like: programs beside the
 //! media, leftovers of old tools, empty folders, what isn't recognised, and media that can't be
-//! opened or is really something else. A whole scan notes them as it passes ([`Stray`]), and
-//! once new files are read, those that couldn't be are looked at ([`check_unreadable`]).
+//! opened, is really something else, or is kept twice ([`super::twice`]). A whole scan notes them
+//! as it passes ([`Stray`]), and once new files are read, those that couldn't be are looked at
+//! ([`check_unreadable`]).
 //!
 //! It's a report for an admin. Nothing here changes, moves or deletes a file; an admin can move
 //! picked ones to the trash ([`crate::upgrades::trash_found`]).
@@ -34,6 +35,8 @@ pub enum Kind {
     Runs,
     /// Media that can't be opened: damaged, or cut short.
     Damaged,
+    /// The same as another file, byte for byte.
+    SameTwice,
     /// Half a file, or an archive nothing opens.
     Leftover,
     /// A folder with nothing in it.
@@ -51,6 +54,16 @@ pub(super) struct Stray {
     pub(super) size: i64,
     /// When it was last changed, in Unix seconds; None for a folder.
     pub(super) modified: Option<i64>,
+    /// The other copy, for one kept twice.
+    pub(super) other: Option<Other>,
+}
+
+/// The copy that isn't listed of a file kept twice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Other {
+    pub(super) library_id: i64,
+    pub(super) rel_path: String,
+    pub(super) modified: i64,
 }
 
 /// A finding, as it's listed.
@@ -91,7 +104,7 @@ pub(super) async fn note_strays(pool: &SqlitePool, library_id: i64, mut strays: 
 
 /// Puts `found` in place of the library's findings of `kinds` (an SQL list): one still there
 /// keeps when it was first noted and, while it's the same kind, that it was dismissed.
-async fn replace(
+pub(super) async fn replace(
     pool: &SqlitePool,
     library_id: i64,
     found: &[Stray],
@@ -111,13 +124,15 @@ async fn replace(
     for stray in found {
         sqlx::query(
             "INSERT INTO library_findings (library_id, rel_path, kind, why, size, found_at,
-                 modified_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+                 modified_at, other_library_id, other_rel_path, other_modified_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (library_id, rel_path) DO UPDATE SET
                  found_at = CASE WHEN kind = excluded.kind THEN found_at ELSE excluded.found_at END,
                  dismissed_at = CASE WHEN kind = excluded.kind THEN dismissed_at END,
                  kind = excluded.kind, why = excluded.why, size = excluded.size,
-                 modified_at = excluded.modified_at",
+                 modified_at = excluded.modified_at, other_library_id = excluded.other_library_id,
+                 other_rel_path = excluded.other_rel_path,
+                 other_modified_at = excluded.other_modified_at",
         )
         .bind(library_id)
         .bind(&stray.rel_path)
@@ -126,6 +141,9 @@ async fn replace(
         .bind(stray.size)
         .bind(now)
         .bind(stray.modified)
+        .bind(stray.other.as_ref().map(|o| o.library_id))
+        .bind(stray.other.as_ref().map(|o| o.rel_path.as_str()))
+        .bind(stray.other.as_ref().map(|o| o.modified))
         .execute(&mut *tx)
         .await?;
     }
@@ -220,6 +238,7 @@ async fn look(file: &Unreadable) -> Result<Option<Stray>, ()> {
             why,
             size: file.size,
             modified: Some(file.modified_at),
+            other: None,
         })
     };
     Ok(match read {
