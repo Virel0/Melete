@@ -19,7 +19,7 @@ use crate::album_fix::{self, Fixes};
 use crate::db::unix_now;
 use crate::library::AUDIO_EXTENSIONS;
 use crate::soulseek_downloads::Stored;
-use crate::transfer::{self, Plan, Planned, Stop};
+use crate::transfer::{self, Halted, Plan, Planned, Stop};
 
 mod books;
 mod comics;
@@ -136,6 +136,17 @@ pub async fn import(
     if let Some(waiting) = transfer::waiting_for(&plan.root) {
         return transfer::finish(pool, id, row.attempts, Err(waiting)).await;
     }
+    // Whether each is music or a picture at all, unless an admin said to import it anyway.
+    let mut left = Vec::new();
+    if !transfer::contents::let_through(pool, id).await? {
+        match transfer::contents::check_local(&mut plan).await {
+            Ok(out) => left = out,
+            Err(Halted::Held(why)) => return transfer::hold(pool, id, &why).await,
+            Err(Halted::Stop(stop)) => {
+                return transfer::finish(pool, id, row.attempts, Err(stop)).await;
+            }
+        }
+    }
     // What each track really is, before anything is placed.
     let checked = match fixes {
         Some(fixes) => match formats::check(pool, &fixes.tools.ffprobe, id, &mut plan).await? {
@@ -178,8 +189,11 @@ pub async fn import(
         Err(stop) => Err(stop),
     };
     let imported = outcome.is_ok();
-    let notes = checked.as_ref().map_or(&[][..], |c| c.notes.as_slice());
-    let outcome = outcome.map(|note| match notes {
+    let mut notes = checked.as_ref().map_or_else(Vec::new, |c| c.notes.clone());
+    if !left.is_empty() {
+        notes.push(transfer::contents::left_out(&left.join("; ")));
+    }
+    let outcome = outcome.map(|note| match notes.as_slice() {
         [] => note,
         notes => format!("{note}; {}", notes.join("; ")),
     });
@@ -533,6 +547,37 @@ mod tests {
         ("CD2", &[("01 Lucky.flac", b"lucky")]),
         ("", &[("cover.jpg", b"jpg")]),
     ];
+
+    #[tokio::test]
+    async fn a_track_that_could_be_run_is_held_and_a_cover_that_isnt_one_left_out() {
+        let r = rig(&[("", &[("01 Airbag.flac", b"\x7fELF"), ("cover.jpg", b"jpg")])]).await;
+        r.import().await;
+        let (state, message, ..) = r.state().await;
+        assert_eq!(state, "completed");
+        assert_eq!(
+            message.as_deref(),
+            Some(
+                "held for an admin: 01 Airbag.flac is a program, not a sound file; \
+                 choose Import anyway or Block it"
+            )
+        );
+        assert!(!r.album().exists());
+        assert_eq!(next_due(&r.pool).await.unwrap(), None, "it waits");
+
+        let r = rig(&[(
+            "",
+            &[("01 Airbag.flac", b"airbag"), ("cover.jpg", b"<html>")],
+        )])
+        .await;
+        r.import().await;
+        let (state, message, ..) = r.state().await;
+        assert_eq!(state, "imported", "{message:?}");
+        assert_eq!(
+            message.as_deref(),
+            Some("in the library; left out: cover.jpg is a web page, not a picture")
+        );
+        assert_eq!(tree(&r.album()), ["01 Airbag.flac"]);
+    }
 
     #[tokio::test]
     async fn brings_the_album_home_with_its_discs_then_removes_its_own_folder() {

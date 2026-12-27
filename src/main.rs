@@ -36,6 +36,7 @@ mod classical;
 mod cli;
 mod collection;
 mod config;
+mod contents;
 mod cover_colours;
 mod coverart;
 mod db;
@@ -267,6 +268,7 @@ async fn main() -> anyhow::Result<()> {
     library::health::load(&pool, &libraries).await?;
     tokio::spawn(library::health::run(pool.clone(), libraries.clone()));
     tokio::spawn(library::watch::run(pool.clone(), libraries.clone()));
+    tokio::spawn(gluetun::watch::run(pool.clone()));
     // What changed while Melete was down, once the first check says which libraries answer.
     tokio::spawn(library::changed::look(pool.clone(), libraries.clone()));
     spawn_background_jobs(&pool, &config, libraries, tmdb);

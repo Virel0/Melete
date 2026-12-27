@@ -43,13 +43,13 @@ pub struct Finding {
     /// How much it matters.
     pub level: Level,
     /// Stable, for apps to act on: no_indexers, indexers_all_off, indexers_off,
-    /// indexer_failed, requests_waiting, downloads_failed, follow_failed, files_missing,
-    /// files_unparsed, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
+    /// indexer_failed, requests_waiting, downloads_failed, downloads_held, follow_failed,
+    /// files_missing, files_unparsed, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
     /// disk_nearly_full, tmdb_off, tmdb_refused, tmdb_failing, titles_unmatched,
     /// runtime_checks_failed, requests_no_profile, movies_high_frame_rate,
     /// anime_unstyled_subtitles, proxy_down, library_unreachable, proxy_way_opens_household,
     /// seedbox_not_post_quantum, download_server_low, download_server_leftovers,
-    /// download_server_files, setting_ignored.
+    /// download_server_files, setting_ignored, vpn_down, vpn_moved, vpn_port_gone.
     pub code: &'static str,
     /// In plain words, ready to show.
     pub message: String,
@@ -115,6 +115,7 @@ pub async fn check(pool: &SqlitePool) -> anyhow::Result<Health> {
     failed_in_latest_sync(pool, &on, &mut found).await?;
     requests_waiting(pool, &mut found).await?;
     downloads_failed(pool, &mut found).await?;
+    downloads_held(pool, &mut found).await?;
     follows_failed(pool, &mut found).await?;
     library_files(pool, &mut found).await?;
     backups(pool, crate::db::unix_now(), &mut found).await?;
@@ -251,26 +252,11 @@ async fn requests_waiting(pool: &SqlitePool, found: &mut Found) -> anyhow::Resul
 /// managed lists and history place it there (wanted as anime, or its folder's library has the
 /// anime category). One superseded by another download that brought its item in isn't counted.
 async fn downloads_failed(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
-    let (movies, series, anime, music): (i64, i64, i64, i64) =
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT count(d.wanted_movie_id),
-                count(CASE WHEN t.service = 'series' THEN 1 END),
-                count(CASE WHEN t.service = 'anime' THEN 1 END),
-                count(d.wanted_album_id) + count(d.wanted_song_id)
-         FROM downloads d
-         LEFT JOIN title_event_titles t ON t.kind = 'series' AND t.wanted_id = d.wanted_series_id
-         WHERE d.state = 'failed' AND {} IS NULL",
-            crate::downloads::superseded_by("d")
-        )))
-        .fetch_one(pool)
-        .await?;
-    let areas = [
-        ("movies", movies),
-        ("series", series),
-        ("anime", anime),
-        ("music", music),
-    ];
-    for (area, failed) in areas {
+    let failed = format!(
+        "d.state = 'failed' AND {} IS NULL",
+        crate::downloads::superseded_by("d")
+    );
+    for (area, failed) in downloads_by_area(pool, &failed).await? {
         if failed > 0 {
             found.add(
                 area,
@@ -283,6 +269,54 @@ async fn downloads_failed(pool: &SqlitePool, found: &mut Found) -> anyhow::Resul
         }
     }
     Ok(())
+}
+
+/// Downloads that wait for an admin because of what's in them (`transfer::contents`).
+async fn downloads_held(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
+    for (area, held) in downloads_by_area(pool, "d.held IS NOT NULL").await? {
+        if held > 0 {
+            found.add(
+                area,
+                Level::Waiting,
+                "downloads_held",
+                format!(
+                    "{} held because of what's in {}: import or block {}.",
+                    plural(held, "download is", "downloads are"),
+                    if held == 1 { "it" } else { "them" },
+                    if held == 1 { "it" } else { "them" },
+                ),
+                held,
+                None,
+            );
+        }
+    }
+    Ok(())
+}
+
+/// How many downloads `which` (a condition on `downloads d`) fits, in each area downloads are
+/// listed in.
+async fn downloads_by_area(
+    pool: &SqlitePool,
+    which: &str,
+) -> sqlx::Result<[(&'static str, i64); 4]> {
+    let (movies, series, anime, music): (i64, i64, i64, i64) =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT count(d.wanted_movie_id),
+                count(CASE WHEN t.service = 'series' THEN 1 END),
+                count(CASE WHEN t.service = 'anime' THEN 1 END),
+                count(d.wanted_album_id) + count(d.wanted_song_id)
+         FROM downloads d
+         LEFT JOIN title_event_titles t ON t.kind = 'series' AND t.wanted_id = d.wanted_series_id
+         WHERE {which}"
+        )))
+        .fetch_one(pool)
+        .await?;
+    Ok([
+        ("movies", movies),
+        ("series", series),
+        ("anime", anime),
+        ("music", music),
+    ])
 }
 
 /// Followed artists whose last look for new albums failed; it's tried again the next day.
@@ -675,6 +709,34 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["indexers_all_off"]
         );
+    }
+
+    #[tokio::test]
+    async fn downloads_held_for_an_admin_wait_in_their_area() {
+        let pool = db::open_in_memory().await;
+        sqlx::raw_sql(
+            "INSERT INTO wanted_movies (id, tmdb_id, title, monitored, source, added_at)
+                 VALUES (1, 1, 'Dune', 1, 'manual', 0);
+             INSERT INTO downloads (infohash, title, wanted_movie_id, decision, state, added_at,
+                 updated_at, held)
+             VALUES ('a11bae70b2fdd9eb95b63e746f8594dce2650b0c', 'Dune.2021', 1, '{}', 'completed',
+                 0, 0, 'Dune.mkv is a program, not a video');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let health = check(&pool).await.unwrap();
+        assert_eq!(
+            of(&health, "movies"),
+            [Finding {
+                level: Level::Waiting,
+                code: "downloads_held",
+                message: "1 download is held because of what's in it: import or block it.".into(),
+                count: 1,
+                id: None,
+            }]
+        );
+        assert!(of(&health, "series").is_empty());
     }
 
     #[tokio::test]

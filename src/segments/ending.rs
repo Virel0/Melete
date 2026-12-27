@@ -212,7 +212,7 @@ async fn black_seconds(
 ) -> Result<Option<Vec<usize>>, String> {
     let filter =
         format!("fps=1,scale=160:-2,format=gray,blackframe=amount=0:threshold={BLACK_LEVEL}");
-    let child = tokio::process::Command::new(ffmpeg)
+    let child = crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-nostats", "-loglevel", "info"])
         .args(["-ss", &format!("{start:.3}"), "-t", &format!("{length:.3}")])
         .arg("-i")
