@@ -13,6 +13,100 @@ fn explicit_selection_and_reference_precedence() {
 }
 
 #[test]
+fn matroska_needs_a_declared_end_for_both_tracks() {
+    let program = Some(PathBuf::from("/usr/bin/pieria"));
+    assert_eq!(
+        select(Path::new("movie.MKV"), program.clone(), false),
+        program
+    );
+    let raw = json!({"schema":1,"container":"matroska","duration_ns":2021000000,"start_ns":0,
+        "bit_rate":512000,"chapters":[],"attachments":[],"tags":{},
+        "streams":[
+        {"index":0,"id":1,"codec":"h264","default":false,"forced":false,
+        "duration_ns":2000000000,"details":{"kind":"video","width":96,"height":64,"frame_rate":[24,1],"average_frame_rate":[24,1],"profile_name":"High","bit_depth":8,"chroma":"yuv420","hdr10_plus":false,"parameter_sets_in_stream_only":false}},
+        {"index":1,"id":2,"codec":"flac","default":true,"forced":false,
+        "duration_ns":2021000000,"details":{"kind":"audio","channels":2,"sample_rate":48000,"speakers":6,"bit_depth":16}}]});
+    let info = library(&serde_json::to_vec(&raw).unwrap(), 129344)
+        .unwrap()
+        .info;
+    assert_eq!(info.duration_seconds, Some(2.0));
+    assert_eq!(info.bit_rate, Some(512000));
+    for (field, value) in [
+        ("/streams/1/duration_ns", Value::Null),
+        ("/streams/0/duration_ns", json!(1970000000)),
+        ("/streams/0/duration_ns", json!(2000000001)),
+        ("/streams/0/duration_ns", json!(2022000000)),
+        ("/duration_ns", json!(2030000000)),
+        ("/streams/1/details/speakers", json!(1)),
+        ("/streams/0/details/hdr10_plus", json!(true)),
+        ("/streams/1/forced", json!(true)),
+        ("/streams/1/codec", json!("opus")),
+        ("/chapters", json!([{"start_ns":0,"end_ns":10}])),
+        (
+            "/streams",
+            json!([raw["streams"][0], raw["streams"][1], raw["streams"][1]]),
+        ),
+    ] {
+        let mut changed = raw.clone();
+        *changed.pointer_mut(field).unwrap() = value;
+        assert_eq!(
+            accept(&serde_json::to_vec(&changed).unwrap()).unwrap_err(),
+            Failure::Unsupported,
+            "{field}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs FFmpeg and MELETE_TEST_PIERIA"]
+async fn matroska_audio_tails_match_the_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = std::env::var_os("MELETE_TEST_PIERIA").unwrap();
+    let path = dir.path().join("movie.mkv");
+    for (codec, duration) in [("flac", "1.02"), ("ac3", "1"), ("aac", "1")] {
+        assert!(
+            Command::new("ffmpeg")
+                .args([
+                    "-nostdin",
+                    "-y",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=s=96x64:r=24:d=1",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    &format!("sine=r=48000:d={duration}"),
+                    "-threads",
+                    "1",
+                    "-c:v",
+                    "libx264",
+                    "-ac",
+                    "2",
+                    "-c:a",
+                    codec
+                ])
+                .arg(&path)
+                .status()
+                .await
+                .unwrap()
+                .success()
+        );
+        let expected = chapters::reference(Path::new("ffprobe"), &path)
+            .await
+            .unwrap();
+        let actual = prefer(Path::new(&program), &path, async {
+            panic!("unexpected fallback for {codec}")
+        })
+        .await
+        .unwrap();
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
 fn incomplete_and_ambiguous_reports_are_declined() {
     let raw = json!({"schema":1,"container":"flac","duration_ns":2000000000,"start_ns":0,
         "bit_rate":166664,"chapters":[],"attachments":[],"tags":{},
@@ -189,100 +283,6 @@ async fn real_library_answers_match_without_invoking_the_fallback() {
             .unwrap();
         let actual = prefer(Path::new(&program), &file, async {
             panic!("unexpected fallback for {name}")
-        })
-        .await
-        .unwrap();
-        assert_eq!(actual, expected);
-    }
-}
-
-#[test]
-fn matroska_needs_a_declared_end_for_both_tracks() {
-    let program = Some(PathBuf::from("/usr/bin/pieria"));
-    assert_eq!(
-        select(Path::new("movie.MKV"), program.clone(), false),
-        program
-    );
-    let raw = json!({"schema":1,"container":"matroska","duration_ns":2021000000,"start_ns":0,
-        "bit_rate":512000,"chapters":[],"attachments":[],"tags":{},
-        "streams":[
-        {"index":0,"id":1,"codec":"h264","default":false,"forced":false,
-        "duration_ns":2000000000,"details":{"kind":"video","width":96,"height":64,"frame_rate":[24,1],"average_frame_rate":[24,1],"profile_name":"High","bit_depth":8,"chroma":"yuv420","hdr10_plus":false,"parameter_sets_in_stream_only":false}},
-        {"index":1,"id":2,"codec":"flac","default":true,"forced":false,
-        "duration_ns":2021000000,"details":{"kind":"audio","channels":2,"sample_rate":48000,"speakers":6,"bit_depth":16}}]});
-    let info = library(&serde_json::to_vec(&raw).unwrap(), 129344)
-        .unwrap()
-        .info;
-    assert_eq!(info.duration_seconds, Some(2.0));
-    assert_eq!(info.bit_rate, Some(512000));
-    for (field, value) in [
-        ("/streams/1/duration_ns", Value::Null),
-        ("/streams/0/duration_ns", json!(1970000000)),
-        ("/streams/0/duration_ns", json!(2000000001)),
-        ("/streams/0/duration_ns", json!(2022000000)),
-        ("/duration_ns", json!(2030000000)),
-        ("/streams/1/details/speakers", json!(1)),
-        ("/streams/0/details/hdr10_plus", json!(true)),
-        ("/streams/1/forced", json!(true)),
-        ("/streams/1/codec", json!("opus")),
-        ("/chapters", json!([{"start_ns":0,"end_ns":10}])),
-        (
-            "/streams",
-            json!([raw["streams"][0], raw["streams"][1], raw["streams"][1]]),
-        ),
-    ] {
-        let mut changed = raw.clone();
-        *changed.pointer_mut(field).unwrap() = value;
-        assert_eq!(
-            accept(&serde_json::to_vec(&changed).unwrap()).unwrap_err(),
-            Failure::Unsupported,
-            "{field}"
-        );
-    }
-}
-
-#[tokio::test]
-#[ignore = "needs FFmpeg and MELETE_TEST_PIERIA"]
-async fn matroska_audio_tails_match_the_reference() {
-    let dir = tempfile::tempdir().unwrap();
-    let program = std::env::var_os("MELETE_TEST_PIERIA").unwrap();
-    let path = dir.path().join("movie.mkv");
-    for (codec, duration) in [("flac", "1.02"), ("ac3", "1"), ("aac", "1")] {
-        assert!(
-            Command::new("ffmpeg")
-                .args([
-                    "-nostdin",
-                    "-y",
-                    "-v",
-                    "error",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    "testsrc2=s=96x64:r=24:d=1",
-                    "-f",
-                    "lavfi",
-                    "-i",
-                    &format!("sine=r=48000:d={duration}"),
-                    "-threads",
-                    "1",
-                    "-c:v",
-                    "libx264",
-                    "-ac",
-                    "2",
-                    "-c:a",
-                    codec
-                ])
-                .arg(&path)
-                .status()
-                .await
-                .unwrap()
-                .success()
-        );
-        let expected = chapters::reference(Path::new("ffprobe"), &path)
-            .await
-            .unwrap();
-        let actual = prefer(Path::new(&program), &path, async {
-            panic!("unexpected fallback for {codec}")
         })
         .await
         .unwrap();
