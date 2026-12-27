@@ -4,6 +4,8 @@ use axum::body::Body;
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
+mod stalls;
+
 const POST: &str = "/api/v1/downloads/1/preview";
 
 async fn login(pool: &SqlitePool, name: &str, admin: bool) -> String {
