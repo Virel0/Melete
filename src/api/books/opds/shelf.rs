@@ -18,7 +18,7 @@ const LAST_PAGE: u32 = 100_000;
 /// reader opens.
 const LISTED: &str = "e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
     AND ((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
-         OR (l.kind = 'comics' AND e.format IN ('cbz', 'pdf')))";
+         OR (l.kind = 'comics' AND e.format IN ('cbz', 'cbr', 'cb7', 'pdf')))";
 /// SQL: a comic's folder of images, readable, once every page has its size, so its pages can
 /// be streamed.
 const FOLDER: &str = "e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL

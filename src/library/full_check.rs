@@ -4,8 +4,8 @@
 //! carries on after a restart with the files it hasn't read. It changes no file.
 //!
 //! What it sees: a video that ends before it should, or whose parts can't be told from each
-//! other somewhere; music that doesn't decode, or not for as long as it says; an EPUB or CBZ
-//! with a file inside that isn't what was put in. A video's pictures aren't decoded, which
+//! other somewhere; music that doesn't decode, or not for as long as it says; an EPUB or comic
+//! archive with a file inside that isn't what was put in. A video's pictures aren't decoded, which
 //! would take many times as long: a few spoilt ones pass.
 
 mod reading;
@@ -49,7 +49,7 @@ macro_rules! files {
              UNION ALL
              SELECT library_id, rel_path, size, modified_at, 'book', NULL, NULL
              FROM book_editions WHERE missing_since IS NULL AND read_error IS NULL
-                 AND format IN ('epub', 'cbz')
+                 AND format IN ('epub', 'cbz', 'cbr', 'cb7')
          ), seen AS (
              SELECT f.*, c.round IS NOT NULL AS read, c.damage
              FROM files f LEFT JOIN file_checks c ON c.library_id = f.library_id
