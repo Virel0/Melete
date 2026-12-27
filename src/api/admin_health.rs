@@ -10,7 +10,7 @@ use sqlx::SqlitePool;
 
 use super::ApiError;
 use super::auth::{AppState, require_admin};
-use crate::admin_health::{self, Health};
+use crate::admin_health::{self, Health, Level};
 use crate::transcode::Transcoder;
 use crate::ways_in::WaysIn;
 
@@ -57,6 +57,13 @@ async fn health(
     // Whether the proxy answers is known to the connections made through it.
     if let Some(finding) = crate::proxy::finding() {
         admin_health::system_problem(&mut health, finding);
+    }
+    // How the VPN is, is known to its regular check.
+    for finding in crate::gluetun::watch::findings() {
+        match finding.level {
+            Level::Problem => admin_health::system_problem(&mut health, finding),
+            _ => admin_health::system_note(&mut health, finding),
+        }
     }
     // Whether the seedbox link is post-quantum is known to the latest connection to it.
     if let Some(finding) = crate::seedbox::finding() {

@@ -1,5 +1,6 @@
 //! Each person's say over their own viewing and reading history (`crate::watch_history`,
-//! `crate::reading_history`): whether it's kept, and deleting it by date or whole. Listens have
+//! `crate::reading_history`): whether it's kept, and deleting it one by one, by date
+//! or whole. Listens have
 //! their own (`crate::plays`).
 
 use serde::Serialize;
@@ -90,4 +91,27 @@ pub async fn forget(
     }
     tx.commit().await?;
     Ok(gone)
+}
+
+/// Deletes one of someone's viewings; whether there was one. One still being watched goes on
+/// as a new viewing, with only the time from then.
+pub async fn forget_viewing(pool: &SqlitePool, user_id: i64, id: i64) -> sqlx::Result<bool> {
+    let sql = "DELETE FROM watch_history WHERE user_id = ? AND id = ?";
+    let gone = sqlx::query(sql)
+        .bind(user_id)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(gone.rows_affected() > 0)
+}
+
+/// Deletes one of someone's sittings with a book, as [`forget_viewing`] does a viewing.
+pub async fn forget_sitting(pool: &SqlitePool, user_id: i64, id: i64) -> sqlx::Result<bool> {
+    let sql = "DELETE FROM reading_history WHERE user_id = ? AND id = ?";
+    let gone = sqlx::query(sql)
+        .bind(user_id)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(gone.rows_affected() > 0)
 }

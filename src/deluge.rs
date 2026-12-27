@@ -520,6 +520,7 @@ pub mod testing {
         /// The file table and counters the next submitted watch torrent reports.
         pub watch_next: Option<Value>,
         pub hosts: Option<Value>,
+        pub last_status_query: Option<Value>,
         /// The names given that way, by SHA-1, so the same torrent is recognised again.
         pub named: HashMap<String, String>,
         /// Torrents removed with their data, by hash.
@@ -785,7 +786,10 @@ pub mod testing {
                     )
                 }
             }
-            "core.get_torrents_status" => reply(Value::Object(statuses(&fake, &params[0]))),
+            "core.get_torrents_status" => {
+                fake.last_status_query = Some(params.clone());
+                reply(Value::Object(statuses(&fake, &params[0])))
+            }
             _ => error(2, "Unknown method"),
         }
     }

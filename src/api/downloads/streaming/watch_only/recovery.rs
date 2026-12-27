@@ -35,13 +35,13 @@ pub(in crate::api::downloads::streaming) fn support(
 }
 
 impl Recovery for Support {
-    fn read(&self, piece: Missing) -> BoxFuture<'_, Option<Recovered>> {
-        Box::pin(self.find(piece))
+    fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
+        Box::pin(async move { self.find(&pieces).await })
     }
 }
 
 impl Support {
-    async fn find(&self, piece: Missing) -> Option<Recovered> {
+    async fn find(&self, pieces: &[Missing]) -> Option<Recovered> {
         let shelf = self.shelf.upgrade()?;
         let p = self.pipeline.upgrade()?;
         let Origin::Stream(id) = &self.target.origin else {
@@ -67,8 +67,8 @@ impl Support {
         let mut candidates = vec![];
         for (until, key, stream) in tickets {
             let m = &stream.manifest;
-            let aligned = (0..m.count()).any(|i| piece.matches(m, i));
-            if aligned || (0..m.count()).any(|i| piece.shifted(m, i)) {
+            let aligned = (0..m.count()).any(|i| pieces.iter().all(|piece| piece.matches(m, i)));
+            if aligned || (0..m.count()).any(|i| pieces.iter().all(|piece| piece.shifted(m, i))) {
                 candidates.push((!aligned, std::cmp::Reverse(until), key, stream));
             }
         }
@@ -98,7 +98,7 @@ impl Support {
                 continue;
             }
             primary.check().await.ok()?;
-            if let Some(bytes) = self.try_ticket(&state, &p, &id, piece, shifted).await {
+            if let Some(bytes) = self.try_ticket(&state, &p, &id, pieces, shifted).await {
                 if shifted && !target.same_public_search(&other, &self.pool).await {
                     continue;
                 }
@@ -116,7 +116,7 @@ impl Support {
         state: &DownloadState,
         p: &Pipeline,
         id: &str,
-        piece: Missing,
+        pieces: &[Missing],
         shifted: bool,
     ) -> Option<Vec<u8>> {
         let mut donor = self.login.unbound();
@@ -129,9 +129,13 @@ impl Support {
             .filter(|v| {
                 v.mapping.as_ref().is_some_and(|m| {
                     if shifted {
-                        piece.shifted(&m.manifest, v.index)
+                        pieces
+                            .iter()
+                            .all(|piece| piece.shifted(&m.manifest, v.index))
                     } else {
-                        piece.matches(&m.manifest, v.index)
+                        pieces
+                            .iter()
+                            .all(|piece| piece.matches(&m.manifest, v.index))
                     }
                 })
             })
@@ -139,7 +143,7 @@ impl Support {
         {
             donor.check().await.ok()?;
             // Share the pinned transport with this response only. Recheck
-            // each destination and open a fresh handle for every piece.
+            // each destination and open a fresh handle for each batch.
             let connection = self.connection.clone();
             let mapping = video.mapping?;
             if !connection.own_folder(&mapping.root).await.ok()? {
@@ -158,7 +162,7 @@ impl Support {
                 continue;
             };
             donor.check().await.ok()?;
-            if let Some(bytes) = piece.read(&source).await {
+            if let Some(bytes) = Missing::read_all(pieces, &source).await {
                 donor.check().await.ok()?;
                 return Some(bytes);
             }
