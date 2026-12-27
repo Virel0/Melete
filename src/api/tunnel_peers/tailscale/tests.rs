@@ -27,14 +27,22 @@ fn reserves_service_addresses_and_rejects_mapped_ips() {
 fn a_rule_for_one_device_reuses_the_way_parser_and_never_grants_admin() {
     let ask = Check {
         server: "fd7a:115c:a1e0::1".into(),
-        device: "fd7a:115c:a1e0::2".parse().unwrap(),
+        device: None,
+        this_device: true,
         port: 8100,
         access: Access::Both,
         video_mbps: 8,
         local_status: false,
     };
-    let device = ask.device;
-    let Ok(answer) = evaluate(&WaysIn::default(), device, ask.server.parse().unwrap(), ask) else {
+    let device = "fd7a:115c:a1e0::2".parse().unwrap();
+    let Ok(answer) = evaluate(
+        &WaysIn::default(),
+        device,
+        Connection::TailnetRange,
+        ask.server.parse().unwrap(),
+        device,
+        ask,
+    ) else {
         panic!("valid addresses should yield a rule");
     };
     assert_eq!(answer["server"], "[fd7a:115c:a1e0::1]:8100");
@@ -109,6 +117,7 @@ async fn only_admins_can_preview_and_forwarded_addresses_cannot_prove_a_route() 
     assert_eq!(code, StatusCode::OK);
     assert_eq!(answer["current_parts"], json!(["music"]));
     assert_eq!(answer["same_peer"], false);
+    assert_eq!(answer["connection"], "proxy");
     assert_eq!(answer["local_status"], Value::Null);
     assert_eq!(answer["rule"], "tailscale-2 100.84.7.2 video max=9M");
     assert!(
@@ -154,7 +163,7 @@ async fn a_signed_in_non_admin_cannot_request_local_status() {
             .await
             .unwrap();
     let app = super::super::routes(pool, Arc::default());
-    let body = json!({"server":"auto","device":"100.84.7.2","port":8100,
+    let body = json!({"server":"auto","this_device":true,"port":8100,
         "access":"music","video_mbps":0,"local_status":true});
     let request = Request::builder()
         .uri("/api/v1/tunnel/tailscale")
@@ -165,4 +174,93 @@ async fn a_signed_in_non_admin_cannot_request_local_status() {
         .unwrap();
     let response = app.oneshot(request).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn current_device_never_guesses_from_a_proxy_or_forwarded_identity() {
+    let pool = crate::db::open_in_memory().await;
+    let user = crate::auth::testing::user(&pool, "operator", true).await;
+    let (_, token) =
+        crate::auth::issue_token(&pool, user.id, crate::auth::TokenKind::Session, "device")
+            .await
+            .unwrap();
+    let ways = Arc::new(WaysIn {
+        ways: None,
+        proxies: parse_nets("100.84.7.4").unwrap(),
+    });
+    let app = super::super::routes(pool, Arc::default())
+        .layer(middleware::from_fn_with_state(ways, guard));
+    let send = async |peer: &str, header_name: &str, body: &Value| {
+        let mut req = Request::builder()
+            .uri("/api/v1/tunnel/tailscale")
+            .method("POST")
+            .extension(ConnectInfo(SocketAddr::new(peer.parse().unwrap(), 5322)))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json");
+        if header_name == "transport" {
+            req = req.extension(crate::ways_in::ProxiedClient(
+                "100.84.7.99".parse().unwrap(),
+            ));
+        } else if !header_name.is_empty() {
+            req = req.header(header_name, "100.84.7.99");
+        }
+        let response = app
+            .clone()
+            .oneshot(req.body(Body::from(body.to_string())).unwrap())
+            .await
+            .unwrap();
+        let code = response.status();
+        if code == StatusCode::OK {
+            assert_eq!(
+                response.headers()[header::CACHE_CONTROL],
+                "private, no-store"
+            );
+        }
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let result: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(!result.to_string().contains("100.84.7.99"));
+        (code, result)
+    };
+    let ask = json!({"server":"100.84.7.1","this_device":true,"port":8100,"access":"music","video_mbps":0});
+    let device = "100.84.7.2";
+    for peer in [device, "::ffff:100.84.7.2"] {
+        let (code, result) = send(peer, "", &ask).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(result["rule"], "tailscale-1 100.84.7.2 music");
+        assert_eq!(result["same_peer"], true);
+        assert_eq!(result["connection"], "tailnet_range");
+    }
+    for peer in [
+        "127.0.0.1",
+        "::1",
+        "172.17.0.1",
+        "100.84.7.4",
+        "100.100.100.100",
+    ] {
+        let (code, result) = send(peer, "", &ask).await;
+        assert_eq!(code, StatusCode::CONFLICT);
+        assert!(!result.to_string().contains(peer));
+    }
+    let mut manual = ask.clone();
+    manual["device"] = json!(device);
+    assert_eq!(send(device, "", &manual).await.0, StatusCode::BAD_REQUEST);
+    manual.as_object_mut().unwrap().remove("this_device");
+    for header in [
+        "transport",
+        "x-forwarded-for",
+        "x-forwarded-proto",
+        "forwarded",
+        "via",
+        "x-real-ip",
+        "tailscale-user-login",
+    ] {
+        assert_eq!(send(device, header, &ask).await.0, StatusCode::CONFLICT);
+        let (code, result) = send(device, header, &manual).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(result["connection"], "forwarded");
+        assert_eq!(result["rule"], Value::Null);
+    }
+    let (_, result) = send("127.0.0.1", "", &manual).await;
+    assert_eq!(result["connection"], "loopback");
+    assert_eq!(result["same_peer"], false);
 }

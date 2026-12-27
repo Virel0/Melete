@@ -2,6 +2,8 @@
 
 use axum::extract::Path;
 use axum::http::StatusCode;
+use serde::de::IntoDeserializer;
+use serde::de::value::{Error as Unknown, StrDeserializer};
 
 use super::*;
 use crate::api::rankings::titles;
@@ -27,14 +29,21 @@ pub(super) async fn list(
 pub(super) async fn leave_out(
     State(pool): State<SqlitePool>,
     Extension(current): Extension<CurrentUser>,
-    Path(title): Path<Title>,
+    Path((kind, id)): Path<(String, i64)>,
 ) -> Result<StatusCode, ApiError> {
+    let title = if kind == "edition" {
+        of_edition(&pool, id).await?.ok_or_else(no_such_title)?
+    } else {
+        let kind: StrDeserializer<'_, Unknown> = kind.as_str().into_deserializer();
+        let kind = Kind::deserialize(kind).map_err(|_| bad_request("no such kind of title"))?;
+        (kind, id)
+    };
     not_music(title)?;
     if titles::list_of(&pool, &current.access, title)
         .await?
         .is_none()
     {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such title"));
+        return Err(no_such_title());
     }
     add(&pool, current.user.id, title, crate::db::unix_now()).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -49,6 +58,27 @@ pub(super) async fn let_in(
     not_music(title)?;
     remove(&pool, current.user.id, title).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// What an edition counts as in a recap and in rankings: its book, or for a manga or comic in a
+/// series, the whole series.
+async fn of_edition(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<Title>> {
+    let found: Option<(i64, Option<i64>)> = sqlx::query_as(
+        "SELECT e.work_id, CASE WHEN l.kind = 'comics' THEN w.series_id END
+         FROM book_editions e JOIN book_works w ON w.id = e.work_id
+         JOIN libraries l ON l.id = e.library_id WHERE e.id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(found.map(|(work, series)| match series {
+        Some(series) => (Kind::BookSeries, series),
+        None => (Kind::Book, work),
+    }))
+}
+
+fn no_such_title() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "no such title")
 }
 
 fn not_music((kind, _): Title) -> Result<(), ApiError> {
