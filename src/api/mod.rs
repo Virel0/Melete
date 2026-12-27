@@ -33,6 +33,7 @@ mod import;
 mod indexers;
 mod koreader;
 mod languages;
+mod library_findings;
 mod listen;
 mod listening_stats;
 mod lists;

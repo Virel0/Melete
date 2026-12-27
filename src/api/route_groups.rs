@@ -230,6 +230,7 @@ pub(super) fn wanting_routes(
             },
         ))
         .merge(runtime_checks::routes(pool.clone()))
+        .merge(library_findings::routes(pool.clone()))
         .merge(high_frame_rate::routes(pool.clone()))
         .merge(make_room::routes(pool.clone()))
         .merge(unstyled_subtitles::routes(pool.clone()))

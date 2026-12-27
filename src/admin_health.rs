@@ -8,6 +8,7 @@ use sqlx::SqlitePool;
 mod anime_subtitles;
 mod disks;
 mod frame_rates;
+mod library_files;
 mod matching;
 mod profiles;
 mod rss_failures;
@@ -15,6 +16,7 @@ mod rss_failures;
 use anime_subtitles::*;
 use disks::*;
 use frame_rates::*;
+use library_files::*;
 use matching::*;
 use profiles::*;
 use rss_failures::*;
@@ -44,7 +46,7 @@ pub struct Finding {
     pub level: Level,
     /// Stable, for apps to act on: no_indexers, indexers_all_off, indexers_off,
     /// indexer_failed, requests_waiting, downloads_failed, downloads_held, follow_failed,
-    /// files_missing, files_unparsed, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
+    /// files_missing, files_unparsed, library_findings, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
     /// disk_nearly_full, tmdb_off, tmdb_refused, tmdb_failing, titles_unmatched,
     /// runtime_checks_failed, requests_no_profile, movies_high_frame_rate,
     /// anime_unstyled_subtitles, proxy_down, library_unreachable, proxy_way_opens_household,
@@ -118,6 +120,7 @@ pub async fn check(pool: &SqlitePool) -> anyhow::Result<Health> {
     downloads_held(pool, &mut found).await?;
     follows_failed(pool, &mut found).await?;
     library_files(pool, &mut found).await?;
+    library_findings(pool, &mut found).await?;
     backups(pool, crate::db::unix_now(), &mut found).await?;
     disks(pool, &mut found).await?;
     opensubtitles_used_up(pool, &mut found).await?;
@@ -340,60 +343,6 @@ async fn follows_failed(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<
             follows_failed,
             None,
         );
-    }
-    Ok(())
-}
-
-/// Libraries: files gone from disk, and files whose names or tags couldn't be read. A file
-/// removed on purpose stays listed as missing, so these are notes, not problems.
-async fn library_files(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
-    let libraries: Vec<(i64, String, i64, i64)> = sqlx::query_as(
-        "SELECT l.id, l.name,
-             (SELECT count(*) FROM media_files f
-                 WHERE f.library_id = l.id AND f.missing_since IS NOT NULL)
-             + (SELECT count(*) FROM music_tracks t
-                 WHERE t.library_id = l.id AND t.missing_since IS NOT NULL)
-             + (SELECT count(*) FROM book_editions e
-                 WHERE e.library_id = l.id AND e.missing_since IS NOT NULL),
-             (SELECT count(*) FROM media_files f
-                 WHERE f.library_id = l.id AND f.missing_since IS NULL
-                   AND f.series_id IS NOT NULL AND f.season IS NULL)
-             + (SELECT count(*) FROM music_tracks t
-                 WHERE t.library_id = l.id AND t.missing_since IS NULL AND t.tagged = 0)
-             + (SELECT count(*) FROM book_editions e
-                 WHERE e.library_id = l.id AND e.missing_since IS NULL
-                   AND e.read_error IS NOT NULL)
-         FROM libraries l ORDER BY l.name",
-    )
-    .fetch_all(pool)
-    .await?;
-    for (id, name, missing, unparsed) in libraries {
-        if missing > 0 {
-            found.add(
-                "system",
-                Level::Note,
-                "files_missing",
-                format!(
-                    "{name}: {} missing from disk.",
-                    plural(missing, "file is", "files are")
-                ),
-                missing,
-                Some(id),
-            );
-        }
-        if unparsed > 0 {
-            found.add(
-                "system",
-                Level::Note,
-                "files_unparsed",
-                format!(
-                    "{name}: {} couldn't be read for a season and episode, tags, or a book's own details.",
-                    plural(unparsed, "file", "files")
-                ),
-                unparsed,
-                Some(id),
-            );
-        }
     }
     Ok(())
 }

@@ -64,6 +64,7 @@ pub(crate) async fn housekeeping(
             probe_files(&pool, &ffprobe),
             probe_music(&pool, &ffprobe)
         );
+        note_unreadable(&pool).await;
         link_and_number(&pool).await;
         swap_in_arrived(&pool).await;
         wake_after_probing();
@@ -266,6 +267,16 @@ pub(crate) async fn probe_files(pool: &sqlx::SqlitePool, ffprobe: &std::path::Pa
             "probing finished"
         ),
         Err(err) => tracing::error!(error = format!("{err:#}"), "probing stopped"),
+    }
+}
+
+/// Notes the files that couldn't be read, for the libraries' report.
+async fn note_unreadable(pool: &sqlx::SqlitePool) {
+    if let Err(err) = library::odd::check_unreadable(pool).await {
+        tracing::warn!(
+            error = format!("{err:#}"),
+            "couldn't look at unreadable files"
+        );
     }
 }
 

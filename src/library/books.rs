@@ -14,7 +14,8 @@ use std::time::SystemTime;
 use anyhow::Context;
 use sqlx::{SqliteConnection, SqlitePool};
 
-use super::scan::{FoundFile, Media, ScanReport, has_extension, unix_seconds};
+use super::extensions::has_extension;
+use super::scan::{FoundFile, Media, ScanReport, unix_seconds};
 use super::{Library, LibraryKind};
 use crate::books::comicinfo::{self, ComicInfo};
 use crate::books::naming::{self, Number};
@@ -203,6 +204,7 @@ async fn scan_noting(
         )
         .await??
         .with_context(|| format!("scanning {}", library.path.display()))?;
+    super::odd::note_strays(pool, library.id, walked.strays).await;
     let found = if kind == LibraryKind::Audiobooks {
         audio::editions(walked.found)
     } else {

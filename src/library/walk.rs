@@ -8,10 +8,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::{Context, bail};
 
+use super::extensions::{AUDIO_EXTENSIONS, SPATIAL_EXTENSIONS, has_extension, is_video};
 use super::extras;
-use super::scan::{
-    AUDIO_EXTENSIONS, FoundFile, Media, SPATIAL_EXTENSIONS, has_extension, is_video, unix_seconds,
-};
+use super::odd::{self, Kind, Stray};
+use super::scan::{FoundFile, Media, unix_seconds};
 use super::title_files;
 
 /// Files whose presence in a folder skips it.
@@ -28,6 +28,8 @@ pub(super) struct Walked {
     pub(super) beside: Vec<FoundFile>,
     /// Folders skipped for their ignore marker, by path in the library.
     pub(super) ignored: Vec<String>,
+    /// Files nothing uses that libraries don't ordinarily carry, and empty folders.
+    pub(super) strays: Vec<Stray>,
 }
 
 /// Whether `folder` names one title folder: one path component, not `.` or `..`.
@@ -74,6 +76,9 @@ pub(super) fn walk_from(
             let rel = dir.strip_prefix(root)?.to_str().unwrap_or_default();
             walked.ignored.push(rel.to_owned());
             continue;
+        }
+        if depth > 0 && entries.is_empty() {
+            stray(root, &dir, 0, &mut walked)?;
         }
         for entry in entries {
             visit(
@@ -150,7 +155,7 @@ fn visit(
     let title_file = media == Media::Video && depth == 1 && title_files::is_title_file(name);
     let extra = media == Media::Video && depth > 0 && is_video(name) && !wanted;
     if !wanted && !title_file && !extra {
-        return Ok(());
+        return stray(root, &path, i64::try_from(metadata.len())?, walked);
     }
     // Every component was checked to be UTF-8 on the way down.
     let rel_path = path
@@ -167,6 +172,30 @@ fn visit(
         walked.found.push(file);
     } else {
         walked.beside.push(file);
+    }
+    Ok(())
+}
+
+/// Notes the file at `path`, which nothing uses, or the empty folder there, unless it's something
+/// libraries ordinarily carry ([`odd::by_name`]) or a file server's own.
+fn stray(root: &Path, path: &Path, size: i64, walked: &mut Walked) -> anyhow::Result<()> {
+    // Every component was checked to be UTF-8 on the way down.
+    let rel_path = path.strip_prefix(root)?.to_str().unwrap_or_default();
+    if rel_path.split('/').any(odd::set_apart) {
+        return Ok(());
+    }
+    let noted = if path.is_dir() {
+        Some((Kind::EmptyFolder, "an empty folder".to_owned()))
+    } else {
+        odd::by_name(rel_path, size)
+    };
+    if let Some((kind, why)) = noted {
+        walked.strays.push(Stray {
+            rel_path: rel_path.to_owned(),
+            kind,
+            why,
+            size,
+        });
     }
     Ok(())
 }

@@ -55,7 +55,7 @@ const RISKY: &[(&str, &[&str])] = &[
 /// A note some old releases carry under a program's name, a hundred bytes of nothing.
 const NOT_A_PROGRAM: &str = "rarbg_do_not_mirror.exe";
 /// Whether it's the menu of a disc kept whole, which is written in Java and only its player runs.
-fn disc_menu(path: &str) -> bool {
+pub(crate) fn not_a_risk(path: &str) -> bool {
     let lower = path.to_lowercase();
     lower.ends_with(".jar") && lower.split('/').any(|folder| folder == "bdmv")
 }
@@ -329,24 +329,28 @@ fn timed_text(head: &[u8]) -> bool {
     frames || (text.len() < HARDLY_ANYTHING && !text.contains(&0))
 }
 
+/// Whether the file at `path`, of `size` bytes, is a program, a shortcut or a script by its name,
+/// said as one ("a program").
+pub(crate) fn risk(path: &str, size: i64) -> Option<&'static str> {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if (name.eq_ignore_ascii_case(NOT_A_PROGRAM) && size < 1024) || not_a_risk(path) {
+        return None;
+    }
+    let extension = extension(name)?;
+    RISKY
+        .iter()
+        .find(|(_, list)| list.contains(&extension.as_str()))
+        .map(|(kind, _)| *kind)
+}
+
 /// The programs, shortcuts and scripts among a download's files (`paths` with their sizes), as
 /// said to an admin; None when it holds none. A web link, an `.nfo`, a `.txt` and samples are
 /// ordinary: Melete never fetches them, and they run nothing.
 pub(crate) fn risky_beside<'a>(paths: impl Iterator<Item = (&'a str, i64)>) -> Option<String> {
     let mut found: Vec<(&str, &str)> = Vec::new();
     for (path, size) in paths {
-        let name = path.rsplit('/').next().unwrap_or(path);
-        if (name.eq_ignore_ascii_case(NOT_A_PROGRAM) && size < 1024) || disc_menu(path) {
-            continue;
-        }
-        let Some(extension) = extension(name) else {
-            continue;
-        };
-        if let Some((kind, _)) = RISKY
-            .iter()
-            .find(|(_, list)| list.contains(&extension.as_str()))
-        {
-            found.push((name, kind));
+        if let Some(kind) = risk(path, size) {
+            found.push((path.rsplit('/').next().unwrap_or(path), kind));
         }
     }
     let (first, kind) = found.first()?;
