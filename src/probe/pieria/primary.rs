@@ -102,10 +102,17 @@ pub(in crate::probe) async fn prefer(
 /// language ("en-US", where ffprobe gives "eng") and gives a track its name, which ffprobe
 /// leaves out: stored, either would change which track a viewer gets.
 fn tagged_alike(s: &pieria_probe::Stream) -> bool {
-    s.title.as_deref().is_none_or(str::is_empty)
-        && s.language
-            .as_deref()
-            .is_none_or(|l| l.len() == 3 && l.bytes().all(|b| b.is_ascii_lowercase()))
+    // Matroska text tracks can name e.g. a signs-only translation. Preserve
+    // that distinction when both readers can store the title verbatim.
+    s.title.as_deref().is_none_or(|name| {
+        name.is_empty()
+            || (matches!(s.details, Details::Subtitle(_))
+                && name.len() <= 256
+                && !name.chars().any(char::is_control))
+    }) && s
+        .language
+        .as_deref()
+        .is_none_or(|l| l.len() == 3 && l.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
 /// A single lossless stream on its own sample clock. Only admit the
@@ -158,8 +165,8 @@ fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
 /// different end. Keep a short audio lead or tail only when both clocks
 /// are known and the longer one accounts for the entire segment.
 fn matroska(raw: &Report) -> bool {
-    use pieria_probe::speakers::{C, L, R};
-    let [video, audio] = raw.streams.as_slice() else {
+    use pieria_probe::speakers::{C, L, R, from_aac};
+    let [video, audio, captions @ ..] = raw.streams.as_slice() else {
         return false;
     };
     let (Some(end), Some(v), Some(a)) = (raw.duration_ns, video.duration_ns, audio.duration_ns)
@@ -169,8 +176,19 @@ fn matroska(raw: &Report) -> bool {
     let Details::Audio(sound) = &audio.details else {
         return false;
     };
-    video.codec == Codec::H264
+    matches!(video.codec, Codec::H264 | Codec::Hevc)
         && matches!(audio.codec, Codec::Aac | Codec::Ac3 | Codec::Flac)
+        && captions.len() <= 2
+        && captions.iter().all(|s| {
+            matches!(s.codec, Codec::SubRip | Codec::Ass)
+                && s.duration_ns
+                    .is_some_and(|t| t > 0 && t <= v && t.is_multiple_of(1_000_000))
+        })
+        && raw
+            .streams
+            .iter()
+            .enumerate()
+            .all(|(i, s)| s.id != 0 && raw.streams[..i].iter().all(|previous| previous.id != s.id))
         && [v, a]
             .iter()
             .all(|&ns| ns >= 1_000_000 && ns.is_multiple_of(1_000_000))
@@ -183,8 +201,42 @@ fn matroska(raw: &Report) -> bool {
         && match sound.channels {
             Some(1) => sound.speakers == Some(C),
             Some(2) => sound.speakers == Some(L | R),
+            // The same surround pair means back for AAC, side for AC-3.
+            // Both FLAC layouts can report that mask, so keep them on ffprobe.
+            Some(6) if matches!(audio.codec, Codec::Aac | Codec::Ac3) => {
+                sound.speakers == from_aac(6)
+            }
+            Some(8) if audio.codec == Codec::Aac => sound.speakers == from_aac(12),
             _ => false,
         }
+}
+
+/// HEVC profile names alone do not identify the bit depth or transfer.
+/// For HDR require matching Main 10, BT.2020 and PQ or HLG signalling.
+fn picture(codec: &Codec, v: &pieria_probe::Video) -> bool {
+    use pieria_probe::Hdr;
+    if *codec == Codec::H264 {
+        return v.bit_depth == Some(8) && v.hdr.is_none();
+    }
+    if *codec != Codec::Hevc
+        || !matches!(
+            (v.profile, v.profile_name, v.bit_depth),
+            (Some(1), Some("Main"), Some(8)) | (Some(2), Some("Main 10"), Some(10))
+        )
+    {
+        return false;
+    }
+    match (v.hdr, v.colour) {
+        (None, colour) => colour.is_none_or(|c| !matches!(c.transfer, 16 | 18)),
+        (Some(hdr), Some(c)) => {
+            v.bit_depth == Some(10)
+                && c.primaries == 9
+                && c.matrix == 9
+                && c.full_range == Some(false)
+                && matches!((hdr, c.transfer), (Hdr::Pq, 16) | (Hdr::Hlg, 18))
+        }
+        _ => false,
+    }
 }
 
 fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
@@ -212,12 +264,11 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
     };
     if !supported
         || !raw.streams.iter().all(|s| match (&s.codec, &s.details) {
-            (Codec::H264, Details::Video(v)) => {
+            (Codec::H264 | Codec::Hevc, Details::Video(v)) => {
                 v.width > 0
                     && v.height > 0
-                    && v.bit_depth == Some(8)
+                    && picture(&s.codec, v)
                     && v.chroma == Some(Chroma::Yuv420)
-                    && v.hdr.is_none()
                     && !v.hdr10_plus
                     && v.dolby_vision.is_none()
                     && !v.parameter_sets_in_stream_only
@@ -225,6 +276,7 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
                     && matches!(v.average_frame_rate, Some((1.., 1..)))
                     && v.average_frame_rate == v.frame_rate
             }
+            (Codec::SubRip | Codec::Ass, Details::Subtitle(caption)) => caption.text,
             (Codec::Ac3, Details::Audio(a)) => {
                 a.profile.is_none() && a.bit_depth.is_none() && a.atmos == Some(false)
             }
@@ -234,7 +286,7 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
             }
             (Codec::Aac | Codec::Flac, Details::Audio(a)) => {
                 matches!(a.sample_rate, Some(44100 | 48000))
-                    && matches!(a.channels, Some(1 | 2))
+                    && (raw.container == Container::Matroska || matches!(a.channels, Some(1 | 2)))
                     && if s.codec == Codec::Aac {
                         a.profile == Some(AudioProfile::AacLc) && a.bit_depth.is_none()
                     } else {
@@ -251,7 +303,11 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
         .info
         .audio
         .iter()
-        .any(|a| !matches!(a.channel_layout.as_deref(), Some("mono" | "stereo")))
+        .any(|a| match a.channel_layout.as_deref() {
+            Some("mono" | "stereo") => false,
+            Some("5.1" | "5.1(side)" | "7.1") => raw.container != Container::Matroska,
+            _ => true,
+        })
     {
         return Err(Failure::Unsupported);
     }
