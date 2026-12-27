@@ -100,7 +100,7 @@ pub(crate) async fn run(
         .map_err(|_| Failure::TimedOut)?
 }
 
-async fn invoke(
+pub(super) async fn invoke(
     mut command: Command,
     file: &dyn MediaSource,
     limit: u64,

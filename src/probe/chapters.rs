@@ -134,6 +134,21 @@ pub async fn probe_tagged(ffprobe: &Path, file: &Path) -> Result<(Probed, Tags),
     Ok((Probed { info, chapters }, tags))
 }
 
+/// Read the fields used to identify and index an audiobook. A staged
+/// file's final extension is on the library name, not the temporary path.
+pub(crate) async fn audiobook(
+    ffprobe: &Path,
+    file: &Path,
+    _name: &Path,
+) -> Result<(Probed, Tags), ProbeError> {
+    let fallback = probe_tagged(ffprobe, file);
+    #[cfg(feature = "pieria")]
+    if let Some((program, kind)) = pieria::book::program(_name) {
+        return pieria::book::prefer(&program, file, kind, fallback).await;
+    }
+    fallback.await
+}
+
 /// The chapters of a file as it is now; none when it has none, or hasn't been read for them.
 pub async fn chapters_of(pool: &SqlitePool, file_id: i64) -> anyhow::Result<Vec<Chapter>> {
     let stored: Option<String> = sqlx::query_scalar(
