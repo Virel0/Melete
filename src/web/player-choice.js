@@ -125,7 +125,7 @@ export function fellBack(s, error, reload) {
 }
 
 // Whether hls.js reports (in `data`) that the server refused part of a copy.
-export const copyRefused = (data) =>
+const copyRefused = (data) =>
   ["fragLoadError", "manifestLoadError"].includes(data.details) && [422, 502].includes(data.response?.code);
 
 // A provisional transport schedule can pass its opening check and later
@@ -138,9 +138,23 @@ export function transportFallback(s) {
   return true;
 }
 
-// A seek that never ended (`s.refused`: the load the server refused part of). hls.js may still be
-// retrying that part, for longer than a stuck seek waits: ask for H.264 then, not the copy again.
-export const stuckOnCopy = (s) => s.refused === s.loads && transportFallback(s);
+// A native session gives up after three consecutive failed parts. hls.js
+// may still call them nonfatal while it retries for longer than the buffer.
+// Keep just the current part number, never its signed URL or the response.
+export function refusedPart(s, data) {
+  if (!copyRefused(data)) {
+    if (data.response || data.type === "networkError" || data.fatal) s.refused = null;
+    return false;
+  }
+  const sn = data.frag?.sn;
+  const part = data.details === "fragLoadError" && Number.isSafeInteger(sn) && sn >= 0 ? sn : null;
+  const repeated = part !== null && s.refused?.load === s.loads && s.refused.part === part;
+  s.refused = { load: s.loads, part, count: repeated ? s.refused.count + 1 : 1 };
+  return (data.fatal || s.refused.count >= 3) && transportFallback(s);
+}
+
+// A stuck seek can reach its own deadline before the third refusal.
+export const stuckOnCopy = (s) => s.refused?.load === s.loads && transportFallback(s);
 
 // Direct, copied or converted (as H.264), as the choices call for.
 function playWay(info, choice) {

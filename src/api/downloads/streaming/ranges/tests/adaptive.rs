@@ -99,3 +99,35 @@ fn an_early_prefix_grows_with_the_link_and_backs_off_on_fixed_latency() {
     fixed.observed(Duration::from_millis(600));
     assert_eq!(fixed.bytes(), MAX_READ);
 }
+
+#[test]
+fn completed_preview_follows_throughput_in_whole_packets() {
+    let mut window = Window::Opening;
+    let packet = MAX_READ / 4;
+    window.observed(Duration::from_millis(45));
+    for (rate, target) in [(320, 1), (768, 3), (512, 2), (3200, 4), (64, 1)] {
+        for _ in 0..4 {
+            let bytes = window.bytes();
+            assert!((packet..=MAX_READ).contains(&bytes));
+            assert_eq!(bytes % packet, 0);
+            window.observed(Duration::from_millis(bytes as u64 * 1000 / (1024 * rate)));
+        }
+        assert_eq!(window.bytes(), packet * target);
+    }
+}
+
+#[test]
+fn an_interruption_resets_the_preview_and_one_fast_reply_cannot_grow_it() {
+    let mut window = Window::Opening;
+    window.observed(Duration::ZERO);
+    window.observed(Duration::from_millis(10));
+    window.observed(Duration::from_secs(7));
+    assert_eq!(window.bytes(), MAX_READ / 4);
+    window.observed(Duration::ZERO);
+    assert_eq!(window.bytes(), MAX_READ / 4);
+    window.observed(Duration::from_millis(430));
+    assert_eq!(window.bytes(), MAX_READ / 4);
+    window.observed(Duration::ZERO);
+    window.observed(Duration::ZERO);
+    assert_eq!(window.bytes(), MAX_READ);
+}
