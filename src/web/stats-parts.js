@@ -1,6 +1,7 @@
 // The pieces a stats page (stats.js) is built from, each from plain figures:
 //
-// - lead(title, sentence, pictures): the headline, with the favourites' pictures beside it.
+// - lead(title, sentence, pictures, more): the headline, with the favourites' pictures beside it
+//   and `more` (a link, say) under it.
 // - facts(items): figures side by side, each { name, value, detail }; nulls are left out.
 // - timeChart(cols, { chosen, choose }): time per day, month or year as columns, one of
 //   which is chosen (a press, or the arrow keys) and told about under them.
@@ -47,11 +48,11 @@ function columnLabel(key) {
   return day === 1 || day % 5 === 0 ? String(day) : "";
 }
 
-export function lead(title, sentence, pictures) {
+export function lead(title, sentence, pictures, more = null) {
   return h(
     "header",
     { class: "stats-lead" },
-    h("div", {}, h("h1", {}, title), sentence ? h("p", {}, sentence) : null),
+    h("div", {}, h("h1", {}, title), sentence ? h("p", {}, sentence) : null, more),
     unlessEmpty(pictures, (all) => h("div", { class: "stats-wall", "data-count": String(all.length), "aria-hidden": "true" }, all)),
   );
 }

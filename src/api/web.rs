@@ -26,7 +26,7 @@ use styles::{MORE_STYLES, STYLES};
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 228] = [
+const MODULES: [(&str, &str); 229] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -320,6 +320,7 @@ const MODULES: [(&str, &str); 228] = [
     ("wanted-songs.js", include_str!("../web/wanted-songs.js")),
     ("wanted-books.js", include_str!("../web/wanted-books.js")),
     ("book-volumes.js", include_str!("../web/book-volumes.js")),
+    ("ranking.js", include_str!("../web/ranking.js")),
     ("stats.js", include_str!("../web/stats.js")),
     ("stats-figures.js", include_str!("../web/stats-figures.js")),
     ("stats-parts.js", include_str!("../web/stats-parts.js")),
@@ -745,6 +746,24 @@ mod tests {
         }
         assert!(stats.contains("api(`/me/history/left-out/${title.kind}/${title.id}`"));
         assert!(stats.contains(r#"out: { kind: "edition", id: title.edition_id"#));
+    }
+
+    /// Each stats page leads to its ranking, which asks one question at a time and keeps
+    /// nothing of its own.
+    #[test]
+    fn each_kind_has_its_ranking_asked_a_question_at_a_time() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        assert!(module("stats.js").contains("`#/stats/${about.key}/ranking`"));
+        assert!(module("app.js").contains("under ? rankingPage(id, ctx)"));
+        let ranking = module("ranking.js");
+        for list in ["movies", "shows", "anime", "books", "albums"] {
+            assert!(
+                ranking.contains(&format!("{{ list: \"{list}\", title:")),
+                "{list}"
+            );
+        }
+        assert!(ranking.contains(r#"{ method: "POST", body: { feeling, answers } }"#));
+        assert!(ranking.contains("send(b, now.feeling, now.answers.slice(0, -1))"));
     }
 
     /// A book or audiobook can be found on Open Library from the ask form and asked for as
