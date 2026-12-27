@@ -1,6 +1,7 @@
 //! One native VOD rendition per ordinary playback link. Always reauthorize before
 //! looking it up. Never substitute a cut from a different muxer mid-playlist.
 use super::*;
+use crate::probe::pieria::totals::{Job, Outcome};
 use crate::{media_source, probe::pieria::source::hls};
 use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, Instant};
@@ -198,10 +199,13 @@ impl Library {
             plan.segment(program, source, 0).await?;
             Some(plan)
         };
-        tokio::time::timeout(Duration::from_secs(8), check)
-            .await
-            .ok()
-            .flatten()
+        let result = tokio::time::timeout(Duration::from_secs(8), check).await;
+        Job::Preparation.record(match &result {
+            Ok(Some(_)) => Outcome::Used,
+            Ok(None) => Outcome::Declined,
+            Err(_) => Outcome::TimedOut,
+        });
+        result.ok().flatten()
     }
 
     pub(super) async fn serve(
@@ -215,16 +219,22 @@ impl Library {
         let Some(program) = &self.program else {
             return Ok(None);
         };
+        let decline = |why| {
+            if playlist {
+                Job::Playlist.record(why);
+            }
+            Ok(None)
+        };
         if (!playlist && !name.contains('-')) || !Self::can_copy(copy, file) {
-            return Ok(None);
+            return decline(Outcome::Bypassed);
         }
         let Some(session) = self.session(key) else {
-            return Ok(None);
+            return decline(Outcome::Busy);
         };
         if session.failed.load(std::sync::atomic::Ordering::Acquire)
             || matches!(session.opened.get(), Some(None))
         {
-            return Ok(None);
+            return decline(Outcome::Declined);
         }
         // Keep only the plan and optional initialization map between requests. Check the opened
         // descriptor against the file for which the playlist was issued.
@@ -232,7 +242,7 @@ impl Library {
         // A part can't, as its name is of a cut only this can make.
         let Some(_permit) = self.slot().await else {
             if playlist {
-                return Ok(None);
+                return decline(Outcome::Busy);
             }
             return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "remux busy"));
         };
@@ -240,7 +250,11 @@ impl Library {
         let Some((source, meta)) =
             opened.filter(|(_, meta)| i64::try_from(meta.len()).ok() == Some(file.size))
         else {
-            return if playlist { Ok(None) } else { Err(missing()) };
+            return if playlist {
+                decline(Outcome::Read)
+            } else {
+                Err(missing())
+            };
         };
         let version = Version {
             row: (file.id, file.size, file.modified_at),
@@ -256,15 +270,20 @@ impl Library {
             })
             .await;
         let Some(Some((expected, plan))) = session.opened.get() else {
-            return Ok(None);
+            return decline(Outcome::Declined);
         };
         if expected != &version {
             session
                 .failed
                 .store(true, std::sync::atomic::Ordering::Release);
-            return if playlist { Ok(None) } else { Err(missing()) };
+            return if playlist {
+                decline(Outcome::Read)
+            } else {
+                Err(missing())
+            };
         }
         if playlist {
+            Job::Playlist.record(Outcome::Used);
             return Ok(Some(response(
                 "application/vnd.apple.mpegurl",
                 plan.playlist(),
@@ -276,10 +295,12 @@ impl Library {
         let n = plan.index(name).ok_or_else(missing)?;
         match plan.segment(program, source.as_ref(), n).await {
             Some(bytes) => {
+                Job::Segment.record(Outcome::Used);
                 session.success();
                 Ok(Some(response(plan.mime(), bytes)))
             }
             None => {
+                Job::Segment.record(Outcome::Declined);
                 session.failure();
                 Err(ApiError::new(
                     StatusCode::BAD_GATEWAY,
