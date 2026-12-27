@@ -1,7 +1,7 @@
 pub(super) const STYLES: &str = include_str!("../../web/app.css");
 /// The styles that follow app.css, in the order the page links them: later rules win, so the
 /// order matters.
-pub(super) const MORE_STYLES: [(&str, &str); 9] = [
+pub(super) const MORE_STYLES: [(&str, &str); 10] = [
     ("library.css", include_str!("../../web/library.css")),
     ("tools.css", include_str!("../../web/tools.css")),
     ("shell.css", include_str!("../../web/shell.css")),
@@ -11,4 +11,5 @@ pub(super) const MORE_STYLES: [(&str, &str); 9] = [
     ("watch.css", include_str!("../../web/watch.css")),
     ("title.css", include_str!("../../web/title.css")),
     ("books.css", include_str!("../../web/books.css")),
+    ("stats.css", include_str!("../../web/stats.css")),
 ];
