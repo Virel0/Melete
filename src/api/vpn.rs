@@ -23,6 +23,7 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/vpn", get(show))
+        .route("/api/v1/vpn/checked", get(checked))
         .route("/api/v1/vpn/{action}", post(act))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(pool)
@@ -37,9 +38,6 @@ struct View {
     state: Option<gluetun::State>,
     /// Why it couldn't be asked, in plain words; null when it answered.
     trouble: Option<String>,
-    /// The latest of the regular checks, once there's been one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    checked: Option<gluetun::watch::Checked>,
 }
 
 /// The client for the control server as the settings now stand; None while it isn't set up.
@@ -57,7 +55,6 @@ async fn view(client: Option<gluetun::Client>) -> View {
             set_up: false,
             state: None,
             trouble: None,
-            checked: None,
         };
     };
     let (state, trouble) = match client.state().await {
@@ -68,12 +65,16 @@ async fn view(client: Option<gluetun::Client>) -> View {
         set_up: true,
         state,
         trouble,
-        checked: gluetun::watch::checked(),
     }
 }
 
 async fn show(State(pool): State<SqlitePool>) -> Result<Json<View>, ApiError> {
     Ok(Json(view(client(&pool).await?).await))
+}
+
+/// The latest of the regular checks; asks nothing.
+async fn checked() -> Json<gluetun::watch::Checked> {
+    Json(gluetun::watch::checked())
 }
 
 /// `start`, `stop` or `restart`, then how it is.
@@ -173,6 +174,13 @@ mod tests {
                 StatusCode::FORBIDDEN
             );
         }
+        let latest = "/api/v1/vpn/checked";
+        assert_eq!(
+            send(&app, "GET", latest, &viewer).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let (_, none_yet) = send(&app, "GET", latest, &admin).await;
+        assert_eq!(none_yet, json!({ "at": null, "trouble": null }));
         let (_, shown) = send(&app, "GET", "/api/v1/vpn", &admin).await;
         assert_eq!(shown["state"]["public_ip"], json!("203.0.113.7"));
         assert_eq!(shown["state"]["forwarded_port"], json!(51413));

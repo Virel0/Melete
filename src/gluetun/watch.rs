@@ -58,10 +58,10 @@ pub enum Change {
 }
 
 /// The latest check, for the VPN's card.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Checked {
-    /// When it was (Unix seconds).
-    pub at: i64,
+    /// When it was (Unix seconds); null before the first one.
+    pub at: Option<i64>,
     /// What was wrong, in plain words; null when all was well.
     pub trouble: Option<String>,
 }
@@ -113,12 +113,11 @@ impl Watched {
     /// Notes where a running tunnel comes out, and its forwarded port.
     fn note(&mut self, state: &State, now: i64) {
         self.had_address |= state.public_ip.is_some();
-        if let Some(country) = &state.country {
-            if let Some(before) = self.country.replace(country.clone())
-                && before != *country
-            {
-                self.moved = Some((before, country.clone(), now));
-            }
+        if let Some(country) = &state.country
+            && let Some(before) = self.country.replace(country.clone())
+            && before != *country
+        {
+            self.moved = Some((before, country.clone(), now));
         }
         if state.forwarded_port.is_some() {
             self.had_port = true;
@@ -201,11 +200,15 @@ pub fn steered(stopped: bool) {
     watched().steered(stopped);
 }
 
-/// The latest check, once there's been one.
-pub fn checked() -> Option<Checked> {
-    let watched = watched();
-    let (at, trouble) = watched.latest.clone()?;
-    Some(Checked { at, trouble })
+/// The latest check.
+pub fn checked() -> Checked {
+    watched()
+        .latest
+        .clone()
+        .map_or_else(Checked::default, |(at, trouble)| Checked {
+            at: Some(at),
+            trouble,
+        })
 }
 
 /// What System says of the VPN: problems, then notes.

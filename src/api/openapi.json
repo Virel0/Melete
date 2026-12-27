@@ -12864,6 +12864,23 @@
         }
       }
     },
+    "/api/v1/vpn/checked": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "The latest regular check of the VPN",
+        "description": "Every 3 minutes, with the VPN set up, Melete asks its control server how it is, as GET /api/v1/vpn does; admins are told when it goes down or comes back (vpn_down under system in GET /api/v1/admin/health, and the alerts set up). This answers what the latest check found, asking nothing.",
+        "responses": {
+          "200": {
+            "description": "When it was, and what was wrong",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VpnChecked"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/vpn/{action}": {
       "post": {
         "tags": ["Admin"],
@@ -26832,17 +26849,16 @@
             "oneOf": [{"type": "null"}, {"$ref": "#/components/schemas/VpnState"}],
             "description": "How it is, when the control server answered."
           },
-          "trouble": {"type": ["string", "null"], "description": "Why it couldn't be asked, in plain words; null when it answered."},
-          "checked": {
-            "type": "object",
-            "description": "The latest of the regular checks, one every 3 minutes; left out until there's been one.",
-            "required": ["at", "trouble"],
-            "properties": {
-              "at": {"type": "integer", "description": "When it was (Unix seconds)."},
-              "trouble": {"type": ["string", "null"], "description": "What was wrong, in plain words; null when all was well."}
-            },
-            "additionalProperties": false
-          }
+          "trouble": {"type": ["string", "null"], "description": "Why it couldn't be asked, in plain words; null when it answered."}
+        },
+        "additionalProperties": false
+      },
+      "VpnChecked": {
+        "type": "object",
+        "required": ["at", "trouble"],
+        "properties": {
+          "at": {"type": ["integer", "null"], "description": "When it was (Unix seconds); null before the first one, and while the VPN isn't set up."},
+          "trouble": {"type": ["string", "null"], "description": "What was wrong, in plain words; null when all was well."}
         },
         "additionalProperties": false
       },
