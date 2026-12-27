@@ -25,6 +25,16 @@ pub(in crate::probe) fn program(name: &Path) -> Option<(PathBuf, Kind)> {
     Some((program, kind))
 }
 
+/// Whether `file` is a link in the library, given by its own name: a scan follows those that
+/// stay inside the library, and the helper's reader follows none, so they're ffprobe's. A
+/// staged part goes by another name than its own, and is never followed.
+pub(in crate::probe) async fn library_link(file: &Path, name: &Path) -> bool {
+    file == name
+        && tokio::time::timeout(Duration::from_secs(5), tokio::fs::symlink_metadata(file))
+            .await
+            .is_ok_and(|read| read.is_ok_and(|meta| meta.is_symlink()))
+}
+
 pub(in crate::probe) async fn prefer(
     program: &Path,
     file: &Path,

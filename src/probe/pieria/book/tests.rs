@@ -64,6 +64,19 @@ async fn preserve_fallback_errors_and_decline_staged_links() {
 }
 
 #[tokio::test]
+async fn only_a_link_in_the_library_is_left_to_the_reference() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("Book.m4b");
+    let link = dir.path().join("Linked.m4b");
+    std::fs::write(&file, b"source").unwrap();
+    std::os::unix::fs::symlink(&file, &link).unwrap();
+    assert!(library_link(&link, &link).await);
+    assert!(!library_link(&file, &file).await);
+    // A staged part is known by the name it will have.
+    assert!(!library_link(&link, Path::new("Linked.m4b")).await);
+}
+
+#[tokio::test]
 #[ignore = "needs FFmpeg and MELETE_TEST_PIERIA with book-source"]
 async fn checked_staged_book_matches_chapters_and_import_tags() {
     let dir = tempfile::tempdir().unwrap();

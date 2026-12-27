@@ -5,6 +5,7 @@ Comparison mode still uses the reference. Music scans are unchanged.
 
 Use the final name only to choose the expected container. Open the
 actual staged part or library file without following a final symlink.
+A link inside the library is left to ffprobe, as a scan follows it.
 The helper gets only the length and requested ranges through pipes.
 Drop inherited environment and stderr. Do not log tags. Allow five
 seconds for the helper under the existing one-minute deadline.

@@ -143,7 +143,9 @@ pub(crate) async fn audiobook(
 ) -> Result<(Probed, Tags), ProbeError> {
     let fallback = probe_tagged(ffprobe, file);
     #[cfg(feature = "pieria")]
-    if let Some((program, kind)) = pieria::book::program(_name) {
+    if let Some((program, kind)) = pieria::book::program(_name)
+        && !pieria::book::library_link(file, _name).await
+    {
         return pieria::book::prefer(&program, file, kind, fallback).await;
     }
     fallback.await
