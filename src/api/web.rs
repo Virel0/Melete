@@ -382,6 +382,25 @@ mod tests {
         assert!(module("replay.js").contains("let auto = false;"));
     }
 
+    /// A card's picture is made in the browser: nothing in its script asks a server for anything,
+    /// and no name is on it until one is typed.
+    #[test]
+    fn a_replay_cards_picture_never_leaves_the_device_by_itself() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let picture = module("replay-picture.js");
+        for asks in [
+            "fetch(",
+            "api(",
+            "XMLHttpRequest",
+            "sendBeacon",
+            "WebSocket",
+        ] {
+            assert!(!picture.contains(asks), "{asks}");
+        }
+        assert!(picture.contains("typed.value.trim()"));
+        assert!(!module("replay.js").contains("username"));
+    }
+
     /// A book or audiobook can be found on Open Library from the ask form and asked for as
     /// the work found, by its id.
     #[test]
