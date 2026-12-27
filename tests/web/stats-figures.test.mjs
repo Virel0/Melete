@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clockQuery, columns, compared, favouriteHour, longTime, longestDay, share, shortTime, span } from "../../src/web/stats-figures.js";
+import { clockQuery, columns, compared, favouriteHour, longTime, longestDay, replayInSeason, replayOpens, replayYear, share, shortTime, span } from "../../src/web/stats-figures.js";
 
 const at = (...parts) => Math.floor(new Date(...parts).getTime() / 1000);
 
@@ -70,4 +70,12 @@ test("the favourite hour is the one with the most time", () => {
   week[6][21] = 90;
   week[2][8] = 30;
   assert.deepEqual(favouriteHour(week), { day: 6, hour: 21, minutes: 90 });
+});
+
+test("a year's Replay opens on 1 December and is news until the end of January", () => {
+  const [november, december, january, february] = [new Date(2028, 10, 30, 23, 59), new Date(2028, 11, 1), new Date(2029, 0, 31, 23), new Date(2029, 1, 1)];
+  assert.deepEqual([november, december, january].map((now) => replayOpens(2028, now)), [false, true, true]);
+  assert.deepEqual([replayOpens(2027, november), replayOpens(2029, december)], [true, false]);
+  assert.deepEqual([november, december, january].map(replayYear), [2027, 2028, 2028]);
+  assert.deepEqual([november, december, january, february].map(replayInSeason), [null, 2028, 2028, null]);
 });

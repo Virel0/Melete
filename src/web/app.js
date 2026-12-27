@@ -24,6 +24,7 @@ import { playerPage } from "/web/player.js";
 import { partiesPage, partyPage } from "/web/watch-parties.js";
 import { guestPage } from "/web/guest-party.js";
 import { rankingPage } from "/web/ranking.js";
+import { replayPage } from "/web/replay.js";
 import { requestsPage } from "/web/requests.js";
 import { searchPage } from "/web/search.js";
 import { calendarPage } from "/web/calendar.js";
@@ -308,6 +309,9 @@ async function render() {
         current: () => gen === generation,
         signedOut: () => signIn("Your session ended. Sign in again."),
       });
+    }
+    if (kind === "replay" && !id) {
+      return replayPage(params, { current: () => gen === generation, onLeave: (fn) => leaving.push(fn) });
     }
     if (kind === "calendar" && !id) {
       return calendarPage(params, {
