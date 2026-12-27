@@ -77,6 +77,11 @@ pub(super) struct Progress {
 }
 
 impl Running {
+    /// Whether it converts video on the processor, rather than copying it or using the GPU.
+    pub(super) fn on_processor(&self) -> bool {
+        self.keyframes.is_none() && self.hw == Hardware::Software
+    }
+
     /// Notes an ask from `viewer`, for `segment` when it's one. The run's place is its slowest
     /// viewer's, so ffmpeg is paused and segments are deleted by where that one is.
     pub(super) fn asked_by(&mut self, viewer: &[u8], segment: Option<i64>) {
@@ -269,13 +274,15 @@ pub(super) fn throttle_copy(ahead: i64, paused: bool) -> Option<libc::c_int> {
     }
 }
 
-/// Stops the run asked for least recently, freeing its slot, if nobody has asked it for
+/// Stops the run asked for least recently of those `among` picks, freeing its slot, if nobody has asked it for
 /// anything in [`TAKE_OVER_AFTER`]; [`TranscodeError::Busy`] when every run is in use.
 pub(super) fn take_quietest_slot(
     running: &mut HashMap<Vec<u8>, Running>,
+    among: impl Fn(&Running) -> bool,
 ) -> Result<(), TranscodeError> {
     let quietest = running
         .iter()
+        .filter(|(_, r)| among(r))
         .min_by_key(|(_, r)| r.last_request)
         .filter(|(_, r)| r.last_request.elapsed() >= TAKE_OVER_AFTER)
         .map(|(id, _)| id.clone())
