@@ -372,3 +372,39 @@ async fn only_a_title_one_may_see_is_left_out() {
     let (_, out) = send(&app, &alice, ("GET", "/left-out"), None).await;
     assert_eq!(out, json!({ "items": [] }));
 }
+
+#[tokio::test]
+async fn an_edition_leaves_out_its_book_or_a_comics_whole_series() {
+    let (pool, app, [alice, _]) = with_titles().await;
+    let mut comics = false;
+    // A novel in a series, then the same one as a comic; the last is in no series.
+    for (edition, wanted) in [(1, ("book", 1)), (2, ("book_series", 1)), (3, ("book", 3))] {
+        if edition > 1 && !comics {
+            sqlx::query("UPDATE libraries SET kind = 'comics' WHERE id = 2")
+                .execute(&pool)
+                .await
+                .unwrap();
+            comics = true;
+        }
+        let path = format!("/left-out/edition/{edition}");
+        let (status, _) = send(&app, &alice, ("PUT", &path), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{edition}");
+        let (_, out) = send(&app, &alice, ("GET", "/left-out"), None).await;
+        let first = &out["items"][0];
+        assert_eq!(
+            (&first["kind"], &first["id"]),
+            (&json!(wanted.0), &json!(wanted.1))
+        );
+    }
+    for (method, path, wanted) in [
+        ("PUT", "/left-out/edition/9", StatusCode::NOT_FOUND),
+        // What it left out has an id of its own to be let back in by.
+        ("DELETE", "/left-out/edition/1", StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(
+            send(&app, &alice, (method, path), None).await.0,
+            wanted,
+            "{path}"
+        );
+    }
+}

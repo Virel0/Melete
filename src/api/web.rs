@@ -26,7 +26,7 @@ use styles::{MORE_STYLES, STYLES};
 /// The tab's icon, in the page's ink and brass.
 const ICON: &str = include_str!("../web/icon.svg");
 /// The page's modules, by the name they're served under in `/web/`.
-const MODULES: [(&str, &str); 225] = [
+const MODULES: [(&str, &str); 228] = [
     ("app.js", include_str!("../web/app.js")),
     ("books.js", include_str!("../web/books.js")),
     ("book-reader.js", include_str!("../web/book-reader.js")),
@@ -320,6 +320,9 @@ const MODULES: [(&str, &str); 225] = [
     ("wanted-songs.js", include_str!("../web/wanted-songs.js")),
     ("wanted-books.js", include_str!("../web/wanted-books.js")),
     ("book-volumes.js", include_str!("../web/book-volumes.js")),
+    ("stats.js", include_str!("../web/stats.js")),
+    ("stats-figures.js", include_str!("../web/stats-figures.js")),
+    ("stats-parts.js", include_str!("../web/stats-parts.js")),
     ("own-history.js", include_str!("../web/own-history.js")),
     ("history-list.js", include_str!("../web/history-list.js")),
     ("reading-prefs.js", include_str!("../web/reading-prefs.js")),
@@ -719,6 +722,29 @@ mod tests {
         // Your viewing and reading history, kept or not, and deleted by yourself.
         assert!(module("own-history.js").contains(r#"api("/me/history", { method: "PUT""#));
         assert!(module("account.js").contains("ownHistoryGroup()"));
+    }
+
+    /// Your stats has a page of its own in the account menu, one for each kind, from the stats
+    /// routes; a book is left out by the edition those name.
+    #[test]
+    fn your_stats_are_a_page_for_each_kind_with_titles_left_out_there() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        assert!(INDEX.contains(r##"<a href="#/stats">Your stats</a>"##));
+        assert!(module("palette.js").contains(r##"name: "Your stats", href: "#/stats""##));
+        assert!(module("app.js").contains("return statsPage(id, params, {"));
+        let stats = module("stats.js");
+        for kind in ["movies", "shows", "anime", "books", "music"] {
+            assert!(stats.contains(&format!("  {kind}: {{ name:")), "{kind}");
+        }
+        for path in [
+            "/me/stats/watching",
+            "/me/stats/reading",
+            "/me/stats/listening",
+        ] {
+            assert!(stats.contains(path), "{path}");
+        }
+        assert!(stats.contains("api(`/me/history/left-out/${title.kind}/${title.id}`"));
+        assert!(stats.contains(r#"out: { kind: "edition", id: title.edition_id"#));
     }
 
     /// A book or audiobook can be found on Open Library from the ask form and asked for as
