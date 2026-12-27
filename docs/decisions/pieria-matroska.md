@@ -1,5 +1,7 @@
 Decision: Try the optional Pieria library probe on MKV with one video
-followed by one 48 kHz audio track, then up to two SubRip or ASS tracks.
+followed by one or two 48 kHz audio tracks, then up to two SubRip or
+ASS tracks. Apply the same checks to both mixes. If either fails, pass
+the entire file to ffprobe so neither track is lost.
 Keep the existing H.264 limits. Allow 4:2:0 HEVC Main at 8 bits and
 Main 10 at 10 bits when the profile name and number agree. For HDR
 require Main 10, BT.2020 primaries, a limited-range non-constant
@@ -14,12 +16,14 @@ could describe 7.1 or 7.1(wide-side). The channel count cannot settle
 which speaker layout to store.
 
 Require explicit positive millisecond end times. Permit at most 50 ms
-between video and audio. The longer track must account for the segment.
+between the earliest and latest audio or video ends. The latest must
+account for the segment. The picture track determines playback length.
 Require each text track to end by the video end. Preserve track order,
 language, title, forced and default flags. Decline repeated track numbers,
-extra tracks, chapters, attachments and conflicting clocks. A text
-track title can identify signs-only subtitles. Allow up to 256 bytes
-without control characters. Keep the existing limits on other titles.
+extra tracks, chapters, attachments and conflicting clocks. Audio
+track titles can distinguish commentary or a dub, and subtitle titles
+can identify signs-only translations. Allow up to 256 bytes without
+control characters on both. Keep the existing limits on video titles.
 Do not log titles, tags or the report.
 
 Why: Ordinary Matroska files often carry a few more audio samples than
@@ -31,6 +35,6 @@ Unset MELETE_PIERIA_PROBE and restart to use only the reference reader.
 For the generated comparison set MELETE_TEST_PIERIA to a trusted absolute
 CLI path and run with FFmpeg, libx265 and ffprobe available.
 
-    cargo test --locked --features pieria --bin melete compare_generated_matroska_tracks -- --ignored
+    cargo test --locked --features pieria --bin melete compare_generated_matroska_ -- --ignored
 
 Date: 2026-12-26
