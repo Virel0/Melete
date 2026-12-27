@@ -17,6 +17,7 @@
 .stats-lead { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-6); align-items: center; }
 .stats-lead > :only-child { grid-column: 1 / -1; }
 .stats-lead h1 { font-size: var(--step-hero); line-height: 1.02; letter-spacing: -0.01em; text-wrap: balance; }
+.stats-lead .button { margin-block-start: var(--space-4); }
 .stats-lead p { max-width: 38em; margin: var(--space-4) 0 0; font-size: var(--step-item); color: var(--text-soft); }
 
 /* The favourites' pictures: the first large, the next four beside it; fewer stand in a row. */
@@ -129,4 +130,59 @@
   .stats-titles .art { grid-row: span 2; }
   .stats-titles li > .stats-time { grid-area: 2 / 2; color: var(--muted); font-size: var(--step-small); text-align: start; }
   .stats-titles button.icon { grid-area: 1 / 3 / span 2; }
+}
+
+/* Your ranking (ranking.js): the question at the left, the order it makes at the right. */
+.ranking-head { margin-block-end: var(--space-6); }
+.ranking-back { display: inline-block; margin-block-end: var(--space-3); color: var(--muted); font-size: var(--step-small); }
+.ranking-head p { margin: var(--space-2) 0 0; color: var(--muted); }
+.ranking { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: var(--space-7); align-items: start; }
+.ranking > :only-child { grid-column: 1 / -1; }
+.ranking section { margin: 0; }
+.ranking-ask { padding: clamp(var(--space-4), 3vw, var(--space-6)); border-radius: var(--radius-xl); background: var(--surface); scroll-margin-block-start: calc(var(--header-height, 0px) + var(--space-3)); }
+.ranking-ask h2 { font-size: calc(var(--step-section) * 1.3); overflow-wrap: break-word; }
+.ranking-ask h2:focus { outline: none; }
+.ranking-words { margin: var(--space-2) 0 0; color: var(--muted); }
+.ranking .art { display: grid; aspect-ratio: 2 / 3; overflow: hidden; border-radius: var(--radius-l); background: var(--surface-raised); }
+.ranking .art.square { aspect-ratio: 1; }
+.ranking .art > * { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.ranking-one { display: grid; grid-template-columns: minmax(0, 11rem) minmax(0, 1fr); gap: var(--space-5); align-items: center; margin-block: var(--space-5) var(--space-4); }
+.ranking-feelings { display: grid; gap: var(--space-3); }
+.ranking-feelings button { min-height: 3.25rem; }
+.ranking-two { display: grid; grid-template-columns: repeat(2, minmax(0, 15rem)); gap: var(--space-4); margin-block: var(--space-5) var(--space-4); }
+.ranking-choice { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: stretch; align-content: start; gap: var(--space-3); padding: var(--space-3); border-radius: var(--radius-xl); background: var(--surface-raised); color: var(--text); font-weight: 600; text-align: start; }
+.ranking-choice:hover { background: var(--surface-hover); }
+.ranking-choice > span { overflow-wrap: anywhere; }
+
+.ranking-waiting:not([hidden]) { margin-block-start: var(--space-6); }
+.ranking-list { list-style: none; margin: var(--space-3) 0 0; padding: 0; }
+.ranking-list li { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) auto; gap: var(--space-3); align-items: center; padding: var(--space-2); border-radius: var(--radius-m); }
+.ranking-order .ranking-list li { grid-template-columns: 2rem 2.5rem minmax(0, 1fr) auto auto; }
+.ranking-list li.new { background: var(--accent-tint); }
+.ranking-list .art { border-radius: var(--radius-s); font-size: 0.45rem; }
+.ranking-list .drawn-name, .ranking-tiers .drawn-name { display: none; }
+.ranking-list a { font-weight: 600; text-decoration: none; }
+.ranking-list a:hover { text-decoration: underline; }
+.ranking-list .meta { color: var(--muted); font-size: var(--step-small); }
+.ranking-place { color: var(--muted); text-align: end; font-variant-numeric: tabular-nums; }
+.ranking-score { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ranking-list button { font-size: var(--step-small); }
+
+.ranking-tiers { margin: var(--space-3) 0 0; }
+.ranking-tiers > div { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr); gap: var(--space-3); align-items: center; padding-block: var(--space-3); border-block-end: 1px solid var(--line); }
+.ranking-tiers dt { font-family: var(--font-display); font-size: calc(var(--step-section) * 1.3); font-weight: 700; text-align: center; }
+.ranking-tiers dd { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; }
+.ranking-tiers dd > :is(a, span:not(.note)) { width: 3.75rem; }
+.ranking-tiers .art { border-radius: var(--radius-m); font-size: 0.6rem; }
+
+@media (max-width: 60rem) {
+  .ranking { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  /* The ranking comes before what's still waiting. */
+  .ranking > div:has(> .ranking-ask) { display: contents; }
+  .ranking .ranking-waiting { order: 1; margin-block-start: 0; }
+}
+@media (max-width: 30rem) {
+  .ranking-list .clip { white-space: normal; overflow-wrap: anywhere; }
+  .ranking-one { grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: var(--space-4); }
+  .ranking-order .ranking-list li { grid-template-columns: 1.5rem 2.25rem minmax(0, 1fr) auto auto; gap: var(--space-2); padding-inline: 0; }
 }

@@ -176,3 +176,39 @@ async fn it_asks_gluetun_as_the_settings_stand() {
     check(&pool, &known).await.unwrap();
     assert_eq!(known.lock().unwrap().latest, None);
 }
+
+#[test]
+fn coming_out_at_home_is_told_at_once() {
+    let mut watched = Watched {
+        household: vec!["203.0.113.7".parse().unwrap()],
+        ..Watched::default()
+    };
+    let told = watched.take(up("Sweden", None), 0);
+    assert!(
+        matches!(
+            told,
+            Some(Change::Down {
+                how: How::Exposed,
+                ..
+            })
+        ),
+        "{told:?}"
+    );
+    assert_eq!(watched.take(up("Sweden", None), 100), None);
+    let said = &watched.findings(100)[0];
+    assert_eq!(said.code, "vpn_down");
+    assert!(
+        said.message.contains("Stop what uses it"),
+        "{}",
+        said.message
+    );
+    assert!(!said.message.contains("nothing goes direct"));
+    // Restarted, it's compared again, and one that comes out elsewhere is fine.
+    watched.steered(false);
+    assert!(watched.take(up("Sweden", None), 200).is_some());
+    watched.household = vec!["198.51.100.20".parse().unwrap()];
+    assert_eq!(
+        watched.take(up("Sweden", None), 300),
+        Some(Change::Back { since: 200 })
+    );
+}

@@ -82,9 +82,21 @@ pub(crate) async fn report(
     path: &Path,
     budget: Duration,
 ) -> Result<Vec<u8>, Failure> {
+    measured_report(program, path, budget)
+        .await
+        .map(|(data, _)| data)
+}
+
+/// Pair the report with the exact length seen by the helper. The path may
+/// have been replaced by the time the host converts the sample clock.
+pub(super) async fn measured_report(
+    program: &Path,
+    path: &Path,
+    budget: Duration,
+) -> Result<(Vec<u8>, u64), Failure> {
     let mut command = Command::new(program);
     command.arg("probe-source");
-    run(command, path, budget, MAX_REPORT).await
+    measured(command, path, budget, MAX_REPORT).await
 }
 
 pub(crate) async fn run(
@@ -93,6 +105,17 @@ pub(crate) async fn run(
     budget: Duration,
     limit: u64,
 ) -> Result<Vec<u8>, Failure> {
+    measured(command, path, budget, limit)
+        .await
+        .map(|(data, _)| data)
+}
+
+async fn measured(
+    command: Command,
+    path: &Path,
+    budget: Duration,
+    limit: u64,
+) -> Result<(Vec<u8>, u64), Failure> {
     if budget.is_zero() {
         return Err(Failure::TimedOut);
     }
@@ -107,7 +130,8 @@ pub(crate) async fn run(
                 std::io::ErrorKind::InvalidInput => Failure::Invalid,
                 _ => Failure::Read,
             })?;
-        invoke(command, file.as_ref(), limit).await
+        let data = invoke(command, file.as_ref(), limit).await?;
+        Ok((data, file.size()))
     };
     tokio::time::timeout(budget, task)
         .await
