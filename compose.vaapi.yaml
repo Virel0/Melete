@@ -1,0 +1,16 @@
+# Transcoding on an Intel or AMD graphics chip (VA-API) instead of the CPU. Off unless added to
+# compose.yaml in .env, after it, with the number of the group that may use the chip:
+#   COMPOSE_FILE=compose.yaml:compose.vaapi.yaml
+#   MELETE_RENDER_GROUP=<what this prints: stat -c %g /dev/dri/renderD128>
+# The drivers are in Melete's image; the host only needs its usual kernel driver. With several
+# devices, Melete uses the first Intel or AMD one. MELETE_HWACCEL in .env still wins (none for
+# the CPU).
+
+services:
+  melete:
+    environment:
+      MELETE_HWACCEL: ${MELETE_HWACCEL:-vaapi}
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - ${MELETE_RENDER_GROUP:?set MELETE_RENDER_GROUP in .env to what this prints - stat -c %g /dev/dri/renderD128}

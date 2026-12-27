@@ -132,8 +132,8 @@ pub(super) fn started(plan: &Plan, hw: Hardware, run: u64, at_seconds: f64) {
     };
     let hardware = match (plan.codec, hw) {
         (VideoCodec::Copy, _) => "CPU (no encoding)",
-        (_, Hardware::Nvenc) if plan.gpu_decode => "GPU (decoding too)",
-        (_, Hardware::Nvenc) => "GPU",
+        (_, Hardware::Nvenc | Hardware::Vaapi(_)) if plan.gpu_decode => "GPU (decoding too)",
+        (_, Hardware::Nvenc | Hardware::Vaapi(_)) => "GPU",
         (_, Hardware::Software) => "CPU",
     };
     tracing::info!(
