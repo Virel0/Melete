@@ -77,9 +77,9 @@ pub(in crate::probe) async fn prefer(
         crate::library::health::opens(file)
             .await
             .map_err(ProbeError::Unreadable)?;
-        let answer = source::report(program, file, Duration::from_secs(5))
+        let answer = source::measured_report(program, file, Duration::from_secs(5))
             .await
-            .and_then(|bytes| accept(&bytes));
+            .and_then(|(bytes, size)| library(&bytes, size));
         Job::Probe.record(
             answer
                 .as_ref()
@@ -108,6 +108,50 @@ fn tagged_alike(s: &pieria_probe::Stream) -> bool {
             .is_none_or(|l| l.len() == 3 && l.bytes().all(|b| b.is_ascii_lowercase()))
 }
 
+/// A single lossless stream on its own sample clock. Only admit the
+/// tested front pair or mono centre. Earlier helpers did not read the
+/// ALAC cookie and cannot establish the speaker mask.
+fn lossless(s: &pieria_probe::Stream) -> bool {
+    use pieria_probe::speakers::{C, L, R};
+    let Details::Audio(a) = &s.details else {
+        return false;
+    };
+    let (Some(rate), Some(ns)) = (a.sample_rate, s.duration_ns) else {
+        return false;
+    };
+    // For lossless streams the reported time must end on a whole
+    // sample. The report truncates the sample clock to nanoseconds.
+    let samples = (u128::from(ns) * u128::from(rate)).div_ceil(1_000_000_000);
+    matches!(rate, 44100 | 48000 | 88200 | 96000 | 176400 | 192000)
+        && samples * 1_000_000_000 / u128::from(rate) == u128::from(ns)
+        && matches!(a.bit_depth, Some(16 | 24))
+        && a.encoder_delay.is_none()
+        && a.profile.is_none()
+        && !s.forced
+        && match a.channels {
+            Some(1) => a.speakers == Some(C),
+            Some(2) => a.speakers == Some(L | R),
+            _ => false,
+        }
+}
+
+/// ffprobe calculates the overall rate using the container duration
+/// rounded to microseconds. Preserve it even for a fractional sample clock.
+fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
+    let mut result = accept(bytes)?;
+    if matches!(result.info.audio.as_slice(), [a] if matches!(a.codec.as_str(), "alac" | "flac")) {
+        let seconds = result.info.duration_seconds.ok_or(Failure::Invalid)?;
+        let micros = (seconds * 1_000_000.).round() as u64;
+        let rate = (u128::from(size) * 8_000_000)
+            .checked_div(u128::from(micros))
+            .and_then(|n| i64::try_from(n).ok())
+            .filter(|&r| r > 0)
+            .ok_or(Failure::Invalid)?;
+        result.info.bit_rate = Some(rate);
+    }
+    Ok(result)
+}
+
 fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
     let raw: Report = serde_json::from_slice(bytes).map_err(|_| Failure::Invalid)?;
     if raw.schema != pieria_probe::SCHEMA
@@ -125,7 +169,7 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
     // Admit only the tested stream combinations. No dropped tracks or inferred clocks.
     let supported = match (raw.container, raw.streams.as_slice()) {
         (Container::Flac, [a]) => a.codec == Codec::Flac,
-        (Container::Mp4, [s]) => matches!(s.codec, Codec::H264 | Codec::Aac),
+        (Container::Mp4, [s]) => matches!(s.codec, Codec::H264 | Codec::Aac | Codec::Alac),
         (Container::Mp4, [v, a]) => v.codec == Codec::H264 && a.codec == Codec::Aac,
         _ => false,
     };
@@ -143,6 +187,10 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
                     && v.profile_name.is_some()
                     && matches!(v.average_frame_rate, Some((1.., 1..)))
                     && v.average_frame_rate == v.frame_rate
+            }
+            (Codec::Alac, _) => lossless(s),
+            (Codec::Flac, Details::Audio(a)) if !matches!(a.sample_rate, Some(44100 | 48000)) => {
+                lossless(s)
             }
             (Codec::Aac | Codec::Flac, Details::Audio(a)) => {
                 matches!(a.sample_rate, Some(44100 | 48000))
