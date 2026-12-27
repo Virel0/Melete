@@ -151,3 +151,10 @@ export function favouriteHour(week) {
   }
   return best;
 }
+
+// The yearly Replay opens on 1 December of its year, and stays.
+export const replayOpens = (year, now) => year < now.getFullYear() || (year === now.getFullYear() && now.getMonth() === 11);
+// The last year whose Replay is open.
+export const replayYear = (now) => now.getFullYear() - (now.getMonth() === 11 ? 0 : 1);
+// The year whose Replay is news: December's, and in January the one just ended; else null.
+export const replayInSeason = (now) => ([0, 11].includes(now.getMonth()) ? replayYear(now) : null);

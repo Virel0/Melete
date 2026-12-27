@@ -26,7 +26,7 @@ export function sideOf({ parts }) {
   if (first === "music") return "listen";
   if (first === "admin" || first === "wanted") return "manage";
   if (first === "settings") return !second || second === "account" ? null : "manage";
-  if (first === "requests" || first === "calendar" || first === "stats") return null;
+  if (first === "requests" || first === "calendar" || first === "stats" || first === "replay") return null;
   return "watch";
 }
 
