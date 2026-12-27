@@ -476,9 +476,11 @@ Melete's own WireGuard tunnel can stay off.
    firewall restricted to the intended interfaces and sources. Check that traffic reaches
    Melete directly with the original device address. Leave public port forwarding off.
 2. From a working admin connection, open **Manage → System → Tunnel → Tailscale**.
-   Enter the server and device Tailscale IPs from your own devices, both IPv4 or both
-   IPv6. Enter the port already serving Melete, choose music, video or both, and optionally
-   cap video in Mbps. Choose **Check access**.
+   On the playback device, choose **Use this device’s connection** to preview the
+   address Melete sees on the incoming connection. To check a different device,
+   enter its Tailscale IP manually. Enter the server IP of the same family (IPv4 or
+   IPv6), or use the optional local check below. Set the port already serving Melete,
+   choose music, video or both, and optionally cap video in Mbps. Choose **Check access**.
 3. Review which parts the running network rules open for that address. The peer check
    compares the current browser connection with the entered device IP. A mismatch is
    expected when checking a phone from your laptop. This checks neither connectivity
@@ -498,11 +500,30 @@ MELETE_WAYS_IN=home 192.168.0.0/24 all; tailscale-1 100.84.7.2 video,music max=8
    IPv6 rule. Restore the previous environment and restart to undo. Remove obsolete
    rules when devices leave the tailnet.
 
+### Checking a proxy or container
+
+The automatic device choice uses the TCP peer because that is the address
+Melete checks for network access. Forwarding and identity headers can prevent
+automatic selection. Their values never supply a device IP. The preview
+describes the connection without returning a proxy address or forwarding chain.
+
+- **Direct connection.** Compare the suggested IP with the device's own
+  Tailscale IP. An unmarked proxy or address translation can hide the
+  device even if the address looks right. Do not use a shared gateway as
+  the device. A media-only rule can also block your own admin access.
+- **Trusted proxy or signs of forwarding.** Enter the device IP manually
+  to model a future direct connection. The rule cannot distinguish devices
+  behind a shared proxy. Check the proxy's own access policy.
+- **Local address or other network.** A container bridge or userspace
+  tunnel can replace the original source. Compare the device's direct
+  path with the proxy path before changing any rules. Keep container
+  privileges and port exposure unchanged while diagnosing.
+
 **Direct connections only.** A proxy or subnet router can obscure the source. A
 loopback proxy can make requests appear local and exempt from network restrictions.
 This recipe does not cover Serve or Funnel. Never add personal devices to
-`MELETE_TRUSTED_PROXIES`. The preview ignores forwarded and identity headers when
-comparing the peer, and withholds the suggestion for a trusted proxy address.
+`MELETE_TRUSTED_PROXIES`. The preview withholds the suggestion for a trusted
+proxy address and for a matching peer that appears to forward requests.
 [Tailscale IP ranges](https://tailscale.com/docs/concepts/tailscale-ip-addresses)
 can overlap other networks. Check the
 [reserved addresses](https://tailscale.com/docs/reference/reserved-ip-addresses)

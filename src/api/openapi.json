@@ -691,11 +691,12 @@
           "content": {"application/json": {"schema": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["server", "device", "port", "access", "video_mbps"],
+              "required": ["server", "port", "access", "video_mbps"],
               "properties": {
                 "server": {"type": "string", "description": "Server Tailscale IP literal, or auto with local_status enabled to find a single running server address."},
                 "local_status": {"type": "boolean", "default": false, "description": "Ask the opt-in local Tailscale CLI to verify or find the server address without requesting peers."},
-                "device": {"type": "string", "description": "Different Tailscale device IP of the same address family."},
+                "device": {"type": "string", "description": "Different Tailscale device IP of the same address family. Required unless this_device is true."},
+                "this_device": {"type": "boolean", "default": false, "description": "Use the direct TCP peer only. Omit device. Local, forwarded, proxy and out-of-range peers are refused."},
                 "port": {"type": "integer", "minimum": 1, "maximum": 65535},
                 "access": {"type": "string", "enum": ["music", "video", "both"]},
                 "video_mbps": {"type": "integer", "minimum": 0, "maximum": 200, "description": "0 for no limit. Music alone requires 0."}
@@ -16415,8 +16416,8 @@
         "summary": "Keep a title out of your stats",
         "description": "It counts in none of your stats, totals included, nor in your yearly recap, and isn't offered for ranking. Your history of it is still kept (GET /api/v1/me/history has whether any is), so letting it back in brings it all back.",
         "parameters": [
-          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series"]}},
-          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work) or book series'.", "schema": {"type": "integer"}}
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it. An `edition`, as the reading figures name what was read, leaves out its book, or for a manga or comic in a series the whole series, as a recap and rankings count them.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series", "edition"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work), book series' or edition's.", "schema": {"type": "integer"}}
         ],
         "responses": {
           "204": {"description": "It counts in none of your stats"},
@@ -18041,10 +18042,11 @@
       },
       "TailscalePreview": {
         "type": "object",
-        "required": ["server", "same_peer", "unrestricted", "matched", "trusted_proxy", "current_parts", "max_bitrate", "rule", "local_status"],
+        "required": ["server", "connection", "same_peer", "unrestricted", "matched", "trusted_proxy", "current_parts", "max_bitrate", "rule", "local_status"],
         "properties": {
           "server": {"type": "string", "description": "Entered or locally selected server IP with port."},
-          "same_peer": {"type": "boolean", "description": "The TCP peer address matched the submitted device IP."},
+          "connection": {"type": "string", "enum": ["tailnet_range", "loopback", "proxy", "forwarded", "other"], "description": "Connection context only. The address range cannot establish membership."},
+          "same_peer": {"type": "boolean", "description": "The TCP peer address matched the selected device IP."},
           "unrestricted": {"type": "boolean", "description": "No ways in configured."},
           "matched": {"type": "boolean", "description": "At least one current rule matches this address."},
           "trusted_proxy": {"type": "boolean"},
