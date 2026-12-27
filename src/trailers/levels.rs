@@ -60,7 +60,7 @@ pub enum Levelled {
 /// Levels the trailer file at `path` in place: measured, and when it's off the target, written
 /// again beside it and put in its place. Fails, leaving it as it was, when ffmpeg does.
 pub async fn level(ffmpeg: &Path, path: &Path) -> Result<Levelled, String> {
-    let measured = tokio::process::Command::new(ffmpeg)
+    let measured = crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-i"])
         .arg(path)
         .args(["-map", "0:a:0?", "-vn", "-af"])
@@ -101,7 +101,7 @@ pub async fn level(ffmpeg: &Path, path: &Path) -> Result<Levelled, String> {
         m.thresh,
         m.offset
     );
-    let written = tokio::process::Command::new(ffmpeg)
+    let written = crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"])
         .arg(path)
         .args(["-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-af"])

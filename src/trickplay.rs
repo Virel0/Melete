@@ -15,7 +15,6 @@ use std::time::Duration;
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
-use tokio::process::Command;
 
 use crate::db::unix_now;
 

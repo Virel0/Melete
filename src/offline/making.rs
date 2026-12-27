@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::Context;
 use tokio::io::{AsyncBufReadExt, BufReader};
-use tokio::process::Command;
 
 use super::*;
 use crate::subtitles::{self, Format, Source};
@@ -252,7 +251,7 @@ async fn run(
     out: &Path,
 ) -> anyhow::Result<()> {
     let args = transcode::whole_file_args(plan, hw, tools.transcoder.abilities(), out);
-    let mut child = Command::new(tools.transcoder.ffmpeg())
+    let mut child = transcode::background(tools.transcoder.ffmpeg())
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
