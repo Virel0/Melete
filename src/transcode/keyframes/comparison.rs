@@ -4,7 +4,8 @@ use crate::probe::pieria::{Failure, source};
 use pieria_probe::KeyframeList;
 use tokio::sync::Semaphore;
 
-const MAX_INDEX: u64 = 16 * 1024 * 1024;
+/// Maximum command output for an index.
+pub(super) const MAX_INDEX: u64 = 16 * 1024 * 1024;
 
 /// An index can require reading the whole file. Allow only one such comparison at a
 /// time and never make a player wait for it. A busy observer simply skips the sample.
@@ -65,7 +66,8 @@ async fn candidate(
     select(list, stream, duration)
 }
 
-fn select(list: KeyframeList, stream: i64, duration: f64) -> Result<Keyframes, Failure> {
+/// Select the last keyframe on or before each target for the copy planner.
+pub(super) fn select(list: KeyframeList, stream: i64, duration: f64) -> Result<Keyframes, Failure> {
     let frames = &list.keyframes;
     if list.schema != pieria_probe::SCHEMA
         || usize::try_from(stream).ok() != Some(list.stream)
@@ -204,7 +206,7 @@ mod tests {
                 .unwrap()
                 .success()
         );
-        let reference = keyframes(Path::new("ffprobe"), &file, 0, 19.)
+        let reference = reference(Path::new("ffprobe"), &file, 0, 19.)
             .await
             .unwrap();
         // Run with the index for this fixed GOP even on a builder without a Pieria binary.
@@ -216,7 +218,17 @@ mod tests {
             frame.dts_ns = Some(frame.pts_ns - 83_333_333);
         }
         let other = select(fixed, 0, 19.).unwrap();
+        let missing = dir.path().join("absent");
+        let fallback = native::preferred(&missing, Path::new("ffprobe"), &file, 0, 19.)
+            .await
+            .unwrap();
+        assert_eq!(fallback, reference);
         if let Some(program) = std::env::var_os("MELETE_TEST_PIERIA") {
+            // A missing ffprobe makes a silent fallback fail the test.
+            let native = native::preferred(Path::new(&program), &missing, &file, 0, 19.)
+                .await
+                .unwrap();
+            assert_eq!(native, reference);
             let real = candidate(Path::new(&program), &file, 0, 19.).await.unwrap();
             assert!(same_times(&other.starts, &real.starts));
             assert!(same_times(&other.audio_from, &real.audio_from));
