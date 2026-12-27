@@ -9,6 +9,7 @@ pub(super) mod primary;
 pub(crate) mod source;
 #[cfg(test)]
 mod tests;
+pub(crate) mod totals;
 
 const MAX_REPORT: u64 = 8 * 1024 * 1024;
 const MAX_FIELDS: usize = 32;

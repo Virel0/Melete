@@ -1,6 +1,7 @@
 //! Opt in separately from comparison. A partial answer never reaches the library.
 use super::*;
 use pieria_probe::{AudioProfile, Chroma, Codec, Container, Details, Report};
+use totals::{Job, Outcome};
 
 pub(in crate::probe) fn program(file: &Path) -> Option<PathBuf> {
     select(
@@ -12,11 +13,23 @@ pub(in crate::probe) fn program(file: &Path) -> Option<PathBuf> {
 
 fn select(file: &Path, program: Option<PathBuf>, comparing: bool) -> Option<PathBuf> {
     let program = program?;
-    let ext = file.extension()?.to_str()?;
-    let eligible = ["mp4", "m4v", "m4a", "flac"]
-        .iter()
-        .any(|e| ext.eq_ignore_ascii_case(e));
-    (program.is_absolute() && !comparing && eligible).then_some(program)
+    if !program.is_absolute() || comparing {
+        return None;
+    }
+    if file
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["mp4", "m4v", "m4a", "flac"]
+                .iter()
+                .any(|e| ext.eq_ignore_ascii_case(e))
+        })
+    {
+        Some(program)
+    } else {
+        Job::Probe.record(Outcome::Bypassed);
+        None
+    }
 }
 
 pub(in crate::probe) async fn prefer(
@@ -31,6 +44,11 @@ pub(in crate::probe) async fn prefer(
         let answer = source::report(program, file, Duration::from_secs(5))
             .await
             .and_then(|bytes| accept(&bytes));
+        Job::Probe.record(
+            answer
+                .as_ref()
+                .map_or_else(|&failure| failure.into(), |_| Outcome::Used),
+        );
         match answer {
             Ok(result) => Ok(result),
             Err(reason) => {
