@@ -29,6 +29,7 @@ const WHERE = {
   follow_failed: () => "#/admin/music",
   files_missing: () => "#/admin/system/libraries",
   files_unparsed: () => "#/admin/system/libraries",
+  library_findings: () => "#/admin/system/libraries",
   disk_nearly_full: () => "#/admin/system/status",
   library_unreachable: () => "#/admin/system/status",
   seedbox_not_post_quantum: () => "#/admin/system/services/seedbox",

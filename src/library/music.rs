@@ -97,6 +97,7 @@ async fn scan_noting(
         )
         .await??
         .with_context(|| format!("scanning {}", library.path.display()))?;
+    super::odd::note_strays(pool, library.id, walked.strays).await;
     let (found, skipped, ignored) = (walked.found, walked.skipped, walked.ignored);
 
     // Only new files, ones whose size or time changed, and ones read before a field was added

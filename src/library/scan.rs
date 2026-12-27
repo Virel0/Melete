@@ -15,21 +15,6 @@ use super::parse::{parse_episode, parse_title};
 use super::progress::{Progress, TICK};
 use super::{Library, LibraryKind, extras, title_files, walk};
 
-const VIDEO_EXTENSIONS: &[&str] = &[
-    "mkv", "mp4", "m4v", "avi", "ts", "m2ts", "mov", "wmv", "webm", "mpg", "mpeg",
-];
-
-/// Music files a music library adopts (audiobooks, .m4b, are left out).
-pub(crate) const AUDIO_EXTENSIONS: &[&str] = &[
-    "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "wav", "aif", "aiff", "wv", "ape", "mpc",
-];
-
-/// Dolby and Matroska audio a music library adopts too: Dolby Atmos and multichannel
-/// music comes as raw E-AC-3, AC-3 or TrueHD, or in Matroska. The tag reader can't open these;
-/// ffprobe says what they are (`music_spatial`). Kept out of `AUDIO_EXTENSIONS`, which says what
-/// downloads and searches count as tracks.
-pub(super) const SPATIAL_EXTENSIONS: &[&str] = &["ec3", "eac3", "ac3", "thd", "mlp", "mka"];
-
 /// What a walk looks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Media {
@@ -141,6 +126,9 @@ async fn scan_video(
         .walking(TICK, super::health::unless_down(&library.path, walk))
         .await??
         .with_context(|| format!("scanning {}", library.path.display()))?;
+    if folder.is_none() {
+        super::odd::note_strays(pool, library.id, walked.strays).await;
+    }
     let (extras, beside): (Vec<FoundFile>, Vec<FoundFile>) = walked
         .beside
         .into_iter()
@@ -482,17 +470,6 @@ pub(super) fn episode_of(stem: &str) -> (Option<super::parse::EpisodeNumber>, Op
     }
 }
 
-pub(super) fn is_video(name: &str) -> bool {
-    has_extension(name, VIDEO_EXTENSIONS)
-}
-
-pub(super) fn has_extension(name: &str, extensions: &[&str]) -> bool {
-    Path::new(name)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| extensions.contains(&e.to_lowercase().as_str()))
-}
-
 pub(super) fn unix_seconds(time: Option<SystemTime>) -> i64 {
     time.and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
@@ -502,6 +479,7 @@ pub(super) fn unix_seconds(time: Option<SystemTime>) -> i64 {
 mod tests {
     use super::*;
     use crate::db;
+    use crate::library::extensions::AUDIO_EXTENSIONS;
     use crate::library::{LibraryConfig, sync_config};
     use std::path::PathBuf;
 

@@ -5918,6 +5918,65 @@
         }
       }
     },
+    "/api/v1/admin/library-findings": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Files in the libraries that nothing uses, or that don't look right",
+        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files.",
+        "parameters": [
+          {
+            "name": "dismissed",
+            "in": "query",
+            "description": "true lists what was dismissed instead.",
+            "schema": {"type": "boolean", "default": false}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The most telling kinds first, then by library and path",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/LibraryFinding"}}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/library-findings/dismiss": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Dismiss findings, or bring them back",
+        "description": "A dismissed finding isn't brought up again while the file is still there and still that kind. The files themselves are left alone. Ids that no longer exist are passed over.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["ids", "dismissed"],
+                "properties": {
+                  "ids": {"type": "array", "items": {"type": "integer"}, "maxItems": 10000, "description": "Findings, from GET /api/v1/admin/library-findings."},
+                  "dismissed": {"type": "boolean", "description": "true dismisses them; false brings them back."}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFindingsDismissed"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/runtime-checks/{kind}/{id}": {
       "get": {
         "tags": ["Admin"],
@@ -22653,6 +22712,30 @@
         },
         "additionalProperties": false
       },
+      "LibraryFinding": {
+        "type": "object",
+        "description": "A file or folder in a library that nothing uses, or that doesn't look right.",
+        "required": ["id", "library", "path", "kind", "why", "size", "found_at"],
+        "properties": {
+          "id": {"type": "integer"},
+          "library": {"type": "string", "description": "The library's name."},
+          "path": {"type": "string", "description": "Its path in the library."},
+          "kind": {
+            "enum": ["not_what_it_says", "runs", "damaged", "leftover", "empty_folder", "unknown"],
+            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened; leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
+          },
+          "why": {"type": "string", "description": "Why it's listed, in plain words."},
+          "size": {"type": "integer", "description": "In bytes; 0 for a folder."},
+          "found_at": {"type": "integer", "description": "When it was first noted, in Unix seconds."}
+        }
+      },
+      "LibraryFindingsDismissed": {
+        "type": "object",
+        "required": ["changed"],
+        "properties": {
+          "changed": {"type": "integer", "description": "How many findings changed."}
+        }
+      },
       "RuntimeCheckStatus": {
         "type": "object",
         "required": ["failures", "stopped", "reasons", "overridden", "override_seconds"],
@@ -27668,6 +27751,7 @@
               "follow_failed",
               "files_missing",
               "files_unparsed",
+              "library_findings",
               "gpu_unavailable",
               "opensubtitles_used_up",
               "backup_failed",

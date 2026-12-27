@@ -2,10 +2,12 @@ pub mod absolute;
 pub(crate) mod books;
 
 pub mod changed;
+mod extensions;
 pub mod extras;
 pub mod gapless;
 pub mod health;
 mod music;
+pub mod odd;
 pub mod parse;
 pub mod progress;
 pub(crate) mod recognise;
@@ -18,8 +20,8 @@ pub mod unparsed;
 mod walk;
 pub mod watch;
 
+pub(crate) use extensions::AUDIO_EXTENSIONS;
 pub(crate) use music::{ARTIST_MBID, COVER_NAMES, IMAGE_EXTENSIONS};
-pub(crate) use scan::AUDIO_EXTENSIONS;
 pub(crate) use title_files::NfoIds;
 
 use std::path::PathBuf;

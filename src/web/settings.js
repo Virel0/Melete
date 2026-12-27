@@ -14,6 +14,7 @@ import { arrs, indexers, lists, profiles } from "/web/sources.js";
 import { users } from "/web/users.js";
 import { titleRescan } from "/web/library-rescan.js";
 import { librarySweep } from "/web/library-sweep.js";
+import { libraryFindings } from "/web/library-findings.js";
 
 const SECTIONS = [
   { key: "account", name: "Your account", admin: false, page: account },
@@ -32,7 +33,7 @@ const SECTIONS = [
 // ---------- Libraries ----------
 
 export async function libraries(ctx) {
-  const all = await api("/libraries");
+  const [all, findings] = await Promise.all([api("/libraries"), libraryFindings(ctx)]);
   if (!ctx.current()) return [];
   const status = h("p", { class: "form-result", role: "status" });
   // Asks for a scan, of every library or of one, and says so in the status line.
@@ -98,6 +99,7 @@ export async function libraries(ctx) {
       all.length ? h("ul", { class: "rows" }, rows) : h("p", { class: "status" }, "No libraries are set up."),
       h("div", { class: "form-actions" }, scan, status),
     ),
+    all.length ? findings : null,
     all.length ? titleRescan(ctx) : null,
   ];
 }
