@@ -65,14 +65,25 @@ async fn source(asset: &std::path::Path, picture: Picture, audio_seconds: &str) 
 #[tokio::test]
 #[ignore = "requires the Pieria DTS fixtures and MELETE_PIERIA_REMUX"]
 async fn master_audio_uses_the_chosen_bed_for_both_video_copies() {
-    let root = std::path::PathBuf::from(std::env::var_os("MELETE_TEST_DTS_FIXTURES").unwrap());
-    for (name, channels) in [
+    check_beds(&[
         ("xll-stereo.dtshd", 2),
         ("xll-prediction.dtshd", 6),
         ("xll-71.dtshd", 8),
         ("xll-prediction.dtshd", 2),
         ("xll-71.dtshd", 2),
-    ] {
+    ])
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "requires the Pieria DTS fixtures and host stereo mix selectors"]
+async fn master_audio_mixes_three_front_and_side_quad_to_stereo() {
+    check_beds(&[("xll-common.dtshd", 2), ("xll-16bit.dtshd", 2)]).await;
+}
+
+async fn check_beds(beds: &[(&str, i64)]) {
+    let root = std::path::PathBuf::from(std::env::var_os("MELETE_TEST_DTS_FIXTURES").unwrap());
+    for &(name, channels) in beds {
         for (picture, opt_in) in [
             (Picture::Avc, false),
             (Picture::Hevc, false),

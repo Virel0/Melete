@@ -109,3 +109,21 @@ async fn real_library_answers_match_without_invoking_the_fallback() {
         assert_eq!(actual, expected);
     }
 }
+
+#[tokio::test]
+async fn staged_reads_do_not_follow_links() {
+    let dir = tempfile::tempdir().unwrap();
+    let part = dir.path().join("file.part");
+    let other = dir.path().join("source");
+    std::fs::write(&other, b"private").unwrap();
+    std::os::unix::fs::symlink(&other, &part).unwrap();
+    let missing = dir.path().join("absent");
+    assert_eq!(
+        source::staged_report(&missing, &part).await,
+        Err(Failure::Read)
+    );
+    assert_eq!(
+        source::staged_report(&missing, &other).await,
+        Err(Failure::Unavailable)
+    );
+}

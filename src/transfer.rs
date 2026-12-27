@@ -33,9 +33,11 @@ use crate::seedbox::{Connection, Seedbox};
 pub const CHECKING: &str = "checking it's the right title by its running time";
 
 mod again;
+mod albums;
 mod books;
 mod cleanup;
 mod comics;
+pub(crate) mod contents;
 mod copies;
 mod copy;
 mod destination;
@@ -50,15 +52,16 @@ mod tracking;
 mod verify;
 
 pub use again::*;
+pub(crate) use albums::fix;
 pub(crate) use books::{
-    BookStop, WantedBook, destination as book_destination, hold, misfit, pick, wanted_book,
+    Halted, WantedBook, destination as book_destination, hold, misfit, pick, wanted_book,
 };
-pub(crate) use cleanup::{clean_up, make_dirs};
+pub(crate) use cleanup::{clean_up, delete_partials, make_dirs};
 pub(crate) use comics::{
     WantedComic, decided_volumes, destination as comic_destination, misfit as comic_misfit,
     volumes as comic_volumes, wanted_comic,
 };
-pub use copy::*;
+pub(crate) use copy::*;
 pub(crate) use destination::*;
 pub(crate) use extras::*;
 pub(crate) use identity::*;
@@ -279,6 +282,11 @@ pub async fn transfer(
         finish(pool, id, row.attempts, Err(stop)).await?;
         return Ok(None);
     }
+    let anyway = contents::let_through(pool, id).await?;
+    if !anyway && let Some(why) = contents::risky_files(&row) {
+        hold(pool, id, &why).await?;
+        return Ok(None);
+    }
     if let Some(book) = books::for_book(pool, id).await? {
         books::transfer(pool, seedbox, id, &row, book).await?;
         return Ok(None);
@@ -287,7 +295,7 @@ pub async fn transfer(
         comics::transfer(pool, seedbox, id, &row, comic).await?;
         return Ok(None);
     }
-    let plan = match plan(pool, seedbox, &row).await? {
+    let mut plan = match plan(pool, seedbox, &row).await? {
         Ok(plan) => plan,
         Err(stop) => {
             finish(pool, id, row.attempts, Err(stop)).await?;
@@ -296,7 +304,9 @@ pub async fn transfer(
     };
     let expected = verify::expected(pool, &row).await?;
     let needs = needs::needed(pool, &row).await?;
-    let check = (expected.is_some() || needs.is_some()).then(|| verify::Check {
+    // Let in whatever it holds, a film or an episode must still open as one.
+    let opened = anyway && fixes.is_some() && row.target().is_some();
+    let check = (expected.is_some() || needs.is_some() || opened).then(|| verify::Check {
         expected,
         needs,
         ffprobe: fixes.map(|f| f.tools.ffprobe.clone()),
@@ -318,16 +328,21 @@ pub async fn transfer(
     if claimed == 0 {
         return Ok(None);
     }
-    let outcome = match copy_all(pool, seedbox, id, &plan, check.as_ref()).await {
-        Ok(aside) => match (row.wanted_album_id, fixes) {
-            (Some(album), Some(fixes)) => fix(pool, fixes, id, album, &plan).await,
-            _ if aside.is_empty() => Ok("in the library".to_owned()),
-            _ => Ok(format!(
-                "in the library, except what may be another episode: {}",
-                aside.join("; ")
-            )),
-        },
-        Err(stop) => Err(stop),
+    let outcome = match copy_all(pool, seedbox, id, &plan, check.as_ref(), anyway).await {
+        Ok(left) => {
+            left.take_from(&mut plan);
+            match (row.wanted_album_id, fixes) {
+                (Some(album), Some(fixes)) => fix(pool, fixes, id, album, &plan).await,
+                _ => Ok("in the library".to_owned()),
+            }
+            .map(|note| left.said(note))
+        }
+        Err(Halted::Held(why)) => {
+            clean_up(pool, id).await;
+            hold(pool, id, &why).await?;
+            return Ok(None);
+        }
+        Err(Halted::Stop(stop)) => Err(stop),
     };
     let not_the_title = matches!(outcome, Err(Stop::NotTheTitle(_) | Stop::Unsuitable(_)));
     // What won't be retried leaves no part files, and no empty folders it made.
@@ -361,35 +376,6 @@ pub(crate) fn waiting(down: &crate::library::health::Down) -> String {
         down.saying(),
         down.why
     )
-}
-
-/// Fixes the album's tracks just placed ([`album_fix`]), and only those, before the download
-/// counts as imported.
-pub(crate) async fn fix(
-    pool: &SqlitePool,
-    fixes: &Fixes,
-    id: i64,
-    album: i64,
-    plan: &Plan,
-) -> Result<String, Stop> {
-    sqlx::query(
-        "UPDATE downloads SET message = 'measuring and tagging', updated_at = ? WHERE id = ?",
-    )
-    .bind(unix_now())
-    .bind(id)
-    .execute(pool)
-    .await
-    .map_err(|err| Stop::Retry(format!("the database: {err}")))?;
-    let tracks: Vec<PathBuf> = plan
-        .files
-        .iter()
-        .filter(|f| has_extension(&f.name, AUDIO_EXTENSIONS))
-        .map(|f| plan.dir.join(&f.folder).join(&f.name))
-        .collect();
-    let has_cover = plan.files.iter().any(|f| is_cover(&f.name));
-    album_fix::fix(pool, fixes, id, album, &plan.dir, &tracks, has_cover)
-        .await
-        .map_err(Stop::Retry)
 }
 
 pub(crate) async fn finish(

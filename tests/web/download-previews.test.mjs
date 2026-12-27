@@ -21,6 +21,7 @@ function page(reply = () => new Response(null)) {
       append(...nodes) { this.children.push(...nodes); },
       fire(name) { this.dispatchEvent(new Event(name)); },
       focus() {},
+      canPlayType() { return "maybe"; },
       async play() { this.paused = false; events.push("play"); this.fire("play"); },
       pause() { this.paused = true; events.push("pause"); this.fire("pause"); },
       removeAttribute(key) { delete this[key]; },
@@ -660,4 +661,21 @@ test("a screen reader hears a check start and finish, not every second of it", a
   assert.equal(heard.size, 1);
   p.buffer(90);
   assert.match(spoken.textContent, /Startup buffer ready/);
+});
+
+test("H.264 conversion needs an explicit offer and click and closes with the preview", async () => {
+  const p = page();
+  const opened = p.open(row);
+  p.calls[0].resolve({ hls: true, items: [{ ...item, mime: "video/mp4" }] });
+  await opened;
+  const choices = p.panel.children.at(-1).children;
+  assert.equal(choices.length, 2);
+  assert.deepEqual(p.events, []);
+  await choices[1].onclick();
+  const video = p.panel.children.at(-1);
+  assert.equal(video.src, "/api/v1/watch/" + item.id + "?convert=main");
+  video.fail();
+  assert.equal(p.panel.hidden, true);
+  assert.equal(video.src, undefined);
+  assert.match(p.closed.textContent, /original video/);
 });
