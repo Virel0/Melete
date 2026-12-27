@@ -2039,6 +2039,7 @@ async fn a_viewer_behind_a_shared_run_gets_their_own_rather_than_moving_it() {
 }
 
 mod av1;
+mod limits;
 
 #[cfg(feature = "pieria")]
 #[test]

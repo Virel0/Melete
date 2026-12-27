@@ -235,6 +235,9 @@ impl Settings {
     }
 }
 
+pub mod leaks;
+pub mod watch;
+
 #[cfg(test)]
 pub mod testing;
 

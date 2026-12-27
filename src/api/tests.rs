@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 543);
+        assert_eq!(checked, 546);
     }
 
     /// The response's fields are exactly the schema's.
@@ -3712,6 +3712,7 @@ mod openapi {
         for (uri, schema) in [
             ("/api/v1/admin/system/disk", "DiskSpace"),
             ("/api/v1/admin/system/tasks", "BackgroundTask"),
+            ("/api/v1/admin/system/machine", "Machine"),
         ] {
             let request = Request::get(uri)
                 .header("authorization", format!("Bearer {token}"))
@@ -3720,7 +3721,7 @@ mod openapi {
             let response = app.clone().oneshot(request).await.unwrap();
             let bytes = response.into_body().collect().await.unwrap().to_bytes();
             let body: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_shape(&spec, schema, &body[0]);
+            assert_shape(&spec, schema, body.get(0).unwrap_or(&body));
         }
     }
 
