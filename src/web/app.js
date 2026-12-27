@@ -297,9 +297,18 @@ async function render() {
         signedOut: () => signIn("Your session ended. Sign in again."),
       });
     }
-    if (kind === "stats" && (!id || isStatsKind(id)) && (!under || under === "ranking")) {
-      const ctx = { current: () => gen === generation, onLeave: (fn) => leaving.push(fn), signedOut: () => signIn("Your session ended. Sign in again.") };
-      return under ? rankingPage(id, ctx) : statsPage(id, params, ctx);
+    if (kind === "stats" && (!id || isStatsKind(id)) && !under) {
+      return statsPage(id, params, {
+        current: () => gen === generation,
+        onLeave: (fn) => leaving.push(fn),
+        signedOut: () => signIn("Your session ended. Sign in again."),
+      });
+    }
+    if (kind === "stats" && isStatsKind(id) && under === "ranking") {
+      return rankingPage(id, {
+        current: () => gen === generation,
+        signedOut: () => signIn("Your session ended. Sign in again."),
+      });
     }
     if (kind === "replay" && !id) {
       return replayPage(params, { current: () => gen === generation, onLeave: (fn) => leaving.push(fn) });
