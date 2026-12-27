@@ -1015,6 +1015,7 @@ async fn copying_home_counts_from_a_resumed_part_file_up_to_the_total() {
 
 mod books;
 mod comics;
+mod contents;
 mod extras;
 mod holding;
 mod verifying;

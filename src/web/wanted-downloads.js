@@ -104,16 +104,19 @@ function rowActions(page, d) {
     retry.addEventListener("click", () => tryAgain(page, d, retry));
     actions.append(retry);
   }
-  // A book or comic held because its files didn't fit: an admin brings it home anyway, or says
-  // it's the wrong book (blocklisted, and searched for again). A comic's volumes already placed
-  // go to the trash then, so that asks first.
+  // Held because of what's in it, or a book or comic whose files didn't fit: an admin brings it
+  // home anyway, or refuses it (blocklisted, and searched for again). A comic's volumes already
+  // placed go to the trash then, so that asks first.
   if (d.held) {
+    const book = !Object.values(FOR_AREA).some((isFor) => isFor(d));
     for (const [label, path, saying] of [
-      ["Import anyway", "import-anyway", `Importing ${d.title} unchecked`],
-      ["Wrong book", "wrong-book", `${d.title} blocklisted; searching for the book again`],
+      ["Import anyway", "import-anyway", `Importing ${d.title} ${book ? "unchecked" : "whatever it holds"}`],
+      book
+        ? ["Wrong book", "wrong-book", `${d.title} blocklisted; searching for the book again`]
+        : ["Block it", "wrong-book", `${d.title} blocklisted`],
     ]) {
       const button = h("button", { type: "button", class: "quiet", "aria-label": `${label}: ${d.title}` }, label);
-      const trashes = path === "wrong-book" && d.placed > 0;
+      const trashes = book && path === "wrong-book" && d.placed > 0;
       button.addEventListener("click", () =>
         trashes
           ? confirmInline(actions, {
