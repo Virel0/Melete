@@ -25,6 +25,11 @@ pub(crate) async fn misfit(wanted: &WantedBook, files: &[(PathBuf, String)]) -> 
     let Some((first, name)) = files.first() else {
         return Some("it has no file to check".into());
     };
+    for (path, name) in files {
+        if let Some(why) = crate::transfer::contents::not_a_book(name, path).await {
+            return Some(why);
+        }
+    }
     let says = match read(first, name).await {
         Ok(says) => says,
         Err(why) => return Some(why),

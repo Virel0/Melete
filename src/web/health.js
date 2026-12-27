@@ -25,6 +25,7 @@ const WHERE = {
   // Each service has its own To decide; the Requests area's finding counts them all.
   requests_waiting: (area) => (area === "requests" ? "#/admin/requests/decide" : `#/admin/${area}/decide`),
   downloads_failed: (area) => `#/admin/${area}/activity`,
+  downloads_held: (area) => `#/admin/${area}/activity`,
   follow_failed: () => "#/admin/music",
   files_missing: () => "#/admin/system/libraries",
   files_unparsed: () => "#/admin/system/libraries",

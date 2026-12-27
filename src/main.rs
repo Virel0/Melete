@@ -36,6 +36,7 @@ mod classical;
 mod cli;
 mod collection;
 mod config;
+mod contents;
 mod cover_colours;
 mod coverart;
 mod db;
