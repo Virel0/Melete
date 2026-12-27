@@ -20,7 +20,7 @@ fn select(file: &Path, program: Option<PathBuf>, comparing: bool) -> Option<Path
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| {
-            ["mp4", "m4v", "m4a", "flac"]
+            ["mp4", "m4v", "m4a", "flac", "mkv"]
                 .iter()
                 .any(|e| ext.eq_ignore_ascii_case(e))
         })
@@ -139,7 +139,9 @@ fn lossless(s: &pieria_probe::Stream) -> bool {
 /// rounded to microseconds. Preserve it even for a fractional sample clock.
 fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
     let mut result = accept(bytes)?;
-    if matches!(result.info.audio.as_slice(), [a] if matches!(a.codec.as_str(), "alac" | "flac")) {
+    if result.info.video.is_empty()
+        && matches!(result.info.audio.as_slice(), [a] if matches!(a.codec.as_str(), "alac" | "flac"))
+    {
         let seconds = result.info.duration_seconds.ok_or(Failure::Invalid)?;
         let micros = (seconds * 1_000_000.).round() as u64;
         let rate = (u128::from(size) * 8_000_000)
@@ -152,6 +154,39 @@ fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
     Ok(result)
 }
 
+/// Matroska declares a segment duration and can tag each track with a
+/// different end. Keep a short audio lead or tail only when both clocks
+/// are known and the longer one accounts for the entire segment.
+fn matroska(raw: &Report) -> bool {
+    use pieria_probe::speakers::{C, L, R};
+    let [video, audio] = raw.streams.as_slice() else {
+        return false;
+    };
+    let (Some(end), Some(v), Some(a)) = (raw.duration_ns, video.duration_ns, audio.duration_ns)
+    else {
+        return false;
+    };
+    let Details::Audio(sound) = &audio.details else {
+        return false;
+    };
+    video.codec == Codec::H264
+        && matches!(audio.codec, Codec::Aac | Codec::Ac3 | Codec::Flac)
+        && [v, a]
+            .iter()
+            .all(|&ns| ns >= 1_000_000 && ns.is_multiple_of(1_000_000))
+        && v.max(a) == end
+        && v.abs_diff(a) <= 50_000_000
+        && !video.forced
+        && !audio.forced
+        && sound.sample_rate == Some(48000)
+        && sound.encoder_delay.is_none()
+        && match sound.channels {
+            Some(1) => sound.speakers == Some(C),
+            Some(2) => sound.speakers == Some(L | R),
+            _ => false,
+        }
+}
+
 fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
     let raw: Report = serde_json::from_slice(bytes).map_err(|_| Failure::Invalid)?;
     if raw.schema != pieria_probe::SCHEMA
@@ -160,7 +195,8 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
         || raw.start_ns != Some(0)
         || raw.duration_ns.is_none_or(|d| d < 1000)
         || raw.bit_rate.is_none_or(|r| r == 0)
-        || !raw.streams.iter().all(|s| s.duration_ns == raw.duration_ns)
+        || (raw.container != Container::Matroska
+            && !raw.streams.iter().all(|s| s.duration_ns == raw.duration_ns))
         || !raw.streams.iter().all(tagged_alike)
     {
         return Err(Failure::Unsupported);
@@ -168,6 +204,7 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
 
     // Admit only the tested stream combinations. No dropped tracks or inferred clocks.
     let supported = match (raw.container, raw.streams.as_slice()) {
+        (Container::Matroska, _) => matroska(&raw),
         (Container::Flac, [a]) => a.codec == Codec::Flac,
         (Container::Mp4, [s]) => matches!(s.codec, Codec::H264 | Codec::Aac | Codec::Alac),
         (Container::Mp4, [v, a]) => v.codec == Codec::H264 && a.codec == Codec::Aac,
@@ -187,6 +224,9 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
                     && v.profile_name.is_some()
                     && matches!(v.average_frame_rate, Some((1.., 1..)))
                     && v.average_frame_rate == v.frame_rate
+            }
+            (Codec::Ac3, Details::Audio(a)) => {
+                a.profile.is_none() && a.bit_depth.is_none() && a.atmos == Some(false)
             }
             (Codec::Alac, _) => lossless(s),
             (Codec::Flac, Details::Audio(a)) if !matches!(a.sample_rate, Some(44100 | 48000)) => {

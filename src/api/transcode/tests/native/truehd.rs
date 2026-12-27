@@ -95,6 +95,14 @@ async fn high_rate_truehd_preserves_speakers_and_the_normal_stereo_mix() {
     check_rate(2, false, 96_000).await;
 }
 
+#[tokio::test]
+#[ignore = "requires MELETE_PIERIA_REMUX with 192 kHz TrueHD conversion"]
+async fn truehd_192_preserves_speakers_and_the_normal_stereo_mix() {
+    check_rate(6, true, 192_000).await;
+    check_rate(2, true, 192_000).await;
+    check_rate(2, false, 192_000).await;
+}
+
 async fn check_copies(channels: i64, surround: bool) {
     check_rate(channels, surround, 48_000).await;
 }

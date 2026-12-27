@@ -428,7 +428,7 @@ export function previewPanel(ctx) {
             video.focus();
             return playConverted({
               video, source: `/api/v1${path}?convert=main${quality.suffix()}`,
-              paused: paused.checked, signal: request.signal, current, stop, closed,
+              autoHeight: quality.autoHeight?.(), revoke, paused: paused.checked, signal: request.signal, current, stop, closed,
             });
           }
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);

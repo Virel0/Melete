@@ -1,6 +1,6 @@
-import { HLS_MODULE } from "/web/player-choice.js";
+import { HLS_MODULE, mse } from "/web/player-choice.js";
 import { announce, clock, h } from "/web/lib.js";
-import { secondsAhead, watchReadiness } from "/web/preview-readiness.js";
+import { previewPace, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
 
 // Compare new playable media with media consumed, so a bitrate change
 // affects the next refill without sending a playhead or estimating file size.
@@ -347,9 +347,14 @@ export function conversionQuality(result, files) {
   }
   const heights = [360, 720, 1080].filter(value => value <= limit);
   const select = h("select", {}, ...heights.map(value => h("option", { value }, `Up to ${value}p`)));
+  // Native HLS controls its own requests. Offer Auto only where we can
+  // measure each conversion and choose the next cut through hls.js.
+  const canAdapt = mse?.isTypeSupported?.('video/mp4; codecs="avc1.42E01E,mp4a.40.2"');
+  if (canAdapt) select.append(h("option", { value: "auto" }, `Auto (up to ${limit}p)`));
   const control = h("label", {}, "H.264 conversion quality ", select);
   return {
     control,
+    autoHeight: () => canAdapt && select.value === "auto" ? limit : undefined,
     suffix() {
       const height = Number(select.value);
       return height !== 360 && heights.includes(height) ? `&height=${height}` : "";
@@ -357,7 +362,32 @@ export function conversionQuality(result, files) {
   };
 }
 
-export async function playConverted({ video, source, paused, signal, current, stop, closed }) {
+// Keep the playlist at 360p. Each cut starts independently and is marked
+// as a discontinuity. Only the next request changes, never buffered data.
+function adaptiveLoader(DefaultLoader, video, source, ceiling, signal) {
+  const stem = location.origin + source.split("?")[0] + "?convert=";
+  const begin = previewPace(video, ceiling, signal);
+  return class extends DefaultLoader {
+    load(context, config, callbacks) {
+      if (signal.aborted) return callbacks.onAbort(this.stats, context, null);
+      const { sn, duration } = context.frag ?? {};
+      if (!Number.isInteger(sn) || sn < 0 || sn >= 3600 || context.url !== stem + sn) {
+        return callbacks.onError({ code: 400, text: "Unexpected preview segment" }, context, null, this.stats);
+      }
+      const cut = begin(sn);
+      const url = context.url + (cut.height === 360 ? "" : `&height=${cut.height}`);
+      return super.load({ ...context, url }, config, {
+        ...callbacks,
+        onSuccess(response, stats, ...rest) {
+          cut.heard(stats, duration);
+          callbacks.onSuccess(response, stats, ...rest);
+        },
+      });
+    }
+  };
+}
+
+export async function playConverted({ video, source, autoHeight, revoke, paused, signal, current, stop, closed }) {
   const failed = () => {
     if (!current()) return;
     stop();
@@ -366,14 +396,29 @@ export async function playConverted({ video, source, paused, signal, current, st
   };
   video.addEventListener("error", failed, { once: true });
   try {
-    if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = source;
-    else {
-      const { default: Hls } = await import(HLS_MODULE);
-      if (!current()) return;
-      if (!Hls.isSupported()) return failed();
-      const player = new Hls({ enableWorker: false, autoStartLoad: !paused });
+    const native = video.canPlayType("application/vnd.apple.mpegurl");
+    // Some browsers support both. Only an explicit Auto selection takes
+    // precedence over native playback, falling back before the first load.
+    const Hls = native && !autoHeight ? null : (await import(HLS_MODULE).catch(() => null))?.default;
+    if (!current()) return;
+    if (!Hls?.isSupported()) {
+      if (!native) return failed();
+      video.src = source;
+    } else {
+      const options = { enableWorker: false, autoStartLoad: !paused };
+      if (autoHeight) {
+        options.fLoader = adaptiveLoader(Hls.DefaultConfig.loader, video, source, autoHeight, signal);
+        options.maxBufferLength = 16;
+        options.maxMaxBufferLength = 24;
+        options.backBufferLength = 12;
+      }
+      const player = new Hls(options);
       signal.addEventListener("abort", () => player.destroy(), { once: true });
-      player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) failed(); });
+      player.on(Hls.Events.ERROR, (_, data) => {
+        const code = data.response?.code;
+        if ([401, 403, 404, 410].includes(code)) return revoke(code);
+        if (data.fatal) failed();
+      });
       if (paused) video.addEventListener("play", () => player.startLoad(), { once: true });
       player.loadSource(source);
       player.attachMedia(video);
