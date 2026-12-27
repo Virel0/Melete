@@ -14,7 +14,7 @@ pub(crate) mod library_text;
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_REQUESTS: u32 = 64 * 1024;
 
-async fn exchange(
+pub(crate) async fn exchange(
     file: &dyn MediaSource,
     mut send: impl AsyncWrite + Unpin,
     mut receive: impl AsyncRead + Unpin,

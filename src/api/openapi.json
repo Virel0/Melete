@@ -14081,20 +14081,21 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Play a selected download video over pinned SFTP",
-        "description": "Use the same uncapped admin login that selected the file. Watch-only selectors always require their live ticket and piece verification. HEAD returns the headers. Deluge file choice, status and mapping are checked again. An in-progress selection requires every piece to pass verification before its bytes are served, even after completion. A shared piece may need data from up to 16 other files selected in the same torrent. Only bytes of the requested file are served. A missing or mismatched first piece returns 503 with Retry-After. A later gap interrupts the body. Each request occupies one of four slots. The response stops on a failed read or loss of access.",
+        "description": "Use the same uncapped admin login that selected the file. Watch-only selectors always require their live ticket and piece verification. HEAD returns the headers for direct playback. Deluge file choice, status and mapping are checked again. An in-progress selection requires every piece to pass verification before its bytes are served, even after completion. A shared piece may need data from up to 16 other files selected in the same torrent. Only bytes of the requested file are served. A missing or mismatched first piece returns 503 with Retry-After. A later gap interrupts the body. Each request occupies one of four slots. The response stops on a failed read or loss of access. When hls is offered, a GET without Range may request conversion of a compatible SDR MP4 with convert=main. Use the relative segment links with the same login. Conversion is limited to one request at a time, may be unavailable for the selected tracks, and returns 502 if a source read or conversion fails.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
+          {"name": "convert", "in": "query", "required": false, "description": "Optional H.264 preview playlist or one numbered MPEG-TS segment.", "schema": {"type": "string", "pattern": "^(main|0|[1-9][0-9]{0,3})$"}},
           {"name": "Range", "in": "header", "required": false, "schema": {"type": "string"}}
         ],
         "responses": {
-          "200": {"description": "Whole video."},
+          "200": {"description": "Whole video, requested HLS playlist or converted transport segment."},
           "206": {"description": "One requested byte range."},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "404": {"description": "Selection missing, expired or changed."},
           "409": {"description": "Previews disabled."},
           "416": {"description": "Range missing from this file or invalid."},
-          "502": {"description": "Source unavailable."},
+          "502": {"description": "Source or conversion unavailable."},
           "503": {"description": "No free preview slot or data temporarily unavailable."}
         }
       }
@@ -17458,13 +17459,13 @@
   "components": {
     "responses": {
       "PreviewChoices": {
-        "description": "Temporary choices, each with a base filename and a selector for GET /api/v1/watch/{id}. Only direct playback is available.",
+        "description": "Temporary choices, each with a base filename and a selector for GET /api/v1/watch/{id}. Direct playback is always the default.",
         "content": {
           "application/json": {"schema": {
             "type": "object",
             "required": ["items", "hls"],
             "properties": {
-              "hls": {"type": "boolean", "const": false},
+              "hls": {"type": "boolean", "description": "The server offers trial H.264 conversion for compatible MP4 tracks."},
               "items": {"type": "array", "maxItems": 128, "items": {
                 "type": "object",
                 "required": ["id", "title", "mime"],

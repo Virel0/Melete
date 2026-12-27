@@ -1,0 +1,263 @@
+//! Explicit conversion of an existing preview. The selector, stream and
+//! login checks are shared with direct playback. No public media URLs.
+use super::{ApiError, Lease, Response, missing, unavailable};
+use crate::media_source::{MediaSource, Shared};
+use crate::probe::pieria::source::exchange;
+use axum::{
+    http::{Method, StatusCode, header},
+    response::IntoResponse,
+};
+use pieria_probe::{AudioProfile, Chroma, Codec, Container, Details, Report};
+use std::{fmt::Write, path::PathBuf, process::Stdio, time::Duration};
+use tokio::{process::Command, sync::Semaphore, time::timeout};
+
+mod job;
+
+const SECOND: u64 = 1_000_000_000;
+const STEP: u64 = 4 * SECOND;
+static WORK: Semaphore = Semaphore::const_new(1);
+
+pub(super) fn helper() -> Option<PathBuf> {
+    std::env::var_os("MELETE_PIERIA_PREVIEW")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+}
+
+pub(super) struct Request {
+    helper: PathBuf,
+    part: Option<u64>,
+}
+
+impl Request {
+    pub(super) fn parse(request: &axum::extract::Request) -> Result<Option<Self>, ApiError> {
+        let Some(value) = request
+            .uri()
+            .query()
+            .and_then(|q| q.strip_prefix("convert="))
+        else {
+            return Ok(None);
+        };
+        let helper = helper().ok_or_else(missing)?;
+        if request.method() != Method::GET || request.headers().contains_key(header::RANGE) {
+            return Err(missing());
+        }
+        let part = if value == "main" {
+            None
+        } else {
+            Some(
+                value
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| n.to_string() == value && *n < 3600)
+                    .ok_or_else(missing)?,
+            )
+        };
+        Ok(Some(Self { helper, part }))
+    }
+
+    pub(super) async fn serve(self, file: Shared, login: &Lease) -> Result<Response, ApiError> {
+        let _permit = WORK.try_acquire().map_err(|_| {
+            ApiError::new(StatusCode::SERVICE_UNAVAILABLE, "preview conversion busy")
+        })?;
+        let reader = Reader { file, login };
+        let job = async {
+            let clip = timeout(Duration::from_secs(10), self.inspect(&reader))
+                .await
+                .ok()
+                .flatten()
+                .ok_or_else(unavailable)?;
+            match self.part {
+                None => Ok(reply("application/vnd.apple.mpegurl", clip.playlist())),
+                Some(n) if n < clip.count() => {
+                    let bytes = job::segment(&self.helper, &reader, &clip, n)
+                        .await
+                        .ok_or_else(unavailable)?;
+                    Ok(reply("video/mp2t", bytes))
+                }
+                Some(_) => Err(missing()),
+            }
+        };
+        // Revoke even a child computing from previously read bytes.
+        let revoke = async {
+            loop {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                login.check().await?;
+            }
+        };
+        tokio::select! {
+            biased;
+            result = revoke => result,
+            result = timeout(Duration::from_secs(45), job) => result.map_err(|_| unavailable())?,
+        }
+    }
+
+    async fn inspect(&self, reader: &Reader<'_>) -> Option<Clip> {
+        let mut child = command(&self.helper).arg("probe-source").spawn().ok()?;
+        let data = exchange(
+            reader,
+            child.stdin.take()?,
+            child.stdout.take()?,
+            1024 * 1024,
+        )
+        .await
+        .ok()?;
+        if !child.wait().await.ok()?.success() {
+            return None;
+        }
+        Clip::supported(serde_json::from_slice(&data).ok()?)
+    }
+}
+
+fn command(helper: &std::path::Path) -> Command {
+    let mut cmd = Command::new(helper);
+    cmd.env_clear()
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+    cmd
+}
+
+struct Reader<'a> {
+    file: Shared,
+    login: &'a Lease,
+}
+
+impl MediaSource for Reader<'_> {
+    fn size(&self) -> u64 {
+        self.file.size()
+    }
+    fn read_at(
+        &self,
+        offset: u64,
+        length: usize,
+    ) -> futures_util::future::BoxFuture<'_, std::io::Result<Vec<u8>>> {
+        Box::pin(async move {
+            self.login
+                .check()
+                .await
+                .map_err(|_| std::io::ErrorKind::PermissionDenied)?;
+            let data = self.file.read_at(offset, length).await?;
+            self.login
+                .check()
+                .await
+                .map_err(|_| std::io::ErrorKind::PermissionDenied)?;
+            Ok(data)
+        })
+    }
+}
+
+fn reply(mime: &'static str, body: impl IntoResponse) -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::CACHE_CONTROL, "private, no-store"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        body,
+    )
+        .into_response()
+}
+
+struct Clip {
+    duration: u64,
+    audio: bool,
+    scale: bool,
+}
+
+impl Clip {
+    fn supported(r: Report) -> Option<Self> {
+        let duration = r.duration_ns?;
+        if r.schema != pieria_probe::SCHEMA
+            || r.container != Container::Mp4
+            || r.start_ns != Some(0)
+            || !(SECOND..=14400 * SECOND).contains(&duration)
+        {
+            return None;
+        }
+        let (first, rest) = r.streams.split_first()?;
+        let Details::Video(v) = &first.details else {
+            return None;
+        };
+        if first.index != 0
+            || !matches!(first.codec, Codec::H264 | Codec::Hevc)
+            || first.duration_ns != Some(duration)
+            || v.dolby_vision.is_some()
+            || v.hdr.is_some()
+            || v.hdr10_plus
+            || !matches!(v.bit_depth, Some(8 | 10))
+            || v.chroma != Some(Chroma::Yuv420)
+            || !(16..=3840).contains(&v.width)
+            || !(16..=2160).contains(&v.height)
+        {
+            return None;
+        }
+        let audio = match rest {
+            [] => false,
+            [track] if track.codec == Codec::Aac && track.index == 1 => {
+                let Details::Audio(a) = &track.details else {
+                    return None;
+                };
+                if !matches!(a.channels, Some(1 | 2))
+                    || a.profile != Some(AudioProfile::AacLc)
+                    || !matches!(a.sample_rate, Some(44100 | 48000))
+                {
+                    return None;
+                }
+                true
+            }
+            _ => return None,
+        };
+        Some(Self {
+            duration,
+            audio,
+            scale: v.height > 360,
+        })
+    }
+
+    // Fold the short tail into the last cut, so every start has a picture.
+    fn count(&self) -> u64 {
+        (self.duration / STEP).max(1)
+    }
+    fn playlist(&self) -> String {
+        let mut list = String::from(
+            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:8\n#EXT-X-PLAYLIST-TYPE:VOD\n",
+        );
+        for n in 0..self.count() {
+            if n != 0 {
+                list.push_str("#EXT-X-DISCONTINUITY\n");
+            }
+            let end = if n + 1 == self.count() {
+                self.duration
+            } else {
+                (n + 1) * STEP
+            };
+            let seconds = (end - n * STEP) as f64 / SECOND as f64;
+            let _ = write!(list, "#EXTINF:{seconds:.6},\n?convert={n}\n");
+        }
+        list.push_str("#EXT-X-ENDLIST\n");
+        list
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn cuts_are_bounded_and_query_only() {
+        for (duration, count) in [(1, 1), (4, 1), (7, 1), (8, 2), (13, 3), (14400, 3600)] {
+            let clip = Clip {
+                duration: duration * SECOND,
+                audio: true,
+                scale: false,
+            };
+            let playlist = clip.playlist();
+            let parts: Vec<_> = playlist.lines().filter(|l| !l.starts_with('#')).collect();
+            assert_eq!(parts.len(), count);
+            assert_eq!(playlist.matches("#EXT-X-DISCONTINUITY").count(), count - 1);
+            for (n, part) in parts.iter().enumerate() {
+                assert_eq!(*part, format!("?convert={n}"));
+            }
+        }
+    }
+}
