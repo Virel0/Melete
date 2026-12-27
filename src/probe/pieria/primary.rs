@@ -65,12 +65,13 @@ pub(in crate::probe) async fn prefer(
 /// Whether ffprobe would read the track's tags the same way. Pieria prefers MP4's extended
 /// language ("en-US", where ffprobe gives "eng") and gives a track its name, which ffprobe
 /// leaves out: stored, either would change which track a viewer gets.
-fn tagged_alike(s: &pieria_probe::Stream) -> bool {
-    // Matroska text tracks can name e.g. a signs-only translation. Preserve
-    // that distinction when both readers can store the title verbatim.
+fn tagged_alike(s: &pieria_probe::Stream, matroska: bool) -> bool {
+    // A Matroska title can distinguish a dub or commentary from the main
+    // mix, or a signs-only translation from the full captions.
     s.title.as_deref().is_none_or(|name| {
         name.is_empty()
-            || (matches!(s.details, Details::Subtitle(_))
+            || (matroska
+                && matches!(s.details, Details::Subtitle(_) | Details::Audio(_))
                 && name.len() <= 256
                 && !name.chars().any(char::is_control))
     }) && s
@@ -125,40 +126,60 @@ fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
     Ok(result)
 }
 
-/// Matroska declares a segment duration and can tag each track with a
-/// different end. Keep a short audio lead or tail only when both clocks
-/// are known and the longer one accounts for the entire segment.
+/// The last picture and the last audio sample need not coincide. Account
+/// for the entire segment and bound the spread across all three clocks.
 fn matroska(raw: &Report) -> bool {
-    use pieria_probe::speakers::{C, L, R, from_aac};
-    let [video, audio, captions @ ..] = raw.streams.as_slice() else {
+    let [video, rest @ ..] = raw.streams.as_slice() else {
         return false;
     };
-    let (Some(end), Some(v), Some(a)) = (raw.duration_ns, video.duration_ns, audio.duration_ns)
-    else {
+    if !(1..=4).contains(&rest.len())
+        || video.forced
+        || !matches!(video.codec, Codec::H264 | Codec::Hevc)
+    {
+        return false;
+    }
+    let Some(v) = video.duration_ns else {
         return false;
     };
-    let Details::Audio(sound) = &audio.details else {
+    let count = rest
+        .iter()
+        .take_while(|s| matches!(s.details, Details::Audio(_)))
+        .count();
+    let (audio, captions) = rest.split_at(count);
+    if !(1..=2).contains(&count) || captions.len() > 2 || !audio.iter().all(matroska_audio) {
         return false;
-    };
-    matches!(video.codec, Codec::H264 | Codec::Hevc)
-        && matches!(audio.codec, Codec::Aac | Codec::Ac3 | Codec::Flac)
-        && captions.len() <= 2
+    }
+    let (mut earliest, mut latest) = (v, v);
+    for track in &raw.streams {
+        let Some(t) = track.duration_ns else {
+            return false;
+        };
+        if t == 0 || !t.is_multiple_of(1_000_000) {
+            return false;
+        }
+        if matches!(track.details, Details::Audio(_)) {
+            earliest = earliest.min(t);
+            latest = latest.max(t);
+        }
+    }
+    latest - earliest <= 50_000_000
+        && Some(latest) == raw.duration_ns
         && captions.iter().all(|s| {
-            matches!(s.codec, Codec::SubRip | Codec::Ass)
-                && s.duration_ns
-                    .is_some_and(|t| t > 0 && t <= v && t.is_multiple_of(1_000_000))
+            matches!(s.codec, Codec::SubRip | Codec::Ass) && s.duration_ns.is_some_and(|t| t <= v)
         })
         && raw
             .streams
             .iter()
             .enumerate()
             .all(|(i, s)| s.id != 0 && raw.streams[..i].iter().all(|previous| previous.id != s.id))
-        && [v, a]
-            .iter()
-            .all(|&ns| ns >= 1_000_000 && ns.is_multiple_of(1_000_000))
-        && v.max(a) == end
-        && v.abs_diff(a) <= 50_000_000
-        && !video.forced
+}
+
+fn matroska_audio(audio: &pieria_probe::Stream) -> bool {
+    use pieria_probe::speakers::{C, L, R, from_aac};
+    let Details::Audio(sound) = &audio.details else {
+        return false;
+    };
+    matches!(audio.codec, Codec::Aac | Codec::Ac3 | Codec::Flac)
         && !audio.forced
         && sound.sample_rate == Some(48000)
         && sound.encoder_delay.is_none()
@@ -213,7 +234,10 @@ fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
         || raw.bit_rate.is_none_or(|r| r == 0)
         || (raw.container != Container::Matroska
             && !raw.streams.iter().all(|s| s.duration_ns == raw.duration_ns))
-        || !raw.streams.iter().all(tagged_alike)
+        || !raw
+            .streams
+            .iter()
+            .all(|s| tagged_alike(s, raw.container == Container::Matroska))
     {
         return Err(Failure::Unsupported);
     }
