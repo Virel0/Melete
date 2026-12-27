@@ -152,7 +152,6 @@ impl Library {
 
     fn can_copy(copy: &transcode::Plan, file: &LoadedFile) -> bool {
         !(copy.burn.is_some()
-            || copy.audio_filter.is_some()
             || copy.height.is_some()
             || copy.tonemap
             || (copy.dolby_vision_only && !copy.dolby_vision)

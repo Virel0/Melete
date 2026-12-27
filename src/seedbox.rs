@@ -469,6 +469,7 @@ pub mod testing {
     pub struct Running {
         pub port: u16,
         pub first_read: Arc<AtomicU32>,
+        pub delay_next_ms: Arc<AtomicU32>,
         pub fingerprint: String,
         /// Passwords offered, in order.
         pub passwords: Arc<Mutex<Vec<String>>>,
@@ -518,7 +519,9 @@ pub mod testing {
         });
         let passwords = Arc::new(Mutex::new(Vec::new()));
         let first_read = Arc::new(AtomicU32::new(0));
+        let delay_next_ms = Arc::new(AtomicU32::new(0));
         let mut server = Server {
+            delay_next_ms: delay_next_ms.clone(),
             first_read: first_read.clone(),
             root: root.to_path_buf(),
             accepts: accepts.to_owned(),
@@ -528,6 +531,7 @@ pub mod testing {
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { server.run_on_socket(config, &listener).await });
         Running {
+            delay_next_ms,
             first_read,
             port,
             fingerprint,
@@ -537,6 +541,7 @@ pub mod testing {
 
     #[derive(Clone)]
     struct Server {
+        delay_next_ms: Arc<AtomicU32>,
         first_read: Arc<AtomicU32>,
         root: PathBuf,
         accepts: String,
@@ -599,6 +604,7 @@ pub mod testing {
                 ("sftp", Some(channel)) => {
                     session.channel_success(id)?;
                     let sftp = Sftp {
+                        delay_next_ms: self.server.delay_next_ms.clone(),
                         first_read: Some(self.server.first_read.clone()),
                         root: self.server.root.clone(),
                         dirs: HashMap::new(),
@@ -615,6 +621,7 @@ pub mod testing {
 
     /// SFTP over a folder; paths are taken as relative to it, and ".." is refused.
     struct Sftp {
+        delay_next_ms: Arc<AtomicU32>,
         first_read: Option<Arc<AtomicU32>>,
         root: PathBuf,
         /// Open directory handles: their path, and whether they were listed already.
@@ -702,6 +709,10 @@ pub mod testing {
             len: u32,
         ) -> Result<Data, Self::Error> {
             use std::io::{Read, Seek, SeekFrom};
+            let ms = self.delay_next_ms.swap(0, Ordering::Relaxed);
+            if ms > 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(ms.into())).await;
+            }
             if let Some(first) = self.first_read.take() {
                 first.store(len, Ordering::Relaxed);
             }
