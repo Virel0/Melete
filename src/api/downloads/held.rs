@@ -1,27 +1,69 @@
-//! An admin's choice for a book or comic download held because its files didn't fit what's
-//! wanted: "Import anyway" brings it home unchecked; "Wrong book" blocklists it, fails it and
-//! searches for the book or comic again, grabbing the best result when downloads are on. A
-//! comic's volumes it had placed already go to the library's trash, each only while it's still
-//! the file placed ([`crate::upgrades::set_aside_placed`]).
+//! An admin's choice for a download held because of what's in it, or a book or comic whose files
+//! didn't fit what's wanted: "Import anyway" brings it home without that check; "Wrong book"
+//! ("Block it" for a film, a series or music) blocklists it, fails it and searches for what it
+//! was for again, grabbing the best result when downloads are on. A comic's volumes it had
+//! placed already go to the library's trash, each only while it's still the file placed
+//! ([`crate::upgrades::set_aside_placed`]).
 
 use super::*;
 use crate::book_search::Target;
+use crate::search::Target as Title;
 
-/// The held download `id`'s wanted book or comic, or why there's nothing to choose.
-async fn held_book(pool: &SqlitePool, id: i64) -> Result<Option<Target>, ApiError> {
-    let row: Option<(Option<String>, Option<i64>, Option<i64>)> =
-        sqlx::query_as("SELECT held, wanted_book_id, wanted_comic_id FROM downloads WHERE id = ?")
-            .bind(id)
-            .fetch_optional(pool)
-            .await?;
-    match row {
-        None => Err(ApiError::new(StatusCode::NOT_FOUND, "no such download")),
-        Some((None, ..)) => Err(ApiError::new(
+/// What a held download was for.
+#[derive(Debug, Clone, Copy)]
+enum For {
+    Book(Target),
+    Title(Title),
+    /// Music, or something that isn't wanted any more: nothing is searched for here.
+    Other,
+}
+
+#[derive(sqlx::FromRow)]
+struct Held {
+    held: Option<String>,
+    wanted_book_id: Option<i64>,
+    wanted_comic_id: Option<i64>,
+    wanted_movie_id: Option<i64>,
+    wanted_series_id: Option<i64>,
+    season: Option<i64>,
+    episode: Option<i64>,
+}
+
+/// What the held download `id` was for, or why there's nothing to choose.
+async fn held_for(pool: &SqlitePool, id: i64) -> Result<For, ApiError> {
+    let row: Option<Held> = sqlx::query_as(
+        "SELECT held, wanted_book_id, wanted_comic_id, wanted_movie_id, wanted_series_id, season,
+                episode
+         FROM downloads WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row else {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such download"));
+    };
+    if row.held.is_none() {
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
             "it isn't held: there's nothing to choose",
-        )),
-        Some((Some(_), book, comic)) => Ok(book.map(Target::Book).or(comic.map(Target::Comic))),
+        ));
     }
+    let Held { episode, .. } = row;
+    Ok(if let Some(book) = row.wanted_book_id {
+        For::Book(Target::Book(book))
+    } else if let Some(comic) = row.wanted_comic_id {
+        For::Book(Target::Comic(comic))
+    } else if let Some(movie) = row.wanted_movie_id {
+        For::Title(Title::Movie(movie))
+    } else if let (Some(id), Some(season)) = (row.wanted_series_id, row.season) {
+        For::Title(Title::Series {
+            id,
+            season,
+            episode,
+        })
+    } else {
+        For::Other
+    })
 }
 
 async fn shown(pool: &SqlitePool, id: i64) -> Result<Json<Download>, ApiError> {
@@ -35,12 +77,16 @@ pub(super) async fn import_anyway(
     State(state): State<DownloadState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Download>, ApiError> {
-    held_book(&state.pool, id).await?;
+    let message = match held_for(&state.pool, id).await? {
+        For::Book(_) => "an admin said to import it anyway; it comes home unchecked",
+        For::Title(_) | For::Other => "an admin said to import it anyway, whatever it holds",
+    };
     sqlx::query(
         "UPDATE downloads SET held = NULL, import_anyway = 1, attempts = 0, next_attempt_at = NULL,
-             message = 'an admin said to import it anyway; it comes home unchecked', updated_at = ?
+             message = ?, updated_at = ?
          WHERE id = ? AND held IS NOT NULL",
     )
+    .bind(message)
     .bind(crate::db::unix_now())
     .bind(id)
     .execute(&state.pool)
@@ -52,11 +98,15 @@ pub(super) async fn wrong_book(
     State(state): State<DownloadState>,
     Path(id): Path<i64>,
 ) -> Result<Json<Download>, ApiError> {
-    let book = held_book(&state.pool, id).await?;
+    let was_for = held_for(&state.pool, id).await?;
     crate::blocklist::add(&state.pool, crate::blocklist::From::Download(id)).await?;
-    let mut message = "an admin said it's the wrong book; the release is blocklisted".to_owned();
+    let mut message = match was_for {
+        For::Book(_) => "an admin said it's the wrong book; the release is blocklisted",
+        For::Title(_) | For::Other => "an admin blocked it; the release is blocklisted",
+    }
+    .to_owned();
     // A comic's volumes that fitted were placed already: those still as placed go to the trash.
-    if matches!(book, Some(Target::Comic(_))) {
+    if matches!(was_for, For::Book(Target::Comic(_))) {
         let set_aside = crate::upgrades::set_aside_placed(&state.pool, id).await?;
         message.push_str(&volumes_said(&set_aside));
     }
@@ -69,7 +119,19 @@ pub(super) async fn wrong_book(
     .bind(id)
     .execute(&state.pool)
     .await?;
-    if let Some(book) = book {
+    if let For::Title(title) = was_for {
+        let pool = state.pool.clone();
+        let sources = crate::fulfil::Sources {
+            pipeline: state.pipeline.clone(),
+            ..Default::default()
+        };
+        tokio::spawn(async move {
+            if let Err(err) = title_again(&pool, &sources, id, title).await {
+                tracing::warn!(error = format!("{err:#}"), ?title, "could not search again");
+            }
+        });
+    }
+    if let For::Book(book) = was_for {
         let pool = state.pool.clone();
         let sources = crate::artist_search::Sources {
             slskd: state.slskd.clone(),
@@ -99,6 +161,23 @@ fn volumes_said(set_aside: &crate::upgrades::VolumesSetAside) -> String {
         said.push_str(&set_aside.left.join("; "));
     }
     said
+}
+
+/// Searches for the wanted movie or series again, as a download that proved to be another title
+/// does, and says on download `id` what came of it.
+async fn title_again(
+    pool: &SqlitePool,
+    sources: &crate::fulfil::Sources,
+    id: i64,
+    title: Title,
+) -> anyhow::Result<()> {
+    let note = crate::transfer::search_again(pool, sources, title).await?;
+    sqlx::query("UPDATE downloads SET message = message || '; ' || ? WHERE id = ?")
+        .bind(note)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
 }
 
 /// Searches for the wanted book or comic again, on Soulseek too when slskd is set up, and grabs

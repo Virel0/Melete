@@ -208,6 +208,12 @@ pub(crate) async fn check(
                 {
                     return Err(Stop::Unsuitable(why));
                 }
+                if info.video.is_empty() {
+                    return Err(Stop::NotTheTitle(format!(
+                        "{} has no picture, so it isn't a video",
+                        video.name
+                    )));
+                }
                 info.duration_seconds.filter(|s| *s > 0.0)
             }
             Err(crate::probe::ProbeError::Failed(why)) => {
@@ -460,9 +466,9 @@ pub(super) async fn set_aside(
     id: i64,
     staged: Vec<Staged>,
     aside: &[(String, String)],
-) -> Result<Vec<Staged>, Stop> {
+) -> Vec<Staged> {
     if aside.is_empty() {
-        return Ok(staged);
+        return staged;
     }
     let theirs = |s: &Staged| {
         aside.iter().any(|(video, _)| {
@@ -480,21 +486,8 @@ pub(super) async fn set_aside(
     let (out, kept): (Vec<Staged>, Vec<Staged>) = staged
         .into_iter()
         .partition(|s| s.partial.is_some() && theirs(s));
-    let partials: Vec<String> = out
-        .iter()
-        .filter_map(|s| s.partial.as_ref())
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    match super::copy::delete_partials(pool, id, &partials).await {
-        Ok((_, left)) if left.is_empty() => {}
-        Ok((_, left)) => tracing::warn!(download = id, ?left, "left a set-aside file's part file"),
-        Err(err) => tracing::warn!(
-            download = id,
-            error = format!("{err:#}"),
-            "couldn't delete a set-aside file's part file"
-        ),
-    }
-    Ok(kept)
+    super::contents::drop_staged(pool, id, &out).await;
+    kept
 }
 
 #[cfg(test)]

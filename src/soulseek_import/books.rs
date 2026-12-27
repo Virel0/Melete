@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::deluge::TorrentFile;
-use crate::transfer::{BookStop, WantedBook};
+use crate::transfer::{Halted, WantedBook};
 
 /// The wanted book download `id` is for, and whether an admin said to bring it home unchecked;
 /// None when it isn't for a book.
@@ -65,11 +65,11 @@ pub(super) async fn import(
             transfer::finish(pool, id, row.attempts, done).await?;
             sweep(pool, downloads, Some(id)).await
         }
-        Err(BookStop::Held(why)) => {
+        Err(Halted::Held(why)) => {
             transfer::clean_up(pool, id).await;
             transfer::hold(pool, id, &why).await
         }
-        Err(BookStop::Stop(stop)) => {
+        Err(Halted::Stop(stop)) => {
             if matches!(stop, Stop::Fail(_)) {
                 transfer::clean_up(pool, id).await;
             }
@@ -140,7 +140,7 @@ async fn copy_checked(
     id: i64,
     plan: &Plan,
     check: Option<&WantedBook>,
-) -> Result<(), BookStop> {
+) -> Result<(), Halted> {
     let (staged, placed) = stage_all(pool, id, plan).await?;
     if let Some(wanted) = check {
         let checked: Vec<(PathBuf, String)> = staged
@@ -150,7 +150,7 @@ async fn copy_checked(
         if !checked.is_empty()
             && let Some(why) = transfer::misfit(wanted, &checked).await
         {
-            return Err(BookStop::Held(why));
+            return Err(Halted::Held(why));
         }
     }
     place_staged(pool, id, staged, placed).await?;

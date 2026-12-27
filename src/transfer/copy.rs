@@ -1,5 +1,5 @@
 //! Copying files over SFTP under a hidden part name that resumes, with each part file recorded so
-//! removing the download deletes only its own.
+//! removing the download deletes only its own ([`delete_partials`]).
 
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,16 +18,18 @@ const WRITE_LIMIT: Duration = Duration::from_secs(60);
 /// How long making sure a copied file reached the disk may take.
 const SYNC_LIMIT: Duration = Duration::from_secs(10 * 60);
 
-/// Copies every file of the plan under its hidden part name, checks a movie's or episode's
-/// running time when `check` is given, and only then puts the files in place: a download that
-/// fails the check leaves nothing in the library. Answers why videos were set aside.
+/// Copies every file of the plan under its hidden part name, checks each is what its name says
+/// (unless `anyway`) and a movie's or episode's running time when `check` is given, and only then
+/// puts the files in place: a download that fails a check leaves nothing in the library. Answers
+/// what was left out.
 pub(super) async fn copy_all(
     pool: &SqlitePool,
     seedbox: &Seedbox,
     id: i64,
     plan: &Plan,
     check: Option<&verify::Check>,
-) -> Result<Vec<String>, Stop> {
+    anyway: bool,
+) -> Result<contents::Left, Halted> {
     // An unmounted share looks like an empty folder; writing there would fill the host's disk.
     let root = plan.root.clone();
     let mounted = blocking_in(&plan.root, move || {
@@ -40,7 +42,8 @@ pub(super) async fn copy_all(
         return Err(Stop::Retry(format!(
             "the library folder {} is missing or empty; is the share mounted?",
             plan.root.display()
-        )));
+        ))
+        .into());
     }
     let connection = seedbox
         .connect()
@@ -56,18 +59,23 @@ pub(super) async fn copy_all(
     let placed: Vec<String> = serde_json::from_str(&placed).unwrap_or_default();
     let mut tracker = Tracker::new(pool, id, &plan.files);
     let copied = tracker.progress();
-    let staged = tokio::select! {
+    let mut staged = tokio::select! {
         staged = copy_files(pool, &connection, plan, id, &placed, &mut tracker) => staged?,
-        stop = watch(&copied, &plan.root, STALLED_AFTER, WATCH_EVERY) => return Err(stop),
+        stop = watch(&copied, &plan.root, STALLED_AFTER, WATCH_EVERY) => return Err(stop.into()),
     };
+    let mut left = contents::Left::default();
+    if !anyway {
+        staged = contents::check(pool, id, staged, &mut left).await?;
+    }
     let mut aside = Vec::new();
     if let Some(check) = check {
         say(pool, id, super::CHECKING).await?;
         aside = verify::check_staged(check, &staged).await?;
     }
-    let staged = verify::set_aside(pool, id, staged, &aside).await?;
+    let staged = verify::set_aside(pool, id, staged, &aside).await;
     place_all(pool, id, staged, placed).await?;
-    Ok(aside.into_iter().map(|(_, why)| why).collect())
+    left.other = aside.into_iter().map(|(_, why)| why).collect();
+    Ok(left)
 }
 
 /// Copies each file of the plan under its part name, telling `tracker` how far it has got.
@@ -256,73 +264,6 @@ pub(crate) async fn record_partial(pool: &SqlitePool, id: i64, partial: &Path) -
     .await
     .map_err(|err| Stop::Retry(format!("the database: {err}")))?;
     Ok(())
-}
-
-/// Whether `path` is download `id`'s own part file by its name alone: absolute, nothing like
-/// "..", and named ".<file>.<id>.melete-part" for a non-empty file name.
-pub(super) fn own_partial(path: &Path, id: i64) -> bool {
-    use std::path::Component;
-    if !path.is_absolute()
-        || path
-            .components()
-            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
-    {
-        return false;
-    }
-    path.file_name()
-        .and_then(|n| n.to_str())
-        .and_then(|n| n.strip_prefix('.'))
-        .and_then(|n| n.strip_suffix(&format!(".{id}.melete-part")))
-        .is_some_and(|file| !file.is_empty())
-}
-
-/// Deletes a removed download's part files, and nothing else: each must be one it
-/// recorded, named as its own ([`own_partial`]), inside a library folder, and a regular file
-/// (never a link or a folder, whatever it points at). One that's gone already is fine. Returns
-/// how many it deleted, and what it left and why.
-pub async fn delete_partials(
-    pool: &SqlitePool,
-    id: i64,
-    partials: &[String],
-) -> anyhow::Result<(usize, Vec<String>)> {
-    let roots: Vec<String> = sqlx::query_scalar("SELECT path FROM libraries")
-        .fetch_all(pool)
-        .await?;
-    let mut sure = Vec::new();
-    let mut left = Vec::new();
-    for partial in partials {
-        let path = PathBuf::from(partial);
-        let in_a_library = roots
-            .iter()
-            .any(|root| path.parent().is_some_and(|p| p.starts_with(root)));
-        if own_partial(&path, id) && in_a_library {
-            sure.push(path);
-        } else {
-            left.push(format!("{partial}: not this download's part file"));
-        }
-    }
-    let (deleted, mut not) = tokio::task::spawn_blocking(move || {
-        let mut deleted = 0;
-        let mut not = Vec::new();
-        for path in sure {
-            match std::fs::symlink_metadata(&path) {
-                Err(err) if err.kind() == ErrorKind::NotFound => {}
-                Err(err) => not.push(format!("{}: {err}", path.display())),
-                Ok(meta) if !meta.file_type().is_file() => {
-                    not.push(format!("{}: not a regular file", path.display()));
-                }
-                Ok(_) => match std::fs::remove_file(&path) {
-                    Ok(()) => deleted += 1,
-                    Err(err) if err.kind() == ErrorKind::NotFound => {}
-                    Err(err) => not.push(format!("{}: {err}", path.display())),
-                },
-            }
-        }
-        (deleted, not)
-    })
-    .await?;
-    left.append(&mut not);
-    Ok((deleted, left))
 }
 
 /// A file copied home under its part name and not yet in place.
