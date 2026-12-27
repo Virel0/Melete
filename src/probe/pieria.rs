@@ -5,13 +5,16 @@ use std::collections::BTreeSet;
 use std::time::Instant;
 
 mod adapter;
+pub(super) mod book;
 pub(super) mod primary;
+pub(crate) use primary::import_video;
 pub(crate) mod source;
 #[cfg(test)]
 mod tests;
 pub(crate) mod totals;
 
-const MAX_REPORT: u64 = 8 * 1024 * 1024;
+/// Cap source metadata independently of the larger keyframe list.
+pub(crate) const MAX_REPORT: u64 = 8 * 1024 * 1024;
 const MAX_FIELDS: usize = 32;
 
 /// The optional local comparison executable. No PATH search for a program supplied by an admin.

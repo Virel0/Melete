@@ -6,6 +6,8 @@ use super::*;
 #[cfg(feature = "pieria")]
 mod comparison;
 #[cfg(feature = "pieria")]
+mod native;
+#[cfg(feature = "pieria")]
 pub(crate) use comparison::compare_keyframes;
 
 /// Copied video can only be cut at keyframes, and `-ss` lands only on one, so segments start
@@ -58,10 +60,24 @@ impl Stream {
     }
 }
 
-/// Finds keyframes about every [`SEGMENT_SECONDS`] without reading the whole file: ffprobe
-/// seeks to each point through the file's index (Matroska cues, MP4 sync samples) and reports
-/// the keyframe it landed on.
+/// Find keyframes about every [`SEGMENT_SECONDS`]. Prefer the optional index
+/// only when the same copy plan can be reconstructed from the file.
 pub async fn keyframes(
+    ffprobe: &Path,
+    input: &Path,
+    video: i64,
+    duration: f64,
+) -> anyhow::Result<Keyframes> {
+    #[cfg(feature = "pieria")]
+    if let Some(program) = native::program(input) {
+        return native::preferred(&program, ffprobe, input, video, duration).await;
+    }
+    reference(ffprobe, input, video, duration).await
+}
+
+// Seek to each point through the index (Matroska cues, MP4 sync samples)
+// and ask ffprobe for the keyframe it landed on.
+async fn reference(
     ffprobe: &Path,
     input: &Path,
     video: i64,

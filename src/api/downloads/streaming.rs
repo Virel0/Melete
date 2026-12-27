@@ -23,6 +23,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 mod access;
 mod activity;
 use activity::Activity;
+#[cfg(feature = "pieria")]
+mod conversion;
 mod ranges;
 #[cfg(test)]
 mod tests;
@@ -316,12 +318,16 @@ fn selectors(
         );
         rows.push(json!({"id":key,"title":f.title,"mime":f.mime}));
     }
+    #[cfg(feature = "pieria")]
+    let hls = conversion::helper().is_some();
+    #[cfg(not(feature = "pieria"))]
+    let hls = false;
     Ok((
         [(
             header::CACHE_CONTROL,
             HeaderValue::from_static("private, no-store"),
         )],
-        Json(json!({"items":rows,"hls":false})),
+        Json(json!({"items":rows,"hls":hls})),
     )
         .into_response())
 }
@@ -344,6 +350,8 @@ pub(super) async fn play(
         s.clone()
     };
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
+    #[cfg(feature = "pieria")]
+    let conversion = conversion::Request::parse(&request)?;
     let (method, headers) = (request.method(), request.headers());
     // Only a live choice from this login can start key exchange. Recheck
     // Deluge concurrently. Do not send credentials until both checks pass.
@@ -397,6 +405,13 @@ pub(super) async fn play(
     let (file, mime, preview) = tokio::time::timeout(Duration::from_secs(30), open)
         .await
         .map_err(|_| unavailable())??;
+    #[cfg(feature = "pieria")]
+    if let Some(conversion) = conversion {
+        login.check().await?;
+        let response = conversion.serve(file, &login).await?;
+        login.check().await?;
+        return Ok(selection.activity.track(login.guard(response)));
+    }
     let response = ranges::serve(request, file, mime, permit).await;
     login.check().await?;
     // A queued SFTP request ages while earlier replies are still in flight.

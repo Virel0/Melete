@@ -14,7 +14,7 @@ pub(crate) mod library_text;
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_REQUESTS: u32 = 64 * 1024;
 
-async fn exchange(
+pub(crate) async fn exchange(
     file: &dyn MediaSource,
     mut send: impl AsyncWrite + Unpin,
     mut receive: impl AsyncRead + Unpin,
@@ -61,6 +61,20 @@ async fn exchange(
             _ => return Err(Failure::Invalid),
         }
     }
+}
+
+/// Unlike a vetted library link, a temporary part must itself be a
+/// regular file. Keep its descriptor for the entire probe.
+pub(super) async fn staged_report(program: &Path, path: &Path) -> Result<Vec<u8>, Failure> {
+    let task = async {
+        let file = media_source::local(path).await.map_err(|_| Failure::Read)?;
+        let mut command = Command::new(program);
+        command.arg("probe-source");
+        invoke(command, file.as_ref(), MAX_REPORT).await
+    };
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .map_err(|_| Failure::TimedOut)?
 }
 
 pub(crate) async fn report(
@@ -124,7 +138,9 @@ async fn measured(
         .map_err(|_| Failure::TimedOut)?
 }
 
-async fn invoke(
+/// Run a source command on an already open reader. The caller supplies the
+/// deadline, which may cover several commands on the same file.
+pub(crate) async fn invoke(
     mut command: Command,
     file: &dyn MediaSource,
     limit: u64,
