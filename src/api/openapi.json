@@ -12865,6 +12865,31 @@
         }
       }
     },
+    "/api/v1/vpn/leak-check": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Check the VPN for leaks",
+        "description": "Asks outside services, only when called: ipify which address it sees, over IPv4 and IPv6, once directly and once through the proxy under Outside services, Proxy (Gluetun's), and Mullvad's DNS check which servers look names up through that proxy. ipify sees the household's own address and the VPN's, Mullvad the VPN's and a random word made for the check; nothing else goes with them. The household's own address is compared in memory and never answered, stored or logged; the VPN's regular check compares with it from then on, and says at once when the tunnel comes out there (vpn_down under system in GET /api/v1/admin/health). Takes up to 15 seconds.",
+        "responses": {
+          "200": {
+            "description": "What was found",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VpnLeaks"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "409": {
+            "description": "The VPN or the proxy isn't set up, or the VPN is stopped",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Gluetun's control server couldn't be asked how the VPN is",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/vpn/checked": {
       "get": {
         "tags": ["Admin"],
@@ -13486,7 +13511,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "What needs attention in each admin area",
-        "description": "Every area (movies, series, music, indexers, requests, system, anime, books), in that order (anime and then books last, after the areas apps knew before each had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under each service's area (movies, series, anime, music, books) for its own, as each request's `service` places it, with books, audiobooks, comics and manga all under books; and one under requests for those `GET /api/v1/requests` lists by default (every kind but book, audiobook and comic requests). Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the VPN's regular check, every 3 minutes (vpn_down, under system: its control server said it's stopped or not connected, or didn't answer, three times in a row, unless an admin stopped it from Melete; vpn_moved, a note for a day after it comes out in another country; vpn_port_gone, a note while the forwarded port it had is gone), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), from the settings kept under Outside services (setting_ignored, a note under system: a setting there that counts only while something only `.env` gives is there, ignored until then, such as HTTPS's PROXY protocol while HTTPS is off; the message names the setting and where to turn it off), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
+        "description": "Every area (movies, series, music, indexers, requests, system, anime, books), in that order (anime and then books last, after the areas apps knew before each had its own), with its findings: problems first, then what waits for a decision, then notes. A series' findings are under anime when it's anime as the managed lists decide (wanted as anime, or its folder's library, else the library new files go to, has the anime category). Requests waiting for a decision are one finding under each service's area (movies, series, anime, music, books) for its own, as each request's `service` places it, with books, audiobooks, comics and manga all under books; and one under requests for those `GET /api/v1/requests` lists by default (every kind but book, audiobook and comic requests). Titles TMDB couldn't settle and no one has decided by hand, and matched titles whose entry TMDB no longer has, are a note under their service (titles_unmatched), and a missing TMDB token is a note under system while there are movie or series libraries (tmdb_off). Worked out from the database when asked, from the transcoder's latest GPU test (gpu_unavailable: the GPU is set up but failed its test encode, so video conversions use the CPU), from TMDB matching's runs since startup (tmdb_refused: TMDB refused the token at the latest run; tmdb_failing: two runs or more in a row got nothing from TMDB, with count the number of runs), and from the connections made through the proxy (proxy_down, under system: the proxy set under Outside services didn't answer the latest connection to it, so the services set to go through it fail until it does, and none goes direct; the message names the proxy by its address, never its login), and from each library's regular check (library_unreachable, under system, with the library's id: its folder didn't answer within 15 seconds, couldn't be read or was empty, so scans leave it alone, copies into it wait and stream links for its files are refused with 503 until it answers again), and from the latest connection to the download server (seedbox_not_post_quantum, under system: its SSH server agreed on a key exchange that isn't post-quantum, such as an OpenSSH older than 9.9 does, so copies recorded on the way could be decrypted later; downloads keep working; the message names the key exchange, never the download server), from the VPN's regular check, every 3 minutes (vpn_down, under system: its control server said it's stopped or not connected, or didn't answer, three times in a row, unless an admin stopped it from Melete, or, once a check for leaks has found the household's own address, the tunnel comes out there; vpn_moved, a note for a day after it comes out in another country; vpn_port_gone, a note while the forwarded port it had is gone), from the latest look through Melete's folder on the download server (download_server_files, a note under system: files or folders there that no torrent in Deluge holds, the first few named with the day each goes; each goes once nothing in it has changed for 7 days and it has been listed for a day), from the settings kept under Outside services (setting_ignored, a note under system: a setting there that counts only while something only `.env` gives is there, ignored until then, such as HTTPS's PROXY protocol while HTTPS is off; the message names the setting and where to turn it off), and from the ways in (proxy_way_opens_household, a note last under system, one for each way in that takes in a trusted proxy's address and opens any of video, music, requests or admin: the ways go by the connection's address, the proxy's, so everyone the proxy passes on, from anywhere, reaches what that way opens; the message names the way, the proxy's address and what the way opens); nothing outside the server is contacted.",
         "responses": {
           "200": {
             "description": "OK",
@@ -26862,6 +26887,30 @@
         "properties": {
           "at": {"type": ["integer", "null"], "description": "When it was (Unix seconds); null before the first one, and while the VPN isn't set up."},
           "trouble": {"type": ["string", "null"], "description": "What was wrong, in plain words; null when all was well."}
+        },
+        "additionalProperties": false
+      },
+      "VpnLeaks": {
+        "type": "object",
+        "required": ["verdict", "message", "ipv4", "ipv6", "resolvers"],
+        "properties": {
+          "verdict": {"type": "string", "enum": ["hidden", "exposed", "unsure"], "description": "hidden: what goes through the VPN comes out somewhere else than the household. exposed: it comes out at the household's own address, or names are looked up from there. unsure: too little answered to say."},
+          "message": {"type": "string", "description": "What it means, in plain words, ready to show."},
+          "ipv4": {"type": ["string", "null"], "description": "The IPv4 address seen through the VPN; null when nothing gets out that way, or when it's the household's own."},
+          "ipv6": {"type": ["string", "null"], "description": "The same for IPv6."},
+          "resolvers": {
+            "type": "array",
+            "description": "Who looks names up through the VPN, up to 8; empty when that couldn't be found out.",
+            "items": {
+              "type": "object",
+              "required": ["organization", "country"],
+              "properties": {
+                "organization": {"type": "string", "description": "Who runs the server."},
+                "country": {"type": "string", "description": "Where it is."}
+              },
+              "additionalProperties": false
+            }
+          }
         },
         "additionalProperties": false
       },
