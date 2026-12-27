@@ -1,5 +1,5 @@
-//! The VPN beside Melete (Gluetun), for admins: how it is, and starting, stopping or restarting
-//! it. Its control server's address and key are settings (Outside services, VPN); the key is
+//! The VPN beside Melete (Gluetun), for admins: how it is, starting, stopping or restarting it,
+//! and checking it for leaks when asked to. Its control server's address and key are settings (Outside services, VPN); the key is
 //! never in an answer.
 
 use std::sync::Arc;
@@ -23,6 +23,7 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/vpn", get(show))
+        .route("/api/v1/vpn/leak-check", post(leak_check))
         .route("/api/v1/vpn/checked", get(checked))
         .route("/api/v1/vpn/{action}", post(act))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
@@ -99,6 +100,34 @@ async fn act(
     }
     gluetun::watch::steered(action == "stop");
     Ok(Json(view(Some(vpn)).await))
+}
+
+/// Asks outside which address and which DNS servers what goes through the VPN shows, and
+/// compares the address with the household's own, which is never answered.
+async fn leak_check(
+    State(pool): State<SqlitePool>,
+) -> Result<Json<gluetun::leaks::Report>, ApiError> {
+    let conflict = |why: &str| ApiError::new(StatusCode::CONFLICT, why);
+    let Some(vpn) = client(&pool).await? else {
+        return Err(conflict(
+            "set the VPN's control server and key under Outside services first",
+        ));
+    };
+    if crate::proxy::current().setup.at.is_none() {
+        return Err(conflict(
+            "set Gluetun's HTTP proxy under Outside services, Proxy first: the check goes out through it",
+        ));
+    }
+    let state = vpn
+        .state()
+        .await
+        .map_err(|why| ApiError::new(StatusCode::BAD_GATEWAY, why.to_string()))?;
+    if !state.running {
+        return Err(conflict("the VPN is stopped: start it first"));
+    }
+    let asked = gluetun::leaks::Asked::fresh()?;
+    let report = gluetun::leaks::check(&asked, state.public_ip.as_deref()).await?;
+    Ok(Json(report))
 }
 
 #[cfg(test)]
@@ -196,6 +225,16 @@ mod tests {
             StatusCode::NOT_FOUND
         );
         assert!(!started.to_string().contains(testing::KEY));
+
+        // A check for leaks goes out through the proxy, so it wants one, and a VPN that's on.
+        let leaks = "/api/v1/vpn/leak-check";
+        assert_eq!(
+            send(&app, "POST", leaks, &viewer).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let (status, said) = send(&app, "POST", leaks, &admin).await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert!(said["error"].as_str().unwrap().contains("Proxy first"));
 
         // One open to anyone is refused, and left as it is.
         fake.lock().unwrap().open = vec!["*"];
