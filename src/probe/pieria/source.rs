@@ -16,17 +16,40 @@ const MAX_REQUESTS: u32 = 64 * 1024;
 
 pub(crate) async fn exchange(
     file: &dyn MediaSource,
+    send: impl AsyncWrite + Unpin,
+    receive: impl AsyncRead + Unpin,
+    limit: u64,
+) -> Result<Vec<u8>, Failure> {
+    exchange_part(file, send, receive, limit, &mut Budget::default())
+        .await?
+        .ok_or(Failure::Read)
+}
+
+/// A second encoder attempt must not get a second allocation of remote reads.
+#[derive(Default)]
+pub(crate) struct Budget {
+    bytes: u64,
+    requests: u32,
+}
+
+/// Only an EOF between complete messages may be an unsupported conversion.
+/// The caller must also require an explicit refusal from the child process.
+pub(crate) async fn exchange_part(
+    file: &dyn MediaSource,
     mut send: impl AsyncWrite + Unpin,
     mut receive: impl AsyncRead + Unpin,
     limit: u64,
-) -> Result<Vec<u8>, Failure> {
+    budget: &mut Budget,
+) -> Result<Option<Vec<u8>>, Failure> {
     let read = |_: std::io::Error| Failure::Read;
     let size = file.size();
     send.write_u64(size).await.map_err(read)?;
-    let mut bytes_left = MAX_BYTES;
-    let mut requests = MAX_REQUESTS;
     loop {
-        match receive.read_u8().await.map_err(read)? {
+        let mut command = [0];
+        if receive.read(&mut command).await.map_err(read)? == 0 {
+            return Ok(None);
+        }
+        match command[0] {
             b'R' => {
                 let offset = receive.read_u64().await.map_err(read)?;
                 let length = receive.read_u32().await.map_err(read)?;
@@ -35,10 +58,11 @@ pub(crate) async fn exchange(
                 {
                     return Err(Failure::Invalid);
                 }
-                bytes_left = bytes_left
-                    .checked_sub(length.into())
-                    .ok_or(Failure::TooLarge)?;
-                requests = requests.checked_sub(1).ok_or(Failure::TooLarge)?;
+                if budget.bytes + u64::from(length) > MAX_BYTES || budget.requests >= MAX_REQUESTS {
+                    return Err(Failure::TooLarge);
+                }
+                budget.bytes += u64::from(length);
+                budget.requests += 1;
                 let data = file.read_at(offset, length as usize).await.map_err(read)?;
                 if data.len() != length as usize {
                     return Err(Failure::Read);
@@ -56,7 +80,7 @@ pub(crate) async fn exchange(
                 if json.len() as u64 > limit {
                     return Err(Failure::TooLarge);
                 }
-                return Ok(json);
+                return Ok(Some(json));
             }
             _ => return Err(Failure::Invalid),
         }
@@ -177,6 +201,42 @@ mod tests {
             &length.to_be_bytes(),
         ]
         .concat()
+    }
+
+    #[tokio::test]
+    async fn only_a_clean_stop_can_share_the_rest_of_the_read_budget() {
+        let file = WrongLength(1);
+        let first = request(0, 1);
+        for mut budget in [
+            Budget {
+                bytes: MAX_BYTES - 1,
+                requests: 0,
+            },
+            Budget {
+                bytes: 0,
+                requests: MAX_REQUESTS - 1,
+            },
+        ] {
+            assert_eq!(
+                exchange_part(&file, Vec::new(), first.as_slice(), 4, &mut budget).await,
+                Ok(None)
+            );
+            assert_eq!(
+                exchange_part(&file, Vec::new(), first.as_slice(), 4, &mut budget).await,
+                Err(Failure::TooLarge)
+            );
+        }
+        for bad in [b"R".as_slice(), b"R123456789", b"?", b"J12345"] {
+            assert!(
+                exchange_part(&file, Vec::new(), bad, 4, &mut Budget::default())
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(
+            exchange(&file, Vec::new(), first.as_slice(), 4).await,
+            Err(Failure::Read)
+        );
     }
 
     #[tokio::test]
