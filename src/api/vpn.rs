@@ -37,6 +37,9 @@ struct View {
     state: Option<gluetun::State>,
     /// Why it couldn't be asked, in plain words; null when it answered.
     trouble: Option<String>,
+    /// The latest of the regular checks, once there's been one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    checked: Option<gluetun::watch::Checked>,
 }
 
 /// The client for the control server as the settings now stand; None while it isn't set up.
@@ -54,19 +57,18 @@ async fn view(client: Option<gluetun::Client>) -> View {
             set_up: false,
             state: None,
             trouble: None,
+            checked: None,
         };
     };
-    match client.state().await {
-        Ok(state) => View {
-            set_up: true,
-            state: Some(state),
-            trouble: None,
-        },
-        Err(why) => View {
-            set_up: true,
-            state: None,
-            trouble: Some(why.to_string()),
-        },
+    let (state, trouble) = match client.state().await {
+        Ok(state) => (Some(state), None),
+        Err(why) => (None, Some(why.to_string())),
+    };
+    View {
+        set_up: true,
+        state,
+        trouble,
+        checked: gluetun::watch::checked(),
     }
 }
 
@@ -94,6 +96,7 @@ async fn act(
     if let Err(why) = done {
         return Err(ApiError::new(StatusCode::BAD_GATEWAY, why.to_string()));
     }
+    gluetun::watch::steered(action == "stop");
     Ok(Json(view(Some(vpn)).await))
 }
 
