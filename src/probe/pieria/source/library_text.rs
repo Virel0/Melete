@@ -3,17 +3,18 @@ use super::*;
 
 /// Part of the cache key of what this trial writes. Raise it with a change to what comes out,
 /// so tracks cached before are made again.
-const TRIAL: u32 = 2;
+const TRIAL: u32 = 3;
 
 /// The cache key of a track read by this trial, from its ordinary one.
 pub(crate) fn key(ordinary: &str) -> String {
     ordinary.replacen("-s", &format!("-sp{TRIAL}."), 1)
 }
 
-/// MP4's own text tracks (`mov_text`) are left to ffmpeg: Pieria reads their times without the
-/// track's edit list, so a delayed track would come out early.
+/// The helper has to understand the movie's edits before we can accept MP4 text.
 pub(crate) fn supported(program: &Path, track: &SubtitleStream) -> bool {
-    program.is_absolute() && track.text && matches!(track.codec.as_str(), "subrip" | "webvtt")
+    program.is_absolute()
+        && track.text
+        && matches!(track.codec.as_str(), "subrip" | "webvtt" | "mov_text")
 }
 
 pub(crate) async fn extract(
@@ -42,6 +43,10 @@ pub(crate) async fn extract(
             .arg("subtitles-source")
             .arg(index.to_string())
             .args(["--to", "webvtt"]);
+        if track.codec == "mov_text" {
+            // Older helpers time MP4 text before edits. Make them decline the whole job.
+            command.arg("--mp4-timeline");
+        }
         let vtt = invoke(command, file.as_ref(), MAX_REPORT).await.ok()?;
         valid(&vtt).then_some(vtt)
     };
@@ -150,7 +155,7 @@ mod tests {
     }
 
     #[test]
-    fn mp4_text_stays_with_ffmpeg_and_keys_name_the_trial() {
+    fn only_supported_text_enters_the_trial_with_its_own_cache_key() {
         let mut track = SubtitleStream {
             index: 2,
             codec: "subrip".into(),
@@ -163,6 +168,12 @@ mod tests {
         let program = Path::new("/usr/bin/pieria");
         assert!(supported(program, &track));
         track.codec = "mov_text".into();
+        assert!(supported(program, &track));
+        assert!(!supported(Path::new("pieria"), &track));
+        track.text = false;
+        assert!(!supported(program, &track));
+        track.text = true;
+        track.codec = "ass".into();
         assert!(!supported(program, &track));
         // Still a key of the file's version, for the cache's cleanup.
         let ordinary = crate::subtitles::embedded_key(7, 2, 100, 5);

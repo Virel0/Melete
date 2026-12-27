@@ -23,6 +23,7 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/vpn", get(show))
+        .route("/api/v1/vpn/checked", get(checked))
         .route("/api/v1/vpn/{action}", post(act))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(pool)
@@ -56,22 +57,24 @@ async fn view(client: Option<gluetun::Client>) -> View {
             trouble: None,
         };
     };
-    match client.state().await {
-        Ok(state) => View {
-            set_up: true,
-            state: Some(state),
-            trouble: None,
-        },
-        Err(why) => View {
-            set_up: true,
-            state: None,
-            trouble: Some(why.to_string()),
-        },
+    let (state, trouble) = match client.state().await {
+        Ok(state) => (Some(state), None),
+        Err(why) => (None, Some(why.to_string())),
+    };
+    View {
+        set_up: true,
+        state,
+        trouble,
     }
 }
 
 async fn show(State(pool): State<SqlitePool>) -> Result<Json<View>, ApiError> {
     Ok(Json(view(client(&pool).await?).await))
+}
+
+/// The latest of the regular checks; asks nothing.
+async fn checked() -> Json<gluetun::watch::Checked> {
+    Json(gluetun::watch::checked())
 }
 
 /// `start`, `stop` or `restart`, then how it is.
@@ -94,6 +97,7 @@ async fn act(
     if let Err(why) = done {
         return Err(ApiError::new(StatusCode::BAD_GATEWAY, why.to_string()));
     }
+    gluetun::watch::steered(action == "stop");
     Ok(Json(view(Some(vpn)).await))
 }
 
@@ -170,6 +174,13 @@ mod tests {
                 StatusCode::FORBIDDEN
             );
         }
+        let latest = "/api/v1/vpn/checked";
+        assert_eq!(
+            send(&app, "GET", latest, &viewer).await.0,
+            StatusCode::FORBIDDEN
+        );
+        let (_, none_yet) = send(&app, "GET", latest, &admin).await;
+        assert_eq!(none_yet, json!({ "at": null, "trouble": null }));
         let (_, shown) = send(&app, "GET", "/api/v1/vpn", &admin).await;
         assert_eq!(shown["state"]["public_ip"], json!("203.0.113.7"));
         assert_eq!(shown["state"]["forwarded_port"], json!(51413));

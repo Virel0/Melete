@@ -384,12 +384,12 @@ pub(super) async fn play(
         let (video, pending) = tokio::try_join!(biased; validate, exchange)?;
         login.check().await?;
         let pending = pending.map_err(|_| unavailable())?;
-        let connection =
-            if video.mapping.is_none() && ranges::early_prefix(method, headers, video.size) {
-                pending.preview().await
-            } else {
-                pending.stream().await
-            };
+        let preview = video.mapping.is_none() && ranges::early_prefix(method, headers, video.size);
+        let connection = if preview {
+            pending.preview().await
+        } else {
+            pending.stream().await
+        };
         let connection = Arc::new(connection.map_err(|_| unavailable())?);
         login.check().await?;
         let mime = video.mime;
@@ -399,13 +399,13 @@ pub(super) async fn play(
             video.folder,
             video.size,
             video.mapping.map(|m| (m, video.index)),
-            watch_only::support(&state, &login, selection.clone(), connection),
+            watch_only::support(&state, &login, selection.clone(), connection.clone()),
         )
         .await
         .map_err(|_| unavailable())?;
-        Ok::<_, ApiError>((file, mime))
+        Ok::<_, ApiError>((file, mime, preview.then_some(connection)))
     };
-    let (file, mime) = tokio::time::timeout(Duration::from_secs(30), open)
+    let (file, mime, preview) = tokio::time::timeout(Duration::from_secs(30), open)
         .await
         .map_err(|_| unavailable())??;
     #[cfg(feature = "pieria")]
@@ -417,5 +417,13 @@ pub(super) async fn play(
     }
     let response = ranges::serve(request, file, mime, permit).await;
     login.check().await?;
+    // A queued SFTP request ages while earlier replies are still in flight.
+    // Give those reads room for a stall only after a successful prefix.
+    // The HTTP read cap and the lease checks around each chunk still apply.
+    if let Some(connection) = preview
+        && response.status().is_success()
+    {
+        connection.sftp.set_timeout(20);
+    }
     Ok(selection.activity.track(login.guard(response)))
 }
