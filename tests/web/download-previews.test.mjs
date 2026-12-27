@@ -37,7 +37,7 @@ function page(reply = () => new Response(null)) {
   const timers = new Map(), network = new EventTarget(), checks = [];
   let next = 0, now = 0;
   const render = runInNewContext(source + "\npreviewPanel", {
-    api, SignedOut, h, AbortController, clock: String,
+    api, SignedOut, h, AbortController, clock: String, mse: null,
     document: { activeElement: null }, performance: { now: () => now },
     addEventListener: network.addEventListener.bind(network),
     announce(text) { events.push(text); },
