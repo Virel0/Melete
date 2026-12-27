@@ -1,6 +1,7 @@
 //! Telling admins what needs them, by webhook or email as set up under Outside services: for
-//! now, a library that stops responding and when it answers again. Each is off until set, and
-//! only the alert itself leaves the server: the library's name and what happened.
+//! now, a library that stops responding and when it answers again, and the VPN going down and
+//! coming back. Each is off until set, and only the alert itself leaves the server: the
+//! library's name, or that it's the VPN, and what happened.
 //!
 //! Settings are read when an alert is sent, so what's saved in the web UI applies at once.
 
@@ -39,6 +40,31 @@ impl Alert {
                 title: format!("The {name} library answers again"),
                 message: format!(
                     "The {name} library is answering again after {} min. Copies into it go ahead, and it plays again.",
+                    (now - since).max(0) / 60
+                ),
+            },
+        }
+    }
+}
+
+impl Alert {
+    /// What's said when the VPN goes down or comes back; never its address.
+    pub fn vpn(change: &crate::gluetun::watch::Change, now: i64) -> Alert {
+        use crate::gluetun::watch::{Change, How, meaning};
+        match change {
+            Change::Down { why, how } => Alert {
+                title: match how {
+                    How::Down => "The VPN is down",
+                    How::Unknown => "Melete can't check the VPN",
+                    How::Exposed => "The VPN isn't hiding the server",
+                }
+                .into(),
+                message: format!("{why} {}", meaning(*how == How::Exposed)),
+            },
+            Change::Back { since } => Alert {
+                title: "The VPN is back".into(),
+                message: format!(
+                    "The VPN is up again after {} min. What goes through it carries on.",
                     (now - since).max(0) / 60
                 ),
             },
