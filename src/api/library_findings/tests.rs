@@ -89,3 +89,53 @@ async fn an_admin_reads_the_report_and_dismisses_from_it() {
     let (status, _) = send(&app, &user, "GET", at, None).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn an_admin_moves_picked_files_to_the_trash() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_str().unwrap();
+    std::fs::write(dir.path().join("play.exe"), b"program").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(dir.path().join("play.exe"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(5))
+        .unwrap();
+    let pool = crate::db::open_in_memory().await;
+    sqlx::query("INSERT INTO libraries (id, name, kind, path) VALUES (1, 'films', 'movies', ?)")
+        .bind(root)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO library_findings
+             (id, library_id, rel_path, kind, why, size, found_at, modified_at) VALUES
+             (1, 1, 'play.exe', 'runs', 'play.exe is a program', 7, 5, 5),
+             (2, 1, 'Gone (2001)', 'empty_folder', 'an empty folder', 0, 5, NULL);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = routes(pool.clone());
+    let at = "/api/v1/admin/library-findings/trash";
+    let both = json!({ "ids": [1, 2] });
+
+    let user = token(&pool, "alice", false).await;
+    let (status, _) = send(&app, &user, "POST", at, Some(both.clone())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(dir.path().join("play.exe").exists());
+
+    let admin = token(&pool, "admin", true).await;
+    let many = json!({ "ids": vec![1; MOVED_AT_ONCE + 1] });
+    let (status, _) = send(&app, &admin, "POST", at, Some(many)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, body) = send(&app, &admin, "POST", at, Some(both)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({ "moved": 1, "size": 7, "left": [{
+            "id": 2, "path": "Gone (2001)", "why": "it's a folder; only files go to the trash"
+        }] })
+    );
+    assert!(!dir.path().join("play.exe").exists());
+}

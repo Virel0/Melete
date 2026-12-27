@@ -3,7 +3,8 @@
 //! opened or is really something else. A whole scan notes them as it passes ([`Stray`]), and
 //! once new files are read, those that couldn't be are looked at ([`check_unreadable`]).
 //!
-//! It's a report for an admin. Nothing here changes, moves or deletes a file.
+//! It's a report for an admin. Nothing here changes, moves or deletes a file; an admin can move
+//! picked ones to the trash ([`crate::upgrades::trash_found`]).
 
 use std::path::PathBuf;
 
@@ -48,6 +49,8 @@ pub(super) struct Stray {
     pub(super) kind: Kind,
     pub(super) why: String,
     pub(super) size: i64,
+    /// When it was last changed, in Unix seconds; None for a folder.
+    pub(super) modified: Option<i64>,
 }
 
 /// A finding, as it's listed.
@@ -107,12 +110,14 @@ async fn replace(
     let now = unix_now();
     for stray in found {
         sqlx::query(
-            "INSERT INTO library_findings (library_id, rel_path, kind, why, size, found_at)
-             VALUES (?, ?, ?, ?, ?, ?)
+            "INSERT INTO library_findings (library_id, rel_path, kind, why, size, found_at,
+                 modified_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT (library_id, rel_path) DO UPDATE SET
                  found_at = CASE WHEN kind = excluded.kind THEN found_at ELSE excluded.found_at END,
                  dismissed_at = CASE WHEN kind = excluded.kind THEN dismissed_at END,
-                 kind = excluded.kind, why = excluded.why, size = excluded.size",
+                 kind = excluded.kind, why = excluded.why, size = excluded.size,
+                 modified_at = excluded.modified_at",
         )
         .bind(library_id)
         .bind(&stray.rel_path)
@@ -120,6 +125,7 @@ async fn replace(
         .bind(&stray.why)
         .bind(stray.size)
         .bind(now)
+        .bind(stray.modified)
         .execute(&mut *tx)
         .await?;
     }
@@ -133,6 +139,7 @@ struct Unreadable {
     root: String,
     rel_path: String,
     size: i64,
+    modified_at: i64,
     /// Whether it's a video, which ffprobe's word is enough to call damaged. A track without
     /// tags or a book in a format that isn't read may be fine.
     video: bool,
@@ -143,20 +150,21 @@ struct Unreadable {
 /// responding keeps what was noted.
 pub async fn check_unreadable(pool: &SqlitePool) -> anyhow::Result<()> {
     let files: Vec<Unreadable> = sqlx::query_as(
-        "SELECT x.library_id, l.path AS root, x.rel_path, x.size, x.video FROM (
+        "SELECT x.library_id, l.path AS root, x.rel_path, x.size, x.modified_at, x.video
+         FROM (
              SELECT *, row_number() OVER (
                  PARTITION BY library_id ORDER BY video DESC, rel_path) AS nth FROM (
-             SELECT f.library_id, f.rel_path, f.size, 1 AS video
+             SELECT f.library_id, f.rel_path, f.size, f.modified_at, 1 AS video
              FROM media_files f JOIN media_probes p ON p.file_id = f.id
              WHERE f.missing_since IS NULL AND p.error IS NOT NULL
              UNION ALL
-             SELECT library_id, rel_path, size, 1 FROM media_extras
+             SELECT library_id, rel_path, size, modified_at, 1 FROM media_extras
              WHERE missing_since IS NULL AND probe_error IS NOT NULL
              UNION ALL
-             SELECT library_id, rel_path, size, 0 FROM music_tracks
+             SELECT library_id, rel_path, size, modified_at, 0 FROM music_tracks
              WHERE missing_since IS NULL AND tagged = 0
              UNION ALL
-             SELECT library_id, rel_path, size, 0 FROM book_editions
+             SELECT library_id, rel_path, size, modified_at, 0 FROM book_editions
              WHERE missing_since IS NULL AND read_error IS NOT NULL)) x
          JOIN libraries l ON l.id = x.library_id
          WHERE x.nth <= ? ORDER BY x.library_id, x.nth",
@@ -211,6 +219,7 @@ async fn look(file: &Unreadable) -> Result<Option<Stray>, ()> {
             kind,
             why,
             size: file.size,
+            modified: Some(file.modified_at),
         })
     };
     Ok(match read {

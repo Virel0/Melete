@@ -23,8 +23,9 @@ up:
 - **Library folders** (`/media/*`): mounted read-only until an admin turns automation on by
   removing `:ro`. Melete reads them to scan and play, and runs `ffprobe` and `ffmpeg` on their
   files. With write access, it writes only what it imports (files, tags, covers and `.lrc`
-  lyrics it placed) and moves a file replaced by a confirmed upgrade into that library's
-  `.melete-trash`, deleting it 30 days later. It never renames, moves or deletes anything else.
+  lyrics it placed) and moves a file replaced by a confirmed upgrade, or removed by an admin or by
+  the Make room rules an admin turned on, into that library's `.melete-trash`, deleting it 30 days
+  later. It never renames, moves or deletes anything else.
 - **The data folder** (`/config`): read and write. The SQLite database (users, hashed passwords
   and tokens, history, settings, and the keys and passwords of outside services set from the
   web UI), caches, and database backups.
