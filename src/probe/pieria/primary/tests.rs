@@ -1,6 +1,8 @@
 use super::*;
 use serde_json::json;
 
+mod tracks;
+
 #[test]
 fn explicit_selection_and_reference_precedence() {
     let program = Some(PathBuf::from("/usr/bin/pieria"));
