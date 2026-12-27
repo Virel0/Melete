@@ -13,6 +13,7 @@ import { icon } from "/web/icons.js";
 import { SignedOut, api, h, show } from "/web/lib.js";
 import { emptyState, failed, placeholders } from "/web/page-parts.js";
 import { cardKeys, cardOf } from "/web/replay-cards.js";
+import { offerPicture } from "/web/replay-picture.js";
 import { clockQuery, replayInSeason, replayOpens, replayYear } from "/web/stats-figures.js";
 
 const EACH_MS = 7000;
@@ -73,26 +74,34 @@ export async function replayPage(params, ctx) {
   const next = h("button", { type: "button" }, "Next");
   const playing = h("button", { type: "button", class: "quiet" }, "Play");
   const whole = document.fullscreenEnabled ? h("button", { type: "button", class: "icon filled tip-end", "aria-label": "Full screen" }, icon("fullscreen")) : null;
-  const controls = h("div", { class: "replay-controls" }, back, next, playing, whole);
+  const share = h("button", { type: "button", class: "icon filled tip-end", "aria-label": "Make a picture of this card" }, icon("share"));
+  const controls = h("div", { class: "replay-controls" }, back, next, playing, share, whole);
   const box = h("div", { class: "replay" }, stage, controls, others);
 
-  const draw = () => {
-    clearTimeout(timer);
+  // The card being shown, as the stage's three layers.
+  const layers = () => {
     const key = keys[at];
     const { name, wide, picture, nodes } = cardOf(key, story, played);
     const src = picture?.poster ?? picture?.cover ?? picture?.portrait;
     const behind = src ? h("img", { src, alt: "" }) : drawnArt(picture?.title ?? picture?.name ?? String(story.year));
-    stage.className = `replay-stage${auto ? " auto" : ""}`;
-    stage.style.setProperty("--card-time", `${key === "guess" ? GUESS_MS : EACH_MS}ms`);
-    stage.replaceChildren(
+    return [
       h("div", { class: "replay-behind", "aria-hidden": "true" }, behind),
       h("div", { class: "replay-progress", "aria-hidden": "true" }, keys.map((_, i) => h("span", { class: i < at ? "done" : i === at ? "now" : null }))),
       h("div", { class: `replay-card ${wide ?? ""}`.trim(), "data-card": key, role: "group", "aria-live": "polite", "aria-label": `${name}, ${at + 1} of ${keys.length}` }, nodes),
-    );
+    ];
+  };
+  const draw = () => {
+    clearTimeout(timer);
+    const time = keys[at] === "guess" ? GUESS_MS : EACH_MS;
+    stage.className = `replay-stage${auto ? " auto" : ""}`;
+    stage.style.setProperty("--card-time", `${time}ms`);
+    stage.replaceChildren(...layers());
+    // A question isn't one to pass on.
+    share.hidden = keys[at] === "guess";
     back.disabled = at === 0;
-    next.textContent = at === keys.length - 1 ? "Start again" : "Next";
+    next.textContent = at === keys.length - 1 ? "Restart" : "Next";
     playing.textContent = auto ? "Pause" : "Play";
-    if (auto) timer = setTimeout(() => (at < keys.length - 1 ? go(at + 1) : stop()), key === "guess" ? GUESS_MS : EACH_MS);
+    if (auto) timer = setTimeout(() => (at < keys.length - 1 ? go(at + 1) : stop()), time);
   };
   const go = (to) => {
     if (to < 0) return;
@@ -112,6 +121,11 @@ export async function replayPage(params, ctx) {
   playing.addEventListener("click", () => {
     auto = !auto;
     draw();
+  });
+  share.addEventListener("click", () => {
+    if (auto) stop();
+    const name = cardOf(keys[at], story, played).name;
+    offerPicture({ name, year: story.year, make: () => h("div", { class: "replay-stage" }, layers()) });
   });
   whole?.addEventListener("click", () => (document.fullscreenElement ? document.exitFullscreen() : box.requestFullscreen()).catch(() => {}));
   stage.addEventListener("click", (event) => {
