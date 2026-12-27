@@ -50,8 +50,9 @@ impl Transcoder {
     /// Starts ffmpeg for a session at segment `n`, in place of any run it has (keeping its
     /// viewers), on the CPU when
     /// `on_cpu`, the session fell back before, or the GPU isn't working. When every slot is
-    /// taken, the run asked for least recently gives up its slot if it has been quiet for
-    /// [`TAKE_OVER_AFTER`]; otherwise it's [`TranscodeError::Busy`].
+    /// taken, or as many convert on the processor as may, the run asked for least recently (of
+    /// those) gives up its slot if it has been quiet for [`TAKE_OVER_AFTER`]; otherwise it's
+    /// [`TranscodeError::Busy`].
     pub(super) fn start(
         &self,
         running: &mut HashMap<Vec<u8>, Running>,
@@ -75,9 +76,6 @@ impl Transcoder {
                 Stopped::Restarted
             });
         }
-        if running.len() >= self.max_running {
-            take_quietest_slot(running)?;
-        }
         let keyframes = match plan.codec {
             VideoCodec::Copy => Some(plan.keyframes.clone().ok_or_else(|| {
                 TranscodeError::Failed("copying needs the file's keyframes".into())
@@ -90,6 +88,14 @@ impl Transcoder {
             _ if on_cpu => Hardware::Software,
             _ => self.hardware(),
         };
+        if running.len() >= self.max_running {
+            take_quietest_slot(running, |_| true)?;
+        }
+        let converts = plan.codec != VideoCodec::Copy && hw == Hardware::Software;
+        let converting = running.values().filter(|r| r.on_processor()).count();
+        if converts && converting >= self.max_on_processor.load(Ordering::Relaxed) {
+            take_quietest_slot(running, Running::on_processor)?;
+        }
         let asked = plan.clone();
         let mut plan = plan.stepped_down(steps).unwrap_or_else(|| plan.clone());
         plan.gpu_decode &= hw == Hardware::Nvenc;

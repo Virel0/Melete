@@ -160,3 +160,13 @@ pub(super) async fn drop_staged(pool: &SqlitePool, id: i64, out: &[Staged]) {
         ),
     }
 }
+
+/// Whether a movie's or series' videos are opened though there's no running time to compare
+/// with: always, except where an admin turned the check off for the title.
+pub(super) async fn must_open(pool: &SqlitePool, row: &Row) -> sqlx::Result<bool> {
+    let Some(title) = row.target().map(crate::runtime_checks::title_of) else {
+        return Ok(false);
+    };
+    let said = crate::runtime_checks::override_for(pool, title).await?;
+    Ok(!matches!(said, Some(None)))
+}
