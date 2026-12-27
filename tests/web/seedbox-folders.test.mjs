@@ -28,10 +28,10 @@ function setup(response, disabled = false) {
     return ["MELETE_SEEDBOX_" + name, { box, input: box, read: () => box.value }];
   });
   const render = runInNewContext(source + "\nfolderDiscovery", { h, api, Event });
-  const [, button, result] = render({ current: () => true }, inputs).children;
+  const [, option, button, result] = render({ current: () => true }, inputs).children;
   const field = (name) => inputs.find(([key]) => key === "MELETE_SEEDBOX_" + name)[1].input;
   return {
-    calls, field,
+    calls, field, check: option.children[0],
     find: button.onclick,
     offered: () => result.children.filter((n) => n.tag === "button"),
     displayed: () => JSON.stringify(result.children),
@@ -83,4 +83,36 @@ test("only offer an outer active folder if both sides have the same relative pat
   await ambiguous.find();
   assert.doesNotMatch(ambiguous.displayed(), /\/Downloads/);
   assert.equal(ambiguous.offered().length, 0);
+});
+
+test("cleanup is opt-in and the selected folder keeps its own warning after applying", async () => {
+  const page = setup({ completed, active: "/data/Downloads=/Downloads", separate: true,
+    cleanup: { completed: "no_overlap", active: "shared" } });
+  await page.find();
+  assert.doesNotMatch(page.displayed(), /shared destination|Another torrent/);
+  page.check.checked = true;
+  page.check.onchange();
+  assert.equal(page.displayed(), "[]");
+  await page.find();
+  assert.equal(page.calls[1][1].body.check_cleanup, true);
+  assert.match(page.displayed(), /No shared destination.*requires permission.*Another torrent/);
+  page.offered()[1].onclick();
+  assert.match(page.displayed(), /Another torrent/);
+  assert.doesNotMatch(page.displayed(), /No shared destination/);
+  assert.equal(page.calls.length, 2);
+});
+
+test("missing and unrecognized checks stay inconclusive and stale responses are discarded", async () => {
+  for (const cleanup of [undefined, { completed: "unknown" }, { completed: "/private" }]) {
+    const page = setup({ completed, cleanup });
+    page.check.checked = true;
+    await page.find();
+    assert.match(page.displayed(), /Could not verify cleanup/);
+    assert.doesNotMatch(page.displayed(), /\/private/);
+    const pending = page.find();
+    page.check.checked = false;
+    page.check.onchange();
+    await pending;
+    assert.equal(page.displayed(), "[]");
+  }
 });

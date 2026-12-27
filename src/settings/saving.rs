@@ -44,6 +44,9 @@ pub enum Refused {
 
 /// Why a value can't be what a setting entered this way takes; None when it can.
 fn refused_value(name: &str, input: Input, value: &str) -> Option<String> {
+    if let Some(reason) = address_error(name, value) {
+        return Some(reason.to_owned());
+    }
     match input {
         Input::Toggle { on } if value != on && value != "off" => {
             return Some(format!("{name} is {on} or off"));

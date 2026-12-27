@@ -343,41 +343,69 @@ pub(super) async fn play(
         s.activity.touch();
         s.clone()
     };
-    let (hash, files) = match &selection.origin {
-        Origin::Download { id, added } => {
-            let (hash, when, files) = lookup(&state.pool, p, *id, Some(selection.verified)).await?;
-            if *added != when {
+    let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
+    let (method, headers) = (request.method(), request.headers());
+    // Only a live choice from this login can start key exchange. Recheck
+    // Deluge concurrently. Do not send credentials until both checks pass.
+    let open = async {
+        let validate = async {
+            let (hash, files) = match &selection.origin {
+                Origin::Download { id, added } => {
+                    let (hash, when, files) =
+                        lookup(&state.pool, p, *id, Some(selection.verified)).await?;
+                    if *added != when {
+                        return Err(missing());
+                    }
+                    (hash, files)
+                }
+                Origin::Stream(key) => watch_only::lookup(&state, p, &mut login, key).await?,
+            };
+            if hash != selection.hash {
                 return Err(missing());
             }
-            (hash, files)
-        }
-        Origin::Stream(key) => watch_only::lookup(&state, p, &mut login, key).await?,
-    };
-    if hash != selection.hash {
-        return Err(missing());
-    }
-    let video = files
-        .into_iter()
-        .find(|f| f.index == selection.index && f.fingerprint == selection.fingerprint)
-        .ok_or_else(missing)?;
-    let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
-    let open = async {
-        let connection = Arc::new(seed.connect_stream().await.map_err(|_| unavailable())?);
-        crate::media_source::remote(
+            let video = files
+                .into_iter()
+                .find(|f| f.index == selection.index && f.fingerprint == selection.fingerprint)
+                .ok_or_else(missing)?;
+            Ok(video)
+        };
+        let exchange = async { Ok::<_, ApiError>(seed.handshake().await) };
+        let (video, pending) = tokio::try_join!(biased; validate, exchange)?;
+        login.check().await?;
+        let pending = pending.map_err(|_| unavailable())?;
+        let preview = video.mapping.is_none() && ranges::early_prefix(method, headers, video.size);
+        let connection = if preview {
+            pending.preview().await
+        } else {
+            pending.stream().await
+        };
+        let connection = Arc::new(connection.map_err(|_| unavailable())?);
+        login.check().await?;
+        let mime = video.mime;
+        let file = crate::media_source::remote(
             connection.clone(),
             &video.mapped,
             video.folder,
             video.size,
             video.mapping.map(|m| (m, video.index)),
-            watch_only::support(&state, &login, selection.clone(), connection),
+            watch_only::support(&state, &login, selection.clone(), connection.clone()),
         )
         .await
-        .map_err(|_| unavailable())
+        .map_err(|_| unavailable())?;
+        Ok::<_, ApiError>((file, mime, preview.then_some(connection)))
     };
-    let file = tokio::time::timeout(Duration::from_secs(30), open)
+    let (file, mime, preview) = tokio::time::timeout(Duration::from_secs(30), open)
         .await
         .map_err(|_| unavailable())??;
-    let response = ranges::serve(request, file, video.mime, permit).await;
+    let response = ranges::serve(request, file, mime, permit).await;
     login.check().await?;
+    // A queued SFTP request ages while earlier replies are still in flight.
+    // Give those reads room for a stall only after a successful prefix.
+    // The HTTP read cap and the lease checks around each chunk still apply.
+    if let Some(connection) = preview
+        && response.status().is_success()
+    {
+        connection.sftp.set_timeout(20);
+    }
     Ok(selection.activity.track(login.guard(response)))
 }
