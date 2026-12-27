@@ -463,7 +463,7 @@ async fn audio(
     start: f64,
     length: f64,
 ) -> Result<Option<Vec<f32>>, String> {
-    let child = tokio::process::Command::new(ffmpeg)
+    let child = crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
         .args(["-ss", &format!("{start:.3}"), "-t", &format!("{length:.3}")])
         .arg("-i")

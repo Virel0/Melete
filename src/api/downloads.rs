@@ -1004,6 +1004,66 @@ mod tests {
         assert_eq!(status, StatusCode::CONFLICT, "chosen once only");
     }
 
+    /// Download 3 of a wanted movie nobody watches for any more, held because of what's in it.
+    async fn held_film(pool: &SqlitePool) {
+        sqlx::raw_sql(
+            "INSERT INTO wanted_movies (id, tmdb_id, title, monitored, source, added_at)
+                 VALUES (1, 1, 'Dune', 0, 'manual', 0);
+             INSERT INTO downloads (id, infohash, title, wanted_movie_id, decision, state, added_at,
+                 updated_at, held)
+             VALUES (3, 'cccccccccccccccccccccccccccccccccccccccc', 'Dune.2021', 1, '{}',
+                 'completed', 0, 0, 'Dune.mkv is a program, not a video');",
+        )
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_held_film_is_let_in_or_blocked() {
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        held_film(&pool).await;
+        let app = routes(pool.clone(), None, None);
+        let (status, body) = send(&app, "POST", "/api/v1/downloads/3/import-anyway", &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["held"], Value::Null);
+        assert_eq!(
+            body["message"],
+            "an admin said to import it anyway, whatever it holds"
+        );
+        let (status, _) = send(&app, "POST", "/api/v1/downloads/3/wrong-book", &token).await;
+        assert_eq!(status, StatusCode::CONFLICT, "chosen once only");
+
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        held_film(&pool).await;
+        let app = routes(pool.clone(), None, None);
+        let (status, body) = send(&app, "POST", "/api/v1/downloads/3/wrong-book", &token).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["state"], "failed");
+        let blocked = "an admin blocked it; the release is blocklisted";
+        assert!(body["message"].as_str().unwrap().starts_with(blocked));
+        let listed: Vec<String> = sqlx::query_scalar("SELECT title FROM blocklist")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(listed, ["Dune.2021"]);
+        // It's looked for again when it's still watched for, and says so.
+        let said = format!("{blocked}; it isn't monitored, so it wasn't searched for again");
+        for _ in 0..200 {
+            let message: String = sqlx::query_scalar("SELECT message FROM downloads WHERE id = 3")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            if message == said {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("it never said what came of searching again");
+    }
+
     #[tokio::test]
     async fn a_held_comic_is_chosen_for_as_a_book_is() {
         let pool = db::open_in_memory().await;

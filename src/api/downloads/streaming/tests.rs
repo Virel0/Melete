@@ -515,3 +515,114 @@ async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() 
 }
 
 mod watch_only;
+
+#[cfg(feature = "pieria")]
+#[tokio::test]
+#[ignore = "needs MELETE_PIERIA_PREVIEW and FFmpeg"]
+async fn convert_private_remote_segments_in_reverse_order() {
+    assert!(std::env::var_os("MELETE_PIERIA_PREVIEW").is_some());
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("Completed/hidden");
+    std::fs::create_dir_all(&base).unwrap();
+    let file = base.join("clip.mp4");
+    assert!(
+        std::process::Command::new("ffmpeg")
+            .args([
+                "-v",
+                "error",
+                "-nostdin",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=160x90:rate=24",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=r=48000",
+                "-t",
+                "12",
+                "-c:v",
+                "libx264",
+                "-g",
+                "48",
+                "-c:a",
+                "aac",
+                "-movflags",
+                "+faststart"
+            ])
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let pool = db::open_in_memory().await;
+    let (app, fake, server, hash, _) = setup(dir.path(), &pool).await;
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][2]["size"] =
+        json!(file.metadata().unwrap().len());
+    let owner = login(&pool, "alice", true).await;
+    let other = login(&pool, "other", true).await;
+    let list = call(&app, POST, &owner, None).await;
+    let items: serde_json::Value = serde_json::from_slice(&bytes(list).await).unwrap();
+    let path = format!(
+        "/api/v1/watch/{}?convert=",
+        items["items"][0]["id"].as_str().unwrap()
+    );
+    let main = format!("{path}main");
+    assert_eq!(call(&app, &main, &other, None).await.status(), 404);
+    assert_eq!(
+        call(&app, &main, &owner, Some("bytes=0-1")).await.status(),
+        404
+    );
+    let playlist = call(&app, &main, &owner, None).await;
+    assert_eq!(playlist.status(), 200);
+    let text = String::from_utf8(bytes(playlist).await).unwrap();
+    assert_eq!(text.matches("#EXTINF:").count(), 3);
+    assert!(!text.contains("hidden") && !text.contains("grab."));
+    assert_eq!(
+        call(&app, &format!("{path}3"), &owner, None).await.status(),
+        404
+    );
+    for n in [2, 0, 1] {
+        let response = call(&app, &format!("{path}{n}"), &owner, None).await;
+        assert_eq!(response.status(), 200, "segment {n}");
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+        let out = dir.path().join("part.ts");
+        std::fs::write(&out, bytes(response).await).unwrap();
+        let info = crate::probe::probe(FilePath::new("ffprobe"), &out)
+            .await
+            .unwrap();
+        assert_eq!(info.video[0].codec, "h264");
+        assert_eq!(info.audio[0].codec, "aac");
+        assert!((info.duration_seconds.unwrap() - 4.).abs() < 0.1);
+        assert!(
+            std::process::Command::new("ffmpeg")
+                .args(["-v", "error", "-nostdin", "-xerror", "-i"])
+                .arg(&out)
+                .args(["-f", "null", "-"])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    // Revoke after the helper has requested source bytes.
+    use std::sync::atomic::Ordering;
+    server.first_read.store(0, Ordering::Relaxed);
+    let cut = format!("{path}0");
+    let revoke = async {
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while server.first_read.load(Ordering::Relaxed) == 0 {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await
+        .unwrap();
+        sqlx::query("DELETE FROM tokens")
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    let (refused, ()) = tokio::join!(call(&app, &cut, &owner, None), revoke);
+    assert!(!refused.status().is_success());
+    assert!(!String::from_utf8_lossy(&bytes(refused).await).contains("hidden"));
+    assert_eq!(call(&app, &main, &owner, None).await.status(), 401);
+}
