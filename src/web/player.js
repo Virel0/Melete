@@ -4,7 +4,7 @@
 // Progress goes back to the server every 10 seconds and on leaving.
 
 import { SignedOut, announce, api, episodeLabel, h, loading, show } from "/web/lib.js";
-import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, copyRefused, describe, fellBack, mse, probe, stuckOnCopy, subtitleLabel, transportFallback } from "/web/player-choice.js";
+import { HLS_MODULE, SOUNDS, audioLabel, chooseWithWhy, conversionDecoders, describe, fellBack, mse, probe, refusedPart, stuckOnCopy, subtitleLabel, transportFallback } from "/web/player-choice.js";
 import { playerKeys, shortcutsHelp, stageFullscreen } from "/web/player-keys.js";
 import { nextSubtitle, subtitleChips } from "/web/player-chips.js";
 import { controlBar } from "/web/player-controls.js";
@@ -245,8 +245,7 @@ async function attachHls(s, url, at, mine) {
       s.hls.on(Hls.Events.ERROR, (_, data) => {
         if (!s.ctx.current() || mine !== s.loads) return;
         s.log.note("conversion_error", { type: data.type, details: data.details, fatal: data.fatal, status: data.response?.code ?? null });
-        if (copyRefused(data)) s.refused = mine;
-        if (data.fatal && copyRefused(data) && transportFallback(s)) return resume(s, at);
+        if (refusedPart(s, data)) return resume(s, at);
         if (data.fatal && !toH264(s, data.details)) failed(s, "The converted video stopped loading. Try again, or pick other settings.");
       });
       s.hls.on(Hls.Events.FRAG_LOADED, (_, data) => {
