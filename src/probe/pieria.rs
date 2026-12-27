@@ -6,6 +6,7 @@ use std::time::Instant;
 
 mod adapter;
 pub(super) mod primary;
+pub(crate) use primary::import_video;
 pub(crate) mod source;
 #[cfg(test)]
 mod tests;

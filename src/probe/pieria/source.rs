@@ -63,6 +63,20 @@ async fn exchange(
     }
 }
 
+/// Unlike a vetted library link, a temporary part must itself be a
+/// regular file. Keep its descriptor for the entire probe.
+pub(super) async fn staged_report(program: &Path, path: &Path) -> Result<Vec<u8>, Failure> {
+    let task = async {
+        let file = media_source::local(path).await.map_err(|_| Failure::Read)?;
+        let mut command = Command::new(program);
+        command.arg("probe-source");
+        invoke(command, file.as_ref(), MAX_REPORT).await
+    };
+    tokio::time::timeout(Duration::from_secs(5), task)
+        .await
+        .map_err(|_| Failure::TimedOut)?
+}
+
 pub(crate) async fn report(
     program: &Path,
     path: &Path,
