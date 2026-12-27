@@ -121,6 +121,9 @@ pub struct Config {
     pub transcode_dir: PathBuf,
     /// Transcodes running at once (`MELETE_MAX_TRANSCODES`, default 4).
     pub max_transcodes: usize,
+    /// Whether that number was set. When it wasn't, fewer run on a small computer's processor
+    /// (`machine::conversions`).
+    pub transcodes_chosen: bool,
     /// Downloading (`MELETE_DOWNLOADS=on`; off by default): where Deluge is.
     pub downloads: Option<Downloads>,
     /// Soulseek through slskd (`MELETE_SLSKD_URL`; off when empty).
@@ -255,7 +258,6 @@ impl Config {
         let hwaccel = hwaccel(&get)?;
         let transcode_dir =
             get("MELETE_TRANSCODE_DIR").map_or_else(|| PathBuf::from("/transcode"), PathBuf::from);
-        let max_transcodes = max_transcodes(&get)?;
         let downloads = downloads(&get)?;
         let oidc = oidc(&get)?;
         let openrouter = openrouter(&get)?;
@@ -293,7 +295,8 @@ impl Config {
             ffmpeg,
             hwaccel,
             transcode_dir,
-            max_transcodes,
+            max_transcodes: max_transcodes(&get)?,
+            transcodes_chosen: get("MELETE_MAX_TRANSCODES").is_some(),
             downloads,
             slskd,
             translation,

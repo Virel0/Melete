@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -136,6 +136,8 @@ pub struct Transcoder {
     abilities: Abilities,
     root: PathBuf,
     max_running: usize,
+    /// Of those, how many may convert video on the processor. Copying it takes next to nothing.
+    max_on_processor: AtomicUsize,
     running: Mutex<HashMap<Vec<u8>, Running>>,
     /// Whether the GPU passed its latest test encode, when it's set up.
     gpu: Mutex<GpuState>,
@@ -167,12 +169,25 @@ impl Transcoder {
             hw,
             root,
             max_running,
+            max_on_processor: AtomicUsize::new(max_running),
             running: Mutex::new(HashMap::new()),
             gpu: Mutex::default(),
             runs: AtomicU64::new(0),
             keep_segments: AtomicI64::new(KEEP_BEHIND),
             keep_bytes: AtomicU64::new(KEEP_BEHIND_BYTES),
         })
+    }
+
+    /// Lets at most `n` runs convert video on the processor at once.
+    pub fn on_processor_at_most(&self, n: usize) {
+        self.max_on_processor
+            .store(n.clamp(1, self.max_running), Ordering::Relaxed);
+    }
+
+    /// How many runs there may be at once, and how many of them converting on the processor.
+    pub fn limits(&self) -> (usize, usize) {
+        let on_processor = self.max_on_processor.load(Ordering::Relaxed);
+        (self.max_running, on_processor)
     }
 
     /// Other limits on what's kept behind a viewer, for tests.
