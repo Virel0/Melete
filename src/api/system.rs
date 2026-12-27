@@ -1,6 +1,8 @@
 //! System status (admins only): free disk space where Melete keeps things, the background
 //! tasks with running one now, and the database's backups.
 
+pub mod machine;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 

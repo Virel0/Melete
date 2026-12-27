@@ -62,7 +62,7 @@ pub(super) const TRANSCODING: Service = Service {
     fields: &[field(
         "MELETE_MAX_TRANSCODES",
         "Conversions at once",
-        "1 to 32; 4 when empty. Used from Melete's next start.",
+        "1 to 32. When empty: 4, of which at most half as many as the computer has cores are converted on the processor. Used from Melete's next start.",
         Input::Number,
     )],
 };

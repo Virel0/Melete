@@ -110,8 +110,17 @@ function reportsLine(reports) {
   return errors ? `${plural(errors, "error report", "error reports")} from devices in the last day.` : "No error reports from devices in the last day.";
 }
 
+// What Melete runs on, and how many videos it converts at once there.
+export function computerLine(machine) {
+  if (machine.err) return couldNot("the computer", machine.err);
+  const m = machine.value;
+  const has = [plural(m.cores, "core", "cores"), m.memory === null ? null : `${size(m.memory)} of memory`].filter(Boolean).join(" and ");
+  const where = m.graphics_card ? ", on the graphics card" : m.on_processor < m.conversions ? `, ${m.on_processor} of them on the processor` : "";
+  return `${has}. Converts up to ${plural(m.conversions, "video", "videos")} at once${where}.`;
+}
+
 export async function systemStatus(ctx) {
-  const [found, places, tasks, backups, libraries, users, services, reports, about] = await Promise.all(
+  const [found, places, tasks, backups, libraries, users, services, reports, about, machine] = await Promise.all(
     [
       currentHealth(true),
       api("/admin/system/disk"),
@@ -122,6 +131,7 @@ export async function systemStatus(ctx) {
       api("/settings/services"),
       api("/diagnostics?limit=50"),
       api("/health"),
+      api("/admin/system/machine"),
     ].map(settle),
   );
   if (!ctx.current()) return [];
@@ -151,6 +161,7 @@ export async function systemStatus(ctx) {
       "#/admin/system/diagnostics",
       "See reports",
     ),
+    fact("Computer", computerLine(machine), "#/admin/system/features", "Change how many"),
     fact("Version", about.err ? couldNot("the version", about.err) : `Melete ${about.value.version}.`),
   );
   return [health(found), disk(places), group("At a glance", glance)];

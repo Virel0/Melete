@@ -99,6 +99,25 @@ pub(crate) fn eligible(plan: &Plan, media: Option<&MediaInfo>) -> bool {
     }
 }
 
+// A high-rate source must match both the saved track and the fresh
+// speaker mask. The helper still returns 48 kHz AAC for both containers.
+fn input_rate(track: &AudioStream, audio: &pieria_probe::Audio) -> bool {
+    match audio.sample_rate {
+        Some(48_000) => true,
+        Some(96_000) => {
+            let channels = match bed(track) {
+                Some(Selection::Stereo(_)) => 2,
+                Some(Selection::Surround51(_)) => 6,
+                _ => return false,
+            };
+            audio.channels == Some(u32::from(channels))
+                && audio.speakers == pieria_probe::speakers::from_aac(channels)
+                && matches!(audio.bit_depth, Some(16 | 24))
+        }
+        _ => false,
+    }
+}
+
 impl Selection {
     pub(super) fn select(plan: &Plan, media: &MediaInfo, report: &Report) -> Option<Self> {
         let Some(index) = plan.audio else {
@@ -126,7 +145,7 @@ impl Selection {
                     }
                     _ => false,
                 };
-                if a.sample_rate != Some(48_000) || !supported {
+                if !supported || !input_rate(track, a) {
                     return None;
                 }
                 conversion(

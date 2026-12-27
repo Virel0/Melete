@@ -37,7 +37,7 @@ function page(reply = () => new Response(null)) {
   const timers = new Map(), network = new EventTarget(), checks = [];
   let next = 0, now = 0;
   const render = runInNewContext(source + "\npreviewPanel", {
-    api, SignedOut, h, AbortController, clock: String,
+    api, SignedOut, h, AbortController, clock: String, mse: null,
     document: { activeElement: null }, performance: { now: () => now },
     addEventListener: network.addEventListener.bind(network),
     announce(text) { events.push(text); },
@@ -678,4 +678,20 @@ test("H.264 conversion needs an explicit offer and click and closes with the pre
   assert.equal(p.panel.hidden, true);
   assert.equal(video.src, undefined);
   assert.match(p.closed.textContent, /original video/);
+});
+
+test("only offered HD preview choices are requested and a new session starts at 360p", async () => {
+  for (const [limit, value, suffix] of [[720, "720", "&height=720"], [720, "1080", ""], [1080, "1080", "&height=1080"], [1080, "360", ""]]) {
+    const p = page();
+    const opened = p.open(row);
+    p.calls[0].resolve({ hls: true, hls_max_height: limit, items: [{ ...item, mime: "video/mp4" }] });
+    await opened;
+    const select = p.panel.children.at(-2).children[1];
+    assert.equal(select.tag, "select");
+    assert.deepEqual(select.children.map(option => option.value), limit === 720 ? [360, 720] : [360, 720, 1080]);
+    select.value = value;
+    assert.deepEqual(p.events, []);
+    await p.panel.children.at(-1).children[1].onclick();
+    assert.equal(p.panel.children.at(-1).src, "/api/v1/watch/" + item.id + "?convert=main" + suffix);
+  }
 });

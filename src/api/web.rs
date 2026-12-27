@@ -356,6 +356,32 @@ mod tests {
         assert!(ranking.contains("send(b, now.feeling, now.answers.slice(0, -1))"));
     }
 
+    /// The yearly Replay has a card for every one the server can send, plays by itself only when
+    /// asked, and is told of on Home.
+    #[test]
+    fn the_replay_plays_every_card_the_server_sends() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        assert!(module("app.js").contains(r#"kind === "replay" && !id"#));
+        assert!(module("home.js").contains("replayNotice()"));
+        let cards = module("replay-cards.js");
+        for card in [
+            "total",
+            "guess",
+            "top",
+            "top_five",
+            "music",
+            "months",
+            "hours",
+            "surprise",
+            "last_year",
+            "ranked",
+            "summary",
+        ] {
+            assert!(cards.contains(&format!("\n  {card}: (")), "{card}");
+        }
+        assert!(module("replay.js").contains("let auto = false;"));
+    }
+
     /// A book or audiobook can be found on Open Library from the ask form and asked for as
     /// the work found, by its id.
     #[test]
