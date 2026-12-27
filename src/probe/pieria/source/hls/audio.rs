@@ -104,7 +104,8 @@ pub(crate) fn eligible(plan: &Plan, media: Option<&MediaInfo>) -> bool {
 fn input_rate(track: &AudioStream, audio: &pieria_probe::Audio) -> bool {
     match audio.sample_rate {
         Some(48_000) => true,
-        Some(96_000) => {
+        Some(192_000) if track.codec != "truehd" => false,
+        Some(96_000 | 192_000) => {
             let channels = match bed(track) {
                 Some(Selection::Stereo(_)) => 2,
                 Some(Selection::Surround51(_)) => 6,
