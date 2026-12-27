@@ -4,13 +4,19 @@
 // services sent through its proxy) waits while it's down.
 
 import { SignedOut, announce, api, h } from "/web/lib.js";
-import { askFirst } from "/web/manage-parts.js";
+import { ago, askFirst } from "/web/manage-parts.js";
 import { stateLabel } from "/web/page-parts.js";
 
+// The latest of the regular checks, which tell admins when it goes down or comes back.
+function regular(checked) {
+  if (!checked.at) return "Melete checks it every 3 minutes, and says so under System and by your alerts if it goes down.";
+  return `Checked every 3 minutes, last ${ago(checked.at)}${checked.trouble ? `: ${checked.trouble}` : ": all well."}`;
+}
+
 // What's known of it, as a short list.
-function facts(view) {
+function facts(view, checked) {
   if (!view.set_up) return [h("p", { class: "note" }, "Set the control server's address and Melete's key above, and save, to see how it is.")];
-  if (view.trouble) return [h("p", {}, stateLabel("failed", "Can't ask it")), h("p", { class: "error" }, view.trouble)];
+  if (view.trouble) return [h("p", {}, stateLabel("failed", "Can't ask it")), h("p", { class: "error" }, view.trouble), h("p", { class: "note" }, regular(checked))];
   const s = view.state;
   const seen = s.public_ip ? `${s.public_ip}${s.country ? ` (${s.country})` : ""}` : "Not known yet";
   return [
@@ -25,6 +31,7 @@ function facts(view) {
       h("dt", {}, "Server countries"),
       h("dd", {}, "As Gluetun's settings file sets them (SERVER_COUNTRIES); not changed from here"),
     ),
+    h("p", { class: "note" }, regular(checked)),
   ];
 }
 
@@ -32,8 +39,9 @@ export function vpnCard(ctx) {
   const shown = h("div", { role: "status" });
   const room = h("div");
   const buttons = h("div", { class: "form-actions" });
+  let checked = { at: null, trouble: null };
   const draw = (view) => {
-    shown.replaceChildren(...facts(view));
+    shown.replaceChildren(...facts(view, checked));
     const ready = view.set_up && !view.trouble;
     const act = (label, action, ask) => {
       const b = h("button", { type: "button", class: "quiet", disabled: !ready }, label);
@@ -66,7 +74,9 @@ export function vpnCard(ctx) {
   const load = async () => {
     shown.replaceChildren(h("p", { class: "note" }, "Asking Gluetun…"));
     try {
-      draw(await api("/vpn"));
+      let view;
+      [view, checked] = await Promise.all([api("/vpn"), api("/vpn/checked")]);
+      draw(view);
     } catch (err) {
       if (err instanceof SignedOut) return ctx.signedOut();
       shown.replaceChildren(h("p", { class: "error" }, `Couldn't ask: ${err.message}`));
