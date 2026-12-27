@@ -19,7 +19,22 @@ function localMessage(status) {
   }
 }
 
-function preview(result, requested) {
+function route(result) {
+  switch (result.connection) {
+    case "loopback": return "Melete sees a local connection. A userspace tunnel or proxy may be hiding the device. A device rule cannot restrict this local path.";
+    case "proxy": return "This request came through a trusted proxy. The preview applies to a future direct connection. Network rules on this path apply to the proxy.";
+    case "forwarded": return "This request shows signs of forwarding. Verify the device IP independently before using a rule for a direct connection.";
+    case "other": return "This connection is outside the supported device ranges. A manual preview only describes a future direct connection.";
+    default: return result.same_peer
+      ? "The connection address matches. Check the IP on the device before using the rule. A match cannot verify membership."
+      : "This request arrived from a different address. Check the device IP and use a direct connection.";
+  }
+}
+
+function preview(result, requested, currentDevice) {
+  if (currentDevice && (result.connection !== "tailnet_range" || !result.same_peer)) {
+    return [note("No rule suggested. Use a direct Tailscale connection or enter the device IP manually.")];
+  }
   if (result.trusted_proxy) {
     return [note("This device matches a trusted proxy. Keep personal devices out of MELETE_TRUSTED_PROXIES before setting up direct access.")];
   }
@@ -29,11 +44,12 @@ function preview(result, requested) {
   const findings = [
     ...local,
     h("p", {}, "Server address ", h("code", {}, result.server)),
-    note(result.same_peer
-      ? "The direct connection to Melete has this device IP. That alone cannot verify Tailscale membership."
-      : "This request arrived from a different address. Check the device IP and use a direct connection."),
-    note(`The current network rules allow ${parts}${limit}. Account permissions still apply.`),
+    note(route(result)),
+    note(`For the selected device IP, current network rules allow ${parts}${limit}. Account permissions still apply.`),
   ];
+  if (result.same_peer && result.connection === "forwarded") {
+    return [...findings, note("No rule suggested. Check from a direct connection so a rule for this device does not cover other clients.")];
+  }
   if ((requested && result.local_status !== "running_match") || !result.rule) {
     return [...findings, note("No rule suggested. Check the server setup, or turn off the local check for a manual preview.")];
   }
@@ -54,6 +70,7 @@ export function tailscale(ctx) {
   const ip = () => h("input", { type: "text", autocomplete: "off", spellcheck: "false", required: true, maxlength: 45 });
   const server = ip();
   const device = ip();
+  const currentDevice = h("input", { type: "checkbox", autocomplete: "off" });
   const port = h("input", { type: "number", min: 1, max: 65535, value: 8100, required: true });
   const access = h("select", {},
     h("option", { value: "music" }, "Music"),
@@ -67,6 +84,8 @@ export function tailscale(ctx) {
   const form = h("form", { autocomplete: "off" },
     field("ts-server", "Server Tailscale IP", server, "Leave blank with the local check enabled to find one server IP matching the device’s IP version.").box,
     field("ts-port", "Melete port", port).box,
+    field("ts-current", "Use this device’s connection", currentDevice,
+      "Only for a direct connection from the playback device. Melete ignores forwarded addresses.").box,
     field("ts-device", "Device Tailscale IP", device, "Use two different IPv4 addresses or two different IPv6 addresses.").box,
     field("ts-access", "Proposed access", access).box,
     field("ts-limit", "Video limit in Mbps", limit, "0 means no limit.").box,
@@ -78,6 +97,8 @@ export function tailscale(ctx) {
   form.addEventListener("input", () => {
     ++version;
     server.required = !local.checked;
+    device.disabled = currentDevice.checked;
+    device.required = !currentDevice.checked;
     limit.disabled = access.value === "music";
     result.replaceChildren();
   });
@@ -87,14 +108,17 @@ export function tailscale(ctx) {
     button.disabled = true;
     const current = ++version;
     const requested = local.checked;
+    const useCurrent = currentDevice.checked;
     result.replaceChildren(note(requested ? "Checking local Tailscale and access rules…" : "Checking access rules…"));
     try {
       const answer = await api("/tunnel/tailscale", { method: "POST", body: {
-        server: server.value.trim() || (requested ? "auto" : ""), device: device.value.trim(), port: Number(port.value),
+        server: server.value.trim() || (requested ? "auto" : ""),
+        ...(useCurrent ? { this_device: true } : { device: device.value.trim() }),
+        port: Number(port.value),
         access: access.value, video_mbps: limit.disabled ? 0 : Number(limit.value),
         ...(requested ? { local_status: true } : {}),
       } });
-      if (ctx.current() && current === version) result.replaceChildren(...preview(answer, requested));
+      if (ctx.current() && current === version) result.replaceChildren(...preview(answer, requested, useCurrent));
     } catch (err) {
       if (err instanceof SignedOut) return ctx.signedOut();
       if (ctx.current() && current === version) result.replaceChildren(note(err.message));
@@ -104,7 +128,7 @@ export function tailscale(ctx) {
   });
   const panel = h("details", {},
     h("summary", {}, "Check one device on an existing tailnet"),
-    note("For direct connections only. Restrict access with your tailnet policy and host firewall first. Check access sends the entered addresses to this Melete server to preview its current rules. Melete saves neither input and never contacts the supplied addresses."),
+    note("For direct connections only. Restrict access with your tailnet policy and host firewall first. Check access uses the IPs you enter or the connection address you request to preview this server’s rules. Melete saves neither input and never contacts the supplied addresses."),
     form,
   );
   panel.addEventListener("toggle", () => {
@@ -112,6 +136,9 @@ export function tailscale(ctx) {
     ++version;
     form.reset();
     local.checked = false;
+    currentDevice.checked = false;
+    device.disabled = false;
+    device.required = true;
     server.required = true;
     limit.disabled = true;
     result.replaceChildren();
