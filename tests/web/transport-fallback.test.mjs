@@ -17,8 +17,8 @@ function setup(answer) {
     static isSupported() { return true; }
     constructor(options) { this.at = options.startPosition; instances.push(this); }
     on(name, callback) { this[name] = callback; }
-    fail(code, fatal = true, details = "fragLoadError") {
-      this.error(null, { details, fatal, response: { code, url: "private" } });
+    fail(code, fatal = true, details = "fragLoadError", sn = 7) {
+      this.error(null, { details, fatal, response: { code, url: "private" }, frag: { sn, url: "private" } });
     }
     destroy() { this.destroyed = true; }
     loadSource(url) { this.url = url; }
@@ -160,4 +160,70 @@ test("a stuck seek the server didn't refuse, or no longer refuses, loads the cop
     await settle();
     assert.deepEqual(p.requests.map((r) => r.video_codec), ["copy", "copy"]);
   }
+});
+
+test("three refusals of the same fragment convert once before hls.js gives up", async () => {
+  for (const code of [422, 502]) {
+    const p = setup();
+    await p.load();
+    const hls = p.instances[0];
+    hls.fail(code, false);
+    hls.fail(code, false);
+    assert.equal(p.requests.length, 1);
+    Object.assign(p.s.video, { readyState: 3, currentTime: 5.25, paused: true });
+    hls.fail(code, false);
+    await settle();
+    hls.fail(code, true);
+    assert.deepEqual(p.requests.map((r) => r.video_codec), ["copy", "h264"]);
+    assert.equal(p.instances[1].at, 5.25);
+    assert.equal(p.s.video.plays, 1);
+    assert.doesNotMatch(JSON.stringify([p.s.refused, p.events]), /private/);
+  }
+});
+
+test("the count belongs to one part of one load and a successful read clears it", async () => {
+  const p = setup();
+  p.s.auto = { heard() {} };
+  await p.load();
+  const hls = p.instances[0];
+  for (const sn of [7, 7, 8, 8]) hls.fail(502, false, "fragLoadError", sn);
+  hls.loaded(null, {});
+  hls.fail(502, false, "fragLoadError", 8);
+  for (let i = 0; i < 3; i++) hls.fail(502, false, "fragLoadError", "private");
+  assert.equal(p.requests.length, 1);
+  assert.doesNotMatch(JSON.stringify(p.s.refused), /private/);
+  p.s.mode = null;
+  await p.load();
+  hls.fail(502, false);
+  p.instances[1].fail(502, false);
+  assert.deepEqual(p.requests.map((r) => r.video_codec), ["copy", "copy"]);
+});
+
+test("a later denial cancels earlier refusals even when a seek gets stuck", async () => {
+  for (const code of [401, 403, 404, 429, 500, 503]) {
+    const p = setup();
+    await p.load();
+    const hls = p.instances[0];
+    hls.fail(502, false);
+    hls.fail(502, false);
+    hls.fail(code, false);
+    p.stuck();
+    await settle();
+    assert.deepEqual(p.requests.map((r) => r.video_codec), ["copy", "copy"]);
+  }
+});
+
+test("demux errors and failures outside a transport copy do not change rendition", async () => {
+  for (const detail of ["fragParsingError", "bufferAppendError", "fragLoadTimeOut"]) {
+    const p = setup();
+    await p.load();
+    for (let i = 0; i < 3; i++) p.instances[0].fail(502, false, detail);
+    assert.equal(p.s.refused, null);
+    assert.equal(p.requests.length, 1);
+  }
+  const p = setup();
+  p.s.info.media.container = "matroska";
+  await p.load();
+  for (let i = 0; i < 3; i++) p.instances[0].fail(502, false);
+  assert.equal(p.requests.length, 1);
 });

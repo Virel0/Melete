@@ -20,13 +20,13 @@ export const SIDES = [
 ];
 
 // Which side an address belongs to, or null for the pages that belong to none (your account,
-// requests, the calendar): those keep the side you came from.
+// your stats, requests, the calendar): those keep the side you came from.
 export function sideOf({ parts }) {
   const [first, second] = parts;
   if (first === "music") return "listen";
   if (first === "admin" || first === "wanted") return "manage";
   if (first === "settings") return !second || second === "account" ? null : "manage";
-  if (first === "requests" || first === "calendar") return null;
+  if (first === "requests" || first === "calendar" || first === "stats") return null;
   return "watch";
 }
 
