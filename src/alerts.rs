@@ -50,17 +50,16 @@ impl Alert {
 impl Alert {
     /// What's said when the VPN goes down or comes back; never its address.
     pub fn vpn(change: &crate::gluetun::watch::Change, now: i64) -> Alert {
-        use crate::gluetun::watch::Change;
+        use crate::gluetun::watch::{Change, How, meaning};
         match change {
-            Change::Down { why, unknown } => Alert {
-                title: if *unknown {
-                    "Melete can't check the VPN".into()
-                } else {
-                    "The VPN is down".into()
-                },
-                message: format!(
-                    "{why} What goes through it waits while it's down, and nothing goes direct."
-                ),
+            Change::Down { why, how } => Alert {
+                title: match how {
+                    How::Down => "The VPN is down",
+                    How::Unknown => "Melete can't check the VPN",
+                    How::Exposed => "The VPN isn't hiding the server",
+                }
+                .into(),
+                message: format!("{why} {}", meaning(*how == How::Exposed)),
             },
             Change::Back { since } => Alert {
                 title: "The VPN is back".into(),

@@ -4,14 +4,19 @@
 //! coming back an alert; a change of country and a forwarded port that's gone are notes. One an
 //! admin stopped from Melete is left alone, since they know.
 //!
-//! What's known is kept in memory only, and an alert never holds the VPN's address.
+//! Once a check for leaks ([`super::leaks`]) has found the household's own address, a tunnel that
+//! comes out there is a problem at once.
+//!
+//! What's known is kept in memory only, and an alert never holds an address.
 
+use std::net::IpAddr;
 use std::sync::{LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde::Serialize;
 use sqlx::SqlitePool;
 
+use super::leaks::same_household;
 use super::{Client, State, Trouble};
 use crate::admin_health::{Finding, Level};
 use crate::db::unix_now;
@@ -33,6 +38,8 @@ struct Watched {
     latest: Option<(i64, Option<String>)>,
     /// Checks in a row that went wrong, and when the first of them was.
     wrong: Option<(u32, i64)>,
+    /// Whether it came out at the household's own address at the latest check.
+    exposed: bool,
     /// Whether an admin stopped it from Melete.
     stopped_here: bool,
     /// The country last seen, and the latest move from one to another.
@@ -43,6 +50,19 @@ struct Watched {
     had_port: bool,
     /// Checks in a row without the forwarded port it had, and when the first of them was.
     no_port: Option<(u32, i64)>,
+    /// The household's own addresses, once a check for leaks found them ([`super::leaks`]).
+    household: Vec<IpAddr>,
+}
+
+/// What's wrong with a VPN that counts as down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum How {
+    /// It's stopped, or not connected.
+    Down,
+    /// It couldn't be asked, so it may be up.
+    Unknown,
+    /// It's up, and comes out at the household's own address.
+    Exposed,
 }
 
 /// The VPN going down or coming back, for admins to be told.
@@ -50,11 +70,12 @@ struct Watched {
 pub enum Change {
     Down {
         why: String,
-        /// It couldn't be asked, so it may be up.
-        unknown: bool,
+        how: How,
     },
     /// Back after being down since `since`.
-    Back { since: i64 },
+    Back {
+        since: i64,
+    },
 }
 
 /// The latest check, for the VPN's card.
@@ -81,8 +102,13 @@ fn counts(wrong: Option<(u32, i64)>) -> Option<i64> {
 impl Watched {
     /// Takes in what a check found; answers whether the VPN went down or came back with it.
     fn take(&mut self, found: Result<State, Trouble>, now: i64) -> Option<Change> {
+        let exposed = self.comes_out_at_home(&found);
         let why = match &found {
             Err(trouble) => Some(trouble.to_string()),
+            Ok(_) if exposed => Some(
+                "It's on, but comes out at your own address, so it isn't hiding anything."
+                    .to_owned(),
+            ),
             // They know, and starting it again is theirs to do.
             Ok(state) if !state.running && self.stopped_here => None,
             Ok(state) if !state.running => Some("It's stopped.".to_owned()),
@@ -96,18 +122,35 @@ impl Watched {
         self.latest = Some((now, why.clone()));
         let was = counts(self.wrong);
         if let Some(why) = why {
-            self.wrong = Some(again(self.wrong, now));
-            let unknown = found.is_err();
-            return (was.is_none() && counts(self.wrong).is_some())
-                .then_some(Change::Down { why, unknown });
+            let (times, since) = again(self.wrong, now);
+            // Nothing hidden is wrong at once: every minute of it shows the household.
+            self.wrong = Some((if exposed { times.max(IN_A_ROW) } else { times }, since));
+            let how = match &found {
+                Err(_) => How::Unknown,
+                Ok(_) if exposed => How::Exposed,
+                Ok(_) => How::Down,
+            };
+            // One already told of as down is told of again when it's worse than that.
+            let news = was.is_none() || (exposed && !self.exposed);
+            self.exposed = exposed;
+            return (news && counts(self.wrong).is_some()).then_some(Change::Down { why, how });
         }
         self.wrong = None;
+        self.exposed = false;
         if let Ok(state) = found.as_ref()
             && state.running
         {
             self.note(state, now);
         }
         was.map(|since| Change::Back { since })
+    }
+
+    /// Whether a running tunnel comes out at an address known to be the household's.
+    fn comes_out_at_home(&self, found: &Result<State, Trouble>) -> bool {
+        let Ok(state) = found else { return false };
+        let at = state.public_ip.as_deref().and_then(|ip| ip.parse().ok());
+        state.running
+            && at.is_some_and(|at| self.household.iter().any(|own| same_household(*own, at)))
     }
 
     /// Notes where a running tunnel comes out, and its forwarded port.
@@ -134,6 +177,7 @@ impl Watched {
             base: std::mem::take(&mut self.base),
             latest: self.latest.take(),
             stopped_here: stopped,
+            household: std::mem::take(&mut self.household),
             ..Watched::default()
         };
     }
@@ -158,8 +202,9 @@ impl Watched {
                 Level::Problem,
                 "vpn_down",
                 format!(
-                    "The VPN hasn't been right for {} min. {why} What goes through it waits while it's down, and nothing goes direct.",
-                    minutes(since)
+                    "The VPN hasn't been right for {} min. {why} {}",
+                    minutes(since),
+                    self::meaning(self.exposed)
                 ),
             ));
         }
@@ -189,6 +234,15 @@ impl Watched {
     }
 }
 
+/// What a VPN that isn't right means for what uses it.
+pub fn meaning(exposed: bool) -> &'static str {
+    if exposed {
+        "Stop what uses it (Soulseek, the trailer downloader) until that's put right in Gluetun's settings."
+    } else {
+        "What goes through it waits while it's down, and nothing goes direct."
+    }
+}
+
 static WATCHED: LazyLock<Mutex<Watched>> = LazyLock::new(Mutex::default);
 
 fn watched() -> std::sync::MutexGuard<'static, Watched> {
@@ -198,6 +252,14 @@ fn watched() -> std::sync::MutexGuard<'static, Watched> {
 /// An admin started, stopped or restarted the VPN from Melete.
 pub fn steered(stopped: bool) {
     watched().steered(stopped);
+}
+
+/// Takes in the household's own addresses, for the checks from now on to compare with. None
+/// found leaves the ones known.
+pub fn household_is(own: &[IpAddr]) {
+    if !own.is_empty() {
+        watched().household = own.to_vec();
+    }
 }
 
 /// The latest check.
@@ -228,6 +290,7 @@ async fn check(pool: &SqlitePool, known: &Mutex<Watched>) -> anyhow::Result<Opti
     if watched.base != vpn.url {
         *watched = Watched {
             base: vpn.url,
+            household: std::mem::take(&mut watched.household),
             ..Watched::default()
         };
     }

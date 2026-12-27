@@ -192,7 +192,7 @@ pub fn listen<L: Listener + ?Sized>(
 fn decoder(ffmpeg: &Path, video: &Path, index: i64) -> std::io::Result<tokio::process::Child> {
     let mut input = std::ffi::OsString::from("file:");
     input.push(video);
-    tokio::process::Command::new(ffmpeg)
+    crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])
         .arg(input)
         .args([

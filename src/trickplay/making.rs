@@ -84,7 +84,7 @@ pub async fn make(
     let height = picture_height(wide, video.0, video.1);
     let _ = tokio::fs::remove_dir_all(dir).await;
     tokio::fs::create_dir_all(dir).await?;
-    let run = Command::new(ffmpeg)
+    let run = crate::transcode::background(ffmpeg)
         .args(args(input, wide, height, dir))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
