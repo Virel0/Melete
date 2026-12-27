@@ -10,7 +10,8 @@ pub(crate) mod source;
 #[cfg(test)]
 mod tests;
 
-const MAX_REPORT: u64 = 8 * 1024 * 1024;
+/// Cap source metadata independently of the larger keyframe list.
+pub(crate) const MAX_REPORT: u64 = 8 * 1024 * 1024;
 const MAX_FIELDS: usize = 32;
 
 /// The optional local comparison executable. No PATH search for a program supplied by an admin.

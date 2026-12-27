@@ -118,12 +118,9 @@ async fn keyframes_of(
     let duration = media.duration_seconds.unwrap_or_default();
     let found = transcode::keyframes(&state.ffprobe, video, stream, duration)
         .await
-        .map_err(|err| {
-            tracing::warn!(
-                rel_path = file.rel_path,
-                error = format!("{err:#}"),
-                "finding keyframes failed"
-            );
+        .map_err(|_| {
+            // Probe diagnostics may contain paths and media metadata.
+            tracing::warn!("finding keyframes failed");
             unprocessable(
                 "this file's keyframes can't be found through its index, or are too far apart, so its video can't be copied; ask for h264 or hevc",
             )
