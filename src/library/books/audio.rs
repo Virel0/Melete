@@ -220,7 +220,7 @@ async fn read_one(ffprobe: &Path, root: &Path, found: &Found) -> anyhow::Result<
             "" => root.join(&found.rel_path),
             name => root.join(&found.rel_path).join(name),
         };
-        let (probed, own) = match probe::probe_tagged(ffprobe, &path).await {
+        let (probed, own) = match probe::audiobook(ffprobe, &path, &path).await {
             Ok(done) => done,
             Err(ProbeError::Failed(why)) => return Ok(Some(unread(said(&name, &why)))),
             Err(err @ (ProbeError::TimedOut | ProbeError::Unreadable(_))) => {

@@ -123,14 +123,35 @@ async fn adjacent_gaps_share_one_login_but_recheck_the_donor_after_each_block() 
         files["items"][0]["id"].as_str().unwrap()
     );
     let logins = || server.passwords.lock().unwrap().len();
+    let checks = || {
+        fake.lock()
+            .unwrap()
+            .calls
+            .iter()
+            .filter(|v| *v == "core.get_torrents_status")
+            .count()
+    };
     let initial = logins();
+    let before = checks();
     let response = call(&app, &watch, &admin, None).await;
     assert_eq!(response.status(), 200);
     assert!(bytes(response).await == data);
     assert_eq!(logins() - initial, 1);
+    let moving = checks() - before;
+    {
+        let mut f = fake.lock().unwrap();
+        for row in f.torrents.values_mut() {
+            row["state"] = json!("Paused");
+            row["pieces"] = json!(vec![0; data.len() / 16384]);
+        }
+    }
+    let before = checks();
     let response = call(&app, &watch, &admin, None).await;
     assert_eq!(response.status(), 200);
     assert_eq!(logins() - initial, 2);
+    // A paused map lets us recover up to four verified pieces per check.
+    // The final block still needs its own live authorization.
+    assert!(checks() - before < moving / 2);
     let mut body = response.into_body();
     assert_eq!(
         body.frame().await.unwrap().unwrap().into_data().unwrap(),

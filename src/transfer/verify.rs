@@ -1,5 +1,5 @@
 //! Checking a copied movie or episode is the title it's for before it's put in place: how long
-//! its video runs, read with ffprobe, against TMDB's runtime. A release can carry the right name
+//! its video runs, against TMDB's runtime. A release can carry the right name
 //! and hold another film; one that runs far longer or shorter than the title is held back.
 //!
 //! The tolerances are wide enough for real releases: a cut a few minutes off (credits, PAL
@@ -7,6 +7,8 @@
 //! rarely does. Music isn't checked.
 
 use std::collections::HashMap;
+
+mod inspection;
 
 use super::*;
 use crate::release::{self, Episodes};
@@ -177,8 +179,7 @@ pub(crate) fn running_time(seconds: f64) -> String {
     }
 }
 
-/// A video to check: its name, and where it is now (its part file, or the library once this
-/// download placed it).
+/// A video's destination name and current path, staged or already placed.
 pub(crate) struct Video<'a> {
     pub(crate) name: &'a str,
     pub(crate) path: &'a Path,
@@ -200,12 +201,18 @@ pub(crate) async fn check(
     };
     let mut durations = Vec::with_capacity(videos.len());
     for video in videos {
-        let seconds = match crate::probe::probe(ffprobe, video.path).await {
+        let seconds = match inspection::inspect(ffprobe, check, video, videos.len()).await {
             Ok(info) => {
                 if let Some(needed) = &check.needs
                     && let Some(why) = super::needs::lacking(video.name, &info, beside, needed)
                 {
                     return Err(Stop::Unsuitable(why));
+                }
+                if info.video.is_empty() {
+                    return Err(Stop::NotTheTitle(format!(
+                        "{} has no picture, so it isn't a video",
+                        video.name
+                    )));
                 }
                 info.duration_seconds.filter(|s| *s > 0.0)
             }
@@ -319,7 +326,7 @@ fn episodes_match(
     Ok(())
 }
 
-/// One video of [`episodes_match`]'s; `only` when it's the download's only one.
+/// True for a known match, false when the video's runtime cannot be judged.
 fn episode_matches(
     name: &str,
     seconds: f64,
@@ -328,7 +335,7 @@ fn episode_matches(
     runtimes: &HashMap<i64, f64>,
     release: &Episodes,
     numbered: &HashMap<String, Option<Vec<i64>>>,
-) -> Result<(), Stop> {
+) -> Result<bool, Stop> {
     let mut parsed = release::parse(name).episodes;
     // Numbered from the first episode: checked as the episode it is, or held back when
     // that can't be told.
@@ -346,7 +353,7 @@ fn episode_matches(
     }
     let Some(episodes) = episodes_of(&parsed, release, season, only) else {
         if only {
-            return Ok(());
+            return Ok(false);
         }
         return Err(Stop::NotTheTitle(format!(
             "{name}'s name doesn't say which episode of season {season} it is, so it can't be checked"
@@ -357,15 +364,15 @@ fn episode_matches(
         .map(|e| runtimes.get(e).copied())
         .sum::<Option<f64>>()
     else {
-        return Ok(());
+        return Ok(false);
     };
     if episode_fits(seconds, expected) {
-        return Ok(());
+        return Ok(true);
     }
     let which = match episodes {
         [one] => format!("episode {one} runs"),
         [first, .., last] => format!("episodes {first} to {last} run"),
-        [] => return Ok(()),
+        [] => return Ok(false),
     };
     Err(Stop::NotTheTitle(format!(
         "{name} runs {}; {which} {}",
@@ -459,9 +466,9 @@ pub(super) async fn set_aside(
     id: i64,
     staged: Vec<Staged>,
     aside: &[(String, String)],
-) -> Result<Vec<Staged>, Stop> {
+) -> Vec<Staged> {
     if aside.is_empty() {
-        return Ok(staged);
+        return staged;
     }
     let theirs = |s: &Staged| {
         aside.iter().any(|(video, _)| {
@@ -479,21 +486,8 @@ pub(super) async fn set_aside(
     let (out, kept): (Vec<Staged>, Vec<Staged>) = staged
         .into_iter()
         .partition(|s| s.partial.is_some() && theirs(s));
-    let partials: Vec<String> = out
-        .iter()
-        .filter_map(|s| s.partial.as_ref())
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    match super::copy::delete_partials(pool, id, &partials).await {
-        Ok((_, left)) if left.is_empty() => {}
-        Ok((_, left)) => tracing::warn!(download = id, ?left, "left a set-aside file's part file"),
-        Err(err) => tracing::warn!(
-            download = id,
-            error = format!("{err:#}"),
-            "couldn't delete a set-aside file's part file"
-        ),
-    }
-    Ok(kept)
+    super::contents::drop_staged(pool, id, &out).await;
+    kept
 }
 
 #[cfg(test)]

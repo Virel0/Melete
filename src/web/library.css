@@ -68,6 +68,7 @@
 .rows p { margin: var(--space-1) 0 0; }
 .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .row-actions .question { flex-basis: 100%; }
+.history-kinds { margin-block-end: var(--space-3); }
 .row-actions .check { flex-basis: 100%; margin: 0; }
 .path { overflow-wrap: anywhere; }
 .secret-box { margin-block-start: var(--space-4); }

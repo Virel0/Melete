@@ -31,7 +31,7 @@ pub(crate) struct Recovered {
 }
 
 pub(crate) trait Recovery: Send + Sync {
-    fn read(&self, piece: Missing) -> BoxFuture<'_, Option<Recovered>>;
+    fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>>;
 }
 
 impl Missing {
@@ -85,19 +85,31 @@ impl Missing {
                 .is_some_and(|start| start + 2 * len <= file.size)
     }
 
-    pub(crate) async fn read(&self, source: &Shared) -> Option<Vec<u8>> {
-        let mut data = Vec::with_capacity(self.length);
-        append(source, self.offset, self.length, &mut data)
-            .await
-            .ok()?;
-        // A valid supporting release can contain a different cut.
-        // Let another ticket help if these bytes do not reconstruct ours.
-        (Sha1::digest(&data)[..] == self.expected).then_some(data)
+    pub(crate) async fn read_all(pieces: &[Self], source: &Shared) -> Option<Vec<u8>> {
+        let first = pieces.first()?;
+        let length = first.length * pieces.len();
+        let mut data = Vec::with_capacity(length);
+        append(source, first.offset, length, &mut data).await.ok()?;
+        Self::valid(pieces, &data).then_some(data)
+    }
+
+    fn valid(pieces: &[Self], data: &[u8]) -> bool {
+        let length = pieces[0].length;
+        data.len() == pieces.len() * length
+            && data
+                .chunks_exact(length)
+                .zip(pieces)
+                .all(|(bytes, piece)| Sha1::digest(bytes)[..] == piece.expected)
     }
 }
 
 impl Verified {
-    pub(super) async fn available(&self, piece: u64, gaps: Option<&Gaps>) -> io::Result<Recovered> {
+    pub(super) async fn available(
+        &self,
+        piece: u64,
+        gaps: Option<&Gaps>,
+        end: u64,
+    ) -> io::Result<Recovered> {
         // Advice only survives a verified recovery and an adjacent read.
         // Fall back to the primary if the supporting ticket has stopped.
         let primary = || async {
@@ -106,32 +118,55 @@ impl Verified {
                 .map(|bytes| Recovered { bytes, gaps: None })
         };
         if gaps.is_some_and(|g| g.missing(piece)) {
-            if let Some(data) = self.rescue(piece).await {
+            if let Some(data) = self.rescue(piece, gaps, end).await {
                 return Ok(data);
             }
             return primary().await;
         }
         match primary().await {
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                self.rescue(piece).await.ok_or(error)
+                self.rescue(piece, None, end).await.ok_or(error)
             }
             other => other,
         }
     }
 
-    async fn rescue(&self, piece: u64) -> Option<Recovered> {
+    async fn rescue(&self, piece: u64, gaps: Option<&Gaps>, end: u64) -> Option<Recovered> {
         let recovery = self.recovery.as_ref()?;
-        let missing = Missing::whole(&self.manifest, self.index, piece)?;
-        // The primary verifier is the final authority, even if the other
-        // reader has already verified its own copy.
-        if let Ok(Some(data)) =
-            tokio::time::timeout(Duration::from_secs(8), recovery.read(missing)).await
-            && data.bytes.len() == missing.length
-            && Sha1::digest(&data.bytes)[..] == missing.expected
-        {
-            return Some(data);
+        let m = &self.manifest;
+        let mut pieces = vec![Missing::whole(m, self.index, piece)?];
+        // Require each additional whole piece to lie inside the current
+        // foreground read. Do not prefetch into the next response block.
+        if let Some(gaps) = gaps {
+            for i in piece + 1..piece + 4 {
+                if !gaps.missing(i) || i >= end / m.piece_len {
+                    break;
+                }
+                let Some(extra) = Missing::whole(m, self.index, i) else {
+                    break;
+                };
+                pieces.push(extra);
+            }
         }
-        None
+        // If a later piece is unavailable or corrupt, give the first one
+        // its usual chance within the same deadline. Verify every digest
+        // here regardless of what the supporting reader already checked.
+        tokio::time::timeout(Duration::from_secs(8), async {
+            loop {
+                if let Some(data) = recovery.read(pieces.clone()).await
+                    && Missing::valid(&pieces, &data.bytes)
+                {
+                    return Some(data);
+                }
+                if pieces.len() == 1 {
+                    return None;
+                }
+                pieces.truncate(1);
+            }
+        })
+        .await
+        .ok()
+        .flatten()
     }
 }
 
@@ -184,7 +219,7 @@ mod tests {
 
     struct Untrusted;
     impl Recovery for Untrusted {
-        fn read(&self, _: Missing) -> BoxFuture<'_, Option<Recovered>> {
+        fn read(&self, _: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
             Box::pin(async {
                 Some(Recovered {
                     bytes: b"examplX".to_vec(),
@@ -217,3 +252,6 @@ mod tests {
 
 #[cfg(test)]
 mod paused;
+
+#[cfg(test)]
+mod sustained;

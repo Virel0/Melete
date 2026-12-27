@@ -53,8 +53,8 @@ pub struct Download {
     /// A failed download whose wanted item another download brought into the library since it
     /// was grabbed: that download's id. It no longer counts as a failure. None otherwise.
     pub superseded_by: Option<i64>,
-    /// A book download held for an admin, and why: its files didn't fit the wanted book, or
-    /// said nothing about themselves. None otherwise.
+    /// A download held for an admin, and why: something in it isn't what its name says or could
+    /// be run, or a book's files didn't fit the one wanted. None otherwise.
     pub held: Option<String>,
     /// How many files it has put in the library so far: a held comic's volumes that fitted,
     /// which "Wrong book" moves to the library's trash.

@@ -41,6 +41,8 @@ async fn folder_discovery_uses_only_unsaved_pinned_sftp_and_connected_deluge() {
     );
     for unsafe_body in [
         json!({"values":{"MELETE_DELUGE_URL":"http://127.0.0.1/"}}),
+        json!({"values":{"MELETE_SEEDBOX_HOST":"sftp://user:private@box.example"}}),
+        json!({"values":{"MELETE_SEEDBOX_PORT":"65536"}}),
         json!({"values":{"MELETE_SEEDBOX_PATHS":"/anything=/"}}),
         json!({"values":{},"remove_agent":true}),
     ] {
@@ -86,16 +88,73 @@ async fn folder_discovery_uses_only_unsaved_pinned_sftp_and_connected_deluge() {
         json!({"completed":"/home/user/Downloads/Completed=/Completed",
         "active":null,"separate":true,"ambiguous":false})
     );
+    check_cleanup_suggestions(&app, &admin, &fake, proposed, body).await;
     assert_eq!(before, settings::stored(&pool).await.unwrap());
+}
+
+async fn check_cleanup_suggestions(
+    app: &Router,
+    admin: &str,
+    fake: &crate::deluge::testing::Shared,
+    mut request: Value,
+    body: Value,
+) {
+    {
+        let mut f = fake.lock().unwrap();
+        assert_eq!(
+            f.calls,
+            [
+                "auth.login",
+                "web.connected",
+                "core.get_config_values",
+                "auth.delete_session"
+            ]
+        );
+        assert!(f.connected && f.sessions.is_empty());
+
+        f.calls.clear();
+        f.torrents.insert(
+            "1".repeat(40),
+            json!({"name":"private","save_path":"/home/user/Downloads"}),
+        );
+    }
+    let check = |body| send(app, "POST", URL, admin, Some(body));
+    request["check_cleanup"] = json!(true);
+    let verify = |state: &str| {
+        let mut expected = body.clone();
+        expected["cleanup"] = json!({"completed":state,"active":"unknown"});
+        (StatusCode::OK, expected)
+    };
+    assert_eq!(check(request.clone()).await, verify("shared"));
+    {
+        let mut f = fake.lock().unwrap();
+        assert_eq!(
+            f.calls,
+            [
+                "auth.login",
+                "web.connected",
+                "core.get_config_values",
+                "web.get_hosts",
+                "core.get_torrents_status",
+                "auth.delete_session"
+            ]
+        );
+        assert!(f.connected && f.sessions.is_empty());
+        assert_eq!(f.last_status_query, Some(json!([{}, ["save_path"]])));
+        f.torrents.insert(
+            "1".repeat(40),
+            json!({"save_path":"/home/user/Downloads/Completed/private"}),
+        );
+    }
+    assert_eq!(check(request.clone()).await, verify("no_overlap"));
+    {
+        let mut f = fake.lock().unwrap();
+        f.hosts = Some(json!([]));
+        f.calls.clear();
+    }
+    assert_eq!(check(request).await, verify("unknown"));
+
     let f = fake.lock().unwrap();
-    assert_eq!(
-        f.calls,
-        [
-            "auth.login",
-            "web.connected",
-            "core.get_config_values",
-            "auth.delete_session"
-        ]
-    );
     assert!(f.connected && f.sessions.is_empty());
+    assert!(!f.calls.iter().any(|c| c == "core.get_torrents_status"));
 }

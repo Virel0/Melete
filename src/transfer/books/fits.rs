@@ -25,6 +25,11 @@ pub(crate) async fn misfit(wanted: &WantedBook, files: &[(PathBuf, String)]) -> 
     let Some((first, name)) = files.first() else {
         return Some("it has no file to check".into());
     };
+    for (path, name) in files {
+        if let Some(why) = crate::transfer::contents::not_a_book(name, path).await {
+            return Some(why);
+        }
+    }
     let says = match read(first, name).await {
         Ok(says) => says,
         Err(why) => return Some(why),
@@ -78,7 +83,7 @@ async fn read(path: &Path, name: &str) -> Result<Says, String> {
         }
         _ => {
             let ffprobe = crate::library::books::audio::ffprobe();
-            let (_, tags) = crate::probe::probe_tagged(&ffprobe, &path)
+            let (_, tags) = crate::probe::audiobook(&ffprobe, &path, Path::new(name))
                 .await
                 .map_err(|err| format!("its tags can't be read: {err}"))?;
             let tag = |names: &[&str]| names.iter().find_map(|n| tags.get(*n)).cloned();
