@@ -19,6 +19,42 @@ fn select(file: &Path, program: Option<PathBuf>, comparing: bool) -> Option<Path
     (program.is_absolute() && !comparing && eligible).then_some(program)
 }
 
+/// The destination name is only a filter. Read the actual part, even if
+/// it has no recognizable extension. Only ffprobe can cause a rejection.
+pub(crate) async fn import_video(
+    ffprobe: &Path,
+    file: &Path,
+    name: &Path,
+    fits: impl FnOnce(&MediaInfo) -> bool,
+) -> Result<MediaInfo, ProbeError> {
+    let program = std::env::var_os("MELETE_PIERIA_IMPORT").map(PathBuf::from);
+    let Some(program) = program.filter(|path| {
+        path.is_absolute()
+            && comparison().is_none()
+            && name
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("mp4") || e.eq_ignore_ascii_case("m4v"))
+    }) else {
+        return probe(ffprobe, file).await;
+    };
+    let inspect = async {
+        let report = source::staged_report(&program, file)
+            .await
+            .and_then(|bytes| accept(&bytes));
+        if let Ok(candidate) = report
+            && candidate.info.video.len() == 1
+            && fits(&candidate.info)
+        {
+            return Ok(candidate.info);
+        }
+        probe(ffprobe, file).await
+    };
+    tokio::time::timeout(PROBE_TIMEOUT, inspect)
+        .await
+        .map_err(|_| ProbeError::TimedOut)?
+}
+
 pub(in crate::probe) async fn prefer(
     program: &Path,
     file: &Path,
