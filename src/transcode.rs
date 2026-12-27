@@ -48,7 +48,7 @@ use logged::{Stopped, started};
 pub use plan::*;
 pub use running::*;
 pub use settings::*;
-pub use viewers_first::after_viewers;
+pub use viewers_first::{after_viewers, background};
 pub use whole::*;
 
 /// How long each segment of an encoded (not copied) video is, in seconds.

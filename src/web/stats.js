@@ -25,11 +25,11 @@ const YEARS_BACK = 20 * 366 * 86400;
 const STORE = "melete.stats-kind";
 
 const KINDS = {
-  movies: { name: "Movies", doing: "watching movies", nothing: "watched", way: { href: "#/movies", label: "Go to Movies" }, build: watched },
-  shows: { name: "Shows", doing: "watching shows", nothing: "watched", way: { href: "#/shows", label: "Go to Shows" }, build: watched },
-  anime: { name: "Anime", doing: "watching anime", nothing: "watched", way: { href: "#/anime", label: "Go to Anime" }, build: watched },
-  books: { name: "Books", doing: "reading and listening", nothing: "read", way: { href: "#/books", label: "Go to Books" }, build: read },
-  music: { name: "Music", doing: "listening to music", nothing: "played", way: { href: "#/music", label: "Go to Listen" }, build: heard },
+  movies: { name: "Movies", doing: "watching movies", nothing: "watched", rank: "Rank your movies", way: { href: "#/movies", label: "Go to Movies" }, build: watched },
+  shows: { name: "Shows", doing: "watching shows", nothing: "watched", rank: "Rank your shows", way: { href: "#/shows", label: "Go to Shows" }, build: watched },
+  anime: { name: "Anime", doing: "watching anime", nothing: "watched", rank: "Rank your anime", way: { href: "#/anime", label: "Go to Anime" }, build: watched },
+  books: { name: "Books", doing: "reading and listening", nothing: "read", rank: "Rank your books", way: { href: "#/books", label: "Go to Books" }, build: read },
+  music: { name: "Music", doing: "listening to music", nothing: "played", rank: "Rank your albums", way: { href: "#/music", label: "Go to Listen" }, build: heard },
 };
 
 export const isStatsKind = (kind) => Object.hasOwn(KINDS, kind);
@@ -73,7 +73,7 @@ async function load(kind, period) {
 export async function statsPage(id, params, ctx) {
   const last = lastKind();
   const kind = id ?? (isStatsKind(last ?? "") ? last : "movies");
-  const about = KINDS[kind];
+  const about = { ...KINDS[kind], key: kind };
   lastKind(kind);
   const period = PERIODS.some(([key]) => key === params.get("period")) ? params.get("period") : "year";
   const link = (k, p) => `#/stats/${k}?period=${p}`;
@@ -154,7 +154,7 @@ function page(about, answer, view, leave) {
   const { said, earlier, out, keeping } = answer;
   const undo = view.undo && undoLine(view.undo, leave);
   // Music has nothing to leave out.
-  const rest = about === KINDS.music ? null : leftOut(out, leave);
+  const rest = about.key === "music" ? null : leftOut(out, leave);
   if (!said.minutes && !said.started && !said.plays) {
     const when = { month: "this month", year: "this year", last: "last year", all: "yet" }[view.period];
     const sentence = keeping
@@ -168,7 +168,7 @@ function page(about, answer, view, leave) {
   const chart = said.minutes ? timeChart(cols, { chosen: view.chosen, choose: (key) => (view.chosen = key) }) : null;
   const sentence = [earlier && compared(said.minutes, earlier.minutes, earlier.words), favourite].filter(Boolean).join(" ");
   return [
-    lead(`${longTime(said.minutes)} ${about.doing}`, sentence, pictures),
+    lead(`${longTime(said.minutes)} ${about.doing}`, sentence, pictures, h("a", { class: "button quiet", "data-key": "ranking", href: `#/stats/${about.key}/ranking` }, about.rank)),
     facts(figures),
     undo,
     h("div", { class: "stats-two" }, chart, titles),

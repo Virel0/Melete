@@ -44,7 +44,7 @@ pub async fn speech(
     let model = std::sync::Arc::new(model);
     let mut input = std::ffi::OsString::from("file:");
     input.push(video);
-    let mut child = tokio::process::Command::new(ffmpeg)
+    let mut child = crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])
         .arg(input)
         .args([
