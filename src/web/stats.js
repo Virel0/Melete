@@ -14,7 +14,7 @@ import { icon } from "/web/icons.js";
 import { SignedOut, announce, api, h, languageName, number, plural, show } from "/web/lib.js";
 import { cover } from "/web/music-parts.js";
 import { emptyState, failed, hold, placeholders, release, unlessEmpty } from "/web/page-parts.js";
-import { PERIODS, clockQuery, columns, compared, longTime, share, shortTime, span } from "/web/stats-figures.js";
+import { PERIODS, clockQuery, columns, compared, longTime, replayInSeason, share, shortTime, span } from "/web/stats-figures.js";
 import { asTables, facts, lead, longDate, shares, timeChart, weekHours } from "/web/stats-parts.js";
 
 const EVERY = 60_000;
@@ -150,6 +150,18 @@ export async function statsPage(id, params, ctx) {
   });
 }
 
+// Where the year's Replay is, or when it opens.
+function replayPart(now = new Date()) {
+  const open = replayInSeason(now);
+  return h(
+    "section",
+    {},
+    h("h2", {}, "Your Replay"),
+    h("p", { class: "note" }, `Your year as a story, with films, shows, books and music together. It opens on 1 December and stays.`),
+    h("a", { class: "button quiet", "data-key": "replay", href: "#/replay" }, open ? `Play your ${open} Replay` : "Look back at a year"),
+  );
+}
+
 function page(about, answer, view, leave) {
   const { said, earlier, out, keeping } = answer;
   const undo = view.undo && undoLine(view.undo, leave);
@@ -175,6 +187,7 @@ function page(about, answer, view, leave) {
     h("div", { class: "stats-two" }, breakdowns),
     weekHours(said.week),
     chart && asTables(cols, said.week, { open: view.tables, toggled: (open) => (view.tables = open) }),
+    replayPart(),
     rest,
   ];
 }

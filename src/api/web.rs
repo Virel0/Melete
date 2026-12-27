@@ -356,6 +356,51 @@ mod tests {
         assert!(ranking.contains("send(b, now.feeling, now.answers.slice(0, -1))"));
     }
 
+    /// The yearly Replay has a card for every one the server can send, plays by itself only when
+    /// asked, and is told of on Home.
+    #[test]
+    fn the_replay_plays_every_card_the_server_sends() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        assert!(module("app.js").contains(r#"kind === "replay" && !id"#));
+        assert!(module("home.js").contains("replayNotice()"));
+        let cards = module("replay-cards.js");
+        for card in [
+            "total",
+            "guess",
+            "top",
+            "top_five",
+            "music",
+            "months",
+            "hours",
+            "surprise",
+            "last_year",
+            "ranked",
+            "summary",
+        ] {
+            assert!(cards.contains(&format!("\n  {card}: (")), "{card}");
+        }
+        assert!(module("replay.js").contains("let auto = false;"));
+    }
+
+    /// A card's picture is made in the browser: nothing in its script asks a server for anything,
+    /// and no name is on it until one is typed.
+    #[test]
+    fn a_replay_cards_picture_never_leaves_the_device_by_itself() {
+        let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
+        let picture = module("replay-picture.js");
+        for asks in [
+            "fetch(",
+            "api(",
+            "XMLHttpRequest",
+            "sendBeacon",
+            "WebSocket",
+        ] {
+            assert!(!picture.contains(asks), "{asks}");
+        }
+        assert!(picture.contains("typed.value.trim()"));
+        assert!(!module("replay.js").contains("username"));
+    }
+
     /// A book or audiobook can be found on Open Library from the ask form and asked for as
     /// the work found, by its id.
     #[test]

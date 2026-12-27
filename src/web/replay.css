@@ -1,0 +1,131 @@
+/* Your yearly Replay (replay.js, replay-cards.js): dark and film-like in both themes, over the
+   artwork. The stage is its own container, so every size on it follows the stage: upright on a
+   phone, as wide as a film elsewhere and full screen. */
+
+.replay { display: grid; justify-items: center; gap: var(--space-4); margin-block-start: var(--space-4); }
+.replay .tabs { margin: 0; justify-content: center; }
+.replay-stage {
+  position: relative;
+  container-type: size;
+  overflow: hidden;
+  width: min(100%, calc((100dvh - var(--header-height, 0px) - var(--player-height, 0px) - 11.5rem) * 16 / 9));
+  min-width: min(100%, 36rem);
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius-xl);
+  background: var(--stage);
+  color: var(--stage-text);
+  font-family: var(--font-display);
+  user-select: none;
+  cursor: pointer;
+}
+/* What everything on the stage is measured in. */
+.replay-stage > * { --u: 1cqmin; }
+.replay-behind { position: absolute; inset: 0; }
+.replay-behind > * { width: 100%; height: 100%; border-radius: 0; object-fit: cover; object-position: 50% 30%; }
+.replay-behind .initials { visibility: hidden; }
+/* Dark enough at the words' side to read them on any picture. */
+.replay-behind::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgb(18 20 23 / 0.62), rgb(18 20 23 / 0.8) 40%, rgb(18 20 23 / 0.94)); } /* check-ui: ignore keeps words readable over the art, the stage's own colour */
+
+.replay-progress { position: absolute; inset: calc(3 * var(--u)) calc(3 * var(--u)) auto; z-index: 1; display: flex; gap: calc(0.8 * var(--u)); }
+.replay-progress span { flex: 1; height: 3px; border-radius: 2px; background: var(--on-art-track); overflow: hidden; }
+.replay-progress span::after { content: ""; display: block; width: 0; height: 100%; background: var(--stage-text); }
+.replay-progress :is(.done, .now)::after { width: 100%; }
+
+.replay-card { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: calc(4 * var(--u)); padding: calc(11 * var(--u)) calc(9 * var(--u)) calc(9 * var(--u)); }
+.replay-card :is(h2, p) { margin: 0; }
+.replay-card h2 { max-width: 16em; font-size: calc(8.4 * var(--u)); font-weight: 700; line-height: 1.06; text-wrap: balance; overflow-wrap: break-word; }
+.replay-card p { font-size: max(0.875rem, calc(4.6 * var(--u))); line-height: 1.35; font-weight: 500; }
+.replay-card .replay-big { color: var(--stage-accent); font-size: calc(30 * var(--u)); font-weight: 800; line-height: 0.86; letter-spacing: -0.04em; }
+.replay-card .replay-big.long { font-size: calc(20 * var(--u)); line-height: 1; }
+.replay-big small { display: block; text-wrap: balance; margin-block-start: calc(1.5 * var(--u)); font-size: calc(11 * var(--u)); line-height: 1.1; letter-spacing: -0.02em; }
+.replay-card .replay-note { color: var(--stage-muted); font-family: var(--font-body); font-size: max(0.8125rem, calc(3 * var(--u))); font-weight: 400; }
+.replay-card.beside { flex-direction: row; align-items: center; justify-content: flex-start; gap: calc(10 * var(--u)); }
+.replay-card.beside > div { display: grid; gap: calc(3 * var(--u)); min-width: 0; }
+.replay-card .art { display: grid; flex: none; overflow: hidden; aspect-ratio: 2 / 3; border-radius: calc(2 * var(--u)); }
+.replay-card .art.square { aspect-ratio: 1; }
+.replay-card .art > * { grid-area: 1 / 1; width: 100%; height: 100%; min-height: 0; object-fit: cover; }
+.replay-card.art > .art { width: calc(44 * var(--u)); }
+
+.replay-parts { list-style: none; flex: 1; margin: 0; padding: 0; font-size: max(0.875rem, calc(4.2 * var(--u))); }
+.replay-parts li { display: grid; grid-template-columns: calc(17 * var(--u)) minmax(0, 1fr) auto; gap: calc(3 * var(--u)); align-items: center; padding-block: calc(1 * var(--u)); }
+.replay-bar { height: calc(3 * var(--u)); width: calc(var(--part) * 100%); border-radius: 0 calc(1 * var(--u)) calc(1 * var(--u)) 0; background: var(--stage-accent); }
+.replay-parts li > :last-child { min-width: calc(14 * var(--u)); text-align: end; font-variant-numeric: tabular-nums; }
+
+.replay-list { list-style: none; margin: 0; padding: 0; width: min(100%, calc(120 * var(--u))); font-size: max(0.875rem, calc(4.4 * var(--u))); font-weight: 600; }
+.replay-list li { display: grid; grid-template-columns: calc(7.5 * var(--u)) minmax(0, 1fr) fit-content(40%); gap: calc(3 * var(--u)); align-items: center; padding-block: calc(0.8 * var(--u)); }
+.replay-list .art { border-radius: calc(1 * var(--u)); }
+.replay-list .drawn-art { align-items: center; justify-content: center; padding: 0; }
+.replay-list .initials { font-size: 0.625rem; }
+.replay-stage .drawn-name { display: none; }
+.replay-list li > :last-child { color: var(--stage-muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.replay-guess { display: grid; grid-template-columns: repeat(3, minmax(0, calc(28 * var(--u)))); gap: calc(4 * var(--u)); }
+.replay-guess button { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: calc(2 * var(--u)); min-height: 0; padding: 0; border: 0; border-radius: calc(2 * var(--u)); background: none; color: inherit; font-size: max(0.8125rem, calc(3.6 * var(--u))); font-weight: 600; line-height: 1.2; text-align: start; }
+.replay-guess button:hover .art { outline: 2px solid var(--stage-text); outline-offset: 2px; }
+.replay-guess:has(.answer) button:not(.answer) { opacity: 0.55; }
+.replay-guess .answer .art { outline: calc(1 * var(--u)) solid var(--stage-accent); }
+
+.replay-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: calc(1.4 * var(--u)); height: calc(40 * var(--u)); font-size: max(0.75rem, calc(3.4 * var(--u))); text-align: center; }
+.replay-months > div { display: grid; grid-template-rows: minmax(0, 1fr) auto; }
+.replay-column { align-self: end; height: calc(var(--part) * 100%); border-radius: calc(1 * var(--u)) calc(1 * var(--u)) 0 0; background: color-mix(in oklab, var(--stage-text) 45%, transparent); }
+.replay-months .fullest > .replay-column { background: var(--stage-accent); }
+.replay-dial { flex: none; width: calc(62 * var(--u)); }
+.replay-dial rect { fill: var(--stage-text); opacity: 0.5; }
+.replay-dial .fullest { fill: var(--stage-accent); opacity: 1; }
+.replay-dial text { fill: var(--stage-text); font-size: 14px; font-weight: 700; }
+
+.replay-summed { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(52 * var(--u))), 1fr)); gap: calc(3 * var(--u)) calc(6 * var(--u)); margin: 0; }
+.replay-summed dt { color: var(--stage-muted); font-family: var(--font-body); font-size: max(0.8125rem, calc(3 * var(--u))); }
+.replay-summed dd { margin: 0; color: var(--stage-accent); font-size: calc(5.6 * var(--u)); font-weight: 700; line-height: 1.12; overflow-wrap: anywhere; }
+
+.replay-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--space-3); }
+.replay:fullscreen .tabs { display: none; }
+.replay:fullscreen { grid-template-rows: minmax(0, 1fr) auto; padding: var(--space-4); background: var(--stage); }
+.replay:fullscreen .replay-stage { width: auto; min-width: 0; max-width: 100%; height: 100%; max-height: 100%; }
+
+/* An upright stage on a phone. */
+@media (max-width: 40rem) {
+  .replay-stage { width: min(100%, calc((100dvh - var(--header-height, 0px) - var(--player-height, 0px) - var(--tab-bar-height, 4rem) - 11.5rem) * 9 / 16)); min-width: min(100%, 17rem); aspect-ratio: 9 / 16; }
+  .replay-controls { gap: var(--space-2); }
+}
+@container (orientation: portrait) {
+  .replay-card { padding: calc(13 * var(--u)) calc(8 * var(--u)) calc(10 * var(--u)); }
+  .replay-card.beside { flex-direction: column; align-items: stretch; justify-content: flex-end; gap: calc(7 * var(--u)); }
+  .replay-card.beside > .replay-dial { align-self: center; width: calc(84 * var(--u)); }
+  .replay-card.art > .art { width: calc(52 * var(--u)); }
+  .replay-parts { flex: none; }
+  .replay-guess { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(3 * var(--u)); }
+  .replay-list li { grid-template-columns: calc(11 * var(--u)) minmax(0, 1fr) fit-content(40%); }
+}
+
+/* A card as a picture (replay-picture.js): laid out out of sight at the picture's size, with the
+   name of what it is where the progress was. A square has less height, so all of it is smaller. */
+.replay-stage.off-screen { position: fixed; inset: 0 auto auto -200vw; width: var(--picture-width); min-width: 0; height: var(--picture-height); aspect-ratio: auto; border-radius: 0; }
+.replay-stage.off-screen .replay-card > * { animation: none; }
+@container (min-aspect-ratio: 9/10) and (max-aspect-ratio: 10/9) {
+  .replay-stage > * { --u: 0.68cqmin; }
+}
+.replay-mark { position: absolute; inset: calc(6 * var(--u)) calc(8 * var(--u)) auto; z-index: 1; display: flex; justify-content: space-between; gap: calc(4 * var(--u)); font-size: calc(4.2 * var(--u)); font-weight: 700; }
+.replay-picture { width: min(94vw, 40rem); max-height: 94dvh; overflow: auto; padding: var(--space-5); border: 0; border-radius: var(--radius-xl); background: var(--surface); color: var(--text); box-shadow: var(--shadow-float); }
+.replay-picture::backdrop { background: var(--scrim); }
+.replay-picture h2 { margin: 0 0 var(--space-4); }
+.replay-picture-parts { display: grid; grid-template-columns: minmax(0, 14rem) minmax(0, 1fr); gap: var(--space-5); align-items: start; }
+.replay-picture canvas { width: 100%; border-radius: var(--radius-l); background: var(--stage); }
+.replay-picture .row-actions { margin-block-start: var(--space-5); }
+@media (max-width: 40rem) {
+  .replay-picture-parts { grid-template-columns: minmax(0, 1fr); }
+  .replay-picture canvas { width: auto; max-width: 100%; height: 38dvh; justify-self: center; }
+}
+
+.replay-notice:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-block: var(--space-5); padding: var(--space-3) var(--space-4); border-radius: var(--radius-l); background: var(--accent-tint); }
+.replay-notice p { margin: 0; font-weight: 600; }
+
+/* Each card's parts come in one after another, unless motion is unwelcome. */
+@media (prefers-reduced-motion: no-preference) {
+  .replay-card > * { animation: replay-rise 0.5s both cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .replay-card > :nth-child(2) { animation-delay: 0.15s; }
+  .replay-card > :nth-child(3) { animation-delay: 0.3s; }
+  .replay-stage.auto .now::after { animation: replay-fill var(--card-time) linear; }
+}
+@keyframes replay-rise { from { opacity: 0; transform: translateY(calc(4 * var(--u))); } }
+@keyframes replay-fill { from { width: 0; } }
