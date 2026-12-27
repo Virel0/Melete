@@ -322,12 +322,15 @@ fn selectors(
     let hls = conversion::helper().is_some();
     #[cfg(not(feature = "pieria"))]
     let hls = false;
+    let choices = json!({"items":rows,"hls":hls});
+    #[cfg(feature = "pieria")]
+    let choices = conversion::offer(choices, hls);
     Ok((
         [(
             header::CACHE_CONTROL,
             HeaderValue::from_static("private, no-store"),
         )],
-        Json(json!({"items":rows,"hls":hls})),
+        Json(choices),
     )
         .into_response())
 }

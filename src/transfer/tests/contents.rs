@@ -199,3 +199,63 @@ async fn a_cover_that_isnt_a_picture_is_left_out_of_an_album() {
     );
     assert_eq!(tree(Path::new(&destination.unwrap())), ["01 - Airbag.flac"]);
 }
+
+#[tokio::test]
+async fn a_video_is_opened_though_tmdb_has_no_runtime() {
+    // Sound alone, in a video's container.
+    let dir = tempfile::tempdir().unwrap();
+    let sound = dir.path().join("sound.mkv");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("anullsrc=r=8000:cl=mono")
+        .args(["-t", "5", "-c:a", "flac"])
+        .arg(&sound)
+        .status()
+        .expect("ffmpeg is installed");
+    assert!(status.success());
+    for (contents, said) in [
+        (
+            std::fs::read(&sound).unwrap(),
+            "has no picture, so it isn't a video",
+        ),
+        (data(300_000, 4), "couldn't read how long"),
+    ] {
+        let r = rig().await;
+        let wanted = r.want_movie(None).await;
+        let files = r.seed(&[("Some.Movie.2024/Some.Movie.2024.mkv", contents)]);
+        let id = r
+            .movie_download(wanted, "Some.Movie.2024.1080p.WEB-DL", &files)
+            .await;
+        let again = transfer(&r.pool, &r.seedbox, Some(&fixes()), id)
+            .await
+            .unwrap();
+        assert_eq!(again, Some(Target::Movie(wanted)), "another is looked for");
+        let (state, message, ..) = r.state(id).await;
+        let message = message.unwrap();
+        assert_eq!(state, "failed", "{message}");
+        assert!(message.contains(said), "{message}");
+        assert!(r.movies().is_empty(), "{:?}", r.movies());
+    }
+    let r = rig().await;
+    let id = r
+        .film(&[("Some.Movie.2024/Some.Movie.2024.mkv", clip(120))])
+        .await;
+    assert_eq!(r.state(id).await.0, "imported");
+}
+
+#[tokio::test]
+async fn a_video_that_cant_be_read_comes_in_once_an_admin_says_its_right() {
+    let r = rig().await;
+    let wanted = r.want_movie(None).await;
+    crate::runtime_checks::say_right(&r.pool, crate::search::Title::Movie(wanted))
+        .await
+        .unwrap()
+        .unwrap();
+    let files = r.seed(&[("Some.Movie.2024/Some.Movie.2024.mkv", data(300_000, 4))]);
+    let id = r
+        .movie_download(wanted, "Some.Movie.2024.1080p.WEB-DL", &files)
+        .await;
+    r.bring(id).await;
+    let (state, message, ..) = r.state(id).await;
+    assert_eq!(state, "imported", "{message:?}");
+}

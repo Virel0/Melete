@@ -3,11 +3,15 @@ use super::*;
 const TONES: [u32; 6] = [220, 330, 440, 60, 550, 660];
 
 async fn source(hevc: bool, surround: bool) -> Fixture {
+    source_at(hevc, surround, 48_000).await
+}
+
+async fn source_at(hevc: bool, surround: bool, rate: u32) -> Fixture {
     let tone = if surround {
         let exprs = TONES.map(|hz| format!("0.1*sin(2*PI*{hz}*t)")).join("|");
-        format!("aevalsrc=exprs={exprs}:c=5.1(side):s=48000")
+        format!("aevalsrc=exprs={exprs}:c=5.1(side):s={rate}")
     } else {
-        "sine=frequency=440:sample_rate=48000".into()
+        format!("sine=frequency=440:sample_rate={rate}")
     };
     let f = fixture().await;
     let path = f._dir.path().join("library/bed.mkv");
@@ -83,9 +87,21 @@ async fn surround_truehd_stereo_mix_preserves_dialogue_and_bass_on_both_copies()
     check_copies(2, true).await;
 }
 
+#[tokio::test]
+#[ignore = "requires MELETE_PIERIA_REMUX with high-rate lossless conversion"]
+async fn high_rate_truehd_preserves_speakers_and_the_normal_stereo_mix() {
+    check_rate(6, true, 96_000).await;
+    check_rate(2, true, 96_000).await;
+    check_rate(2, false, 96_000).await;
+}
+
 async fn check_copies(channels: i64, surround: bool) {
+    check_rate(channels, surround, 48_000).await;
+}
+
+async fn check_rate(channels: i64, surround: bool, rate: u32) {
     for hevc in [false, true] {
-        let f = source(hevc, surround).await;
+        let f = source_at(hevc, surround, rate).await;
         let (url, text) = playlist(
             &f,
             json!({"video_codec":"copy","audio_stream":1,"audio_channels":channels}),

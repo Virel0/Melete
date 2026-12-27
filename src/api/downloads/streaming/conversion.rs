@@ -12,6 +12,16 @@ use std::{fmt::Write, path::PathBuf, process::Stdio, time::Duration};
 use tokio::{process::Command, sync::Semaphore, time::timeout};
 
 mod job;
+mod quality;
+use quality::Quality;
+
+pub(super) fn offer(mut choices: serde_json::Value, hls: bool) -> serde_json::Value {
+    let ceiling = Quality::ceiling();
+    if hls && ceiling != Quality::Low {
+        choices["hls_max_height"] = serde_json::json!(ceiling.height());
+    }
+    choices
+}
 
 const SECOND: u64 = 1_000_000_000;
 const STEP: u64 = 4 * SECOND;
@@ -26,15 +36,15 @@ pub(super) fn helper() -> Option<PathBuf> {
 pub(super) struct Request {
     helper: PathBuf,
     part: Option<u64>,
+    quality: Quality,
 }
 
 impl Request {
     pub(super) fn parse(request: &axum::extract::Request) -> Result<Option<Self>, ApiError> {
-        let Some(value) = request
-            .uri()
-            .query()
-            .and_then(|q| q.strip_prefix("convert="))
-        else {
+        let Some(raw) = request.uri().query() else {
+            return Ok(None);
+        };
+        let Some((value, quality)) = quality::query(raw, Quality::ceiling())? else {
             return Ok(None);
         };
         let helper = helper().ok_or_else(missing)?;
@@ -52,7 +62,11 @@ impl Request {
                     .ok_or_else(missing)?,
             )
         };
-        Ok(Some(Self { helper, part }))
+        Ok(Some(Self {
+            helper,
+            part,
+            quality,
+        }))
     }
 
     pub(super) async fn serve(self, file: Shared, login: &Lease) -> Result<Response, ApiError> {
@@ -104,7 +118,7 @@ impl Request {
         if !child.wait().await.ok()?.success() {
             return None;
         }
-        Clip::supported(serde_json::from_slice(&data).ok()?)
+        Clip::supported(serde_json::from_slice(&data).ok()?, self.quality)
     }
 }
 
@@ -162,11 +176,12 @@ fn reply(mime: &'static str, body: impl IntoResponse) -> Response {
 struct Clip {
     duration: u64,
     audio: bool,
-    scale: bool,
+    scale: Option<[u32; 2]>,
+    quality: Quality,
 }
 
 impl Clip {
-    fn supported(r: Report) -> Option<Self> {
+    fn supported(r: Report, quality: Quality) -> Option<Self> {
         let duration = r.duration_ns?;
         if r.schema != pieria_probe::SCHEMA
             || r.container != Container::Mp4
@@ -187,11 +202,10 @@ impl Clip {
             || v.hdr10_plus
             || !matches!(v.bit_depth, Some(8 | 10))
             || v.chroma != Some(Chroma::Yuv420)
-            || !(16..=3840).contains(&v.width)
-            || !(16..=2160).contains(&v.height)
         {
             return None;
         }
+        let size = quality.size(v.width, v.height)?;
         let audio = match rest {
             [] => false,
             [track] if track.codec == Codec::Aac && track.index == 1 => {
@@ -211,7 +225,8 @@ impl Clip {
         Some(Self {
             duration,
             audio,
-            scale: v.height > 360,
+            scale: (size != [v.width, v.height]).then_some(size),
+            quality,
         })
     }
 
@@ -233,7 +248,11 @@ impl Clip {
                 (n + 1) * STEP
             };
             let seconds = (end - n * STEP) as f64 / SECOND as f64;
-            let _ = write!(list, "#EXTINF:{seconds:.6},\n?convert={n}\n");
+            let _ = write!(
+                list,
+                "#EXTINF:{seconds:.6},\n?convert={n}{}\n",
+                self.quality.suffix()
+            );
         }
         list.push_str("#EXT-X-ENDLIST\n");
         list
@@ -244,12 +263,32 @@ impl Clip {
 mod tests {
     use super::*;
     #[test]
+    fn each_segment_keeps_its_selected_quality() {
+        let clip = Clip {
+            duration: 13 * SECOND,
+            audio: false,
+            scale: None,
+            quality: Quality::Hd,
+        };
+        let list = clip.playlist();
+        let urls: Vec<_> = list.lines().filter(|l| !l.starts_with('#')).collect();
+        assert_eq!(
+            urls,
+            [
+                "?convert=0&height=720",
+                "?convert=1&height=720",
+                "?convert=2&height=720"
+            ]
+        );
+    }
+    #[test]
     fn cuts_are_bounded_and_query_only() {
         for (duration, count) in [(1, 1), (4, 1), (7, 1), (8, 2), (13, 3), (14400, 3600)] {
             let clip = Clip {
                 duration: duration * SECOND,
                 audio: true,
-                scale: false,
+                scale: None,
+                quality: Quality::Low,
             };
             let playlist = clip.playlist();
             let parts: Vec<_> = playlist.lines().filter(|l| !l.starts_with('#')).collect();

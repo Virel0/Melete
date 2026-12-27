@@ -540,7 +540,7 @@ async fn episodes_go_in_the_seasons_existing_folder_or_a_new_one() {
 #[tokio::test]
 async fn picks_up_transfers_cut_off_by_a_restart() {
     let r = rig().await;
-    let files = r.seed(&[("Some.Movie.mkv", data(1000, 5))]);
+    let files = r.seed(&[("Some.Movie.mkv", verifying::clip(120))]);
     let wanted = r.want_movie(None).await;
     let id = r
         .download(Some(wanted), None, "/home/user/Completed", &files)

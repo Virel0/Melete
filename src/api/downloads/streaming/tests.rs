@@ -555,7 +555,11 @@ async fn convert_private_remote_segments_in_reverse_order() {
             .unwrap()
             .success()
     );
-    let pool = db::open_in_memory().await;
+    // Stopping a cut may cancel a pool acquisition. A single in-memory
+    // connection would lose the schema if dropped. Keep the test database
+    // outside the SFTP root and use the same pool as the server.
+    let data = tempfile::tempdir().unwrap();
+    let pool = db::open(data.path()).await.unwrap();
     let (app, fake, server, hash, _) = setup(dir.path(), &pool).await;
     fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][2]["size"] =
         json!(file.metadata().unwrap().len());
@@ -626,3 +630,6 @@ async fn convert_private_remote_segments_in_reverse_order() {
     assert!(!String::from_utf8_lossy(&bytes(refused).await).contains("hidden"));
     assert_eq!(call(&app, &main, &owner, None).await.status(), 401);
 }
+
+#[cfg(feature = "pieria")]
+mod quality;

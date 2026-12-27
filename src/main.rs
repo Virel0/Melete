@@ -74,6 +74,7 @@ mod local_ai;
 mod logging;
 mod lrclib;
 mod lyrics;
+mod machine;
 mod make_room;
 mod manage;
 mod mangaupdates;
@@ -333,6 +334,11 @@ fn start_transcoder(config: &config::Config) -> anyhow::Result<Arc<transcode::Tr
         config.transcode_dir.clone(),
         config.max_transcodes,
     );
+    // Unless an admin chose a number, as many on the processor as it keeps up with.
+    if !config.transcodes_chosen {
+        let cores = machine::here().cores;
+        transcoder.on_processor_at_most(machine::conversions(cores, config.max_transcodes));
+    }
     transcoder.spawn_supervisor();
     transcoder.put_viewers_first();
     Ok(transcoder)
