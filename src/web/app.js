@@ -28,6 +28,7 @@ import { searchPage } from "/web/search.js";
 import { calendarPage } from "/web/calendar.js";
 import { generation, leaving, nextGeneration, setSignIn } from "/web/page-state.js";
 import { settingsPage } from "/web/settings.js";
+import { isStatsKind, statsPage } from "/web/stats.js";
 import { placeShell, startShell, stopShell } from "/web/shell.js";
 import { tint, titlePage } from "/web/title-page.js";
 import { collectionPage, collectionsPage, personPage } from "/web/people.js";
@@ -289,6 +290,13 @@ async function render() {
       const page = { settings: settingsPage, wanted: wantedPage, requests: requestsPage }[kind];
       return page(id, {
         me,
+        current: () => gen === generation,
+        onLeave: (fn) => leaving.push(fn),
+        signedOut: () => signIn("Your session ended. Sign in again."),
+      });
+    }
+    if (kind === "stats" && (!id || isStatsKind(id)) && !under) {
+      return statsPage(id, params, {
         current: () => gen === generation,
         onLeave: (fn) => leaving.push(fn),
         signedOut: () => signIn("Your session ended. Sign in again."),

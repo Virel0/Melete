@@ -16374,8 +16374,8 @@
         "summary": "Keep a title out of your stats",
         "description": "It counts in none of your stats, totals included, nor in your yearly recap, and isn't offered for ranking. Your history of it is still kept (GET /api/v1/me/history has whether any is), so letting it back in brings it all back.",
         "parameters": [
-          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series"]}},
-          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work) or book series'.", "schema": {"type": "integer"}}
+          {"name": "kind", "in": "path", "required": true, "description": "What it is. Leaving a book series out leaves out every book in it. An `edition`, as the reading figures name what was read, leaves out its book, or for a manga or comic in a series the whole series, as a recap and rankings count them.", "schema": {"type": "string", "enum": ["movie", "series", "book", "book_series", "edition"]}},
+          {"name": "id", "in": "path", "required": true, "description": "Its id: a movie's, series', book's (work), book series' or edition's.", "schema": {"type": "integer"}}
         ],
         "responses": {
           "204": {"description": "It counts in none of your stats"},
