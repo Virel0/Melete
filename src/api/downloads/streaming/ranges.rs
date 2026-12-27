@@ -139,6 +139,12 @@ fn number(s: &str) -> Result<u64, ()> {
 enum Window {
     Opening,
     Ramp(Duration),
+    // Completed SFTP only. Measure pairs of equal-size reads so a single
+    // queued reply cannot immediately grow the window.
+    Preview {
+        packets: usize,
+        first: Option<Duration>,
+    },
     Full,
     Trial(Duration),
     Half,
@@ -147,9 +153,17 @@ enum Window {
 }
 
 impl Window {
+    fn preview(packets: usize) -> Self {
+        Self::Preview {
+            packets,
+            first: None,
+        }
+    }
+
     fn bytes(&self) -> usize {
         match self {
             Self::Opening => MAX_READ / 4,
+            Self::Preview { packets, .. } => packets * (MAX_READ / 4),
             Self::Full | Self::FixedCost => MAX_READ,
             _ => MAX_READ / 2,
         }
@@ -161,9 +175,32 @@ impl Window {
             // take 500 ms. Try half next. If doubling the bytes costs little
             // more time, the wait is probably dominated by a fixed cost.
             Self::Opening if elapsed >= Duration::from_millis(125) => Self::Ramp(elapsed),
-            Self::Opening => Self::Full,
+            Self::Opening => Self::preview(4),
             Self::Ramp(first) if elapsed <= first + first / 4 => Self::FixedCost,
-            Self::Ramp(_) => Self::Half,
+            Self::Ramp(_) => Self::preview(2),
+            Self::Preview { .. } if elapsed >= Duration::from_secs(1) => Self::preview(1),
+            Self::Preview {
+                packets,
+                first: None,
+            } => Self::Preview {
+                packets,
+                first: Some(elapsed),
+            },
+            Self::Preview {
+                packets,
+                first: Some(first),
+            } => {
+                // Aim for a quarter second of data at the observed rate.
+                // Hold the current size near the target, then round to the
+                // nearest 64 KiB packet. Never request more than MAX_READ.
+                let millis = (first + elapsed).as_millis().max(1);
+                let next = if (400..=600).contains(&millis) {
+                    packets
+                } else {
+                    ((packets as u128 * 500 + millis / 2) / millis).clamp(1, 4) as usize
+                };
+                Self::preview(next)
+            }
             Self::Full if elapsed >= Duration::from_millis(500) => Self::Trial(elapsed),
             Self::Full => Self::Full,
             Self::Trial(full) if elapsed >= full - full / 4 => Self::FixedCost,
