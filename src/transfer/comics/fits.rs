@@ -3,7 +3,7 @@
 //! on both sides) and, when it gives a number, the volume's; its language must be the one asked
 //! for, and a manga wanted in colour mustn't say it's black and white (nor one wanted in black
 //! and white say it's in colour). Without a ComicInfo that names the series (a CBR or PDF,
-//! which aren't opened here, or a CBZ without one), the file's own name and folder must name
+//! which are only looked at for being one, or a CBZ without one), the file's own name and folder must name
 //! the series, as the library reads names.
 
 use std::path::Path;
@@ -22,6 +22,9 @@ pub(crate) async fn misfit(
     name: &str,
     rel: &str,
 ) -> Option<String> {
+    if let Some(why) = crate::transfer::contents::not_a_book(name, path).await {
+        return Some(why);
+    }
     let info = if name.to_lowercase().ends_with(".cbz") {
         let path = path.to_path_buf();
         match tokio::task::spawn_blocking(move || comicinfo_of(&path)).await {

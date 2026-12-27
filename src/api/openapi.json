@@ -14177,8 +14177,8 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Import a held book download anyway",
-        "description": "For a book download held because its files didn't fit the wanted book: it's handed back to the transfer and brought home without that check (state `completed`).",
+        "summary": "Import a held download anyway",
+        "description": "For a download held for an admin (`held`): it's handed back to the transfer (state `completed`). A book or comic held because its files didn't fit what's wanted is brought home unchecked. A movie, series or music download held because of what's in it is brought home without that check; a movie's or episode's running time is still compared with the title's, and only media, subtitles and covers are ever copied.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}],
         "responses": {
           "200": {"description": "Handed back to the transfer", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}},
@@ -14194,8 +14194,8 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Say a held book download is the wrong book",
-        "description": "For a book or comic download held because its files didn't fit what's wanted: its release is blocklisted, it's marked failed, and the book or comic is searched for again, its best result grabbed when downloads are on. A comic's volumes it already put in the library (`placed`) go to that library's trash (`.melete-trash/<download id>/`), as the wrong file's do: restorable from the trash, deleted after 30 days. A volume is moved only while it's still the very file this download put there (a regular file, not a link, with the size, last change, inode and device recorded when it was placed) and only from inside a comics library; one that isn't is left where it is and named in the download's message. Volumes the library had before are never touched.",
+        "summary": "Refuse a held download",
+        "description": "For a download held for an admin (`held`), of any kind: its release is blocklisted and it's marked failed. The book, comic, movie or series it was for is then searched for again, its best result grabbed when downloads are on (a movie or series only while it's monitored); music isn't searched for by this. A comic's volumes it already put in the library (`placed`) go to that library's trash (`.melete-trash/<download id>/`), as the wrong file's do: restorable from the trash, deleted after 30 days. A volume is moved only while it's still the very file this download put there (a regular file, not a link, with the size, last change, inode and device recorded when it was placed) and only from inside a comics library; one that isn't is left where it is and named in the download's message. Volumes the library had before are never touched.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "Download id.", "schema": {"type": "integer"}}],
         "responses": {
           "200": {"description": "Blocklisted and failed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Download"}}}},
@@ -21717,7 +21717,7 @@
             "anyOf": [{"$ref": "#/components/schemas/Copying"}, {"type": "null"}],
             "description": "While it's being copied home (transferring, before an album's tagging): how far that has got, updated at most once a second. Null otherwise."
           },
-          "held": {"type": ["string", "null"], "description": "A book download held for an admin, and why: its files didn't fit the wanted book (another title, author or language) or said nothing about themselves. Nothing of an ebook or audiobook is in the library; a comic's volumes that fitted are (see `placed`). It waits on the download server for `POST /api/v1/downloads/{id}/import-anyway` or `POST /api/v1/downloads/{id}/wrong-book`. Null otherwise."},
+          "held": {"type": ["string", "null"], "description": "A download held for an admin, and why. Any kind: it carries a program, a shortcut or a script beside the media, or a file isn't what its name says (a program named as a film). A book or comic: its files didn't fit the one wanted (another title, author or language) or said nothing about themselves. Nothing of it is in the library, except a comic's volumes that fitted (see `placed`). It waits where it was downloaded for `POST /api/v1/downloads/{id}/import-anyway` or `POST /api/v1/downloads/{id}/wrong-book`. Null otherwise."},
           "placed": {"type": "integer", "minimum": 0, "description": "How many files it has put in the library so far. For a held comic, these are the volumes that fitted, which `POST /api/v1/downloads/{id}/wrong-book` moves to the library's trash."},
           "superseded_by": {
             "type": ["integer", "null"],
@@ -27596,6 +27596,7 @@
               "indexer_limited",
               "requests_waiting",
               "downloads_failed",
+              "downloads_held",
               "follow_failed",
               "files_missing",
               "files_unparsed",

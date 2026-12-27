@@ -25,16 +25,16 @@ pub(crate) struct WantedBook {
     pub(crate) library: Option<String>,
 }
 
-/// Why a book's copy stopped: a transfer's own reasons, or held for an admin.
+/// Why a copy came to a halt: a transfer's own reasons, or held for an admin.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) enum BookStop {
+pub(crate) enum Halted {
     Stop(Stop),
     Held(String),
 }
 
-impl From<Stop> for BookStop {
+impl From<Stop> for Halted {
     fn from(stop: Stop) -> Self {
-        BookStop::Stop(stop)
+        Halted::Stop(stop)
     }
 }
 
@@ -117,11 +117,11 @@ pub(super) async fn transfer(
             };
             finish(pool, id, row.attempts, Ok((plan.dir.clone(), note.into()))).await
         }
-        Err(BookStop::Held(why)) => {
+        Err(Halted::Held(why)) => {
             clean_up(pool, id).await;
             hold(pool, id, &why).await
         }
-        Err(BookStop::Stop(stop)) => {
+        Err(Halted::Stop(stop)) => {
             if matches!(stop, Stop::Fail(_)) {
                 clean_up(pool, id).await;
             }
@@ -134,6 +134,13 @@ pub(super) async fn transfer(
 /// until an admin chooses.
 pub(crate) async fn hold(pool: &SqlitePool, id: i64, why: &str) -> anyhow::Result<()> {
     let why: String = why.chars().take(500).collect();
+    let book: bool = sqlx::query_scalar(
+        "SELECT wanted_book_id IS NOT NULL OR wanted_comic_id IS NOT NULL FROM downloads
+         WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
     sqlx::query(
         "UPDATE downloads SET state = 'completed', held = ?, next_attempt_at = NULL,
              message = ?, updated_at = ?
@@ -141,7 +148,8 @@ pub(crate) async fn hold(pool: &SqlitePool, id: i64, why: &str) -> anyhow::Resul
     )
     .bind(&why)
     .bind(format!(
-        "held for an admin: {why}; choose Import anyway or Wrong book"
+        "held for an admin: {why}; choose Import anyway or {}",
+        if book { "Wrong book" } else { "Block it" }
     ))
     .bind(unix_now())
     .bind(id)
@@ -158,7 +166,7 @@ async fn copy_checked(
     id: i64,
     plan: &Plan,
     check: Option<&WantedBook>,
-) -> Result<(), BookStop> {
+) -> Result<(), Halted> {
     let connection = seedbox
         .connect()
         .await
@@ -192,7 +200,7 @@ async fn copy_checked(
             })
             .collect();
         if let Some(why) = fits::misfit(wanted, &files).await {
-            return Err(BookStop::Held(why));
+            return Err(Halted::Held(why));
         }
     }
     place_all(pool, id, staged, placed).await?;

@@ -1,0 +1,5 @@
+Decision: Before a download is put in place, each file's first bytes are compared with what its name says, and the download's list of files is looked over for programs, shortcuts and scripts. What could be run holds the whole download for an admin, who can let it in or blocklist it; subtitles and covers that merely aren't ones are left out. Letting one in skips only this check: a film must still open as a video, and its running time is still compared. A web link, a text file and samples aren't reasons, nor is a disc's own menu program. A file that isn't recognised isn't called wrong; whether a video plays is ffprobe's to say.
+
+Why: A release can carry a film's name and hold something else, and what usually comes with it (a shortcut, an archive named as a video) is easy to tell. Media that brings a program along is seldom what it says, so it's shown to an admin rather than quietly replaced by the next result. An antivirus engine isn't built in: it needs several gigabytes of memory, more than the small machines Melete runs on, and this check doesn't claim a file is safe. Nothing is sent anywhere.
+
+Date: 2026-12-26
