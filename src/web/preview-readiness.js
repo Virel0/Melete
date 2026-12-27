@@ -247,3 +247,66 @@ export function watchReadiness(video, signal, current, wanted) {
   signal.addEventListener("abort", () => finish(), { once: true });
   return { row, observeDownload, clear: () => finish() };
 }
+
+// A converted preview has no fixed bit rate. Time to first byte includes the
+// server opening, reading and converting a cut. Body delivery measures the
+// connection separately. Both must leave room for the next cut to cost more.
+export function previewPace(video, ceiling, signal) {
+  let height = 360, fast = 0, hold = 0, last, generation = 0;
+  function reset() {
+    generation++;
+    height = 360;
+    last = undefined;
+    fast = 0;
+    hold = 2;
+  }
+  video.addEventListener("seeking", reset, { signal });
+  video.addEventListener("waiting", () => {
+    if (!video.paused && video.currentTime > 0) reset();
+  }, { signal });
+
+  function observe(stats, duration) {
+    const { start, first, end } = stats?.loading ?? {};
+    const bytes = stats?.loaded, speed = video.playbackRate;
+    if (![start, first, end, bytes, duration, speed].every(Number.isFinite) ||
+        start < 0 || first < start || end < first || end === start || bytes <= 0 ||
+        duration <= 0 || speed <= 0 || stats.aborted || stats.retry) return reset();
+    const budget = 1000 * duration / speed;
+    if (end - start >= budget) return reset();
+    if (end - start >= 0.75 * budget) {
+      height = height === 1080 ? 720 : 360;
+      fast = 0;
+      hold = 2;
+      return;
+    }
+    if (hold) {
+      hold--;
+      return;
+    }
+
+    // Estimate the extra pixels conservatively. Very short transfers and
+    // nearly static pictures say little about the next scene.
+    const next = height === 360 ? 720 : 1080;
+    const ratio = (next / height) ** 2;
+    const bitsPerMs = bytes * 8 / Math.max(25, end - first);
+    const bits = Math.max(bytes * 8 * ratio, duration * (next === 720 ? 4e6 : 8e6));
+    const estimate = (first - start) * ratio + bits / bitsPerMs;
+    if (next <= ceiling && bytes >= 65536 && secondsAhead(video) >= 2 * speed && estimate <= 0.6 * budget) {
+      if (++fast === 2) {
+        height = next;
+        fast = 0;
+      }
+    } else fast = 0;
+  }
+  return sn => {
+    if (last !== undefined && sn !== last + 1) reset();
+    last = sn;
+    const ticket = ++generation;
+    return {
+      height,
+      heard(stats, duration) {
+        if (ticket === generation && !signal.aborted) observe(stats, duration);
+      },
+    };
+  };
+}
