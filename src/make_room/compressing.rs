@@ -193,7 +193,7 @@ pub(crate) async fn compress(tools: &Tools<'_>, source: &Path, out: &Path) -> Re
         .as_deref()
         .is_some_and(|p| p.contains("10"));
     let args = encode_args(hw, source, out, video.index, ten_bit);
-    let done = tokio::process::Command::new(tools.ffmpeg)
+    let done = crate::transcode::background(tools.ffmpeg)
         .args(&args)
         .kill_on_drop(true)
         .output()
