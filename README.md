@@ -35,8 +35,9 @@ or share material you don't have the rights to.
   used.
 - Strict matching to TMDB (an id in the folder name wins; otherwise exactly one result must
   fit), and matching by hand for the rest.
-- Direct play with byte ranges, or HLS conversion with ffmpeg on the CPU or an NVIDIA GPU
-  (NVENC, with tone mapping), falling back to the CPU when the GPU stops working.
+- Direct play with byte ranges, or HLS conversion with ffmpeg on the CPU, an NVIDIA GPU (NVENC,
+  with tone mapping) or an Intel or AMD one (VA-API), falling back to the CPU when the GPU stops
+  working.
 - Subtitles as WebVTT or burned in, audio and subtitle language preferences per user, and
   optional subtitles from OpenSubtitles.
 - Resume, Continue watching, Next up, My List, a calendar of upcoming episodes and releases,
@@ -146,8 +147,21 @@ capabilities.
    COMPOSE_FILE=compose.yaml:compose.nvidia.yaml
    ```
 
+   With an Intel or AMD graphics chip, as most laptops and small computers have built in, add
+   `compose.vaapi.yaml` instead, and the number of the group that may use the chip, which
+   `stat -c %g /dev/dri/renderD128` prints:
+
+   ```sh
+   COMPOSE_FILE=compose.yaml:compose.vaapi.yaml
+   MELETE_RENDER_GROUP=<the number>
+   ```
+
+   Melete tries the chip when it starts, and converts on the CPU what the chip can't. If it
+   can't be used at all, Manage → System says why. AMD chips haven't been tried on real hardware
+   yet.
+
    Keep any other optional files after it, separated by `:`. `MELETE_HWACCEL` in `.env` still
-   wins: `none` for the CPU, `nvenc` for the GPU.
+   wins: `none` for the CPU, `nvenc` for an NVIDIA GPU, `vaapi` for an Intel or AMD one.
 5. The libraries are movies, shows, anime (shows in the anime category) and music, from the
    folders in step 2. `compose.yaml` sets each as
    `MELETE_LIBRARY_<NAME>=<kind>[,<category>]:<path>`, where the kind is `movies`, `shows`,
@@ -248,8 +262,8 @@ shipped. Melete's image with the local AI is published the same way, as `:<versi
 `MELETE_AI_IMAGE` names another, such as one built with
 `docker build --build-arg MELETE_FEATURES=local-ai -t melete:ai-dev .`.
 
-`compose.nvidia.yaml` (install step 4) is added the same way: it adds no container, only gives
-Melete the GPU. So is `compose.avatars.yaml`, a gallery of profile pictures (below).
+`compose.nvidia.yaml` and `compose.vaapi.yaml` (install step 4) are added the same way: they add
+no container, only give Melete the GPU. So is `compose.avatars.yaml`, a gallery of profile pictures (below).
 
 ### Profile pictures
 

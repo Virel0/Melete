@@ -41,6 +41,8 @@ fn transcoding_settings_default_to_the_cpu_and_are_checked() {
     assert_eq!(config.max_transcodes, 4);
     let nvenc = Config::from_lookup(|k| (k == "MELETE_HWACCEL").then(|| "nvenc".into())).unwrap();
     assert_eq!(nvenc.hwaccel, Hardware::Nvenc);
+    let vaapi = Config::from_lookup(|k| (k == "MELETE_HWACCEL").then(|| "vaapi".into())).unwrap();
+    assert!(matches!(vaapi.hwaccel, Hardware::Vaapi(_)));
     for (key, value) in [("MELETE_HWACCEL", "cuda"), ("MELETE_MAX_TRANSCODES", "0")] {
         let err = Config::from_lookup(|k| (k == key).then(|| value.into())).unwrap_err();
         assert!(err.to_string().contains(key), "{err}");

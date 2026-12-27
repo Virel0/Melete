@@ -115,7 +115,8 @@ pub struct Config {
     pub ffprobe: PathBuf,
     /// The ffmpeg binary (`MELETE_FFMPEG`), likewise.
     pub ffmpeg: PathBuf,
-    /// `MELETE_HWACCEL`: `nvenc` for the NVIDIA GPU, `none` (default) for the CPU.
+    /// `MELETE_HWACCEL`: `nvenc` for an NVIDIA GPU, `vaapi` for an Intel or AMD one, `none`
+    /// (default) for the CPU.
     pub hwaccel: Hardware,
     /// Where transcoded segments go (`MELETE_TRANSCODE_DIR`, default `/transcode`).
     pub transcode_dir: PathBuf,
@@ -403,7 +404,7 @@ fn stems(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Option<Stems>>
 fn hwaccel(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Hardware> {
     Ok(match get("MELETE_HWACCEL") {
         Some(value) => Hardware::parse(&value)
-            .with_context(|| format!("MELETE_HWACCEL={value:?} should be nvenc or none"))?,
+            .with_context(|| format!("MELETE_HWACCEL={value:?} should be nvenc, vaapi or none"))?,
         None => Hardware::Software,
     })
 }

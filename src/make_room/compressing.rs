@@ -257,7 +257,11 @@ fn encode_args(hw: Hardware, source: &Path, out: &Path, video: i64, ten_bit: boo
             "-spatial_aq",
             "1",
         ],
-        Hardware::Software => &["-c:v", "libx265", "-preset", "medium", "-crf", "20"],
+        // The copy takes the file's place for good, and Intel's and AMD's chips differ too much
+        // in the quality they hold to.
+        Hardware::Vaapi(_) | Hardware::Software => {
+            &["-c:v", "libx265", "-preset", "medium", "-crf", "20"]
+        }
     };
     args.extend(encoder.iter().map(|s| (*s).to_owned()));
     if ten_bit {
