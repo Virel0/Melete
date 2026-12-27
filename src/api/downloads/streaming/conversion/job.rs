@@ -50,8 +50,8 @@ pub(super) async fn segment(
         "--from",
         &first.to_string(),
     ]);
-    if clip.scale {
-        cmd.args(["--height", "360"]);
+    if let Some([w, h]) = clip.scale {
+        cmd.args(["--scale", &format!("{w}x{h}")]);
     }
     if clip.audio {
         cmd.args(["--audio", "1", "--audio-codec", "copy"]);

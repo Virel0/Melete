@@ -6,8 +6,7 @@ import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
 import { privateStreams } from "/web/watch-only.js";
-import { HLS_MODULE } from "/web/player-choice.js";
-import { previewBuffer } from "/web/preview-buffer.js";
+import { conversionQuality, playConverted, previewBuffer } from "/web/preview-buffer.js";
 import { checking, copyingBar } from "/web/progress.js";
 
 const STATES = {
@@ -403,6 +402,8 @@ export function previewPanel(ctx) {
       paused.checked = downloading;
       const option = h("label", { class: "check" }, paused, "Open paused to check buffering before playing");
       panel.replaceChildren(close, status, option, choices);
+      const quality = conversionQuality(result, files);
+      if (quality.control) panel.replaceChildren(close, status, option, quality.control, choices);
       for (const file of files) {
         const play = async (convert = false) => {
           if (!current() || active.video) return;
@@ -420,32 +421,12 @@ export function previewPanel(ctx) {
             announce("This preview is no longer available.");
           };
           if (convert) {
-            const source = `/api/v1${path}?convert=main`;
             panel.append(video);
             video.focus();
-            const failed = () => {
-              if (!current()) return;
-              stop();
-              closed.textContent = "Could not convert this preview. Reopen it to try the original video.";
-              announce(closed.textContent);
-            };
-            video.addEventListener("error", failed, { once: true });
-            try {
-              if (video.canPlayType("application/vnd.apple.mpegurl")) video.src = source;
-              else {
-                const { default: Hls } = await import(HLS_MODULE);
-                if (!current()) return;
-                if (!Hls.isSupported()) return failed();
-                const player = new Hls({ enableWorker: false, autoStartLoad: !paused.checked });
-                request.signal.addEventListener("abort", () => player.destroy(), { once: true });
-                player.on(Hls.Events.ERROR, (_, data) => { if (data.fatal) failed(); });
-                if (paused.checked) video.addEventListener("play", () => player.startLoad(), { once: true });
-                player.loadSource(source);
-                player.attachMedia(video);
-              }
-              if (!paused.checked) video.play().catch(() => {});
-            } catch { failed(); }
-            return;
+            return playConverted({
+              video, source: `/api/v1${path}?convert=main${quality.suffix()}`,
+              paused: paused.checked, signal: request.signal, current, stop, closed,
+            });
           }
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
           active.observe = buffer.observeDownload;
