@@ -9,12 +9,15 @@
 // Signing out, or a session found ended, forgets every saved copy (forgetSavedHomes), so none
 // is ever drawn for someone else.
 //
+// In December and January a line under the hero says the year's Replay is ready (replay.js).
+//
 // It follows the server's live updates (watch-live.js): when a title comes or goes, or My List
 // changes (on any device), the rows are drawn again in place, the hero left as it is.
 
 import { SignedOut, api, h, show } from "/web/lib.js";
 import { generation, leaving, signIn } from "/web/page-state.js";
 import { emptyState, failed, placeholders } from "/web/page-parts.js";
+import { replayNotice } from "/web/replay.js";
 import { hero } from "/web/watch-hero.js";
 import { followWatch, keepPlace } from "/web/watch-live.js";
 import { row, watchingOf } from "/web/watch-tiles.js";
@@ -153,5 +156,5 @@ function draw(page, answer) {
   top.spotlight.add(answer.hero);
   page.top = top;
   page.rows = h("div", { class: "watch-rows" }, homeRows(answer.rows, top, watching));
-  show("Home", h("h1", { class: "visually-hidden" }, "Home"), top.el, page.rows);
+  show("Home", h("h1", { class: "visually-hidden" }, "Home"), top.el, replayNotice(), page.rows);
 }

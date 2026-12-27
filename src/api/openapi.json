@@ -13602,6 +13602,25 @@
         }
       }
     },
+    "/api/v1/admin/system/machine": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "The computer Melete runs on, and how many videos it converts at once",
+        "description": "The cores and memory Melete may use (its container's limits when those are less), read when asked, and how many conversions run at once: MELETE_MAX_TRANSCODES when it's set, else 4, of which at most half as many as there are cores convert video on the processor. Copying a video's picture isn't counted as that. Nothing is stored or sent.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {"schema": {"$ref": "#/components/schemas/Machine"}}
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/admin/system/tasks": {
       "get": {
         "tags": ["Admin"],
@@ -27683,6 +27702,18 @@
             "description": "The indexer (indexer_failed, indexer_limited), library (files_missing, files_unparsed, disk_nearly_full, library_unreachable) or wanted movie or series (runtime_checks_failed: GET /api/v1/runtime-checks/{kind}/{id}) it's about."
           }
         }
+      },
+      "Machine": {
+        "type": "object",
+        "required": ["cores", "memory", "conversions", "on_processor", "graphics_card"],
+        "properties": {
+          "cores": {"type": "integer", "minimum": 1, "description": "Processor cores Melete may use."},
+          "memory": {"type": ["integer", "null"], "description": "Memory it may use, in bytes; null when it can't be read."},
+          "conversions": {"type": "integer", "minimum": 1, "description": "Videos converted or copied at once at most."},
+          "on_processor": {"type": "integer", "minimum": 1, "description": "Of those, how many may be converted on the processor."},
+          "graphics_card": {"type": "boolean", "description": "Whether the graphics card converts videos now."}
+        },
+        "additionalProperties": false
       },
       "DiskSpace": {
         "type": "object",

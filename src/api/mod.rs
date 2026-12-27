@@ -244,7 +244,8 @@ pub fn server_with(
         pool.clone(),
         data_dir.to_path_buf(),
         transcoder.root().to_path_buf(),
-    );
+    )
+    .merge(system::machine::routes(pool.clone(), transcoder.clone()));
     let converter = Arc::new(crate::music_convert::Converter::new(
         ffmpeg.clone(),
         transcoder.root(),
