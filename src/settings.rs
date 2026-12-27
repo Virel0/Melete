@@ -13,6 +13,8 @@ use crate::config::Config;
 use crate::db::unix_now;
 
 mod catalogue;
+mod download_address;
+pub(crate) use download_address::address_error;
 mod ignoring;
 mod new_values;
 mod saving;

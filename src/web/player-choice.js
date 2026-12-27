@@ -104,6 +104,7 @@ export function chooseWithWhy(info, choice) {
   if (mode.video_codec !== "h264") return { mode, why: null };
   // A conversion asked for because the browser refused the file stays H.264, which plays
   // everywhere.
+  if (choice.transportFailed) return { mode, why: "the transport copy was unavailable" };
   if (choice.fallback || !info.media) return { mode, why: "the browser refused the file as it is" };
   const { codec, why } = conversionCodec(info.media.video[0], { ...choice, wayIn: info.max_bitrate }, choice.decoders);
   return { mode: codec === "h264" ? mode : { ...mode, video_codec: codec }, why };
@@ -123,6 +124,24 @@ export function fellBack(s, error, reload) {
   return true;
 }
 
+// Whether hls.js reports (in `data`) that the server refused part of a copy.
+export const copyRefused = (data) =>
+  ["fragLoadError", "manifestLoadError"].includes(data.details) && [422, 502].includes(data.response?.code);
+
+// A provisional transport schedule can pass its opening check and later
+// refuse a burst. Request a new rendition from the authorized endpoint.
+// Never splice a converted fragment into the copy's playlist.
+export function transportFallback(s) {
+  if (s.mode?.video_codec !== "copy" || s.info.media?.container !== "mpegts" || s.choice.transportFailed) return false;
+  s.choice.transportFailed = true;
+  s.log.note("codec_fallback", { from: "copy", error: "transport copy unavailable" });
+  return true;
+}
+
+// A seek that never ended (`s.refused`: the load the server refused part of). hls.js may still be
+// retrying that part, for longer than a stuck seek waits: ask for H.264 then, not the copy again.
+export const stuckOnCopy = (s) => s.refused === s.loads && transportFallback(s);
+
 // Direct, copied or converted (as H.264), as the choices call for.
 function playWay(info, choice) {
   const media = info.media;
@@ -141,7 +160,7 @@ function playWay(info, choice) {
     ...(choice.sound ? { audio_mode: choice.sound } : {}),
     ...(held && codec !== "copy" ? { max_bitrate: held } : {}),
   });
-  if (choice.burn || choice.serverDraws || choice.fallback || !v || wrongColours(v) || overLimit(info, info.max_bitrate) || held) return request("h264");
+  if (choice.burn || choice.serverDraws || choice.fallback || choice.transportFailed || !v || wrongColours(v) || overLimit(info, info.max_bitrate) || held) return request("h264");
   const vc = videoCodec(v);
   const ac = audio ? AUDIO_CODECS[audio.codec] : null;
   const type = container(info);

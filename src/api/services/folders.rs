@@ -17,6 +17,8 @@ const FIELDS: [&str; 5] = [
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
     values: HashMap<String, Option<String>>,
+    #[serde(default)]
+    check_cleanup: bool,
 }
 
 fn invalid() -> ApiError {
@@ -35,9 +37,11 @@ fn connection_settings(
     for (name, value) in &request.values {
         if !FIELDS.contains(&name.as_str())
             || env(name).is_some_and(|s| !s.trim().is_empty())
-            || value
-                .as_deref()
-                .is_some_and(|s| s.len() > 4096 || s.contains(['\n', '\r', '\0']))
+            || value.as_deref().is_some_and(|s| {
+                settings::address_error(name, s).is_some()
+                    || s.len() > 4096
+                    || s.contains(['\n', '\r', '\0'])
+            })
         {
             return Err(invalid());
         }
@@ -74,22 +78,28 @@ fn connection_settings(
 async fn discover(
     config: config::Downloads,
     own: Option<String>,
+    check_cleanup: bool,
 ) -> Result<seedbox::folders::Suggestions, ApiError> {
     let sftp = seedbox::Seedbox::new(config.seedbox.ok_or_else(invalid)?);
     let client = deluge::Client::new(&config.deluge_url, config.deluge_password)
         .map_err(|_| ApiError::new(StatusCode::CONFLICT, "Check the saved Deluge setup."))?;
-    let paths = client.folder_settings().await.map_err(|_| {
-        ApiError::new(
-            StatusCode::BAD_GATEWAY,
-            "Could not read download folders. Check the Deluge login and daemon connection.",
-        )
-    })?;
-    sftp.suggest_folders(paths, own.as_deref()).await.map_err(|_| {
+    let (paths, check) = client
+        .folder_settings(check_cleanup, own.as_deref())
+        .await
+        .map_err(|_| {
+            ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "Could not read download folders. Check the Deluge login and daemon connection.",
+            )
+        })?;
+    let mut suggestions = sftp.suggest_folders(paths, own.as_deref()).await.map_err(|_| {
         ApiError::new(
             StatusCode::BAD_GATEWAY,
             "Could not verify folders. Check the SFTP login, host key and absolute download paths.",
         )
-    })
+    })?;
+    suggestions.set_check(check);
+    Ok(suggestions)
 }
 
 pub(super) async fn suggest(
@@ -106,9 +116,12 @@ pub(super) async fn suggest(
     })?;
     let stored = settings::stored(&state.pool).await?;
     let (config, own) = connection_settings(&stored, &env, &request)?;
-    let result = tokio::time::timeout(Duration::from_secs(30), discover(config, own))
-        .await
-        .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "Folder discovery timed out."))??;
+    let result = tokio::time::timeout(
+        Duration::from_secs(30),
+        discover(config, own, request.check_cleanup),
+    )
+    .await
+    .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "Folder discovery timed out."))??;
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(result)).into_response())
 }
 
@@ -117,11 +130,20 @@ pub(super) async fn suggest(
 fn changing_the_identity_never_reuses_a_login() {
     let mut stored = HashMap::new();
     for name in ["HOST", "PORT", "USER", "HOST_KEY", "PASSWORD"] {
-        stored.insert(format!("MELETE_SEEDBOX_{name}"), "old".into());
+        let old = if name == "PORT" { "22" } else { "old" };
+        stored.insert(format!("MELETE_SEEDBOX_{name}"), old.into());
     }
     for changed in ["HOST", "PORT", "USER", "HOST_KEY"] {
-        let values = HashMap::from([(format!("MELETE_SEEDBOX_{changed}"), Some("new".into()))]);
-        let result = connection_settings(&stored, &|_| None, &Request { values });
+        let new = if changed == "PORT" { "2222" } else { "new" };
+        let values = HashMap::from([(format!("MELETE_SEEDBOX_{changed}"), Some(new.into()))]);
+        let result = connection_settings(
+            &stored,
+            &|_| None,
+            &Request {
+                values,
+                check_cleanup: false,
+            },
+        );
         assert!(matches!(
             result,
             Err(ApiError::Client(StatusCode::CONFLICT, _))
