@@ -344,7 +344,7 @@ mod tests {
     fn each_kind_has_its_ranking_asked_a_question_at_a_time() {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
         assert!(module("stats.js").contains("`#/stats/${about.key}/ranking`"));
-        assert!(module("app.js").contains("under ? rankingPage(id, ctx)"));
+        assert!(module("app.js").contains("return rankingPage(id, {"));
         let ranking = module("ranking.js");
         for list in ["movies", "shows", "anime", "books", "albums"] {
             assert!(
