@@ -136,3 +136,66 @@ test("finding one server address requires the local check and clears on close", 
   assert.equal(page.displayed(), "[]");
   assert.equal(page.fields["ts-local"].checked, false);
 });
+
+test("using this device never sends the inactive IP and resets on close", async () => {
+  const calls = [];
+  const page = setup(async (_, request) => {
+    calls.push(request.body);
+    return { connection: "tailnet_range", same_peer: true, current_parts: [],
+      server: "100.84.7.1:8100", rule: "tailscale-1 100.84.7.5 music", local_status: "running_match" };
+  });
+  const device = page.fields["ts-device"];
+  const current = page.fields["ts-current"];
+  current.checked = true;
+  page.fields["ts-local"].checked = true;
+  page.fields["ts-server"].value = "";
+  page.edit();
+  assert.equal(device.disabled, true);
+  assert.equal(device.required, false);
+  assert.equal(calls.length, 0);
+  await page.check();
+  assert.deepEqual(structuredClone(calls), [{ server: "auto", this_device: true,
+    port: 8100, access: "music", video_mbps: 0, local_status: true }]);
+  assert.match(page.displayed(), /100\.84\.7\.5 music/);
+  assert.doesNotMatch(page.displayed(), /100\.84\.7\.2/);
+  current.checked = false;
+  page.edit();
+  assert.equal(page.displayed(), "[]");
+  assert.equal(device.disabled, false);
+  current.checked = true;
+  page.edit();
+  page.collapse();
+  assert.equal(current.checked, false);
+  assert.equal(device.required, true);
+  assert.equal(device.disabled, false);
+});
+
+test("a current-device request requires a confirmed match and never trusts a proxy response", async () => {
+  for (const connection of [undefined, "proxy", "loopback", "forwarded", "other", "tailnet_range"]) {
+    const page = setup(async () => ({ connection, current_parts: [],
+      same_peer: connection !== "tailnet_range", rule: "unsafe entry" }));
+    page.fields["ts-current"].checked = true;
+    await page.check();
+    assert.match(page.displayed(), /No rule suggested/);
+    assert.doesNotMatch(page.displayed(), /unsafe entry/);
+  }
+});
+
+test("manual previews distinguish shared paths from the requested device", async () => {
+  for (const [connection, warning] of [["loopback", /local path/], ["proxy", /apply to the proxy/], ["forwarded", /signs of forwarding/]]) {
+    const page = setup(async () => ({ connection, current_parts: ["music"], same_peer: false,
+      rule: "direct only" }));
+    await page.check();
+    assert.match(page.displayed(), warning);
+    assert.match(page.displayed(), /direct only/);
+    assert.doesNotMatch(page.displayed(), /connection address matches/);
+  }
+});
+
+test("a forwarded address matching the entered device cannot suggest a shared rule", async () => {
+  const page = setup(async () => ({ connection: "forwarded", same_peer: true,
+    current_parts: ["video"], rule: "shared rule" }));
+  await page.check();
+  assert.match(page.displayed(), /No rule suggested/);
+  assert.doesNotMatch(page.displayed(), /shared rule|turn off the local check/);
+});

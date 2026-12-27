@@ -269,4 +269,65 @@ mod tests {
         .unwrap();
         assert!(std::str::from_utf8(&fallback).unwrap().contains("Hello"));
     }
+
+    #[tokio::test]
+    async fn embedded_mp4_text_uses_the_movie_timeline() {
+        let Some(program) = std::env::var_os("MELETE_TEST_PIERIA_SUBTITLES").map(PathBuf::from)
+        else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let text = dir.path().join("cues.srt");
+        std::fs::write(&text, "1\n00:00:00,125 --> 00:00:01,750\nFirst\n").unwrap();
+        let video = dir.path().join("movie.mp4");
+        assert!(
+            std::process::Command::new("ffmpeg")
+                .args([
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "color=size=128x72:duration=2",
+                    "-i"
+                ])
+                .arg(&text)
+                .args([
+                    "-c:v",
+                    "libx264",
+                    "-c:s",
+                    "mov_text",
+                    "-metadata:s:s:0",
+                    "language=eng"
+                ])
+                .arg(&video)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let media = crate::probe::probe(Path::new("ffprobe"), &video)
+            .await
+            .unwrap();
+        let track = &media.subtitles[0];
+        assert_eq!(track.codec, "mov_text");
+        let cache = dir.path().join("cache");
+        let native = webvtt(
+            Path::new("/missing/ffmpeg"),
+            &cache,
+            "1-sp3",
+            Source::LibraryText {
+                video: &video,
+                media: &media,
+                track,
+                program: &program,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(
+            std::str::from_utf8(&native)
+                .unwrap()
+                .contains("00:00.125 --> 00:01.750\nFirst")
+        );
+    }
 }
