@@ -17433,6 +17433,28 @@
         }
       }
     },
+    "/api/v1/manage/books": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "What the books, audiobooks and comics libraries hold",
+        "description": "Each comic series, and each book and audiobook, with its files as the last scan found them and why Melete can't open any it can't (a format it doesn't read, copy protection, a damaged file), which `GET /api/v1/books/library` leaves out. An ebook and its audiobook are one work and two titles here. Read from Melete's own database; nothing leaves the server.",
+        "parameters": [
+          {"name": "show", "in": "query", "required": false, "description": "Only these; everything when left out. `comics` is comics and manga; `problems` is titles with a file Melete can't open.", "schema": {"type": "string", "enum": ["books", "comics", "audiobooks", "problems"]}},
+          {"name": "q", "in": "query", "required": false, "description": "Words found in a title or an author's name, in either case.", "schema": {"type": "string"}},
+          {"name": "sort", "in": "query", "required": false, "description": "`newest` is by when a scan first found a title's newest file, `size` the largest first.", "schema": {"type": "string", "enum": ["title", "newest", "size"], "default": "title"}},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}},
+          {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ManagedBooks"}}}},
+          "400": {"description": "A filter or an order that isn't one of those", "content": {"text/plain": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/books/library": {
       "get": {
         "tags": ["Books"],
@@ -29238,6 +29260,51 @@
           "seconds_left": {"type": ["integer", "null"], "description": "At that speed, rounded up; null without one."}
         },
         "additionalProperties": false
+      },
+      "ManagedBooks": {
+        "type": "object",
+        "required": ["total", "counts", "items"],
+        "properties": {
+          "total": {"type": "integer", "description": "How many titles match, whatever the page."},
+          "counts": {
+            "type": "object",
+            "description": "How many titles there are of each, whatever is asked for.",
+            "required": ["all", "books", "comics", "audiobooks", "problems"],
+            "properties": {
+              "all": {"type": "integer"},
+              "books": {"type": "integer"},
+              "comics": {"type": "integer", "description": "Comics and manga."},
+              "audiobooks": {"type": "integer"},
+              "problems": {"type": "integer", "description": "Titles with a file Melete can't open."}
+            }
+          },
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ManagedBook"}}
+        }
+      },
+      "ManagedBook": {
+        "type": "object",
+        "required": ["kind", "title", "author", "size", "problems", "cover", "files"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["book", "comic", "manga", "audiobook"]},
+          "title": {"type": "string", "description": "A comic's series when it has one, else the work's title."},
+          "author": {"type": ["string", "null"]},
+          "size": {"type": "integer", "description": "All its files' bytes."},
+          "problems": {"type": "integer", "description": "How many of its files Melete can't open."},
+          "cover": {"type": ["integer", "null"], "description": "An edition whose `cover.jpg` stands for it (`GET /api/v1/books/editions/{id}/cover.jpg`)."},
+          "files": {"type": "array", "description": "In the series' order, then by path.", "items": {"$ref": "#/components/schemas/ManagedBookFile"}}
+        }
+      },
+      "ManagedBookFile": {
+        "type": "object",
+        "required": ["id", "library", "path", "format", "size", "problem"],
+        "properties": {
+          "id": {"type": "integer", "description": "Its edition's id."},
+          "library": {"type": "string", "description": "Its library's name."},
+          "path": {"type": "string", "description": "Within its library."},
+          "format": {"type": "string", "description": "`epub`, `pdf`, `cbz`, `images` (a folder of pages), `m4b`…"},
+          "size": {"type": "integer"},
+          "problem": {"type": ["string", "null"], "description": "Why Melete can't open it, in plain words."}
+        }
       },
       "BookLibraryEntry": {
         "type": "object",

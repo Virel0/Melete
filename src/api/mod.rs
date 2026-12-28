@@ -18,6 +18,7 @@ mod book_covers;
 mod book_releases;
 mod book_search;
 mod books;
+mod books_managed;
 mod calendar;
 mod certificates;
 mod credits;

@@ -1,4 +1,4 @@
-// The redesigned pages of Manage's Movies, Series, Anime and Music, by service and page key
+// The redesigned pages of Manage's Movies, Series, Anime, Music and Books, by service and page key
 // (manage-services.js lists them in each sidebar). Each draws itself whole, heading included,
 // so admin.js only finds the page and puts it in its frame.
 
@@ -11,6 +11,7 @@ import { titlePage } from "/web/manage-title.js";
 import { artistPage } from "/web/manage-artist.js";
 import { albumPage } from "/web/manage-album.js";
 
+import { booksLibrary } from "/web/books-library.js";
 import { calendarFor, cutoffFor, missingFor } from "/web/manage-activity.js";
 
 const VIDEO = { library: libraryPage, title: titlePage, calendar: calendarFor, missing: missingFor, cutoff: cutoffFor };
@@ -20,6 +21,7 @@ export const MANAGE = {
   series: VIDEO,
   anime: VIDEO,
   music: { library: libraryPage, artist: artistPage, album: albumPage, calendar: calendarFor, missing: missingFor },
+  books: { library: booksLibrary },
 };
 
 // Draws `page` for `place` ({ service, item }) with what it needs: the address's query
