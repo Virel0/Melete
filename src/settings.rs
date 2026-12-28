@@ -105,6 +105,15 @@ pub async fn deezer_search(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_DEEZER_SEARCH").await?.as_deref() == Some("on"))
 }
 
+/// Whether music found on Deezer has its pictures (`MELETE_DEEZER_PICTURES`); off by default,
+/// and only with finding music on Deezer on.
+pub async fn deezer_pictures(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(
+        value(pool, "MELETE_DEEZER_PICTURES").await?.as_deref() == Some("on")
+            && deezer_search(pool).await?,
+    )
+}
+
 /// Whether books to request are found on Open Library (`MELETE_OPEN_LIBRARY`); off by default.
 pub async fn open_library(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_OPEN_LIBRARY").await?.as_deref() == Some("on"))

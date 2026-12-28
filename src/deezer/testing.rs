@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use crate::musicbrainz::testing::PARANOID_ISRC;
 
-/// Each request, as "search artist <words>", "artist 1", "albums 1", "album 10" or "track 100".
+/// Each request, as "search artist <words>", "artist/1", "artist/1/albums", "album/10", "track/100" or "images/…".
 pub type Log = Arc<Mutex<Vec<String>>>;
 
 /// Radiohead; OK Computer and a single called the same; Paranoid Android and songs with no
@@ -31,14 +31,41 @@ pub const CREEP: i64 = 101;
 /// A song with Paranoid Android's code, by mistake.
 pub const WRONG_CODE: i64 = 102;
 
+/// Paranoid Android's and every album's cover, as [`JPEG`]; one that isn't a picture, one that
+/// isn't there, and one the image server fails on.
+pub const PICTURE: &str = "cover-11111111111111111111111111111111";
+pub const NOT_A_PICTURE: &str = "cover-22222222222222222222222222222222";
+pub const NO_PICTURE: &str = "artist-33333333333333333333333333333333";
+pub const BROKEN_PICTURE: &str = "cover-44444444444444444444444444444444";
+pub const JPEG: &[u8] = b"\xff\xd8\xff a cover";
+
+/// [`PICTURE`]'s address, as Deezer gives it.
+fn cover() -> String {
+    let path = PICTURE.replace('-', "/");
+    format!("https://cdn-images.dzcdn.net/images/{path}/250x250-000000-80-0-0.jpg")
+}
+
+fn picture(path: &str) -> Response {
+    let is = |name: &str| path.starts_with(&name.replace('-', "/"));
+    if is(PICTURE) {
+        JPEG.into_response()
+    } else if is(NOT_A_PICTURE) {
+        "<html>".into_response()
+    } else if is(BROKEN_PICTURE) {
+        StatusCode::INTERNAL_SERVER_ERROR.into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
+    }
+}
+
 fn album(id: i64, title: &str, artist: &str, barcode: &str) -> Value {
     json!({"id": id, "title": title, "record_type": "album", "nb_tracks": 12,
-        "upc": barcode, "artist": {"id": RADIOHEAD, "name": artist}})
+        "upc": barcode, "cover_medium": cover(), "artist": {"id": RADIOHEAD, "name": artist}})
 }
 
 fn song(id: i64, title: &str, isrc: &str) -> Value {
     json!({"id": id, "title": title, "duration": 383, "isrc": isrc,
-        "artist": {"id": RADIOHEAD, "name": "Radiohead"}, "album": {"id": OK_COMPUTER, "title": "OK Computer"}})
+        "artist": {"id": RADIOHEAD, "name": "Radiohead"}, "album": {"id": OK_COMPUTER, "title": "OK Computer", "cover_medium": cover()}})
 }
 
 fn one(path: &str) -> Option<Value> {
@@ -47,7 +74,8 @@ fn one(path: &str) -> Option<Value> {
             album(id * 10 + 1, "Another Thing", "Radiohead", "")]})
     };
     Some(match path {
-        "artist/1" => json!({"id": 1, "name": "Radiohead", "nb_fan": 4_123_456}),
+        "artist/1" => json!({"id": 1, "name": "Radiohead", "nb_fan": 4_123_456,
+            "picture_medium": "https://cdn-images.dzcdn.net/images/artist//250x250-000000-80-0-0.jpg"}),
         "artist/2" => json!({"id": 2, "name": "Radiohead", "nb_fan": 1}),
         "artist/1/albums" => json!({"data": [
             album(OK_COMPUTER, "OK Computer (Deluxe)", "Radiohead", ""),
@@ -118,8 +146,11 @@ pub async fn start() -> (super::Client, Log) {
             get(
                 |State(log): State<Log>, Path(path): Path<String>| async move {
                     log.lock().unwrap().push(path.clone());
+                    if let Some(path) = path.strip_prefix("images/") {
+                        return picture(path);
+                    }
                     let none = json!({"error": {"type": "DataException", "message": "no data", "code": 800}});
-                    axum::Json(one(&path).unwrap_or(none))
+                    axum::Json(one(&path).unwrap_or(none)).into_response()
                 },
             ),
         )
@@ -129,6 +160,13 @@ pub async fn start() -> (super::Client, Log) {
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     let client = super::Client::with_base(base, Duration::from_millis(1)).unwrap();
     (client, log)
+}
+
+impl super::Client {
+    /// A client for a fake at `base`, which has the pictures too.
+    pub fn with_base(base: String, spacing: Duration) -> anyhow::Result<Self> {
+        Self::with_bases(base.clone(), base, spacing)
+    }
 }
 
 /// What the fake was asked, from the start.

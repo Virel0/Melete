@@ -7,6 +7,7 @@
 use std::collections::HashSet;
 
 use super::*;
+use crate::deezer::pictures::{self, Picture};
 use crate::deezer::{self, Album, Artist, Song};
 use crate::search_keys::{fold, search_key};
 
@@ -54,6 +55,7 @@ pub async fn search_music(
         match on_deezer(deezer, kind, q.trim(), artist).await {
             Ok(mut found) => {
                 mark_by_name(pool, asker, kind, &mut found).await?;
+                picture(pool, asker.user_id, &mut found).await?;
                 let close = |mut c: Candidate| {
                     c.closeness = how_close(q.trim(), &c.title, c.artist.as_deref());
                     c
@@ -100,14 +102,17 @@ struct Listed {
     kind: Option<&'static str>,
     /// How many songs an album has.
     songs: Option<i64>,
+    /// Its picture on Deezer.
+    picture: Option<Picture>,
 }
 
 impl Listed {
-    fn plain(candidate: Candidate) -> Self {
+    fn plain(candidate: Candidate, picture: Option<Picture>) -> Self {
         Listed {
             candidate,
             kind: None,
             songs: None,
+            picture,
         }
     }
 
@@ -147,7 +152,8 @@ impl Name {
 }
 
 fn an_artist(a: Artist) -> Listed {
-    Listed::plain(Candidate {
+    let picture = a.picture();
+    let artist = Candidate {
         kind: "artist".into(),
         deezer_id: Some(a.id),
         detail: a
@@ -155,7 +161,8 @@ fn an_artist(a: Artist) -> Listed {
             .map(|n| counted(n, "fan on Deezer", "fans on Deezer")),
         title: a.name,
         ..Candidate::default()
-    })
+    };
+    Listed::plain(artist, picture)
 }
 
 fn an_album(a: Album) -> Listed {
@@ -175,6 +182,7 @@ fn an_album(a: Album) -> Listed {
     Listed {
         kind,
         songs: a.songs,
+        picture: a.picture(),
         candidate: Candidate {
             kind: "album".into(),
             deezer_id: Some(a.id),
@@ -191,14 +199,16 @@ fn a_song(s: Song) -> Listed {
         .into_iter()
         .flatten()
         .collect();
-    Listed::plain(Candidate {
+    let picture = s.picture();
+    let song = Candidate {
         kind: "song".into(),
         deezer_id: Some(s.id),
         artist: Some(s.artist().to_owned()).filter(|n| !n.is_empty()),
         detail: (!about.is_empty()).then(|| about.join(", ")),
         title: s.title,
         ..Candidate::default()
-    })
+    };
+    Listed::plain(song, picture)
 }
 
 /// Deezer's results in its order. It lists the same song or album once for each edition and
@@ -257,7 +267,7 @@ impl Here {
 }
 
 /// Marks results in a library the asker may see, wanted, or asked for by them already, by title
-/// and artist. An album in the library has its cover.
+/// and artist. An album in the library has its cover from there.
 async fn mark_by_name(
     pool: &SqlitePool,
     asker: &Asker<'_>,
@@ -281,6 +291,20 @@ async fn mark_by_name(
             .map(|id| format!("/api/v1/music/albums/{id}/cover"));
         c.wanted = wanted.is_some();
         c.requested = requested;
+    }
+    Ok(())
+}
+
+/// Gives results with no cover from the library Deezer's own picture, while those are on, for
+/// `user`.
+async fn picture(pool: &SqlitePool, user: i64, found: &mut [Listed]) -> anyhow::Result<()> {
+    let bare = |l: &&mut Listed| l.candidate.poster.is_none();
+    let wanted = found.iter().filter(|l| l.candidate.poster.is_none());
+    let wanted: HashSet<Picture> = wanted.filter_map(|l| l.picture.clone()).collect();
+    let offered = pictures::offer(pool, &wanted, user, crate::db::unix_now()).await?;
+    for listed in found.iter_mut().filter(bare) {
+        let picture = listed.picture.as_ref().filter(|p| offered.contains(p));
+        listed.candidate.poster = picture.map(Picture::url);
     }
     Ok(())
 }

@@ -128,3 +128,30 @@ async fn an_album_and_an_artist_found_on_deezer_become_musicbrainzs() {
     let (_, mine) = send(&app, "GET", "/api/v1/requests", &bob, None).await;
     assert_eq!(mine["total"], 2, "nothing kept for the one it can't tell");
 }
+
+#[tokio::test]
+async fn deezers_pictures_come_with_results_only_while_theyre_on() {
+    let (pool, app, log, bob) = rig(true).await;
+    let posters = async |kind: &str| {
+        let uri = format!("/api/v1/requests/search/music?kind={kind}&q=radiohead");
+        let (status, body) = send(&app, "GET", &uri, &bob, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["results"][0]["poster"].clone()
+    };
+    for kind in ["artist", "album", "song"] {
+        assert_eq!(posters(kind).await, Value::Null, "{kind}");
+    }
+    sqlx::query(
+        "INSERT INTO settings (name, value, updated_at)
+         VALUES ('MELETE_DEEZER_PICTURES', 'on', 0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let cover = json!(format!("/api/v1/music/deezer-pictures/{}", fake::PICTURE));
+    assert_eq!(posters("album").await, cover);
+    assert_eq!(posters("song").await, cover, "its album's");
+    assert_eq!(posters("artist").await, Value::Null, "Deezer has none");
+    let fetched = asked(&log).iter().any(|a| a.starts_with("images/"));
+    assert!(!fetched, "only once it's looked at");
+}

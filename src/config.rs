@@ -324,7 +324,6 @@ fn bind(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<SocketAddr> {
     })
 }
 
-/// A setting that is on or off: off when unset or empty, refused when it's anything else.
 /// Where books, manga and music to request are found. Each is read where it's used, as it can change
 /// while running; kept here for Settings to say whether it's on.
 #[derive(Debug, Clone, Copy, Default)]
@@ -339,6 +338,7 @@ pub struct Lookups {
 }
 
 fn lookups(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Lookups> {
+    switch(get, "MELETE_DEEZER_PICTURES")?;
     Ok(Lookups {
         open_library: switch(get, "MELETE_OPEN_LIBRARY")?,
         mangaupdates: switch(get, "MELETE_MANGAUPDATES")?,
@@ -364,6 +364,7 @@ fn titles(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Titles> {
     })
 }
 
+/// A setting that is on or off: off when unset or empty, refused when it's anything else.
 fn switch(get: &impl Fn(&str) -> Option<String>, key: &str) -> anyhow::Result<bool> {
     Ok(match get(key).as_deref() {
         None | Some("" | "off") => false,
