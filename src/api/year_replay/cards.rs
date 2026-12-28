@@ -37,6 +37,14 @@ struct Part {
     liked: Vec<Title>,
 }
 
+/// What the music cards need: what was played most, and the listening age.
+#[derive(Default)]
+pub(super) struct Played {
+    pub(super) songs: Vec<Value>,
+    pub(super) artists: Vec<Value>,
+    pub(super) age: Option<Value>,
+}
+
 /// What a year held, ready to be told.
 pub(super) struct Year<'a> {
     clock: &'a Clock,
@@ -104,15 +112,10 @@ impl<'a> Year<'a> {
 
     /// Each card's figures under its name, null for one that's left out, and `cards`, the names
     /// of the rest in order.
-    pub(super) fn cards(
-        &self,
-        year: i64,
-        songs: Vec<Value>,
-        artists: Vec<Value>,
-    ) -> Map<String, Value> {
+    pub(super) fn cards(&self, year: i64, played: Played) -> Map<String, Value> {
         let top = self.top();
-        let music = (artists.len() >= ENOUGH_TITLES)
-            .then(|| json!({ "top_artists": artists, "top_songs": songs }));
+        let music = (played.artists.len() >= ENOUGH_TITLES)
+            .then(|| json!({ "top_artists": played.artists, "top_songs": played.songs }));
         let told = [
             ("total", Some(self.total())),
             ("guess", self.guess(&top)),
@@ -122,6 +125,7 @@ impl<'a> Year<'a> {
                 (top.len() >= ENOUGH_TITLES).then(|| self.items(&top[..top.len().min(TOP)])),
             ),
             ("music", music),
+            ("listening_age", played.age),
             ("months", self.months(year)),
             ("hours", self.hours()),
             ("surprise", self.surprise()),

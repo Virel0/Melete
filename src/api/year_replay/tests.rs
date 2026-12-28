@@ -523,3 +523,44 @@ async fn only_your_own_year_and_only_as_asked() {
         );
     }
 }
+
+#[tokio::test]
+async fn the_listening_age_is_told_with_music_alone_and_needs_enough_of_it() {
+    let me = someone().await;
+    me.full_year().await;
+    sqlx::query("UPDATE music_tracks SET year = 1978 + id")
+        .execute(&me.pool)
+        .await
+        .unwrap();
+    let few = me.ask("year=2025&story=listening").await;
+    assert_eq!(
+        few["listening_age"],
+        Value::Null,
+        "six plays of three songs"
+    );
+    sqlx::raw_sql(
+        "INSERT INTO music_tracks (id, library_id, rel_path, size, modified_at,
+             first_seen_generation, seen_generation, album_id, tagged, title, artist, year,
+             duration_seconds)
+         VALUES (4, 6, 'a/4', 1, 1, 1, 1, 1, 1, 'Four', 'Low Lanterns', 1982, 600),
+             (5, 6, 'a/5', 1, 1, 1, 1, 1, 1, 'Five', 'Low Lanterns', 1983, 600)",
+    )
+    .execute(&me.pool)
+    .await
+    .unwrap();
+    for play in 0..14 {
+        me.heard(4 + play % 2, EVENING + 90 * DAY + play * 700)
+            .await;
+    }
+    for story in ["everything", "listening"] {
+        let said = me.ask(&format!("year=2025&story={story}")).await;
+        let cards = said["cards"].as_array().unwrap();
+        let at = |name: &str| cards.iter().position(|c| c == name);
+        assert_eq!(at("listening_age"), at("music").map(|i| i + 1), "{cards:?}");
+        let age = &said["listening_age"];
+        assert_eq!(age["age"], 2025 - 1981 + 18);
+        assert_eq!(age["top_songs"].as_array().unwrap().len(), 3);
+    }
+    let watched = me.ask("year=2025&story=watching").await;
+    assert_eq!(watched["listening_age"], Value::Null);
+}
