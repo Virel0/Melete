@@ -201,6 +201,13 @@ pub async fn needed(pool: &SqlitePool) -> sqlx::Result<Vec<Model>> {
     if let Some(model) = subtitles::chosen_model(speech.as_deref()) {
         models.extend([model, VOICE_ACTIVITY]);
     }
+    if let Some(model) = crate::books::read_along::wanted(pool).await? {
+        for model in [model, VOICE_ACTIVITY] {
+            if !models.iter().any(|m| m.id == model.id) {
+                models.push(model);
+            }
+        }
+    }
     if sound::on(pool).await? {
         models.extend([SOUND_ENCODER, DESCRIPTION_ENCODER]);
     }

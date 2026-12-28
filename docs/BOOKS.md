@@ -193,18 +193,21 @@ made in the background and kept; anything made by a model is off until turned on
 | Read aloud | For books with no audiobook: the book read by a narrator, with a time for each sentence | A speech model (below) |
 
 Moods can also be set by hand: an admin edits a book's chapter moods in the web UI, and a book
-can carry them in a small sidecar file Melete reads, for anyone who wants to author them.
+can carry them in a small sidecar file Melete reads (`Dune.epub.moods.json` beside `Dune.epub`),
+for anyone who wants to author them, down to a scene.
 
 ### Ebook and audiobook as one
 
 The audiobook is transcribed on the server with Helicon's Whisper, and its sentences are matched
-to the ebook's: each chapter's start found in the transcript by fuzzy search, sentences matched
-within a window around it, and times for unmatched sentences filled in between their
-neighbours. This is how the open-source Storyteller project (MIT) does it; Melete does it in
-Rust with its own models. The result is a time for each sentence, kept by Melete: the app
-switches between reading and listening at the same sentence, and highlights each one as it's
-read aloud. Speech to text needs a GPU to be quick (tier 2); on a CPU it takes hours per book
-but still finishes.
+to the ebook's: runs of words that come up once in both, the longest first, then word by word
+between those; a sentence misheard between two heard ones gets the time between them, when
+somebody speaks in it for about as long as reading it takes. Speech to text places a line only
+roughly, so a sentence starts where the nearest pause ends. When fewer than six words in ten
+match, the recording is of another text (an abridgement, a translation) and gets no times. The
+result is a time for each sentence, kept by Melete: the app switches between reading and
+listening at the same sentence, and highlights each one as it's read aloud. The large model
+needs a GPU to be quick (tier 2) and takes hours per book on a CPU; the small one takes minutes
+on a CPU and is good enough for English, since words it mishears are matched around.
 
 ### Manga panels
 
@@ -287,10 +290,13 @@ new ones found and downloaded.
 2. **Finding and downloading**: requests for books, series and audiobooks from the web UI and
    the app; book categories on indexers; Soulseek; import checks; Open Library and MangaUpdates.
 3. **Open standards**: OPDS 1.2 and 2.0, OPDS-PSE, KOReader's progress sync with per-device keys.
-4. **Pacing and atmosphere by rule**: word counts, reading speed, time left, chapter-break art,
-   double pages and webtoons, moods set by hand.
-5. **Panels by rule**: the panel cutter, reading order, panel crops, time per panel.
-6. **Ebook and audiobook as one**: alignment, read-along, Media Overlays export.
+4. **Pacing and atmosphere by rule** (built): word counts, reading speed, time left, chapter-break
+   art, double pages and webtoons, moods set by hand.
+5. **Panels by rule**: the panel cutter and reading order (built: `src/books/panels.rs`, served for
+   each page). An app shows a panel by asking for the page at a larger size and showing that part
+   of it. The time a panel needs waits for step 8, which reads the words on it.
+6. **Ebook and audiobook as one**: alignment and read-along (built: `src/books/read_along.rs`, off by
+   default); Media Overlays export is left.
 7. **Moods by model** and the ambient sound set.
 8. **Models for panels, bubbles, sound effects, depth and upscaling**, as permissive ones are
    found or trained.

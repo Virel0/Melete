@@ -13777,7 +13777,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Download the models the features turned on need",
-        "description": "As POST /api/v1/admin/local-ai/models/{id}/download, for every model in `download.needed` of GET /api/v1/admin/local-ai: with the local AI on, the text encoder; the mix-rules model unless mixes go to OpenRouter (MELETE_AI_MIX_BY); the chosen speech-to-text model and voice activity with subtitles on (MELETE_LOCAL_AI_SUBTITLES); the sound and description encoders with search by sound on (MELETE_LOCAL_AI_SOUND_SEARCH); every translation pair with translation on (MELETE_LOCAL_AI_TRANSLATION). A file two models share is asked for once.",
+        "description": "As POST /api/v1/admin/local-ai/models/{id}/download, for every model in `download.needed` of GET /api/v1/admin/local-ai: with the local AI on, the text encoder; the mix-rules model unless mixes go to OpenRouter (MELETE_AI_MIX_BY); the chosen speech-to-text model and voice activity with subtitles on (MELETE_LOCAL_AI_SUBTITLES) or audiobooks followed in their ebooks (MELETE_LOCAL_AI_READ_ALONG); the sound and description encoders with search by sound on (MELETE_LOCAL_AI_SOUND_SEARCH); every translation pair with translation on (MELETE_LOCAL_AI_TRANSLATION). A file two models share is asked for once.",
         "responses": {
           "202": {
             "description": "Queued",
@@ -13885,6 +13885,7 @@
                 "album-covers",
                 "title-vectors",
                 "machine-subtitles",
+                "read-along",
                 "sound-vectors",
                 "machine-translations",
                 "for-you",
@@ -17551,6 +17552,49 @@
         }
       }
     },
+    "/api/v1/manage/books/editions/{id}/moods": {
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Set the moods of a book's or comic's chapters and scenes",
+        "description": "Replaces every mood set by hand for a book or comic; an empty list removes them, leaving those of the file beside it if there's one. At most 2,000, one at a place. Kept in Melete's own database: nothing is written beside the book. Answers what GET /api/v1/books/editions/{id}/moods then does.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["moods"], "properties": {"moods": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/components/schemas/BookMood"}}}}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMoods"}}}},
+          "400": {"description": "A chapter or page the edition doesn't have, a mood or intensity that isn't one of those, or two at one place", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such book or comic, or an audiobook", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/manage/books": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "What the books, audiobooks and comics libraries hold",
+        "description": "Each comic series, and each book and audiobook, with its files as the last scan found them and why Melete can't open any it can't (a format it doesn't read, copy protection, a damaged file), which `GET /api/v1/books/library` leaves out. An ebook and its audiobook are one work and two titles here. Read from Melete's own database; nothing leaves the server.",
+        "parameters": [
+          {"name": "show", "in": "query", "required": false, "description": "Only these; everything when left out. `comics` is comics and manga; `problems` is titles with a file Melete can't open.", "schema": {"type": "string", "enum": ["books", "comics", "audiobooks", "problems"]}},
+          {"name": "q", "in": "query", "required": false, "description": "Words found in a title or an author's name, in either case.", "schema": {"type": "string"}},
+          {"name": "sort", "in": "query", "required": false, "description": "`newest` is by when a scan first found a title's newest file, `size` the largest first.", "schema": {"type": "string", "enum": ["title", "newest", "size"], "default": "title"}},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}},
+          {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ManagedBooks"}}}},
+          "400": {"description": "A filter or an order that isn't one of those", "content": {"text/plain": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/books/uploads": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "summary": "Whether you may add book files", "description": "Whether you may add book and comic files of your own (admins always may; anyone else once an admin lets them), which files are taken, how large, and the books and comics libraries you may see to put them in.", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadOptions"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}, "post": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Send a book or comic file", "description": "The body is the file itself; `name` says its kind by its extension. Nothing goes into a library yet: the file is opened on the server to see that it's what its name says, can be read and isn't copy protected, and the answer is what it says about itself, or else what its name does, for you to put right. Add it with `POST /api/v1/books/uploads/{id}`. A file nobody adds is deleted after an hour, and one whose sending stops isn't kept. Five of yours may wait at once.", "parameters": [{"name": "name", "in": "query", "required": true, "description": "The file's name with its extension, such as `Title.epub`.", "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}, "responses": {"200": {"description": "What the file is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUpload"}}}}, "400": {"description": "Not a kind of file that's taken, or one that's empty, damaged, locked or not what its name says", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "An admin hasn't let you add files", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "413": {"description": "Larger than `max_bytes`", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "429": {"description": "Five of yours wait already", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "507": {"description": "Not enough room on the server", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/books/uploads/{id}": {"post": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Add a sent file to a library", "description": "Puts the file in the library as `Author/Title/Title.epub` among books or `Series/Volume 03.cbz` among comics, in the series' own folder when the library has some of it. A file that's there is never replaced, and a book or volume a library you may see already has isn't added again. The library is scanned at once; the book shows when that's done. When it can't be added the file goes on waiting, so you can put the details right.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The file's id, from sending it.", "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadDetails"}}}}, "responses": {"200": {"description": "Added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadAdded"}}}}, "400": {"description": "The title and author (for a book) or the series (for a comic) are missing, the volume isn't a number, or the library doesn't take this kind of file", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "An admin hasn't let you add files", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "404": {"description": "No such file of yours waits", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "The library has it already, isn't responding, or can't be written to", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "507": {"description": "Not enough room in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}, "delete": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Drop a sent file", "description": "Deletes a file you sent that hasn't been added.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The file's id, from sending it.", "schema": {"type": "string"}}], "responses": {"204": {"description": "Deleted"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such file of yours waits", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/books/uploads/people": {"get": {"tags": ["Books"], "x-melete-access": "admin", "x-melete-scope": "full", "summary": "Who may add book files", "description": "Everyone who isn't an admin, and whether they may add book and comic files. Nobody may until an admin lets them; admins always may.", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookUploadPerson"}}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
@@ -17627,6 +17671,114 @@
           "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookChapter"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "No such chapter you may see, or a book that can't be read", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/panels/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A comic page's panels, in reading order",
+        "description": "`p000.json` for a comic's first page: where each panel is on it, in the order they're read (the way the comic's manifest says it reads), for reading a panel at a time. Found by rule from the empty gutters between panels, on the page as it's served by default; nothing leaves the server. `panels` is empty when the page is to be shown whole: a cover or a splash page, a strip (read by scrolling), or a page whose gutters aren't clear, such as one with art running over them. Panels side by side with no clear gutter between them come as one. Everything drawn on the page is in one panel or another, save a page's number.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`p000.json`…: the page's name in the manifest, with `.json`.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PagePanels"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such page you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/pace": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "How fast you read a book or comic, and how long it has left",
+        "description": "Your reading speed, in words a minute for a book (an EPUB) and pages a minute for a comic or a PDF, learned from your own sittings (GET /api/v1/me/history/sittings): this edition's once you've read it for ten minutes, else the latest of the same kind. Sittings too short, slow or fast to be reading don't count. `perMinute` and `minutesLeft` are null until there's enough to go by, and stay so for someone who keeps no history. For the time left in a chapter, divide its words (the manifest's `toc`) by `perMinute`. Nothing leaves the server.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookPace"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such edition you may see, an audiobook (its manifest gives its length), or a book whose words or pages haven't been counted yet", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/read-along": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A book's recordings to read along with",
+        "description": "Each audiobook of the same work you may see, and whether Melete knows when each sentence of the ebook is read in it, so an app can switch between reading and listening at the same sentence and follow along. `ready` when it does; `listening` while the local AI is listening to it (`heard` says how far it is) and `waiting` until it does; `another_text` when the recording isn't of this text (abridged, a translation); `failed` when it couldn't be listened to (tried again after a week); `off` while an admin has this off (MELETE_LOCAL_AI_READ_ALONG, off by default; needs the local AI). To go from a moment in the recording to the text, find the last of `chapters` that starts before it and ask for its sentences. All of it is done on the server and nothing leaves it.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The ebook's edition id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadAlong"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such ebook (an EPUB) you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/read-along/{audiobook}/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "When each sentence of a chapter is read in a recording",
+        "description": "Each sentence of the chapter that's read aloud, in order: where it is in the text, and when it's read. `block` is its place among the chapter's blocks (GET /api/v1/books/editions/{id}/chapters/{file}) and `start` and `end` its characters in that block's `x`, in Unicode code points with the italic marks counted. `audio` is the audiobook's part, as its manifest names it, and `from` and `to` seconds in it. A sentence that isn't read aloud (a heading, a page left out) isn't listed; empty when none is. Worked out by a speech model, so a time can be off by a moment, and now and then more.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The ebook's edition id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
+          {"name": "audiobook", "in": "path", "required": true, "description": "The audiobook's edition id, from GET /api/v1/books/editions/{id}/read-along.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`c000.json`…, the chapter's name in the ebook's manifest.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadAlongChapter"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such chapter, ebook or audiobook you may see, or the two haven't been matched yet", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/moods": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "The moods of a book's or comic's chapters and scenes",
+        "description": "Where each mood starts and how strong it is, in reading order, for an app to set its light and sound by. `href` is a chapter of a book or a page of a comic, as the manifest names it, and `block` the chapter's block it starts at (0 for its start, and for a page). A mood lasts until the next one or the end of its chapter (a comic's chapters are in its manifest's `toc`; without any, the end of the comic); a chapter with none has no mood. `from` is `hand` when an admin set them, `file` when they're from a file beside the book named after it with `.moods.json` added (`Dune.epub.moods.json`), which holds what this answers (there, `block` may be left out for 0 and `intensity` for 2), and null when there are none. Moods set by hand are used instead of the file's, not with them. The file is only read, never written. Nothing leaves the server.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMoods"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such book or comic you may see, or an audiobook", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/illustrations": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A book's illustrations and where each one falls",
+        "description": "The book's own illustrations, in reading order, each with the chapter it's in (as the manifest names it), its place among that chapter's blocks and where it falls: `opening` before the chapter's first paragraph, `closing` after its last, else `within`. Between two chapters, an app can fill the screen with the next one's `opening` picture, else the last one's `closing` one, else carry on without. Pictures under 300 pixels on their short side, three times longer than wide or more, or used more than twice are ornaments and left out; so is one a chapter leaves out. Empty for a book without illustrations. The cover is at `cover.jpg`. Read from the EPUB in the library on each request, as a chapter is; at most 2,000 are answered. Nothing leaves the server.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookIllustrations"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such book you may see (an EPUB), or one that can't be read", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
@@ -28198,6 +28350,7 @@
               "album-covers",
               "title-vectors",
               "machine-subtitles",
+              "read-along",
               "sound-vectors",
               "machine-translations",
               "for-you",
@@ -29400,6 +29553,51 @@
         },
         "additionalProperties": false
       },
+      "ManagedBooks": {
+        "type": "object",
+        "required": ["total", "counts", "items"],
+        "properties": {
+          "total": {"type": "integer", "description": "How many titles match, whatever the page."},
+          "counts": {
+            "type": "object",
+            "description": "How many titles there are of each, whatever is asked for.",
+            "required": ["all", "books", "comics", "audiobooks", "problems"],
+            "properties": {
+              "all": {"type": "integer"},
+              "books": {"type": "integer"},
+              "comics": {"type": "integer", "description": "Comics and manga."},
+              "audiobooks": {"type": "integer"},
+              "problems": {"type": "integer", "description": "Titles with a file Melete can't open."}
+            }
+          },
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ManagedBook"}}
+        }
+      },
+      "ManagedBook": {
+        "type": "object",
+        "required": ["kind", "title", "author", "size", "problems", "cover", "files"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["book", "comic", "manga", "audiobook"]},
+          "title": {"type": "string", "description": "A comic's series when it has one, else the work's title."},
+          "author": {"type": ["string", "null"]},
+          "size": {"type": "integer", "description": "All its files' bytes."},
+          "problems": {"type": "integer", "description": "How many of its files Melete can't open."},
+          "cover": {"type": ["integer", "null"], "description": "An edition whose `cover.jpg` stands for it (`GET /api/v1/books/editions/{id}/cover.jpg`)."},
+          "files": {"type": "array", "description": "In the series' order, then by path.", "items": {"$ref": "#/components/schemas/ManagedBookFile"}}
+        }
+      },
+      "ManagedBookFile": {
+        "type": "object",
+        "required": ["id", "library", "path", "format", "size", "problem"],
+        "properties": {
+          "id": {"type": "integer", "description": "Its edition's id."},
+          "library": {"type": "string", "description": "Its library's name."},
+          "path": {"type": "string", "description": "Within its library."},
+          "format": {"type": "string", "description": "`epub`, `pdf`, `cbz`, `images` (a folder of pages), `m4b`…"},
+          "size": {"type": "integer"},
+          "problem": {"type": ["string", "null"], "description": "Why Melete can't open it, in plain words."}
+        }
+      },
       "BookUploadLibrary": {"type": "object", "description": "A library files may go in.", "required": ["id", "name", "kind"], "properties": {"id": {"type": "integer"}, "name": {"type": "string", "description": "Its name."}, "kind": {"type": "string", "description": "What it holds.", "enum": ["books", "comics"]}}, "additionalProperties": false},
       "BookUploadOptions": {"type": "object", "description": "What you may add.", "required": ["allowed", "max_bytes", "formats", "libraries"], "properties": {"allowed": {"type": "boolean", "description": "Whether you may add files."}, "max_bytes": {"type": "integer", "description": "The largest file taken."}, "formats": {"type": "array", "items": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "description": "The file extensions taken; `cbr` and `cb7` only where the server can unpack them."}, "libraries": {"type": "array", "items": {"$ref": "#/components/schemas/BookUploadLibrary"}}}, "additionalProperties": false},
       "BookUpload": {"type": "object", "description": "A file waiting to be added, as it describes itself.", "required": ["id", "kind", "format", "size", "title", "author", "series", "volume"], "properties": {"id": {"type": "string", "description": "Add or drop it by this."}, "kind": {"type": "string", "description": "Which libraries take it: `book` a books library, `comic` a comics library, `either` both (a PDF).", "enum": ["book", "comic", "either"]}, "format": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "size": {"type": "integer", "description": "In bytes."}, "title": {"type": ["string", "null"], "description": "The book's title, or the volume's own."}, "author": {"type": ["string", "null"], "description": "Who wrote it."}, "series": {"type": ["string", "null"], "description": "The series it's of."}, "volume": {"type": ["string", "null"], "description": "Its place in the series, such as `3` or `10.5`; one chapter's is `c12`."}}, "additionalProperties": false},
@@ -29469,7 +29667,7 @@
         "required": ["@context", "metadata", "links", "readingOrder", "toc"],
         "properties": {
           "@context": {"type": "string"},
-          "metadata": {"$ref": "#/components/schemas/DivinaMetadata"},
+          "metadata": {"oneOf": [{"$ref": "#/components/schemas/DivinaMetadata"}, {"$ref": "#/components/schemas/WebtoonMetadata"}]},
           "links": {
             "type": "array",
             "items": {
@@ -29503,6 +29701,26 @@
           "published": {"type": ["integer", "null"], "description": "The year."},
           "language": {"type": ["string", "null"]},
           "readingProgression": {"enum": ["ltr", "rtl"]},
+          "numberOfPages": {"type": "integer"},
+          "prepared": {"type": "boolean", "description": "Always true: a comic whose pages can't be served has no manifest."}
+        },
+        "additionalProperties": false
+      },
+      "WebtoonMetadata": {
+        "type": "object",
+        "description": "A comic's, for a webtoon: the same, with `layout`. Its file says it's one (a Webtoon or Long Strip tag or genre), or most of its pages are at least twice as tall as wide.",
+        "required": ["@type", "conformsTo", "title", "series", "position", "number", "published", "language", "readingProgression", "layout", "numberOfPages", "prepared"],
+        "properties": {
+          "@type": {"type": "string"},
+          "conformsTo": {"type": "string"},
+          "title": {"type": "string"},
+          "series": {"type": ["string", "null"]},
+          "position": {"type": ["integer", "null"], "description": "Its number in its series, when whole."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\")."},
+          "published": {"type": ["integer", "null"], "description": "The year."},
+          "language": {"type": ["string", "null"]},
+          "readingProgression": {"enum": ["ltr", "rtl"]},
+          "layout": {"const": "scrolled", "description": "Its pages follow one another down one long strip, to be scrolled."},
           "numberOfPages": {"type": "integer"},
           "prepared": {"type": "boolean", "description": "Always true: a comic whose pages can't be served has no manifest."}
         },
@@ -29674,6 +29892,121 @@
           "images": {"type": "integer"}
         },
         "additionalProperties": false
+      },
+      "BookPace": {
+        "type": "object",
+        "required": ["unit", "total", "read", "perMinute", "learnedFrom", "minutesLeft"],
+        "properties": {
+          "unit": {"type": "string", "enum": ["words", "pages"], "description": "What the rest is counted in."},
+          "total": {"type": "integer", "description": "All of the edition's words or pages."},
+          "read": {"type": "integer", "description": "How many come before your place in it."},
+          "perMinute": {"type": ["number", "null"], "description": "Your speed; null until enough has been read."},
+          "learnedFrom": {"type": ["string", "null"], "enum": ["this", "others", null], "description": "Whether the speed is from this edition, or from others of its kind."},
+          "minutesLeft": {"type": ["integer", "null"], "description": "From your place to the end, at that speed."}
+        }
+      },
+      "ReadAlong": {
+        "type": "object",
+        "required": ["audiobooks"],
+        "properties": {
+          "audiobooks": {"type": "array", "items": {"$ref": "#/components/schemas/ReadAlongRecording"}}
+        }
+      },
+      "ReadAlongRecording": {
+        "type": "object",
+        "required": ["id", "state", "heard", "sentences", "timed", "chapters"],
+        "properties": {
+          "id": {"type": "string", "description": "The audiobook's edition id."},
+          "state": {"type": "string", "enum": ["ready", "listening", "waiting", "another_text", "failed", "off"]},
+          "heard": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of it has been listened to."},
+          "sentences": {"type": "integer", "description": "The ebook's sentences; 0 until they've been matched."},
+          "timed": {"type": "integer", "description": "How many of them are read aloud."},
+          "chapters": {"type": "array", "description": "Where each chapter that's read aloud starts, in reading order.", "items": {"$ref": "#/components/schemas/ReadAlongStart"}}
+        }
+      },
+      "ReadAlongStart": {
+        "type": "object",
+        "required": ["href", "audio", "from"],
+        "properties": {
+          "href": {"type": "string", "description": "The chapter, as the ebook's manifest names it."},
+          "audio": {"type": "string", "description": "The part its first sentence is read in, as the audiobook's manifest names it."},
+          "from": {"type": "number", "description": "Seconds into that part."}
+        }
+      },
+      "ReadAlongChapter": {
+        "type": "object",
+        "required": ["sentences"],
+        "properties": {
+          "sentences": {"type": "array", "items": {"$ref": "#/components/schemas/ReadAlongSentence"}}
+        }
+      },
+      "ReadAlongSentence": {
+        "type": "object",
+        "required": ["block", "start", "end", "audio", "from", "to"],
+        "properties": {
+          "block": {"type": "integer"},
+          "start": {"type": "integer", "description": "Its first character in the block's `x`."},
+          "end": {"type": "integer", "description": "The character after its last."},
+          "audio": {"type": "string"},
+          "from": {"type": "number"},
+          "to": {"type": "number"}
+        }
+      },
+      "BookMoods": {
+        "type": "object",
+        "required": ["from", "moods"],
+        "properties": {
+          "from": {"type": ["string", "null"], "enum": ["hand", "file", null], "description": "Set by an admin, or from the file beside the book; null when there are none."},
+          "moods": {"type": "array", "items": {"$ref": "#/components/schemas/BookMood"}}
+        }
+      },
+      "BookMood": {
+        "type": "object",
+        "required": ["href", "block", "mood", "intensity"],
+        "properties": {
+          "href": {"type": "string", "description": "The chapter (`chapters/c000.json`) or page (`p000.jpg`) it starts at, as the manifest names it."},
+          "block": {"type": "integer", "minimum": 0, "description": "The chapter's block it starts at; 0 for its start, and for a page."},
+          "mood": {"type": "string", "enum": ["calm", "warm", "joyful", "sad", "tense", "dark", "eerie", "grand"]},
+          "intensity": {"type": "integer", "minimum": 1, "maximum": 3, "description": "1 faint, 2 clear, 3 strong."}
+        }
+      },
+      "BookIllustrations": {
+        "type": "object",
+        "required": ["illustrations"],
+        "properties": {
+          "illustrations": {"type": "array", "items": {"$ref": "#/components/schemas/BookIllustration"}}
+        }
+      },
+      "BookIllustration": {
+        "type": "object",
+        "required": ["href", "block", "place", "src", "w", "h"],
+        "properties": {
+          "href": {"type": "string", "description": "Its chapter, as the manifest names it (`chapters/c000.json`)."},
+          "block": {"type": "integer", "description": "Its place among the chapter's `blocks`, from 0."},
+          "place": {"type": "string", "enum": ["opening", "within", "closing"]},
+          "src": {"type": "string", "description": "`images/i000.jpg`, relative to the manifest."},
+          "w": {"type": "integer", "description": "The width it's served at by default."},
+          "h": {"type": "integer"}
+        }
+      },
+      "PagePanels": {
+        "type": "object",
+        "required": ["width", "height", "panels"],
+        "properties": {
+          "width": {"type": "integer", "description": "The page's width in pixels, as its manifest gives it: panels are placed on a page this size, however large it's served."},
+          "height": {"type": "integer"},
+          "panels": {"type": "array", "description": "In reading order; empty when the page is read whole.", "items": {"$ref": "#/components/schemas/PagePanel"}}
+        }
+      },
+      "PagePanel": {
+        "type": "object",
+        "required": ["x", "y", "width", "height"],
+        "properties": {
+          "x": {"type": "integer", "description": "From the page's left edge."},
+          "y": {"type": "integer", "description": "From the page's top."},
+          "width": {"type": "integer"},
+          "height": {"type": "integer"}
+        }
       },
       "BookChapter": {
         "type": "object",

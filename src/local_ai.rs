@@ -65,8 +65,8 @@ pub fn folder(data_dir: &Path) -> PathBuf {
 
 /// Starts the local AI's background work, in a build with the `local-ai` feature: titles
 /// embedded for local search, subtitles made with `ffmpeg`'s help for videos that have none,
-/// tracks read for search by sound, and subtitles translated when someone asks. It does
-/// nothing until an admin turns the local AI on.
+/// audiobooks heard for reading along, tracks read for search by sound, and subtitles translated
+/// when someone asks. It does nothing until an admin turns the local AI on.
 pub fn start(
     pool: &SqlitePool,
     data_dir: &Path,
@@ -84,6 +84,12 @@ pub fn start(
             pool.clone(),
             folder(data_dir),
             data_dir.join("subtitles"),
+            ffmpeg.to_path_buf(),
+            transcoder.clone(),
+        ));
+        tokio::spawn(subtitles::model::run_read_along(
+            pool.clone(),
+            folder(data_dir),
             ffmpeg.to_path_buf(),
             transcoder.clone(),
         ));
