@@ -12624,6 +12624,81 @@
         }
       }
     },
+    "/api/v1/wanted/comics/{id}/chapters": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "A wanted comic's chapters",
+        "description": "From which chapter on its chapters are wanted before a volume collects them, with what's known of them.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted comic id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/WantedChapters"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      },
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Want a comic's chapters, or not",
+        "description": "Chapters from `from` on are looked for beside its volumes, by searches and RSS syncs, and go in the series' folder as `Chapter 012.cbz`. Any volume is taken before chapters, and a chapter inside what a volume here holds isn't wanted. With `trash_collected`, a chapter goes to its library's trash once a volume in the same library holds it: only a file Melete downloaded for the series, unchanged since, that nobody is partway through, and only when the volume's own page names show the chapter with about as many pages. It can be put back for 30 days.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Wanted comic id.",
+            "schema": {"type": "integer"}
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["trash_collected"],
+                "properties": {
+                  "from": {"type": ["string", "null"], "description": "A chapter's number, up to 9999; null or left out for none."},
+                  "trash_collected": {"type": "boolean"}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {"description": "Saved"},
+          "400": {
+            "description": "`from` isn't a chapter's number",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {
+            "description": "No such wanted comic",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
     "/api/v1/wanted/comics/{id}/search": {
       "post": {
         "tags": ["Admin"],
@@ -22838,7 +22913,7 @@
       },
       "WantedComic": {
         "type": "object",
-        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "volumes_seen", "in_library"],
+        "required": ["id", "title", "manga", "colour", "language", "library_id", "monitored", "wants", "from_volume", "volumes", "follow_new", "added_at", "mu_series_id", "mu_volumes", "mu_complete", "volumes_seen", "in_library", "chapters_from"],
         "properties": {
           "id": {"type": "integer"},
           "title": {"type": "string", "description": "The series."},
@@ -22856,7 +22931,20 @@
           "mu_volumes": {"type": ["integer", "null"], "description": "How many volumes MangaUpdates says it has, once its page was read."},
           "mu_complete": {"type": ["boolean", "null"], "description": "Whether MangaUpdates says it's complete, once its page was read."},
           "volumes_seen": {"type": ["integer", "null"], "minimum": 0, "description": "The last whole volume that release names found for it (searches and RSS syncs) have shown, counted only from names that are the series' exactly before their volume (colour words left out) and in the language wanted; null until one is. While MangaUpdates gives no count, it stands for how many volumes the series has: what's missing, and which volumes are new for a comic that follows new volumes and wants only some (the first one seen is taken as the count when it was asked for)."},
-          "in_library": {"type": "array", "items": {"type": "string"}, "description": "The series' volumes a comics library has, in order."}
+          "in_library": {"type": "array", "items": {"type": "string"}, "description": "The series' volumes a comics library has, in order."},
+          "chapters_from": {"type": ["string", "null"], "description": "From which chapter on its chapters are wanted before a volume collects them; null for none (see `GET /api/v1/wanted/comics/{id}/chapters`)."}
+        },
+        "additionalProperties": false
+      },
+      "WantedChapters": {
+        "type": "object",
+        "required": ["from", "trash_collected", "seen", "in_library", "last_in_volumes"],
+        "properties": {
+          "from": {"type": ["string", "null"], "description": "From which chapter on they're wanted; null for none."},
+          "trash_collected": {"type": "boolean", "description": "Whether a chapter Melete downloaded goes to its library's trash, for 30 days, once a volume there holds it."},
+          "seen": {"type": ["integer", "null"], "minimum": 0, "description": "The last whole chapter release names found for the series have shown; null until one has."},
+          "in_library": {"type": "array", "items": {"type": "string"}, "description": "The chapters a comics library has as files of their own, in order."},
+          "last_in_volumes": {"type": ["string", "null"], "description": "The last chapter the volumes in a comics library hold, by their pages' names; null when those don't say."}
         },
         "additionalProperties": false
       },

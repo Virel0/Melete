@@ -10,6 +10,7 @@ fn comic(title: &str, language: Option<&str>) -> Wanted {
         colour: None,
         wants: Wants::All,
         have: Vec::new(),
+        chapters: None,
     }
 }
 

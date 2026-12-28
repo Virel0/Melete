@@ -20,6 +20,7 @@ pub async fn wanted_book(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Wa
         colour: None,
         wants: Wants::All,
         have: Vec::new(),
+        chapters: None,
     }))
 }
 
@@ -50,10 +51,14 @@ pub async fn comic_with_count(
         count: Option<i64>,
         listed: String,
         have: String,
+        key: String,
+        chapters_from: Option<f64>,
+        chapters_seen: Option<i64>,
     }
     let row: Option<Row> = sqlx::query_as(
         "SELECT w.title, w.colour, w.language, w.wants, w.from_order, w.follow_new,
              w.volumes_known, coalesce(m.volumes, w.volumes_seen) AS count,
+             w.key, w.chapters_from, w.chapters_seen,
              (SELECT coalesce(json_group_array(number_order), '[]')
               FROM wanted_comic_volumes WHERE comic_id = w.id) AS listed,
              (SELECT coalesce(json_group_array(DISTINCT k.series_order), '[]') FROM book_series s
@@ -78,6 +83,10 @@ pub async fn comic_with_count(
         _ => Some(0.0),
     };
     let wants = volumes_wanted(from, listed, row.follow_new, row.volumes_known, row.count);
+    let chapters = match row.chapters_from {
+        Some(from) => Some(super::chapters_of(pool, &row.key, from, row.chapters_seen).await?),
+        None => None,
+    };
     let wanted = Wanted {
         kind: "comic".to_owned(),
         title: row.title,
@@ -86,6 +95,7 @@ pub async fn comic_with_count(
         colour: row.colour,
         wants,
         have: serde_json::from_str(&row.have)?,
+        chapters,
     };
     Ok(Some((wanted, row.count)))
 }

@@ -14,6 +14,8 @@ use sqlx::SqlitePool;
 use super::ApiError;
 use super::auth::{AppState, require_admin};
 
+mod chapters;
+
 /// The wanted books and comics routes, for admins only.
 pub fn routes(pool: SqlitePool) -> Router {
     let auth = AppState {
@@ -25,6 +27,10 @@ pub fn routes(pool: SqlitePool) -> Router {
         .route("/api/v1/wanted/books/{id}", delete(remove_book))
         .route("/api/v1/wanted/comics", get(comics))
         .route("/api/v1/wanted/comics/{id}", delete(remove_comic))
+        .route(
+            "/api/v1/wanted/comics/{id}/chapters",
+            get(chapters::chapters).put(chapters::want_chapters),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(pool)
 }
@@ -87,6 +93,7 @@ struct ComicRow {
     mu_volumes: Option<i64>,
     mu_complete: Option<bool>,
     volumes_seen: Option<i64>,
+    chapters_from: Option<f64>,
     /// The volumes listed, as a JSON array.
     volumes: String,
     /// The series' volumes in a comics library, as a JSON array.
@@ -121,6 +128,9 @@ struct WantedComic {
     volumes_seen: Option<i64>,
     /// The series' volumes in a comics library, in order.
     in_library: Vec<String>,
+    /// From which chapter on its chapters are wanted before a volume collects them; None for
+    /// none.
+    chapters_from: Option<String>,
 }
 
 async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>, ApiError> {
@@ -128,6 +138,7 @@ async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>
         "SELECT w.id, w.title, w.manga, w.colour, w.language, w.library_id, w.monitored,
              w.wants, w.from_volume, w.follow_new, w.added_at, w.mu_series_id,
              m.volumes AS mu_volumes, m.complete AS mu_complete, w.volumes_seen,
+             w.chapters_from,
              (SELECT coalesce(json_group_array(number), '[]') FROM
                  (SELECT number FROM wanted_comic_volumes WHERE comic_id = w.id
                   ORDER BY number_order)) AS volumes,
@@ -163,6 +174,7 @@ async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>
             mu_complete: row.mu_complete,
             volumes_seen: row.volumes_seen,
             in_library: serde_json::from_str(&row.in_library)?,
+            chapters_from: row.chapters_from.map(chapters::written),
         });
     }
     Ok(Json(comics))

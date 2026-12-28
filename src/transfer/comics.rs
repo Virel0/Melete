@@ -23,12 +23,12 @@ pub(crate) struct WantedComic {
     folder: Option<String>,
 }
 
-/// One volume of the release to bring home.
+/// One volume of the release to bring home, or one chapter.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Volume<'a> {
     pub(crate) file: &'a TorrentFile,
     pub(crate) number: f64,
-    /// Its name in the library: "Volume 03.cbz".
+    /// Its name in the library: "Volume 03.cbz", "Chapter 012.cbz".
     pub(crate) name: String,
 }
 
@@ -293,21 +293,43 @@ pub(crate) fn chapter_label(number: f64) -> String {
     }
 }
 
-/// The one volume a file's name says it is, read as release names are ("v03", "Vol. 3") or as
-/// the library reads names ("Series/Volume 03.cbz", "Series 003"); None for an omnibus of
-/// several, a single chapter or a name that says none.
-fn volume_of(path: &str) -> Option<f64> {
+/// The one volume or chapter a file's name says it is, with whether it's a chapter, read as
+/// release names are ("v03", "Vol. 3") or as the library reads names ("Series/Volume 03.cbz",
+/// "Series 003", "Series c012"); None for an omnibus of several or a name that says none.
+fn number_of(path: &str) -> Option<(f64, bool)> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let named = naming::comic(path, false);
+    let said = named.number.map(|n| n.value);
+    if named.chapter {
+        return said.map(|n| (n, true));
+    }
     match book_release::parse(name).volumes {
-        _ if named.chapter => None,
-        Some((first, last)) if first.value == last.value => Some(first.value),
+        Some((first, last)) if first.value == last.value => Some((first.value, false)),
         Some(_) => None,
-        None => named.number.map(|n| n.value),
+        None => said.map(|n| (n, false)),
     }
 }
 
-/// The release's files that are wanted volumes, each in the best format of `ranking` the
+/// The one volume or chapter ("c12") a release's name was decided to be, as [`number_of`].
+fn decided_number(decided: &[String]) -> Option<(f64, bool)> {
+    let [one] = decided else { return None };
+    let chapter = one.strip_prefix('c');
+    Number::parse(chapter.unwrap_or(one)).map(|n| (n.value, chapter.is_some()))
+}
+
+/// Whether a volume, or a chapter, is wanted and not here.
+fn is_wanted(wanted: &Wanted, (number, chapter): (f64, bool)) -> bool {
+    if chapter {
+        return wanted.chapters.as_ref().is_some_and(|c| c.wants(number));
+    }
+    let at = Number {
+        text: number.to_string(),
+        value: number,
+    };
+    !book_release::wanted_volumes(wanted, &at, &at).is_empty()
+}
+
+/// The release's files that are wanted volumes (or chapters, when they're wanted), each in the best format of `ranking` the
 /// release holds it in. A file whose volume can't be told is taken only when it's the release's
 /// one comic file and its name said one volume (`decided`).
 pub(crate) fn volumes<'a>(
@@ -332,18 +354,15 @@ pub(crate) fn volumes<'a>(
             Some((f, rank))
         })
         .collect();
-    let mut best: Vec<(f64, &TorrentFile, usize)> = Vec::new();
+    let mut best: Vec<((f64, bool), &TorrentFile, usize)> = Vec::new();
     for (file, rank) in &comics {
-        let number = volume_of(&file.path).or_else(|| match (comics.len(), decided) {
-            (1, [one]) => Number::parse(one).map(|n| n.value),
-            _ => None,
+        let said = number_of(&file.path).or_else(|| {
+            (comics.len() == 1)
+                .then(|| decided_number(decided))
+                .flatten()
         });
-        let Some(number) = number else { continue };
-        let at = Number {
-            text: number.to_string(),
-            value: number,
-        };
-        if book_release::wanted_volumes(wanted, &at, &at).is_empty() {
+        let Some(number) = said else { continue };
+        if !is_wanted(wanted, number) {
             continue;
         }
         match best.iter_mut().find(|(n, ..)| *n == number) {
@@ -358,13 +377,18 @@ pub(crate) fn volumes<'a>(
             ranking.join(", ")
         )));
     }
-    best.sort_by(|a, b| a.0.total_cmp(&b.0));
+    best.sort_by(|((a, a_chapter), ..), ((b, b_chapter), ..)| {
+        a_chapter.cmp(b_chapter).then_with(|| a.total_cmp(b))
+    });
     Ok(best
         .into_iter()
-        .map(|(number, file, rank)| Volume {
+        .map(|((number, chapter), file, rank)| Volume {
             file,
             number,
-            name: format!("Volume {}.{}", volume_label(number), extensions[rank]),
+            name: match chapter {
+                true => format!("Chapter {}.{}", chapter_label(number), extensions[rank]),
+                false => format!("Volume {}.{}", volume_label(number), extensions[rank]),
+            },
         })
         .collect())
 }

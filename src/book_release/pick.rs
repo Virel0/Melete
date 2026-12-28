@@ -14,7 +14,7 @@
 
 use serde::Serialize;
 
-use super::{BookRelease, NEVER, Rules, parse};
+use super::{BookRelease, Chapters, NEVER, Rules, parse};
 use crate::books::naming::Number;
 use crate::search::comparable;
 
@@ -95,6 +95,8 @@ pub struct Wanted {
     pub wants: Wants,
     /// A comic's volumes in a library already.
     pub have: Vec<f64>,
+    /// A comic's chapters wanted before a volume collects them; None for none.
+    pub chapters: Option<Chapters>,
 }
 
 /// A release's decision.
@@ -109,7 +111,7 @@ pub struct Decision {
     pub rank: Option<i64>,
     /// Whether it says it's coloured.
     pub coloured: bool,
-    /// A comic's wanted volumes it has that no library has yet.
+    /// A comic's wanted volumes it has that no library has yet; its chapters as "c20".
     pub volumes: Vec<String>,
     /// Why it was refused; empty when accepted.
     pub reasons: Vec<String>,
@@ -228,6 +230,21 @@ pub(crate) fn wanted_volumes(wanted: &Wanted, first: &Number, last: &Number) -> 
         .collect()
 }
 
+/// The wanted chapters a release of chapters holds, or why it isn't taken.
+fn wanted_chapters(wanted: &Wanted, release: &BookRelease) -> Result<Vec<String>, &'static str> {
+    let Some(chapters) = &wanted.chapters else {
+        return Err("it's chapters, and only volumes are taken");
+    };
+    let Some((first, last)) = &release.held else {
+        return Err("it doesn't say which chapter");
+    };
+    let found = chapters.within(first, last);
+    if found.is_empty() {
+        return Err("it has no chapter that's wanted and not in the library");
+    }
+    Ok(found)
+}
+
 /// Whether release `name` names `wanted`: a book's author and title, or a comic's series, as
 /// [`decide`] reads them; what an RSS release is checked against before it's decided on.
 pub fn names(name: &str, wanted: &Wanted) -> bool {
@@ -265,7 +282,10 @@ pub fn decide(name: &str, wanted: &Wanted, rules: &Rules) -> Decision {
             reasons.extend(not_the_series(name, &wanted.title));
             match &release.volumes {
                 _ if release.chapters => {
-                    reasons.push("it's chapters, and only volumes are taken".into())
+                    volumes = wanted_chapters(wanted, &release).unwrap_or_else(|why| {
+                        reasons.push(why.into());
+                        Vec::new()
+                    });
                 }
                 None => reasons.push("it doesn't say which volume".into()),
                 Some((first, last)) => {

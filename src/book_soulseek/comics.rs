@@ -56,9 +56,9 @@ fn folder_result(
     (candidate, name, decision)
 }
 
-/// A volume's number, for ordering.
+/// A volume's or chapter's number, for ordering.
 fn number(text: &str) -> f64 {
-    Number::parse(text).map_or(f64::MAX, |n| n.value)
+    Number::parse(text.trim_start_matches('c')).map_or(f64::MAX, |n| n.value)
 }
 
 /// The folders offered whole, from the decided one-file results: each user's folder where two

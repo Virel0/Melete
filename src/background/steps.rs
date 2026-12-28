@@ -153,6 +153,16 @@ pub(super) async fn settle_upgrades(pool: &sqlx::SqlitePool) {
             tracing::warn!(error = format!("{err:#}"), "couldn't retire replaced files")
         }
     }
+    match upgrades::trash_collected(pool).await {
+        Ok(chapters) if chapters > 0 => {
+            tracing::info!(chapters, "moved chapters a volume holds to the trash")
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(
+            error = format!("{err:#}"),
+            "couldn't move the chapters volumes hold to the trash"
+        ),
+    }
     match upgrades::purge(pool).await {
         Ok(deleted) if deleted > 0 => tracing::info!(deleted, "emptied the trash of old files"),
         Ok(_) => {}

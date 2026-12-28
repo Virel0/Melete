@@ -10,10 +10,12 @@ use regex::Regex;
 
 use crate::books::naming::{self, Number};
 
+mod chapters;
 mod pick;
 mod rules;
 mod seen;
 mod wanted;
+pub use chapters::*;
 pub use pick::*;
 pub use rules::*;
 pub use seen::*;
@@ -65,6 +67,8 @@ pub struct BookRelease {
     pub volumes: Option<(Number, Number)>,
     /// Whether it names chapters ("c001", "Chapter 5") and no whole volume.
     pub chapters: bool,
+    /// Its chapters when it names some, first and last (the same for one).
+    pub held: Option<(Number, Number)>,
     /// Whether it says it's abridged; "unabridged" isn't.
     pub abridged: bool,
     /// Whether it says it's coloured.
@@ -113,9 +117,17 @@ static VOLUMES: LazyLock<Regex> = LazyLock::new(|| {
     .expect("a valid pattern")
 });
 
-/// A comic's volumes, first and last (the same for one).
-fn volumes(name: &str) -> Option<(Number, Number)> {
-    let found = VOLUMES.captures(name)?;
+/// A chapter, or a range of them, with its marker: "c012", "Ch. 3", "Chapters 1 to 3".
+static CHAPTERS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:^|[^a-z0-9])(?:chapters?|chap\.?|ch\.?|c)\s*(\d{1,4}(?:\.\d)?)(?:\s*(?:-|~|to)\s*(?:chapters?|chap\.?|ch\.?|c)?\s*(\d{1,4}(?:\.\d)?))?(?:[^0-9]|$)",
+    )
+    .expect("a valid pattern")
+});
+
+/// The numbers `pattern` finds in `name`, first and last (the same for one).
+fn numbered(pattern: &Regex, name: &str) -> Option<(Number, Number)> {
+    let found = pattern.captures(name)?;
     let first = Number::parse(&found[1])?;
     let last = found.get(2).and_then(|l| Number::parse(l.as_str()));
     Some(match last {
@@ -134,11 +146,12 @@ pub fn parse(name: &str) -> BookRelease {
             || (w.len() > 1 && w.starts_with('c') && w[1..].bytes().all(|b| b.is_ascii_digit()))
     });
     // "Vol.3 Ch.12" is the chapter, not volume 3; "v03 c012-020" is the volume.
-    let volumes = volumes(name).filter(|_| !naming::comic(name, true).chapter);
+    let volumes = numbered(&VOLUMES, name).filter(|_| !naming::comic(name, true).chapter);
     BookRelease {
         format: the_one(&words, FORMATS),
         language: the_one(&words, LANGUAGES),
         chapters: chapters && volumes.is_none(),
+        held: numbered(&CHAPTERS, name).filter(|_| chapters && volumes.is_none()),
         volumes,
         abridged: words.iter().any(|w| w == "abridged"),
         coloured: crate::books::colour::says_coloured(name),

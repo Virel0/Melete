@@ -9,6 +9,7 @@ fn book(kind: &str, title: &str, author: &str) -> Wanted {
         colour: None,
         wants: Wants::All,
         have: Vec::new(),
+        chapters: None,
     }
 }
 
@@ -21,6 +22,7 @@ fn comic(title: &str, wants: Wants, have: &[f64], colour: Option<&str>) -> Wante
         colour: colour.map(str::to_owned),
         wants,
         have: have.to_vec(),
+        chapters: None,
     }
 }
 

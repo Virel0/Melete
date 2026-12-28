@@ -13,7 +13,7 @@ use crate::books::comicinfo::{self, ComicInfo};
 use crate::books::naming;
 use crate::books::unpacked;
 
-/// Why the volume `number` copied to `path` (named `name` in the library; `rel` is where it
+/// Why the volume or chapter `number` copied to `path` (named `name` in the library; `rel` is where it
 /// was in the release) isn't the wanted one, or None when it is.
 pub(crate) async fn misfit(
     wanted: &Wanted,
@@ -40,7 +40,15 @@ pub(crate) async fn misfit(
     } else {
         None
     };
-    why_not(wanted, number, info.as_ref(), rel)
+    if !naming::comic(name, false).chapter {
+        return why_not(wanted, number, info.as_ref(), rel);
+    }
+    // A chapter's volume says nothing of which chapter it is.
+    let chapter = info.map(|info| ComicInfo {
+        volume: None,
+        ..info
+    });
+    why_not(wanted, number, chapter.as_ref(), rel)
 }
 
 /// A comic archive's ComicInfo.xml, the one nearest its top; None when it has none.
