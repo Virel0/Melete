@@ -2,6 +2,7 @@
 
 import { field, form, group } from "/web/forms.js";
 import { SignedOut, api, h } from "/web/lib.js";
+import { throughFor } from "/web/approved-at-once.js";
 import { importRow } from "/web/requests-imports.js";
 import { requestRow } from "/web/requests-row.js";
 import { ALL_KINDS } from "/web/book-asking.js";
@@ -68,7 +69,7 @@ export async function decide(ctx) {
       said.textContent = "Approving…";
       try {
         await api(`/requests/${r.id}/approve`, { method: "POST", body });
-        ctx.reload(book ? `Approved ${r.title}; it's wanted now.` : `Approved ${r.title}; it's being looked for.`);
+        ctx.reload(`Approved ${r.title}; it's being looked for.`);
       } catch (err) {
         if (err instanceof SignedOut) return ctx.signedOut();
         said.textContent = err.message;
@@ -233,32 +234,6 @@ export async function settings(ctx) {
     return h("section", { class: "subgroup", "aria-labelledby": `defaults-${kind}` }, h("h3", { id: `defaults-${kind}` }, name), save);
   });
 
-  const users = set.users.map((u) => {
-    if (u.is_admin) return h("li", {}, h("div", {}, h("strong", {}, u.username), h("p", { class: "note" }, "An admin: requests go straight through.")));
-    const id = `through-${u.id}`;
-    const box = h("input", { type: "checkbox", id, checked: u.requests_approved });
-    const said = h("span", { class: "note", role: "status" });
-    box.addEventListener("change", async () => {
-      box.disabled = true;
-      try {
-        await api(`/requests/settings/users/${u.id}`, { method: "PUT", body: { requests_approved: box.checked } });
-        said.textContent = "Saved.";
-      } catch (err) {
-        if (err instanceof SignedOut) return ctx.signedOut();
-        box.checked = !box.checked;
-        said.textContent = err.message;
-      } finally {
-        box.disabled = false;
-      }
-    });
-    return h(
-      "li",
-      {},
-      h("div", {}, h("strong", {}, u.username)),
-      h("div", { class: "row-actions check" }, box, h("label", { for: id }, "Requests go straight through"), said),
-    );
-  });
-
   const books = !ctx.requestsService || ctx.requestsService === "books" ? await bookDefaults(libraries, browsed) : [];
   if (!ctx.current()) return [];
   return [
@@ -276,6 +251,6 @@ export async function settings(ctx) {
           ...books,
         )
       : null,
-    group("Whose requests go straight through", h("ul", { class: "rows" }, users)),
+    throughFor(set.users, ctx.requestsService),
   ];
 }

@@ -139,3 +139,29 @@ async fn an_admin_moves_picked_files_to_the_trash() {
     );
     assert!(!dir.path().join("play.exe").exists());
 }
+
+#[tokio::test]
+async fn an_admin_starts_and_stops_the_fuller_check() {
+    let pool = crate::db::open_in_memory().await;
+    let admin = token(&pool, "admin", true).await;
+    let other = token(&pool, "alice", false).await;
+    let app = routes(pool);
+    let at = "/api/v1/admin/library-findings/full-check";
+    for (method, body) in [("GET", None), ("POST", Some(json!({"run": true})))] {
+        let (status, _) = send(&app, &other, method, at, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let (_, before) = send(&app, &admin, "GET", at, None).await;
+    let expected = json!({
+        "running": false, "waiting": false, "files": 0, "size": 0, "read": 0, "read_size": 0,
+        "damaged": 0, "started_at": null, "finished_at": null,
+    });
+    assert_eq!(before, expected);
+    let (status, on) = send(&app, &admin, "POST", at, Some(json!({"run": true}))).await;
+    assert_eq!((status, &on["running"]), (StatusCode::OK, &json!(true)));
+    assert!(on["started_at"].is_i64());
+    let (_, off) = send(&app, &admin, "POST", at, Some(json!({"run": false}))).await;
+    assert_eq!(off["running"], json!(false));
+    let (status, _) = send(&app, &admin, "POST", at, Some(json!({"walk": 1}))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}

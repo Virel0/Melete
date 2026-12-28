@@ -11,7 +11,7 @@ fn generate(path: &FilePath) {
                 "-f",
                 "lavfi",
                 "-i",
-                "smptebars=size=1920x1080:rate=12",
+                "testsrc2=size=1920x1080:rate=12",
                 "-f",
                 "lavfi",
                 "-i",
@@ -78,7 +78,8 @@ async fn convert_private_remote_segments_at_selected_sizes() {
     // outside the SFTP root and use the same pool as the server.
     let data = tempfile::tempdir().unwrap();
     let pool = db::open(data.path()).await.unwrap();
-    let (app, fake, _server, hash, _) = setup(dir.path(), &pool).await;
+    assert!(file.metadata().unwrap().len() > crate::media_source::MAX_READ as u64);
+    let (app, fake, server, hash, _) = setup(dir.path(), &pool).await;
     fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][2]["size"] =
         json!(file.metadata().unwrap().len());
     let owner = login(&pool, "alice", true).await;
@@ -91,6 +92,7 @@ async fn convert_private_remote_segments_at_selected_sizes() {
         items["items"][0]["id"].as_str().unwrap()
     );
     for q in [
+        "?convert=0&batch=1",
         "?convert=main&height=2160",
         "?convert=0&height=720&height=360",
         "?height=1080",
@@ -110,7 +112,9 @@ async fn convert_private_remote_segments_at_selected_sizes() {
         let main = format!("{url}?convert=main{query}");
         assert_eq!(call(&app, &main, &other, None).await.status(), 404);
         let playlist = call(&app, &main, &owner, None).await;
+        use std::sync::atomic::Ordering;
         assert_eq!(playlist.status(), 200);
+        assert_eq!(server.first_read.load(Ordering::Relaxed), 64 * 1024);
         let text = String::from_utf8(bytes(playlist).await).unwrap();
         let segments: Vec<_> = text.lines().filter(|s| !s.starts_with('#')).collect();
         assert_eq!(segments.len(), 3);
@@ -119,6 +123,9 @@ async fn convert_private_remote_segments_at_selected_sizes() {
             let cut = format!("{url}{}", segments[n]);
             assert_eq!(call(&app, &cut, &other, None).await.status(), 404);
             let response = call(&app, &cut, &owner, None).await;
+            let grouped = std::env::var("MELETE_PIERIA_PREVIEW_BATCH").as_deref() == Ok("1");
+            let expected = if grouped { 128 * 1024 } else { 64 * 1024 };
+            assert_eq!(server.first_read.load(Ordering::Relaxed), expected);
             check_cut(
                 response,
                 &dir.path().join(format!("cut-{height}-{n}.ts")),

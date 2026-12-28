@@ -35,7 +35,7 @@ const SECTIONS = [
 // ---------- Libraries ----------
 
 export async function libraries(ctx) {
-  const [all, findings] = await Promise.all([api("/libraries"), libraryFindings(ctx)]);
+  const [all, findings, toStart] = await Promise.all([api("/libraries"), libraryFindings(ctx), api("/libraries/to-start")]);
   if (!ctx.current()) return [];
   const status = h("p", { class: "form-result", role: "status" });
   // Asks for a scan, of every library or of one, and says so in the status line.
@@ -69,6 +69,7 @@ export async function libraries(ctx) {
         h("span", { class: "badge" }, { movies: "Movies", shows: "Series", music: "Music" }[l.kind] ?? l.kind),
         l.category ? [" ", h("span", { class: "badge" }, { anime: "Anime", kids: "Kids" }[l.category] ?? l.category)] : null,
         h("p", { class: "note path" }, l.path),
+        toStart.some((s) => s.id === l.id) ? startEmpty(ctx, l) : null,
         h(
           "p",
           {},
@@ -104,6 +105,31 @@ export async function libraries(ctx) {
     all.length ? findings : null,
     all.length ? titleRescan(ctx) : null,
   ];
+}
+
+// A library whose folder is empty and never had anything: downloads for it wait until an admin
+// says the folder is new.
+function startEmpty(ctx, l) {
+  const said = h("p", { class: "form-result", role: "status" });
+  const start = h("button", { type: "button", "aria-label": `Start using the ${l.name} folder` }, "Start using it");
+  start.addEventListener("click", async () => {
+    start.disabled = true;
+    said.textContent = "Starting…";
+    try {
+      await api(`/libraries/${encodeURIComponent(l.name)}/start`, { method: "POST" });
+      ctx.reload(`Started ${l.name}. Downloads can go into it now.`);
+    } catch (err) {
+      if (err instanceof SignedOut) return ctx.signedOut();
+      said.textContent = err.message;
+      start.disabled = false;
+    }
+  });
+  return h(
+    "div",
+    {},
+    h("p", {}, "This folder is empty, so downloads for it wait. If it's new, start using it. If it should have files, its share isn't mounted: mount it instead."),
+    h("div", { class: "form-actions" }, start, said),
+  );
 }
 
 // ---------- Matching ----------

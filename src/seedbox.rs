@@ -403,15 +403,15 @@ impl Handshake<'_> {
         .await
     }
 
-    /// The SFTP reader waits for a complete reply before returning even a
-    /// prefix. Match the first HTTP block rather than waiting for almost
-    /// 256 KiB. The DATA frame adds length, type, request ID and data length.
-    pub(crate) async fn preview(self) -> Result<Connection, Error> {
+    /// Direct playback needs its first 64 KiB promptly. A grouped conversion
+    /// waits for a whole cut, so request two 128 KiB replies per full page.
+    /// Both queues allow at most 1.5 MiB of pending payload.
+    pub(crate) async fn preview(self, grouped: bool) -> Result<Connection, Error> {
         const DATA_HEADER: u32 = 4 + 1 + 4 + 4;
+        let block = if grouped { 128 * 1024 } else { 64 * 1024 };
         self.sign_in(russh_sftp::client::Config {
-            max_packet_len: 64 * 1024 + DATA_HEADER,
-            // Up to 1.5 MiB in flight, below the usual streaming budget.
-            max_concurrent_reads: 24,
+            max_packet_len: block + DATA_HEADER,
+            max_concurrent_reads: 24 * 64 * 1024 / block as usize,
             ..Default::default()
         })
         .await

@@ -4994,8 +4994,8 @@
             "name": "kind",
             "in": "path",
             "required": true,
-            "description": "movies, series, albums or songs.",
-            "schema": {"type": "string", "enum": ["movies", "series", "albums", "songs"]}
+            "description": "movies, series, albums, songs, books (audiobooks too) or comics.",
+            "schema": {"type": "string", "enum": ["movies", "series", "albums", "songs", "books", "comics"]}
           },
           {
             "name": "id",
@@ -5768,11 +5768,20 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Let a user's requests skip approval, or not",
+        "summary": "Choose which of a user's requests skip approval",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "User id.", "schema": {"type": "integer"}}],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestUserSetting"}}}
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {"$ref": "#/components/schemas/RequestUserSetting"},
+                  {"$ref": "#/components/schemas/RequestUserKinds"}
+                ]
+              }
+            }
+          }
         },
         "responses": {
           "204": {"description": "Saved"},
@@ -5983,7 +5992,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Files in the libraries that nothing uses, or that don't look right",
-        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; files kept twice, all copies but one; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
+        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened, and what the fuller check found damaged; files kept twice, all copies but one; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
         "parameters": [
           {
             "name": "dismissed",
@@ -6029,6 +6038,55 @@
           "200": {
             "description": "Done",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFindingsDismissed"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/library-findings/full-check": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Where the fuller check of the libraries stands",
+        "description": "The fuller check reads every video, track, EPUB and CBZ of the libraries from start to end and notes the damaged ones in GET /api/v1/admin/library-findings (kind damaged). It sees a video that ends too early or can't be followed somewhere, music that doesn't decode or not for as long as it says, and a book with a spoilt file inside. A video's pictures aren't decoded, so a few spoilt ones can pass.",
+        "responses": {
+          "200": {
+            "description": "Where it stands",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFullCheck"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Turn the fuller check of the libraries on or off",
+        "description": "On, it reads the files it hasn't read in their present version, in the background: at most half the time, waiting while someone watches, and carrying on after a restart. It turns itself off at the end. Off, what it has read stays read, and turning it on again carries on. It changes no file.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["run"],
+                "properties": {
+                  "run": {"type": "boolean", "description": "true turns it on; false turns it off."},
+                  "everything": {"type": "boolean", "default": false, "description": "With run, reads every file again, also those read before. Ignored while it's on."}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where it stands now",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFullCheck"}}}
           },
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -13815,6 +13873,7 @@
                 "segments",
                 "trickplay",
                 "same-files",
+                "full-check",
                 "import-subtitles",
                 "works",
                 "lyrics",
@@ -14021,8 +14080,8 @@
             "name": "service",
             "in": "path",
             "required": true,
-            "description": "movies, series, anime or artists (whose history holds their albums' and songs').",
-            "schema": {"enum": ["movies", "series", "anime", "artists"]}
+            "description": "movies, series, anime, artists (whose history holds their albums' and songs'), books (books, audiobooks and comics together) or comics (comics alone).",
+            "schema": {"enum": ["movies", "series", "anime", "artists", "books", "comics"]}
           },
           {
             "name": "kind",
@@ -14050,7 +14109,7 @@
             "name": "wanted_id",
             "in": "query",
             "required": false,
-            "description": "Only this title's: a managed list's `wanted_id` (an artist's covers their albums and songs).",
+            "description": "Only this title's: a managed list's `wanted_id` (an artist's covers their albums and songs); for books a wanted book's or audiobook's id, for comics a wanted comic's.",
             "schema": {"type": "integer"}
           },
           {
@@ -14098,8 +14157,8 @@
             "name": "service",
             "in": "path",
             "required": true,
-            "description": "movies, series, anime or artists (whose history holds their albums' and songs').",
-            "schema": {"enum": ["movies", "series", "anime", "artists"]}
+            "description": "movies, series, anime, artists (whose history holds their albums' and songs'), books (books, audiobooks and comics together) or comics (comics alone).",
+            "schema": {"enum": ["movies", "series", "anime", "artists", "books", "comics"]}
           },
           {
             "name": "wanted_id",
@@ -14363,7 +14422,7 @@
             "in": "query",
             "required": false,
             "description": "Only failed downloads for movies, series or music; every failed download without it.",
-            "schema": {"enum": ["movies", "series", "music"]}
+            "schema": {"enum": ["movies", "series", "music", "books"]}
           }
         ]
       }
@@ -15899,6 +15958,47 @@
             "description": "No such library",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
+        }
+      }
+    },
+    "/api/v1/libraries/to-start": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Libraries whose folder is empty and never had anything",
+        "description": "Downloads for these wait until an admin says the folder is new (`POST /api/v1/libraries/{name}/start`). The folders are looked at once a minute.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {
+            "type": "object",
+            "required": ["id", "name", "path"],
+            "properties": {
+              "id": {"type": "integer"},
+              "name": {"type": "string"},
+              "path": {"type": "string", "description": "The folder, as Melete sees it."}
+            },
+            "additionalProperties": false
+          }}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/libraries/{name}/start": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Start using a library whose folder is new and empty",
+        "description": "An empty folder is what an unmounted share looks like, so nothing is copied into it or scanned. This says the folder really is new: a small hidden file (`.melete-library`) is put in it, and downloads waiting for the library go ahead. Refused for a library Melete has ever seen files in. `GET /api/v1/libraries/to-start` says which can be started.",
+        "parameters": [{"name": "name", "in": "path", "required": true, "description": "The library's name.", "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "Started"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "It had files before, or its folder isn't empty", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Its folder can't be read or written to; why", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -21871,6 +21971,8 @@
           "wanted_series_id",
           "wanted_album_id",
           "wanted_song_id",
+          "wanted_book_id",
+          "wanted_comic_id",
           "season",
           "episode",
           "state",
@@ -21908,6 +22010,8 @@
             "description": "The wanted album it was grabbed for. Album downloads wait on the download server until albums are imported."
           },
           "wanted_song_id": {"type": ["integer", "null"], "description": "A Soulseek download of a wanted song."},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "The wanted book or audiobook it was grabbed for."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "The wanted comic series it was grabbed for."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"]},
           "state": {
@@ -22235,8 +22339,8 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["movie", "series", "album", "song", "artist", "download"],
-            "description": "artist: a whole-artist search; download: one no longer tied to a wanted title."
+            "enum": ["movie", "series", "album", "song", "artist", "download", "book", "audiobook", "comic"],
+            "description": "artist: a whole-artist search; download: one no longer tied to a wanted title, and in the list of what's on the move, a book's, audiobook's or comic's, with its title. book, audiobook and comic are given only for one asked for by its id, and on requests of those kinds."
           },
           "wanted_id": {
             "type": ["integer", "null"],
@@ -22289,6 +22393,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22324,6 +22429,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22402,6 +22511,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22447,6 +22557,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22715,8 +22829,29 @@
       "RequestUserSetting": {
         "type": "object",
         "required": ["requests_approved"],
-        "properties": {"requests_approved": {"type": "boolean"}},
+        "properties": {
+          "requests_approved": {
+            "type": "boolean",
+            "description": "Every kind goes through, kinds added later included; false for none."
+          }
+        },
         "additionalProperties": false
+      },
+      "RequestUserKinds": {
+        "type": "object",
+        "required": ["approved_services"],
+        "properties": {
+          "approved_services": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/RequestService"},
+            "description": "Exactly these kinds go through. All of them is the same as `requests_approved: true`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestService": {
+        "type": "string",
+        "enum": ["movies", "series", "anime", "music", "books", "audiobooks", "comics", "manga"]
       },
       "RequestSettings": {
         "type": "object",
@@ -22731,14 +22866,19 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["id", "username", "is_admin", "requests_approved"],
+              "required": ["id", "username", "is_admin", "requests_approved", "approved_services"],
               "properties": {
                 "id": {"type": "integer"},
                 "username": {"type": "string"},
                 "is_admin": {"type": "boolean"},
                 "requests_approved": {
                   "type": "boolean",
-                  "description": "Their requests skip approval (always, for an admin)."
+                  "description": "Every request of theirs skips approval (always, for an admin)."
+                },
+                "approved_services": {
+                  "type": "array",
+                  "items": {"$ref": "#/components/schemas/RequestService"},
+                  "description": "The kinds whose requests of theirs skip approval: all of them with `requests_approved`."
                 }
               },
               "additionalProperties": false
@@ -22838,7 +22978,7 @@
           "path": {"type": "string", "description": "Its path in the library."},
           "kind": {
             "enum": ["not_what_it_says", "runs", "damaged", "same_twice", "leftover", "empty_folder", "unknown"],
-            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened; same_twice: byte for byte the same as another file, which isn't listed (why says where it is); leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
+            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened, or a file the fuller check found damaged or cut short; same_twice: byte for byte the same as another file, which isn't listed (why says where it is); leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
           },
           "why": {"type": "string", "description": "Why it's listed, in plain words."},
           "size": {"type": "integer", "description": "In bytes; 0 for a folder."},
@@ -22850,6 +22990,21 @@
         "required": ["changed"],
         "properties": {
           "changed": {"type": "integer", "description": "How many findings changed."}
+        }
+      },
+      "LibraryFullCheck": {
+        "type": "object",
+        "required": ["running", "waiting", "files", "size", "read", "read_size", "damaged", "started_at", "finished_at"],
+        "properties": {
+          "running": {"type": "boolean", "description": "Whether it's on."},
+          "waiting": {"type": "boolean", "description": "Whether it's on and waiting while someone watches."},
+          "files": {"type": "integer", "description": "The files it reads."},
+          "size": {"type": "integer", "description": "Their size together, in bytes."},
+          "read": {"type": "integer", "description": "Those of them it has read in their present version. Once it has finished, the rest are new or changed, or couldn't be read."},
+          "read_size": {"type": "integer", "description": "Their size together, in bytes."},
+          "damaged": {"type": "integer", "description": "How many of those it has read are damaged."},
+          "started_at": {"type": ["integer", "null"], "description": "When it was last turned on, in Unix seconds; null when it never was."},
+          "finished_at": {"type": ["integer", "null"], "description": "When it last read to the end, in Unix seconds; null while it's on, or when it was turned off before the end."}
         }
       },
       "LibraryFindingsMoved": {
@@ -28027,6 +28182,7 @@
               "segments",
               "trickplay",
               "same-files",
+              "full-check",
               "import-subtitles",
               "works",
               "lyrics",

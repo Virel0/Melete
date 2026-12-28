@@ -354,7 +354,7 @@ pub(super) async fn play(
     };
     let seed = p.seedbox.as_ref().ok_or_else(unavailable)?;
     #[cfg(feature = "pieria")]
-    let conversion = conversion::Request::parse(&request)?;
+    let conversion = conversion::Request::parse(&request, &selection)?;
     let (method, headers) = (request.method(), request.headers());
     // Only a live choice from this login can start key exchange. Recheck
     // Deluge concurrently. Do not send credentials until both checks pass.
@@ -386,7 +386,13 @@ pub(super) async fn play(
         let pending = pending.map_err(|_| unavailable())?;
         let preview = video.mapping.is_none() && ranges::early_prefix(method, headers, video.size);
         let connection = if preview {
-            pending.preview().await
+            #[cfg(feature = "pieria")]
+            let grouped = conversion
+                .as_ref()
+                .is_some_and(conversion::Request::grouped_cut);
+            #[cfg(not(feature = "pieria"))]
+            let grouped = false;
+            pending.preview(grouped).await
         } else {
             pending.stream().await
         };
