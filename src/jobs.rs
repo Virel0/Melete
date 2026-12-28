@@ -63,6 +63,9 @@ pub static TITLE_VECTORS: Notify = Notify::const_new();
 /// Wakes the making of subtitles for videos that have none (an admin running it from Tasks).
 pub static MACHINE_SUBTITLES: Notify = Notify::const_new();
 
+/// Wakes the hearing of audiobooks and their matching to ebooks (an admin running it from Tasks).
+pub static READ_ALONG: Notify = Notify::const_new();
+
 /// Wakes the reading of tracks for search by sound (an admin running it from Tasks).
 pub static SOUND_VECTORS: Notify = Notify::const_new();
 

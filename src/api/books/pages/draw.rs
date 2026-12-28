@@ -9,8 +9,9 @@ use axum::response::{IntoResponse, Response};
 
 use super::super::super::ApiError;
 use super::cache::{forget_older, note_cached};
-use super::source::{drawable, read_pdf_page, read_source};
+use super::source::{read_pdf_page, read_source};
 use super::{Edition, Pages, not_found};
+use crate::books::shown::drawable;
 
 /// The longest side a JPEG can have (65,535, less a margin ffmpeg's encoder wants).
 const JPEG_MOST_SIDE: u32 = 65_500;

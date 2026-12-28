@@ -141,6 +141,14 @@ pub(super) const LOCAL_AI: Service = Service {
             },
         ),
         field(
+            crate::books::read_along::READ_ALONG_SETTING,
+            "Ebooks and audiobooks as one",
+            "Listens to each audiobook whose ebook is here too and works out when each sentence is read, so a reader app can switch between reading and listening at the same sentence and follow along. Done once a book, in the background, one book at a time and never while a video is transcoded; the ones someone has started come first, and a book carries on where it stopped. The small model listens to ten hours in about half an hour on four cores of a desktop CPU, and works well for a clear reading in English; the large one takes longer than the book plays, and is for other languages. What's heard is kept in the database, a few MB a book. A recording of another text (abridged, or translated) is told apart and left alone. The models' files go in models/ like the others.",
+            Input::Choice {
+                options: crate::books::read_along::READ_ALONG_CHOICES,
+            },
+        ),
+        field(
             crate::local_ai::sound::SOUND_SETTING,
             "Search music by its sound",
             "Finds songs by how they sound from a description (\"slow, sad piano\"), shown as \"Sounds like\" beside music asked for by description. The sound encoder reads three ten-second stretches of each song once, in the background, one song at a time and never while a video is transcoded, and keeps a vector of 2 KB for each in the database; about a second a song on eight cores of a desktop CPU. A search reads the description with the description encoder, held for ten minutes after the last search. The sound encoder takes about 280 MB of memory while songs are read, and the description encoder about 500 MB while searches come. The models' files go in models/ like the others.",

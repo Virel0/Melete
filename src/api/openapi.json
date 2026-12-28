@@ -13660,7 +13660,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Download the models the features turned on need",
-        "description": "As POST /api/v1/admin/local-ai/models/{id}/download, for every model in `download.needed` of GET /api/v1/admin/local-ai: with the local AI on, the text encoder; the mix-rules model unless mixes go to OpenRouter (MELETE_AI_MIX_BY); the chosen speech-to-text model and voice activity with subtitles on (MELETE_LOCAL_AI_SUBTITLES); the sound and description encoders with search by sound on (MELETE_LOCAL_AI_SOUND_SEARCH); every translation pair with translation on (MELETE_LOCAL_AI_TRANSLATION). A file two models share is asked for once.",
+        "description": "As POST /api/v1/admin/local-ai/models/{id}/download, for every model in `download.needed` of GET /api/v1/admin/local-ai: with the local AI on, the text encoder; the mix-rules model unless mixes go to OpenRouter (MELETE_AI_MIX_BY); the chosen speech-to-text model and voice activity with subtitles on (MELETE_LOCAL_AI_SUBTITLES) or audiobooks followed in their ebooks (MELETE_LOCAL_AI_READ_ALONG); the sound and description encoders with search by sound on (MELETE_LOCAL_AI_SOUND_SEARCH); every translation pair with translation on (MELETE_LOCAL_AI_TRANSLATION). A file two models share is asked for once.",
         "responses": {
           "202": {
             "description": "Queued",
@@ -13767,6 +13767,7 @@
                 "album-covers",
                 "title-vectors",
                 "machine-subtitles",
+                "read-along",
                 "sound-vectors",
                 "machine-translations",
                 "for-you",
@@ -28116,6 +28117,7 @@
               "album-covers",
               "title-vectors",
               "machine-subtitles",
+              "read-along",
               "sound-vectors",
               "machine-translations",
               "for-you",

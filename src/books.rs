@@ -13,6 +13,12 @@ pub mod epub;
 pub mod naming;
 pub mod panels;
 pub mod pdf;
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "audiobooks are heard only by the local AI")
+)]
+pub mod read_along;
+pub mod shown;
 pub mod xml;
 
 /// Who someone is to a book, as stored in `book_credits.role`.
