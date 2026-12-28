@@ -19,6 +19,8 @@ const MOST_DIRECTORY: u64 = 16 << 20;
 /// Most bytes unpacked from one opened archive, all its entries together: a scan reads the start
 /// of each page, and the whole of a few.
 const MOST_UNPACKED: u64 = 512 << 20;
+/// Most bytes unpacked to see whether an archive is sound.
+const MOST_SUMMED: u64 = 8 << 30;
 /// Smallest an entry's own header in the archive can be, before its name.
 const LOCAL_HEADER: u64 = 30;
 /// Largest the end of an archive that holds its directory's location can be: its own 22 bytes,
@@ -136,6 +138,58 @@ impl Archive {
         }
         Ok(out)
     }
+}
+
+/// Whether every file in the archive at `path` unpacks to what was put in, by the sums kept
+/// with them. What can't be told (encrypted, or packed in a way that isn't read) counts as
+/// sound, as does what's past [`MOST_SUMMED`].
+///
+/// # Errors
+///
+/// The file couldn't be read.
+pub fn sound(path: &Path) -> std::io::Result<bool> {
+    use std::io::ErrorKind;
+    let mut archive = match Archive::open(path) {
+        Ok(archive) => archive,
+        // It was read when it was new, so it's damage unless the disk refused.
+        Err(err) => {
+            let refused = err
+                .chain()
+                .filter_map(|e| e.downcast_ref::<std::io::Error>())
+                .find_map(std::io::Error::raw_os_error);
+            return refused.map_or(Ok(false), |code| {
+                Err(std::io::Error::from_raw_os_error(code))
+            });
+        }
+    };
+    let mut left = MOST_SUMMED;
+    for i in 0..archive.zip.len() {
+        let Ok(mut file) = archive.zip.by_index(i) else {
+            continue;
+        };
+        if file.encrypted() {
+            continue;
+        }
+        match std::io::copy(&mut (&mut file).take(left), &mut std::io::sink()) {
+            Ok(unpacked) => left -= unpacked,
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    ErrorKind::InvalidData
+                        | ErrorKind::InvalidInput
+                        | ErrorKind::UnexpectedEof
+                        | ErrorKind::Other
+                ) =>
+            {
+                return Ok(false);
+            }
+            Err(err) => return Err(err),
+        }
+        if left == 0 {
+            break;
+        }
+    }
+    Ok(true)
 }
 
 /// Refuses an archive whose entries overlap: each entry's header and packed data must end

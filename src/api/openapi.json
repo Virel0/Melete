@@ -5933,7 +5933,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Files in the libraries that nothing uses, or that don't look right",
-        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; files kept twice, all copies but one; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
+        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened, and what the fuller check found damaged; files kept twice, all copies but one; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
         "parameters": [
           {
             "name": "dismissed",
@@ -5979,6 +5979,55 @@
           "200": {
             "description": "Done",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFindingsDismissed"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/library-findings/full-check": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Where the fuller check of the libraries stands",
+        "description": "The fuller check reads every video, track, EPUB and CBZ of the libraries from start to end and notes the damaged ones in GET /api/v1/admin/library-findings (kind damaged). It sees a video that ends too early or can't be followed somewhere, music that doesn't decode or not for as long as it says, and a book with a spoilt file inside. A video's pictures aren't decoded, so a few spoilt ones can pass.",
+        "responses": {
+          "200": {
+            "description": "Where it stands",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFullCheck"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Turn the fuller check of the libraries on or off",
+        "description": "On, it reads the files it hasn't read in their present version, in the background: at most half the time, waiting while someone watches, and carrying on after a restart. It turns itself off at the end. Off, what it has read stays read, and turning it on again carries on. It changes no file.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["run"],
+                "properties": {
+                  "run": {"type": "boolean", "description": "true turns it on; false turns it off."},
+                  "everything": {"type": "boolean", "default": false, "description": "With run, reads every file again, also those read before. Ignored while it's on."}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where it stands now",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFullCheck"}}}
           },
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -13765,6 +13814,7 @@
                 "segments",
                 "trickplay",
                 "same-files",
+                "full-check",
                 "import-subtitles",
                 "works",
                 "lyrics",
@@ -22846,7 +22896,7 @@
           "path": {"type": "string", "description": "Its path in the library."},
           "kind": {
             "enum": ["not_what_it_says", "runs", "damaged", "same_twice", "leftover", "empty_folder", "unknown"],
-            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened; same_twice: byte for byte the same as another file, which isn't listed (why says where it is); leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
+            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened, or a file the fuller check found damaged or cut short; same_twice: byte for byte the same as another file, which isn't listed (why says where it is); leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
           },
           "why": {"type": "string", "description": "Why it's listed, in plain words."},
           "size": {"type": "integer", "description": "In bytes; 0 for a folder."},
@@ -22858,6 +22908,21 @@
         "required": ["changed"],
         "properties": {
           "changed": {"type": "integer", "description": "How many findings changed."}
+        }
+      },
+      "LibraryFullCheck": {
+        "type": "object",
+        "required": ["running", "waiting", "files", "size", "read", "read_size", "damaged", "started_at", "finished_at"],
+        "properties": {
+          "running": {"type": "boolean", "description": "Whether it's on."},
+          "waiting": {"type": "boolean", "description": "Whether it's on and waiting while someone watches."},
+          "files": {"type": "integer", "description": "The files it reads."},
+          "size": {"type": "integer", "description": "Their size together, in bytes."},
+          "read": {"type": "integer", "description": "Those of them it has read in their present version. Once it has finished, the rest are new or changed, or couldn't be read."},
+          "read_size": {"type": "integer", "description": "Their size together, in bytes."},
+          "damaged": {"type": "integer", "description": "How many of those it has read are damaged."},
+          "started_at": {"type": ["integer", "null"], "description": "When it was last turned on, in Unix seconds; null when it never was."},
+          "finished_at": {"type": ["integer", "null"], "description": "When it last read to the end, in Unix seconds; null while it's on, or when it was turned off before the end."}
         }
       },
       "LibraryFindingsMoved": {
@@ -28035,6 +28100,7 @@
               "segments",
               "trickplay",
               "same-files",
+              "full-check",
               "import-subtitles",
               "works",
               "lyrics",
