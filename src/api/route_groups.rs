@@ -115,6 +115,22 @@ pub(super) fn title_routes(
         ))
 }
 
+/// Reading books and comics, with the one limiter for wrong keys, and adding files of one's own.
+pub(super) fn book_routes(
+    pool: &SqlitePool,
+    data_dir: &std::path::Path,
+    ffmpeg: PathBuf,
+    kept: &Kept,
+) -> Router {
+    books::routes_counting(pool.clone(), data_dir, ffmpeg, kept.limiter.clone()).merge(
+        book_uploads::routes(
+            pool.clone(),
+            crate::books::uploads::folder(data_dir),
+            kept.book_uploads.clone(),
+        ),
+    )
+}
+
 /// What a signed-in user keeps and does: progress, languages, favourites, playlists, events,
 /// listening together, devices on Melete's own tunnel (and its peers, for admins), signing in
 /// through a provider, AI searches and the local AI's models; and what each user may see,
@@ -141,7 +157,11 @@ pub(super) fn account_routes(
         .merge(access::routes(pool.clone()))
         .merge(playlists::routes(pool.clone()))
         .merge(avatars::routes(pool.clone()))
-        .merge(events::routes_with(pool.clone(), models.clone()))
+        .merge(events::routes_with(
+            pool.clone(),
+            models.clone(),
+            kept.quick_connect.clone(),
+        ))
         .merge(listen::routes_with(pool.clone(), kept.join_codes.clone()))
         .merge(parties::routes(pool.clone()))
         .merge(watch_parties::routes_with(

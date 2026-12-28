@@ -7,6 +7,9 @@ use super::*;
 pub(super) struct QuickStart {
     /// Shown to whoever approves it and in their device list, e.g. "Living room TV".
     pub(super) device_name: String,
+    /// Who's signing in, when the device knows: they're shown it, if it asks from home.
+    #[serde(default)]
+    pub(super) username: Option<String>,
 }
 
 /// A device asks for a Quick Connect code to show. Nobody is signed in yet; the code waits
@@ -16,6 +19,7 @@ pub(super) async fn quick_start(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     client: Option<Extension<ClientAddr>>,
     opens: Option<Extension<Opens>>,
+    came: Came,
     Json(body): Json<QuickStart>,
 ) -> Result<Response, ApiError> {
     let device = auth::validate_label(&body.device_name).map_err(bad_request)?;
@@ -24,6 +28,13 @@ pub(super) async fn quick_start(
         .start(device, &address(client, peer), from_home(opens))?
     {
         Ok(started) => {
+            // The answer never says whether there's such a user, or that they were shown it.
+            if let Some(name) = body.username.as_deref()
+                && let Some(user) = auth::find_user(&state.auth.pool, name.trim()).await?
+                && came.is_home_for(user.id)
+            {
+                state.quick.offer(&started.code, user.id);
+            }
             let body = json!({
                 "code": started.code,
                 "secret": started.secret,
@@ -163,6 +174,41 @@ pub(super) async fn quick_approve(
     };
     Ok(Json(json!({ "device_name": device_name })).into_response())
 }
+
+/// The devices waiting for the signed-in user to let them in, newest first: those that named
+/// them and asked from home. Their codes are shown to be compared, so only a full session or key
+/// is told.
+pub(super) async fn quick_waiting(
+    State(state): State<QuickState>,
+    Extension(current): Extension<CurrentUser>,
+) -> Result<Response, ApiError> {
+    if !current.scope.reaches(Scope::Full) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "this API key can't sign devices in",
+        ));
+    }
+    Ok(Json(state.quick.waiting_for(current.user.id)).into_response())
+}
+
+/// Turns away a device that waits for the signed-in user, or whose code they looked up. Nothing
+/// more from its address is shown to them for an hour.
+pub(super) async fn quick_refuse(
+    State(state): State<QuickState>,
+    Extension(current): Extension<CurrentUser>,
+    Json(body): Json<QuickCode>,
+) -> Result<Response, ApiError> {
+    let Some(device_name) = state.quick.refuse(&body.code, current.user.id) else {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "no device waiting for you shows that code; it may have run out",
+        ));
+    };
+    Ok(Json(json!({ "device_name": device_name })).into_response())
+}
+
+mod came;
+use came::Came;
 
 #[cfg(test)]
 mod tests;

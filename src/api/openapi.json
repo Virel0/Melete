@@ -50,7 +50,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Live updates for this device",
-        "description": "Server-Sent Events, one stream per device, so an app learns of a change as it happens instead of polling. Each kind is sent once at the start and again whenever it changes (looked at every 2 seconds), with keep-alive comments between:\n\n- `sync`: `{\"cursor\": n}`, the newest change in the Aoide sync log this user would pull (their own, and shared playlists'). Past the device's cursor, pull now (`/aoide/sync/pull`): playlists, likes, the play queue and the rest. With `device`, that device's own pushes aren't counted, so a push isn't echoed back to it.\n- `requests`: the user's 50 newest requests of the kinds `request_kinds` names (without it, no book, audiobook or comic requests), as GET /api/v1/requests lists them, with how each is getting on.\n- `library`: counts of `movies`, `episodes`, `albums` and `tracks` with a `version` that changes whenever one is added or goes (Discover may then have changed).\n- `scan`: the library scans running now in libraries the user may see, `[{\"library\", \"kind\", \"whole\", \"folders_done\", \"started_at\"}]`: the library's name and kind (movies, shows or music), whether it's the whole library or one title folder, the folders read so far (written down once a second while they're walked) and when it started; sent once a scan runs, then as `[]` once none does.\n- `favourites`: `{\"version\": n, \"total\": n}`, raised by each change to the user's favourite movies and series (GET /api/v1/me/favourites has them); sent once they've had any.\n- `pins`: `{\"version\": n, \"items\": [{\"kind\", \"id\"}]}`, the user's pinned albums, artists and playlists in order (GET /api/v1/music/pins has them in full); sent once they've pinned anything.\n- `household`: what everyone else who shares their listening is playing and played lately, as GET /api/v1/music/household lists `people`; sent once anyone else has chosen whether to share.\n- `listening`: the listening-together sessions this device is in, as GET /api/v1/music/sessions lists them, whenever one changes; sent once the device is in one, then as `[]` once it's in none.\n- `translations`: the subtitle translations this user asked for (POST /api/v1/files/{id}/subtitles/translate) that are waiting, with how far each has got, and once more each that settled (`made` or `failed`) since the stream opened, as GET /api/v1/files/{id}/subtitles/translations gives them, each with its `file`; sent once there's one, then as `[]` once there are none. Once one is `made`, read the file's subtitle list again.\n- `ai_device_changed`: `{\"version\"}`, which changes whenever what a device may keep to answer AI features itself does (GET /api/v1/ai/device has it all): the models, the feature turned off, or what the user may see. Sent once an admin lets devices keep models, and on after it's turned off; look at GET /api/v1/ai/device when it changes.\n\nOnly what the way in opens is sent (MELETE_WAYS_IN): `sync`, `pins`, `household`, `listening` and `ai_device_changed` with music, `requests` with requests, `favourites` and `translations` with video, `library` and `scan` with video (movies, episodes, video libraries' scans) or music (albums, tracks, music libraries' scans). The stream ends when its session signs out, and after 10 minutes in any case; EventSource reconnects by itself. Apps keep working by polling when it's down.",
+        "description": "Server-Sent Events, one stream per device, so an app learns of a change as it happens instead of polling. Each kind is sent once at the start and again whenever it changes (looked at every 2 seconds), with keep-alive comments between:\n\n- `sync`: `{\"cursor\": n}`, the newest change in the Aoide sync log this user would pull (their own, and shared playlists'). Past the device's cursor, pull now (`/aoide/sync/pull`): playlists, likes, the play queue and the rest. With `device`, that device's own pushes aren't counted, so a push isn't echoed back to it.\n- `requests`: the user's 50 newest requests of the kinds `request_kinds` names (without it, no book, audiobook or comic requests), as GET /api/v1/requests lists them, with how each is getting on.\n- `library`: counts of `movies`, `episodes`, `albums` and `tracks` with a `version` that changes whenever one is added or goes (Discover may then have changed).\n- `scan`: the library scans running now in libraries the user may see, `[{\"library\", \"kind\", \"whole\", \"folders_done\", \"started_at\"}]`: the library's name and kind (movies, shows or music), whether it's the whole library or one title folder, the folders read so far (written down once a second while they're walked) and when it started; sent once a scan runs, then as `[]` once none does.\n- `favourites`: `{\"version\": n, \"total\": n}`, raised by each change to the user's favourite movies and series (GET /api/v1/me/favourites has them); sent once they've had any.\n- `pins`: `{\"version\": n, \"items\": [{\"kind\", \"id\"}]}`, the user's pinned albums, artists and playlists in order (GET /api/v1/music/pins has them in full); sent once they've pinned anything.\n- `household`: what everyone else who shares their listening is playing and played lately, as GET /api/v1/music/household lists `people`; sent once anyone else has chosen whether to share.\n- `listening`: the listening-together sessions this device is in, as GET /api/v1/music/sessions lists them, whenever one changes; sent once the device is in one, then as `[]` once it's in none.\n- `translations`: the subtitle translations this user asked for (POST /api/v1/files/{id}/subtitles/translate) that are waiting, with how far each has got, and once more each that settled (`made` or `failed`) since the stream opened, as GET /api/v1/files/{id}/subtitles/translations gives them, each with its `file`; sent once there's one, then as `[]` once there are none. Once one is `made`, read the file's subtitle list again.\n- `sign_in`: the devices waiting for the user to let them in, as GET /api/v1/auth/quick-connect/waiting lists them, for sessions and full API keys; sent once there's one, and as `[]` once there are none.\n- `ai_device_changed`: `{\"version\"}`, which changes whenever what a device may keep to answer AI features itself does (GET /api/v1/ai/device has it all): the models, the feature turned off, or what the user may see. Sent once an admin lets devices keep models, and on after it's turned off; look at GET /api/v1/ai/device when it changes.\n\nOnly what the way in opens is sent (MELETE_WAYS_IN): `sync`, `pins`, `household`, `listening` and `ai_device_changed` with music, `requests` with requests, `favourites` and `translations` with video, `library` and `scan` with video (movies, episodes, video libraries' scans) or music (albums, tracks, music libraries' scans). The stream ends when its session signs out, and after 10 minutes in any case; EventSource reconnects by itself. Apps keep working by polling when it's down.",
         "parameters": [
           {
             "name": "device",
@@ -773,11 +773,20 @@
         "tags": ["Accounts"],
         "x-melete-access": "public",
         "summary": "Start Quick Connect on a new device",
-        "description": "For a device where typing a password is a chore (a TV, a new phone). It shows the code; someone signed in elsewhere looks it up (`/auth/quick-connect/lookup`), sees which device it is, and approves it (`/auth/quick-connect/approve`); the device then asks with the secret (`/auth/quick-connect/poll`) and gets a session of its own. Codes last five minutes and are used once. At most five codes wait from one address (an IPv6 /64 counting as one), and a hundred in all, the last twenty kept for requests through a way in that opens everything (the household's own).",
+        "description": "For a device where typing a password is a chore (a TV, a new phone). It shows the code; someone signed in elsewhere looks it up (`/auth/quick-connect/lookup`), sees which device it is, and approves it (`/auth/quick-connect/approve`); the device then asks with the secret (`/auth/quick-connect/poll`) and gets a session of its own. Codes last five minutes and are used once. At most five codes wait from one address (an IPv6 /64 counting as one), and a hundred in all, the last twenty kept for requests through a way in that opens everything (the household's own).\n\nA device that knows who is signing in may say so with `username`. If it asks from home, or through that person's own device on Melete's tunnel, they're shown it (`/auth/quick-connect/waiting`, and `sign_in` in `/events`) and can approve it without typing the code. The answer is the same whether or not they were shown it, or exist: always show the code too.",
         "security": [],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QuickConnectRequest"}}}
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {"$ref": "#/components/schemas/QuickConnectNamedRequest"},
+                  {"$ref": "#/components/schemas/QuickConnectRequest"}
+                ]
+              }
+            }
+          }
         },
         "responses": {
           "201": {
@@ -895,7 +904,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "full",
         "summary": "Approve the code a device shows",
-        "description": "Signs that device in as you; it appears in your sessions under the name it gave, which this answers. Only a code you've looked up can be approved.",
+        "description": "Signs that device in as you; it appears in your sessions under the name it gave, which this answers. Only a code you've looked up, or one of a device waiting for you (`/auth/quick-connect/waiting`), can be approved.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QuickConnectApproveRequest"}}}
@@ -908,6 +917,56 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {
             "description": "No code you've looked up is waiting as that one",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
+    "/api/v1/auth/quick-connect/waiting": {
+      "get": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Devices waiting for you to let them in",
+        "description": "Devices that named you when they asked for a code (`username` in `/auth/quick-connect`), newest first, at most three. Only a device asking from home, or through a device of yours on Melete's tunnel, is listed; from anywhere else its code is typed. `sign_in` in `/events` sends the same list as it changes. Needs a session or a full API key.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {"type": "array", "items": {"$ref": "#/components/schemas/QuickConnectDevice"}}
+              }
+            }
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {
+            "description": "An API key that isn't full",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/auth/quick-connect/refuse": {
+      "post": {
+        "tags": ["Accounts"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Turn a waiting device away",
+        "description": "Its code stops working, and nothing more asking from its address is shown to you for an hour (a code typed still works).",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QuickConnectApproveRequest"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Turned away",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/QuickConnectApproved"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No device waiting for you shows that code",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
@@ -5709,11 +5768,20 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Let a user's requests skip approval, or not",
+        "summary": "Choose which of a user's requests skip approval",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "User id.", "schema": {"type": "integer"}}],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestUserSetting"}}}
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {"$ref": "#/components/schemas/RequestUserSetting"},
+                  {"$ref": "#/components/schemas/RequestUserKinds"}
+                ]
+              }
+            }
+          }
         },
         "responses": {
           "204": {"description": "Saved"},
@@ -5924,7 +5992,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Files in the libraries that nothing uses, or that don't look right",
-        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; files kept twice, all copies but one; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
+        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened, and what the fuller check found damaged; files kept twice, all copies but one; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
         "parameters": [
           {
             "name": "dismissed",
@@ -5970,6 +6038,55 @@
           "200": {
             "description": "Done",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFindingsDismissed"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/library-findings/full-check": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Where the fuller check of the libraries stands",
+        "description": "The fuller check reads every video, track, EPUB and comic archive of the libraries from start to end and notes the damaged ones in GET /api/v1/admin/library-findings (kind damaged). It sees a video that ends too early or can't be followed somewhere, music that doesn't decode or not for as long as it says, and a book with a spoilt file inside. A video's pictures aren't decoded, so a few spoilt ones can pass.",
+        "responses": {
+          "200": {
+            "description": "Where it stands",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFullCheck"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Turn the fuller check of the libraries on or off",
+        "description": "On, it reads the files it hasn't read in their present version, in the background: at most half the time, waiting while someone watches, and carrying on after a restart. It turns itself off at the end. Off, what it has read stays read, and turning it on again carries on. It changes no file.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["run"],
+                "properties": {
+                  "run": {"type": "boolean", "description": "true turns it on; false turns it off."},
+                  "everything": {"type": "boolean", "default": false, "description": "With run, reads every file again, also those read before. Ignored while it's on."}
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where it stands now",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LibraryFullCheck"}}}
           },
           "400": {"$ref": "#/components/responses/BadRequest"},
           "401": {"$ref": "#/components/responses/Unauthorized"},
@@ -13756,6 +13873,7 @@
                 "segments",
                 "trickplay",
                 "same-files",
+                "full-check",
                 "import-subtitles",
                 "works",
                 "lyrics",
@@ -13962,8 +14080,8 @@
             "name": "service",
             "in": "path",
             "required": true,
-            "description": "movies, series, anime or artists (whose history holds their albums' and songs').",
-            "schema": {"enum": ["movies", "series", "anime", "artists"]}
+            "description": "movies, series, anime, artists (whose history holds their albums' and songs'), books (books, audiobooks and comics together) or comics (comics alone).",
+            "schema": {"enum": ["movies", "series", "anime", "artists", "books", "comics"]}
           },
           {
             "name": "kind",
@@ -13991,7 +14109,7 @@
             "name": "wanted_id",
             "in": "query",
             "required": false,
-            "description": "Only this title's: a managed list's `wanted_id` (an artist's covers their albums and songs).",
+            "description": "Only this title's: a managed list's `wanted_id` (an artist's covers their albums and songs); for books a wanted book's or audiobook's id, for comics a wanted comic's.",
             "schema": {"type": "integer"}
           },
           {
@@ -14039,8 +14157,8 @@
             "name": "service",
             "in": "path",
             "required": true,
-            "description": "movies, series, anime or artists (whose history holds their albums' and songs').",
-            "schema": {"enum": ["movies", "series", "anime", "artists"]}
+            "description": "movies, series, anime, artists (whose history holds their albums' and songs'), books (books, audiobooks and comics together) or comics (comics alone).",
+            "schema": {"enum": ["movies", "series", "anime", "artists", "books", "comics"]}
           },
           {
             "name": "wanted_id",
@@ -16242,7 +16360,7 @@
       }
     },
     "/api/v1/books/opds/v2/catalog.json": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 2.0: the catalogue's start", "description": "An OPDS 2.0 navigation feed for e-readers and reading apps: a shelf of the newest, one for books and one for comics when the person may see something there, and a search link (`publications.json{?query}`, templated). Links are relative to the feed. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [], "responses": {"200": {"description": "The start page", "content": {"application/opds+json": {"schema": {"$ref": "#/components/schemas/OpdsCatalog"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
-    "/api/v1/books/opds/v2/publications.json": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 2.0: a shelf, or what a search found", "description": "An OPDS 2.0 feed of the editions the person may see that download as one file a reader opens (a book's EPUB or PDF, a comic's CBZ or PDF), 50 to a page, with `numberOfItems`, `itemsPerPage` and `currentPage`, and `first`, `last`, `previous` and `next` links. Each publication has its metadata (title, authors, series and place in it, ISBN, language, publisher, published, description: each only when known), an acquisition link to its file and, when it has a cover, the cover. Copy-protected files, files that couldn't be read, folders of images and audiobooks aren't listed. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "kind", "in": "query", "required": false, "description": "`new` (the default: the most recently added first), `books` or `comics` (by series, then title).", "schema": {"type": "string", "enum": ["new", "books", "comics"]}}, {"name": "query", "in": "query", "required": false, "description": "Words found in a title, a series or an author's name, any case, taken as they are (`%` and `_` aren't wildcards).", "schema": {"type": "string"}}, {"name": "page", "in": "query", "required": false, "description": "From 1.", "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "The feed", "content": {"application/opds+json": {"schema": {"$ref": "#/components/schemas/OpdsFeed"}}}}, "400": {"description": "A kind that isn't one of those", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
+    "/api/v1/books/opds/v2/publications.json": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 2.0: a shelf, or what a search found", "description": "An OPDS 2.0 feed of the editions the person may see that download as one file a reader opens (a book's EPUB or PDF, a comic's CBZ, CBR, CB7 or PDF), 50 to a page, with `numberOfItems`, `itemsPerPage` and `currentPage`, and `first`, `last`, `previous` and `next` links. Each publication has its metadata (title, authors, series and place in it, ISBN, language, publisher, published, description: each only when known), an acquisition link to its file and, when it has a cover, the cover. Copy-protected files, files that couldn't be read, folders of images and audiobooks aren't listed. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "kind", "in": "query", "required": false, "description": "`new` (the default: the most recently added first), `books` or `comics` (by series, then title).", "schema": {"type": "string", "enum": ["new", "books", "comics"]}}, {"name": "query", "in": "query", "required": false, "description": "Words found in a title, a series or an author's name, any case, taken as they are (`%` and `_` aren't wildcards).", "schema": {"type": "string"}}, {"name": "page", "in": "query", "required": false, "description": "From 1.", "schema": {"type": "integer", "minimum": 1}}], "responses": {"200": {"description": "The feed", "content": {"application/opds+json": {"schema": {"$ref": "#/components/schemas/OpdsFeed"}}}}, "400": {"description": "A kind that isn't one of those", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
     "/api/v1/books/opds/editions/{id}/download": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS: an edition's file", "description": "The file as it is in the library, with byte ranges so a download can resume, named for its title (an ASCII name, and the exact title as `filename*`). Only an edition the person may see that a catalogue lists. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from a catalogue's feed.", "schema": {"type": "integer"}}], "responses": {"200": {"description": "The file", "content": {"application/epub+zip": {"schema": {"type": "string", "format": "binary"}}, "application/pdf": {"schema": {"type": "string", "format": "binary"}}, "application/vnd.comicbook+zip": {"schema": {"type": "string", "format": "binary"}}}}, "206": {"description": "The part asked for"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such edition you may see, one a catalogue doesn't list, or a file that isn't on disk", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/books/opds/editions/{id}/cover.jpg": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS: an edition's cover", "description": "The cover the reader apps get (`GET /api/v1/books/editions/{id}/cover.jpg`, 600 pixels wide at most), for an edition the person may see. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The edition's id, from a catalogue's feed.", "schema": {"type": "integer"}}], "responses": {"200": {"description": "The image", "content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such edition you may see, or one without a cover", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/books/opds/v1.2/catalog.xml": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "security": [{"bearer": []}, {"cookie": []}, {"readingKey": []}, {"koreader": []}], "summary": "OPDS 1.2: the catalogue's start", "description": "An OPDS 1.2 (Atom) navigation feed, for e-readers that speak only 1.2: the same shelves as the 2.0 catalogue (the newest, and books and comics when the person may see something there), and search, both as an OpenSearch description (`search.xml`) and as a template (`publications.xml?query={searchTerms}`). Links are relative to the feed. Signs in with a reading key (HTTP Basic with the user name and key, as OPDS readers send it; or KOReader's headers), or a token as anywhere else; wrong keys are slowed down as sign-ins are, and a 401 asks for Basic.", "parameters": [], "responses": {"200": {"description": "The start page", "content": {"application/atom+xml;profile=opds-catalog;kind=navigation": {"schema": {"type": "string"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}},
@@ -16332,7 +16450,7 @@
           }
         ],
         "summary": "KOReader: keep a document's place",
-        "description": "KOReader's place, kept per person and document as it's given, for their other KOReader devices. A document is named by KOReader's partial MD5 of the file; when it's a comic's CBZ or a PDF the person may see and the page exists, the page also becomes their place in that edition (`PUT /api/v1/books/editions/{id}/progress`'s), unless a newer one is kept there. A place in an EPUB stays KOReader's own: its position in the text has no Locator to match. Files are named in the background, one fill at a time: a document not named yet starts a fill and is kept as KOReader's alone this once, so a sync never waits on reading files.",
+        "description": "KOReader's place, kept per person and document as it's given, for their other KOReader devices. A document is named by KOReader's partial MD5 of the file; when it's a comic's CBZ, CBR or CB7 or a PDF the person may see and the page exists, the page also becomes their place in that edition (`PUT /api/v1/books/editions/{id}/progress`'s), unless a newer one is kept there. A place in an EPUB stays KOReader's own: its position in the text has no Locator to match. Files are named in the background, one fill at a time: a document not named yet starts a fill and is kept as KOReader's alone this once, so a sync never waits on reading files.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16398,7 +16516,7 @@
           }
         ],
         "summary": "KOReader: a document's place",
-        "description": "The newest place: KOReader's, or, for a comic's CBZ or a PDF the person may see, their place in the reader app when that's newer, as a page from 1 with `device_id` \"Melete\". An empty object when there's none.",
+        "description": "The newest place: KOReader's, or, for a comic's CBZ, CBR or CB7 or a PDF the person may see, their place in the reader app when that's newer, as a page from 1 with `device_id` \"Melete\". An empty object when there's none.",
         "parameters": [
           {
             "name": "document",
@@ -17433,13 +17551,17 @@
         }
       }
     },
+    "/api/v1/books/uploads": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "summary": "Whether you may add book files", "description": "Whether you may add book and comic files of your own (admins always may; anyone else once an admin lets them), which files are taken, how large, and the books and comics libraries you may see to put them in.", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadOptions"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}, "post": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Send a book or comic file", "description": "The body is the file itself; `name` says its kind by its extension. Nothing goes into a library yet: the file is opened on the server to see that it's what its name says, can be read and isn't copy protected, and the answer is what it says about itself, or else what its name does, for you to put right. Add it with `POST /api/v1/books/uploads/{id}`. A file nobody adds is deleted after an hour, and one whose sending stops isn't kept. Five of yours may wait at once.", "parameters": [{"name": "name", "in": "query", "required": true, "description": "The file's name with its extension, such as `Title.epub`.", "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}, "responses": {"200": {"description": "What the file is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUpload"}}}}, "400": {"description": "Not a kind of file that's taken, or one that's empty, damaged, locked or not what its name says", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "An admin hasn't let you add files", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "413": {"description": "Larger than `max_bytes`", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "429": {"description": "Five of yours wait already", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "507": {"description": "Not enough room on the server", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
+    "/api/v1/books/uploads/{id}": {"post": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Add a sent file to a library", "description": "Puts the file in the library as `Author/Title/Title.epub` among books or `Series/Volume 03.cbz` among comics, in the series' own folder when the library has some of it. A file that's there is never replaced, and a book or volume a library you may see already has isn't added again. The library is scanned at once; the book shows when that's done. When it can't be added the file goes on waiting, so you can put the details right.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The file's id, from sending it.", "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadDetails"}}}}, "responses": {"200": {"description": "Added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadAdded"}}}}, "400": {"description": "The title and author (for a book) or the series (for a comic) are missing, the volume isn't a number, or the library doesn't take this kind of file", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "An admin hasn't let you add files", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "404": {"description": "No such file of yours waits", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "The library has it already, isn't responding, or can't be written to", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "507": {"description": "Not enough room in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}, "delete": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Drop a sent file", "description": "Deletes a file you sent that hasn't been added.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The file's id, from sending it.", "schema": {"type": "string"}}], "responses": {"204": {"description": "Deleted"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such file of yours waits", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
+    "/api/v1/books/uploads/people": {"get": {"tags": ["Books"], "x-melete-access": "admin", "x-melete-scope": "full", "summary": "Who may add book files", "description": "Everyone who isn't an admin, and whether they may add book and comic files. Nobody may until an admin lets them; admins always may.", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookUploadPerson"}}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
+    "/api/v1/books/uploads/people/{id}": {"put": {"tags": ["Books"], "x-melete-access": "admin", "x-melete-scope": "full", "summary": "Let someone add book files, or stop them", "parameters": [{"name": "id", "in": "path", "required": true, "description": "User id.", "schema": {"type": "integer"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadAllowed"}}}}, "responses": {"204": {"description": "Saved"}, "400": {"$ref": "#/components/responses/BadRequest"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}, "404": {"description": "No such user", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/books/library": {
       "get": {
         "tags": ["Books"],
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Books and comics to read",
-        "description": "Every readable edition in the books and comics libraries you may see, in the reader apps' library shape: EPUBs from books libraries as `book`, CBZs and folders of images from comics libraries as `manga`, sorted by series (or title), number and title. Copy-protected files, files that couldn't be read, formats not served (MOBI, AZW3, CBR, CB7, and PDF for now), audiobooks (until the reader apps play them) and missing files aren't listed. With a highest age set for you, a comic is listed only when its own file rates it (ComicInfo's AgeRating) no higher, and a book or comic without a rating isn't. Each entry's `path` is relative to the server's address; its manifest and resources are under it. Read from Melete's own database; nothing leaves the server.",
+        "description": "Every readable edition in the books and comics libraries you may see, in the reader apps' library shape: EPUBs from books libraries as `book`, CBZs, CBRs, CB7s, PDFs and folders of images from comics libraries as `manga`, sorted by series (or title), number and title. Copy-protected files, files that couldn't be read, formats not served (MOBI, AZW3, and a book's PDF for now), audiobooks (until the reader apps play them) and missing files aren't listed. With a highest age set for you, a comic is listed only when its own file rates it (ComicInfo's AgeRating) no higher, and a book or comic without a rating isn't. Each entry's `path` is relative to the server's address; its manifest and resources are under it. Read from Melete's own database; nothing leaves the server.",
         "parameters": [{"name": "limit", "in": "query", "required": false, "description": "At most this many, the first in order; `limit=1` tells cheaply whether there's anything to read. All when left out.", "schema": {"type": "integer", "minimum": 0}}],
         "responses": {
           "200": {
@@ -18302,6 +18424,29 @@
             "description": "Shown to whoever approves it and in their device list, 1-100 characters, e.g. \"Living room TV\"."
           }
         }
+      },
+      "QuickConnectNamedRequest": {
+        "type": "object",
+        "required": ["device_name", "username"],
+        "properties": {
+          "device_name": {"type": "string", "description": "As in QuickConnectRequest."},
+          "username": {"type": "string", "description": "Who's signing in, in any case."}
+        }
+      },
+      "QuickConnectDevice": {
+        "type": "object",
+        "required": ["code", "device_name", "address", "asked_at", "expires_at"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code it shows. Show it, to be compared with the device's screen; approve or refuse the device by it."
+          },
+          "device_name": {"type": "string", "description": "The name the device gave."},
+          "address": {"type": "string", "description": "The address it asked from."},
+          "asked_at": {"type": "integer", "description": "Unix seconds."},
+          "expires_at": {"type": "integer", "description": "When its code runs out, in Unix seconds."}
+        },
+        "additionalProperties": false
       },
       "QuickConnectCode": {
         "type": "object",
@@ -19192,7 +19337,7 @@
           "missing_files": {"type": "integer"},
           "unparsed_files": {
             "type": "integer",
-            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags; for books, comics and audiobooks, files that couldn't be read or whose format isn't read (MOBI, AZW3, CBR, CB7)."
+            "description": "Episode files whose names gave no season and episode; for music, tracks without readable tags; for books, comics and audiobooks, files that couldn't be read or whose format isn't read (MOBI, AZW3)."
           }
         },
         "additionalProperties": false
@@ -22271,6 +22416,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22306,6 +22452,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22384,6 +22534,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22429,6 +22580,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22697,8 +22852,29 @@
       "RequestUserSetting": {
         "type": "object",
         "required": ["requests_approved"],
-        "properties": {"requests_approved": {"type": "boolean"}},
+        "properties": {
+          "requests_approved": {
+            "type": "boolean",
+            "description": "Every kind goes through, kinds added later included; false for none."
+          }
+        },
         "additionalProperties": false
+      },
+      "RequestUserKinds": {
+        "type": "object",
+        "required": ["approved_services"],
+        "properties": {
+          "approved_services": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/RequestService"},
+            "description": "Exactly these kinds go through. All of them is the same as `requests_approved: true`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestService": {
+        "type": "string",
+        "enum": ["movies", "series", "anime", "music", "books", "audiobooks", "comics", "manga"]
       },
       "RequestSettings": {
         "type": "object",
@@ -22713,14 +22889,19 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["id", "username", "is_admin", "requests_approved"],
+              "required": ["id", "username", "is_admin", "requests_approved", "approved_services"],
               "properties": {
                 "id": {"type": "integer"},
                 "username": {"type": "string"},
                 "is_admin": {"type": "boolean"},
                 "requests_approved": {
                   "type": "boolean",
-                  "description": "Their requests skip approval (always, for an admin)."
+                  "description": "Every request of theirs skips approval (always, for an admin)."
+                },
+                "approved_services": {
+                  "type": "array",
+                  "items": {"$ref": "#/components/schemas/RequestService"},
+                  "description": "The kinds whose requests of theirs skip approval: all of them with `requests_approved`."
                 }
               },
               "additionalProperties": false
@@ -22820,7 +23001,7 @@
           "path": {"type": "string", "description": "Its path in the library."},
           "kind": {
             "enum": ["not_what_it_says", "runs", "damaged", "same_twice", "leftover", "empty_folder", "unknown"],
-            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened; same_twice: byte for byte the same as another file, which isn't listed (why says where it is); leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
+            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened, or a file the fuller check found damaged or cut short; same_twice: byte for byte the same as another file, which isn't listed (why says where it is); leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
           },
           "why": {"type": "string", "description": "Why it's listed, in plain words."},
           "size": {"type": "integer", "description": "In bytes; 0 for a folder."},
@@ -22832,6 +23013,21 @@
         "required": ["changed"],
         "properties": {
           "changed": {"type": "integer", "description": "How many findings changed."}
+        }
+      },
+      "LibraryFullCheck": {
+        "type": "object",
+        "required": ["running", "waiting", "files", "size", "read", "read_size", "damaged", "started_at", "finished_at"],
+        "properties": {
+          "running": {"type": "boolean", "description": "Whether it's on."},
+          "waiting": {"type": "boolean", "description": "Whether it's on and waiting while someone watches."},
+          "files": {"type": "integer", "description": "The files it reads."},
+          "size": {"type": "integer", "description": "Their size together, in bytes."},
+          "read": {"type": "integer", "description": "Those of them it has read in their present version. Once it has finished, the rest are new or changed, or couldn't be read."},
+          "read_size": {"type": "integer", "description": "Their size together, in bytes."},
+          "damaged": {"type": "integer", "description": "How many of those it has read are damaged."},
+          "started_at": {"type": ["integer", "null"], "description": "When it was last turned on, in Unix seconds; null when it never was."},
+          "finished_at": {"type": ["integer", "null"], "description": "When it last read to the end, in Unix seconds; null while it's on, or when it was turned off before the end."}
         }
       },
       "LibraryFindingsMoved": {
@@ -28009,6 +28205,7 @@
               "segments",
               "trickplay",
               "same-files",
+              "full-check",
               "import-subtitles",
               "works",
               "lyrics",
@@ -29222,6 +29419,13 @@
         },
         "additionalProperties": false
       },
+      "BookUploadLibrary": {"type": "object", "description": "A library files may go in.", "required": ["id", "name", "kind"], "properties": {"id": {"type": "integer"}, "name": {"type": "string", "description": "Its name."}, "kind": {"type": "string", "description": "What it holds.", "enum": ["books", "comics"]}}, "additionalProperties": false},
+      "BookUploadOptions": {"type": "object", "description": "What you may add.", "required": ["allowed", "max_bytes", "formats", "libraries"], "properties": {"allowed": {"type": "boolean", "description": "Whether you may add files."}, "max_bytes": {"type": "integer", "description": "The largest file taken."}, "formats": {"type": "array", "items": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "description": "The file extensions taken; `cbr` and `cb7` only where the server can unpack them."}, "libraries": {"type": "array", "items": {"$ref": "#/components/schemas/BookUploadLibrary"}}}, "additionalProperties": false},
+      "BookUpload": {"type": "object", "description": "A file waiting to be added, as it describes itself.", "required": ["id", "kind", "format", "size", "title", "author", "series", "volume"], "properties": {"id": {"type": "string", "description": "Add or drop it by this."}, "kind": {"type": "string", "description": "Which libraries take it: `book` a books library, `comic` a comics library, `either` both (a PDF).", "enum": ["book", "comic", "either"]}, "format": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "size": {"type": "integer", "description": "In bytes."}, "title": {"type": ["string", "null"], "description": "The book's title, or the volume's own."}, "author": {"type": ["string", "null"], "description": "Who wrote it."}, "series": {"type": ["string", "null"], "description": "The series it's of."}, "volume": {"type": ["string", "null"], "description": "Its place in the series, such as `3` or `10.5`."}}, "additionalProperties": false},
+      "BookUploadDetails": {"type": "object", "description": "What a sent file is, and where it goes.", "required": ["library_id", "title", "author", "series", "volume"], "properties": {"library_id": {"type": "integer", "description": "A books or comics library you may see."}, "title": {"type": ["string", "null"], "description": "A book's title, which it needs; for a comic, only used when it has no volume."}, "author": {"type": ["string", "null"], "description": "Who wrote the book, which a book needs. Not used for a comic."}, "series": {"type": ["string", "null"], "description": "The comic's series, which a comic needs. Not used for a book."}, "volume": {"type": ["string", "null"], "description": "Which volume of the series, a number such as `3` or `10.5`. Not used for a book."}}, "additionalProperties": false},
+      "BookUploadAdded": {"type": "object", "description": "Where it went.", "required": ["library_id"], "properties": {"library_id": {"type": "integer"}}, "additionalProperties": false},
+      "BookUploadPerson": {"type": "object", "description": "Someone who isn't an admin, and whether they may add files.", "required": ["id", "username", "allowed"], "properties": {"id": {"type": "integer"}, "username": {"type": "string", "description": "Their username."}, "allowed": {"type": "boolean"}}, "additionalProperties": false},
+      "BookUploadAllowed": {"type": "object", "description": "Whether they may add files.", "required": ["allowed"], "properties": {"allowed": {"type": "boolean"}}, "additionalProperties": false},
       "BookLibraryEntry": {
         "type": "object",
         "required": [
@@ -29272,7 +29476,7 @@
           "chapters": {"type": ["integer", "null"], "description": "A book's chapters, once read."},
           "number": {"type": ["string", "null"], "description": "Its number in its series as written, such as `10.5`."},
           "authors": {"type": "array", "items": {"type": "string"}, "description": "Every author, in the order its file gives them."},
-          "format": {"enum": ["epub", "cbz", "images"], "description": "`images` is a folder of images."},
+          "format": {"enum": ["epub", "cbz", "cbr", "cb7", "images", "pdf"], "description": "`images` is a folder of images. Every comic's pages are served alike, whatever its format."},
           "language": {"type": ["string", "null"], "description": "Its language as its file gives it (a BCP 47 code)."},
           "library_id": {"type": "integer"}
         },

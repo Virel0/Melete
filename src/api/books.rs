@@ -249,7 +249,7 @@ async fn library(
          LEFT JOIN book_series s ON s.id = w.series_id
          WHERE e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
            AND ((l.kind = 'books' AND e.format = 'epub')
-                OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
+                OR (l.kind = 'comics' AND e.format IN ('cbz', 'cbr', 'cb7', 'images', 'pdf')))
            AND {}
          ORDER BY coalesce(s.name, e.title) COLLATE NOCASE, w.series_order, e.title COLLATE NOCASE,
              e.id

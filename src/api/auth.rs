@@ -92,6 +92,8 @@ pub fn routes(state: AppState, quick: Arc<QuickConnect>) -> Router {
             Router::new()
                 .route("/api/v1/auth/quick-connect/lookup", post(quick_lookup))
                 .route("/api/v1/auth/quick-connect/approve", post(quick_approve))
+                .route("/api/v1/auth/quick-connect/waiting", get(quick_waiting))
+                .route("/api/v1/auth/quick-connect/refuse", post(quick_refuse))
                 .route_layer(middleware::from_fn_with_state(state.clone(), require_user)),
         )
         .with_state(quick);
