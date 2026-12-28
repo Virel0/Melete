@@ -15,7 +15,8 @@ request re-encoding. Never fall through to an unchecked copy. Older
 helpers cannot opt into this route by returning an ordinary index.
 
 Accept the alternating transport intervals of an odd number of pictures
-at 24000/1001 fps. If the intervals differ beyond nanosecond rounding,
+at 24000/1001 or 60000/1001 fps. Count each picture as 15015 or 6006
+quarter ticks respectively. If intervals differ beyond nanosecond rounding,
 recover the frame count from the first one. Derive every boundary from
 that same count and the original audio lead. Refuse cumulative drift,
 a shifted point or a tail longer than the projected group. All byte,
@@ -26,4 +27,4 @@ Check: Generate an oversized transport, fetch its final, opening and
 middle cuts, decode both tracks and revoke access. Repeat with no
 native helper and check for a refusal.
 
-Date: 2026-12-25
+Date: 2026-12-28
