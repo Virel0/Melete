@@ -7,6 +7,7 @@ pub mod extras;
 pub mod gapless;
 pub mod health;
 mod music;
+pub mod new_empty;
 pub mod odd;
 pub mod parse;
 pub mod progress;

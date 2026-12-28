@@ -15842,6 +15842,47 @@
         }
       }
     },
+    "/api/v1/libraries/to-start": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Libraries whose folder is empty and never had anything",
+        "description": "Downloads for these wait until an admin says the folder is new (`POST /api/v1/libraries/{name}/start`). The folders are looked at once a minute.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {
+            "type": "object",
+            "required": ["id", "name", "path"],
+            "properties": {
+              "id": {"type": "integer"},
+              "name": {"type": "string"},
+              "path": {"type": "string", "description": "The folder, as Melete sees it."}
+            },
+            "additionalProperties": false
+          }}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/libraries/{name}/start": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Start using a library whose folder is new and empty",
+        "description": "An empty folder is what an unmounted share looks like, so nothing is copied into it or scanned. This says the folder really is new: a small hidden file (`.melete-library`) is put in it, and downloads waiting for the library go ahead. Refused for a library Melete has ever seen files in. `GET /api/v1/libraries/to-start` says which can be started.",
+        "parameters": [{"name": "name", "in": "path", "required": true, "description": "The library's name.", "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "Started"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "It had files before, or its folder isn't empty", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Its folder can't be read or written to; why", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/libraries/{name}/scan-and-search": {
       "get": {
         "tags": ["Admin"],
