@@ -4,7 +4,8 @@ use pieria_probe::{
     Audio, AudioProfile, Chroma, Codec, Container, Details, Hdr, Report, Stream, Video, speakers,
 };
 
-fn container_name(c: Container) -> &'static str {
+/// The format name stored in the library.
+pub(super) fn container_name(c: Container) -> &'static str {
     match c {
         Container::Matroska | Container::WebM => "matroska,webm",
         Container::QuickTime | Container::Mp4 => "mov,mp4,m4a,3gp,3g2,mj2",

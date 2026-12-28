@@ -315,3 +315,152 @@ async fn staged_reads_do_not_follow_links() {
         Err(Failure::Unavailable)
     );
 }
+
+fn hevc_mp4_report() -> Value {
+    json!({"schema":1,"container":"mp4","duration_ns":2000000000,"start_ns":0,
+        "bit_rate":512000,"chapters":[],"attachments":[],"tags":{},
+        "streams":[
+            {"index":0,"id":1,"codec":"hevc","default":true,"forced":false,
+             "duration_ns":2000000000,"details":{"kind":"video","width":96,"height":64,
+             "frame_rate":[24,1],"average_frame_rate":[24,1],"profile":2,"profile_name":"Main 10",
+             "bit_depth":10,"chroma":"yuv420","interlaced":false,"dolby_vision":null,
+             "hdr":"pq","hdr10_plus":false,"parameter_sets_in_stream_only":false,
+             "colour":{"primaries":9,"transfer":16,"matrix":9,"full_range":false}}},
+            {"index":1,"id":2,"codec":"aac","default":true,"forced":false,"language":"eng","title":null,
+             "duration_ns":2000000000,"details":{"kind":"audio","channels":2,"sample_rate":48000,
+             "speakers":6,"profile":"aac_lc","encoder_delay":null}}]})
+}
+
+#[test]
+fn hevc_mp4_with_or_without_aac_is_for_libraries_only() {
+    let mut raw = hevc_mp4_report();
+    for (hdr, transfer, label) in [("pq", 16, "HDR10"), ("hlg", 18, "HLG")] {
+        raw["streams"][0]["details"]["hdr"] = json!(hdr);
+        raw["streams"][0]["details"]["colour"]["transfer"] = json!(transfer);
+        let bytes = serde_json::to_vec(&raw).unwrap();
+        let info = accept(&bytes).unwrap().info;
+        assert_eq!(info.video[0].hdr.as_deref(), Some(label));
+        assert_eq!(info.video[0].pixel_format.as_deref(), Some("yuv420p10le"));
+        assert_eq!(info.audio[0].language.as_deref(), Some("eng"));
+        assert_eq!(
+            accept_for(&bytes, Use::Import).unwrap_err(),
+            Failure::Unsupported
+        );
+    }
+    raw["streams"].as_array_mut().unwrap().pop();
+    let v = &mut raw["streams"][0]["details"];
+    v["hdr"] = Value::Null;
+    v["colour"] = Value::Null;
+    v["profile"] = json!(1);
+    v["profile_name"] = json!("Main");
+    v["bit_depth"] = json!(8);
+    let bytes = serde_json::to_vec(&raw).unwrap();
+    let info = accept(&bytes).unwrap().info;
+    assert_eq!(info.video[0].pixel_format.as_deref(), Some("yuv420p"));
+    assert!(info.audio.is_empty());
+    assert_eq!(
+        accept_for(&bytes, Use::Import).unwrap_err(),
+        Failure::Unsupported
+    );
+}
+
+#[test]
+fn hevc_mp4_needs_one_clock_and_unambiguous_tracks() {
+    let raw = hevc_mp4_report();
+    for (field, value) in [
+        (
+            "/streams/0/details/parameter_sets_in_stream_only",
+            json!(true),
+        ),
+        (
+            "/streams/0/details/dolby_vision",
+            json!({"profile":8,"compatibility":1}),
+        ),
+        ("/streams/0/details/hdr10_plus", json!(true)),
+        ("/streams/0/details/colour/transfer", json!(18)),
+        ("/streams/0/details/bit_depth", json!(8)),
+        ("/streams/0/details/average_frame_rate", json!([30, 1])),
+        ("/streams/0/details/interlaced", json!(true)),
+        ("/streams/0/details/interlaced", Value::Null),
+        ("/streams/0/id", json!(0)),
+        ("/streams/1/id", json!(1)),
+        ("/streams/1/forced", json!(true)),
+        ("/streams/1/details/profile", json!("he_aac")),
+        ("/streams/1/details/encoder_delay", json!(1024)),
+        ("/streams/1/details/speakers", Value::Null),
+        ("/streams/1/duration_ns", json!(1999000000)),
+        ("/streams/1/title", json!("Dub")),
+        ("/streams/1/details/channels", json!(6)),
+        ("/streams/1/codec", json!("ac3")),
+    ] {
+        let mut changed = raw.clone();
+        *changed.pointer_mut(field).unwrap() = value;
+        assert!(
+            accept(&serde_json::to_vec(&changed).unwrap()).is_err(),
+            "{field}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn generated_hevc_mp4_matches_the_library_reference() {
+    let Some(program) = std::env::var_os("MELETE_TEST_PIERIA") else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("clip.mp4");
+    let params = "log-level=error:pools=none:frame-threads=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc";
+    assert!(
+        Command::new("ffmpeg")
+            .args([
+                "-nostdin",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=96x64:r=24:d=1",
+                "-f",
+                "lavfi",
+                "-i",
+                "anullsrc=r=48000:cl=stereo:d=1",
+                "-c:v",
+                "libx265",
+                "-pix_fmt",
+                "yuv420p10le",
+                "-x265-params",
+                params,
+                "-tag:v",
+                "hvc1",
+                "-c:a",
+                "aac",
+            ])
+            .arg(&file)
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    let expected = chapters::reference(Path::new("ffprobe"), &file)
+        .await
+        .unwrap();
+    let actual = prefer(Path::new(&program), &file, async {
+        panic!("unexpected HEVC fallback")
+    })
+    .await
+    .unwrap();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn hevc_mp4_rate_uses_the_rounded_movie_clock() {
+    // Two frames at 24 fps. The file rate differs by a bit per second
+    // when computed from nanoseconds rather than rounded microseconds.
+    let mut raw = hevc_mp4_report();
+    raw["streams"].as_array_mut().unwrap().pop();
+    raw["duration_ns"] = json!(83_333_333);
+    raw["streams"][0]["duration_ns"] = json!(83_333_333);
+    raw["bit_rate"] = json!(416160);
+    let bytes = serde_json::to_vec(&raw).unwrap();
+    assert_eq!(library(&bytes, 4335).unwrap().info.bit_rate, Some(416161));
+}
