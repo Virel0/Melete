@@ -363,11 +363,9 @@ export function previewPanel(ctx) {
   // Says why a preview closed on its own. Outside the panel, which closes with it.
   const closed = h("p", { class: "note", role: "status" });
   let active;
-  function stop() {
-    if (!active) return;
-    active.request.abort();
+  function releasePlayer() {
     const video = active.video;
-    active = null;
+    active.video = null;
     if (video) {
       video.pause();
       video.removeAttribute("src");
@@ -375,6 +373,13 @@ export function previewPanel(ctx) {
     }
     panel.replaceChildren();
     panel.hidden = true;
+  }
+  function stop() {
+    if (!active) return;
+    active.request.abort();
+    releasePlayer();
+    closed.replaceChildren();
+    active = null;
   }
   async function open(row, stream = false) {
     stop();
@@ -411,6 +416,7 @@ export function previewPanel(ctx) {
       for (const file of files) {
         const play = async (convert = false) => {
           if (!current() || active.video) return;
+          panel.hidden = false;
           panel.replaceChildren(close, status, choices);
           choices.replaceChildren();
           status.textContent = file.title;
@@ -429,7 +435,8 @@ export function previewPanel(ctx) {
             video.focus();
             return playConverted({
               video, source: `/api/v1${path}?convert=main${quality.suffix()}`,
-              autoHeight: quality.autoHeight?.(), revoke, paused: paused.checked, signal: request.signal, current, stop, closed,
+              autoHeight: quality.autoHeight?.(), revoke, paused: paused.checked, signal: request.signal, current,
+              releasePlayer, stop, closed, original: () => play(),
             });
           }
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
