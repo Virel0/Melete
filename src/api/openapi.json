@@ -17689,6 +17689,24 @@
         }
       }
     },
+    "/api/v1/books/editions/{id}/illustrations": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A book's illustrations and where each one falls",
+        "description": "The book's own illustrations, in reading order, each with the chapter it's in (as the manifest names it), its place among that chapter's blocks and where it falls: `opening` before the chapter's first paragraph, `closing` after its last, else `within`. Between two chapters, an app can fill the screen with the next one's `opening` picture, else the last one's `closing` one, else carry on without. Pictures under 300 pixels on their short side, three times longer than wide or more, or used more than twice are ornaments and left out; so is one a chapter leaves out. Empty for a book without illustrations. The cover is at `cover.jpg`. Read from the EPUB in the library on each request, as a chapter is; at most 2,000 are answered. Nothing leaves the server.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookIllustrations"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such book you may see (an EPUB), or one that can't be read", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/books/editions/{id}/images/{file}": {
       "get": {
         "tags": ["Books"],
@@ -29808,6 +29826,25 @@
           "perMinute": {"type": ["number", "null"], "description": "Your speed; null until enough has been read."},
           "learnedFrom": {"type": ["string", "null"], "enum": ["this", "others", null], "description": "Whether the speed is from this edition, or from others of its kind."},
           "minutesLeft": {"type": ["integer", "null"], "description": "From your place to the end, at that speed."}
+        }
+      },
+      "BookIllustrations": {
+        "type": "object",
+        "required": ["illustrations"],
+        "properties": {
+          "illustrations": {"type": "array", "items": {"$ref": "#/components/schemas/BookIllustration"}}
+        }
+      },
+      "BookIllustration": {
+        "type": "object",
+        "required": ["href", "block", "place", "src", "w", "h"],
+        "properties": {
+          "href": {"type": "string", "description": "Its chapter, as the manifest names it (`chapters/c000.json`)."},
+          "block": {"type": "integer", "description": "Its place among the chapter's `blocks`, from 0."},
+          "place": {"type": "string", "enum": ["opening", "within", "closing"]},
+          "src": {"type": "string", "description": "`images/i000.jpg`, relative to the manifest."},
+          "w": {"type": "integer", "description": "The width it's served at by default."},
+          "h": {"type": "integer"}
         }
       },
       "PagePanels": {

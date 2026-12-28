@@ -29,7 +29,7 @@ const C1: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml"><head><script>ale
 const C2: &str = r#"<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Fear is the mind-killer.</p></body></html>"#;
 
 /// The EPUB's files, with `extra` ones.
-fn files(extra: &[(&'static str, &'static [u8])]) -> Vec<(&'static str, Vec<u8>)> {
+pub(super) fn files(extra: &[(&'static str, &'static [u8])]) -> Vec<(&'static str, Vec<u8>)> {
     let mut files = vec![
         ("META-INF/container.xml", CONTAINER.to_vec()),
         ("OEBPS/content.opf", OPF.as_bytes().to_vec()),
@@ -43,7 +43,7 @@ fn files(extra: &[(&'static str, &'static [u8])]) -> Vec<(&'static str, Vec<u8>)
     files
 }
 
-fn write(path: &std::path::Path, files: &[(&str, Vec<u8>)]) {
+pub(super) fn write(path: &std::path::Path, files: &[(&str, Vec<u8>)]) {
     let files: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (*n, b.as_slice())).collect();
     zip(path, &files);
 }
@@ -219,7 +219,11 @@ async fn a_books_text_is_not_served_to_who_may_not_see_it() {
 }
 
 /// The book's files with `name` holding `contents` instead, and without `dropped`.
-fn changed(name: &str, contents: Option<Vec<u8>>, dropped: &str) -> Vec<(&'static str, Vec<u8>)> {
+pub(super) fn changed(
+    name: &str,
+    contents: Option<Vec<u8>>,
+    dropped: &str,
+) -> Vec<(&'static str, Vec<u8>)> {
     files(&[])
         .into_iter()
         .filter(|(n, _)| *n != dropped)
