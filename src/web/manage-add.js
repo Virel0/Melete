@@ -3,9 +3,11 @@
 // /requests/soulseek/candidates for music), and each result added with where it goes
 // (manage-add-form.js). Then the import from Radarr, Sonarr or Lidarr, which brings their whole
 // list. And Needs a match: the service's titles TMDB or MusicBrainz couldn't settle, matched by
-// hand.
+// hand. Books' Add new is its own: the form a book or series is asked for with, and adding a file.
 
-import { api } from "/web/lib.js";
+import { BOOK_CHOICES, bookAsking } from "/web/book-asking.js";
+import { field, group } from "/web/forms.js";
+import { api, h } from "/web/lib.js";
 import { KINDS, profilesFor } from "/web/manage-parts.js";
 import { findPart } from "/web/manage-find.js";
 import { arrs } from "/web/sources-arrs.js";
@@ -25,6 +27,19 @@ export async function addPage(ctx) {
   const page = { ctx, key, libraries: mine, profiles };
   const imports = key === "music" ? [lidarrArtists()] : await arrs({ ...ctx, kind: key === "movies" ? "movies" : "series" });
   return [findPart(page), ...imports];
+}
+
+// Books' Add new: a book, audiobook, comic or manga series to look for, or a file to put in a
+// library.
+export function addBooks(ctx) {
+  const kind = field("add-book-kind", "What", h("select", {}, BOOK_CHOICES.map(([key, name]) => h("option", { value: key }, name))));
+  const asking = bookAsking(ctx);
+  kind.input.addEventListener("change", () => asking.choose(kind.input.value));
+  asking.choose(kind.input.value);
+  return [
+    group("Add new", h("p", { class: "note" }, "It goes on the wanted list at once, as an approved request, and is looked for."), kind.box, asking.box),
+    group("Add a file", h("p", { class: "note" }, "A book or comic you already have, put straight into a library."), h("a", { class: "button quiet", href: "#/books/add" }, "Add a file")),
+  ];
 }
 
 // Needs a match: the titles of this service TMDB couldn't settle (a series in an anime library

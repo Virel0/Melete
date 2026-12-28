@@ -28,7 +28,7 @@ import { wantedSongs } from "/web/wanted-songs.js";
 import { wantedBooks, wantedComics } from "/web/wanted-books.js";
 import { bookFormats } from "/web/book-formats.js";
 import { musicFollowing, musicProfiles } from "/web/admin-music.js";
-import { addPage, needsMatch } from "/web/manage-add.js";
+import { addBooks, addPage, needsMatch } from "/web/manage-add.js";
 import { historyFor, queueFor, replacedFor, takenOffFor } from "/web/manage-activity.js";
 import { makeRoomFor } from "/web/manage-make-room.js";
 import { downloadingFor, filesFor, indexersFor, toDecideFor, whereTheyGoFor } from "/web/manage-settings.js";
@@ -70,7 +70,7 @@ const PAGES = {
   series: VIDEO_PAGES,
   anime: VIDEO_PAGES,
   music: { ...SERVICE_PAGES, following: musicFollowing, songs: wantedSongs, profiles: musicProfiles, imports },
-  books: { wanted: wantedBooks, comics: wantedComics, decide: toDecideFor, defaults: whereTheyGoFor, activity: queueFor, history: historyFor, replaced: replacedFor, "book-formats": bookFormats, indexers: indexersFor, downloading: downloadingFor },
+  books: { add: addBooks, wanted: wantedBooks, comics: wantedComics, decide: toDecideFor, defaults: whereTheyGoFor, activity: queueFor, history: historyFor, replaced: replacedFor, "book-formats": bookFormats, indexers: indexersFor, downloading: downloadingFor },
   indexers: {
     list: indexerList,
     add: indexerAdd,
