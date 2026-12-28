@@ -171,6 +171,7 @@ pub(super) const MODULES: [(&str, &str); 235] = scripts! {
     "wanted-songs.js",
     "wanted-books.js",
     "book-volumes.js",
+    "approved-at-once.js",
     "book-formats.js",
     "replay.js",
     "replay-cards.js",

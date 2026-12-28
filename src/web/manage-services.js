@@ -158,6 +158,7 @@ export const SERVICES = [
         name: "Settings",
         items: [
           { key: "users", name: "Users" },
+          { key: "at-once", name: "Approved at once" },
           { key: "libraries", name: "Libraries" },
           { key: "services", name: "Outside services" },
           { key: "features", name: "Features" },

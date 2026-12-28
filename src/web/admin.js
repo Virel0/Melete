@@ -11,6 +11,7 @@ import { failed, placeholders } from "/web/page-parts.js";
 import { currentHealth } from "/web/health.js";
 import { placeOf } from "/web/manage-services.js";
 import { activity } from "/web/progress.js";
+import { approvedAtOnce } from "/web/approved-at-once.js";
 import { decide, imports, settings as requestSettings } from "/web/requests.js";
 import { libraries, matching } from "/web/settings.js";
 import { users } from "/web/users.js";
@@ -90,6 +91,7 @@ const PAGES = {
     activity,
     tunnel: tunnelPage,
     users,
+    "at-once": approvedAtOnce,
     libraries,
     services,
     features,
