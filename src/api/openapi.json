@@ -13962,8 +13962,8 @@
             "name": "service",
             "in": "path",
             "required": true,
-            "description": "movies, series, anime or artists (whose history holds their albums' and songs').",
-            "schema": {"enum": ["movies", "series", "anime", "artists"]}
+            "description": "movies, series, anime, artists (whose history holds their albums' and songs'), books (books, audiobooks and comics together) or comics (comics alone).",
+            "schema": {"enum": ["movies", "series", "anime", "artists", "books", "comics"]}
           },
           {
             "name": "kind",
@@ -13991,7 +13991,7 @@
             "name": "wanted_id",
             "in": "query",
             "required": false,
-            "description": "Only this title's: a managed list's `wanted_id` (an artist's covers their albums and songs).",
+            "description": "Only this title's: a managed list's `wanted_id` (an artist's covers their albums and songs); for books a wanted book's or audiobook's id, for comics a wanted comic's.",
             "schema": {"type": "integer"}
           },
           {
@@ -14039,8 +14039,8 @@
             "name": "service",
             "in": "path",
             "required": true,
-            "description": "movies, series, anime or artists (whose history holds their albums' and songs').",
-            "schema": {"enum": ["movies", "series", "anime", "artists"]}
+            "description": "movies, series, anime, artists (whose history holds their albums' and songs'), books (books, audiobooks and comics together) or comics (comics alone).",
+            "schema": {"enum": ["movies", "series", "anime", "artists", "books", "comics"]}
           },
           {
             "name": "wanted_id",
