@@ -386,7 +386,7 @@ pub(in crate::api::books) async fn send(
         ));
     }
     let mut editions = Editions::new();
-    let mut marks = Vec::with_capacity(batch.marks.len());
+    let mut marks = Vec::new();
     for value in batch.marks {
         marks.push(checked(&state, &current, &mut editions, value).await?);
     }

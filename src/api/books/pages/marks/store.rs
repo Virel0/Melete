@@ -112,7 +112,7 @@ pub(super) async fn keep(
     }
     let now = crate::db::now_ms();
     let mut tx = crate::db::write(pool).await?;
-    let mut results = Vec::with_capacity(marks.len());
+    let mut results = Vec::new();
     for mark in marks {
         results.push(match mark {
             Ok(mark) => {
