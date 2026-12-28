@@ -3,11 +3,11 @@
 // keeps): which page or chapter a place names, the place a page or a scroll position makes, and
 // which way a key turns the page. No imports, so Node's tests load it as it is.
 
-// The manifest's kind: "pages" for a comic, manga or PDF (Divina), "text" for a book (EPUB),
+// The manifest's kind: "pages" for a comic, manga or PDF (Divina), "strip" for a webtoon, "text" for a book (EPUB),
 // "audio" for an audiobook, which the web reader doesn't play.
 export function readerKind(manifest) {
   const profile = manifest?.metadata?.conformsTo ?? "";
-  if (profile.endsWith("/divina")) return "pages";
+  if (profile.endsWith("/divina")) return manifest.metadata.layout === "scrolled" ? "strip" : "pages";
   if (profile.endsWith("/epub")) return "text";
   if (profile.endsWith("/audiobook")) return "audio";
   return null;
@@ -29,6 +29,20 @@ export function pagePlace(manifest, index) {
     totalProgression: count ? (index + 1) / count : 0,
     title: chapter?.title ?? null,
     text: null,
+  };
+}
+
+// A webtoon's place `progression` (0 to 1) down page `index`: through the whole by height, as the
+// pages are all as wide.
+export function stripPlace(manifest, index, progression) {
+  const tall = manifest.readingOrder.map((page) => page.height / page.width);
+  const all = tall.reduce((sum, t) => sum + t, 0);
+  const before = tall.slice(0, index).reduce((sum, t) => sum + t, 0);
+  const through = clamp(progression);
+  return {
+    ...pagePlace(manifest, index),
+    progression: through,
+    totalProgression: all ? clamp((before + through * tall[index]) / all) : 0,
   };
 }
 

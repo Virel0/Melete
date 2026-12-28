@@ -43,7 +43,8 @@ body:has(#tab-bar:not([hidden])) .reader.pages .reader-stage { height: calc(100d
 .reader-left { margin: var(--space-3) 0 0; line-height: 1.5; }
 .reader-left:empty { display: none; }
 .reader.pages:has(.reader-left:not(:empty)) { --left-line: 2.25rem; }
-.reader.text .reader-left {
+.reader.text .reader-left,
+.reader.strip .reader-left {
   position: sticky;
   bottom: 0;
   max-width: 38rem;
@@ -51,9 +52,15 @@ body:has(#tab-bar:not([hidden])) .reader.pages .reader-stage { height: calc(100d
   padding-block: var(--space-2);
   background: var(--bg);
 }
-body:has(#tab-bar:not([hidden])) .reader.text .reader-left { bottom: var(--tab-bar-height, 4rem); }
+/* As wide as the strip it lies over. */
+.reader.strip .reader-left { max-width: 50rem; padding-inline: var(--space-3); }
+body:has(#tab-bar:not([hidden])) :is(.reader.text, .reader.strip) .reader-left { bottom: var(--tab-bar-height, 4rem); }
 .reader-controls { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 18rem; }
 .reader-controls input[type="range"] { flex: 1; accent-color: var(--accent); }
+
+/* A webtoon: one strip, as wide as a phone holds it or the window allows. */
+.reader-strip { max-width: 50rem; margin-inline: auto; background: var(--surface-sunk); }
+.reader-strip img { display: block; width: 100%; height: auto; }
 
 /* Text: a column of running text in the system's serif. */
 .reader-chapters select { max-width: 100%; }

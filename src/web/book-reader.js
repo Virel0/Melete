@@ -1,5 +1,5 @@
 // The web reader (#/books/{id}): opens a book or comic at your place and keeps it. Comics, manga
-// and PDFs are read a page at a time (book-pages.js), books a chapter at a time as the blocks
+// and PDFs are read a page at a time (book-pages.js), webtoons scrolled (book-strip.js), books a chapter at a time as the blocks
 // the API serves (book-text.js), so what shows here is what the reader apps get. Your place is
 // written through the progress API a moment after it changes and as you leave; the newest place
 // wins, and when another device has kept a newer one, the reader says so and offers to go there.
@@ -9,6 +9,7 @@ import { emptyState, failed, placeholders } from "/web/page-parts.js";
 import { shortTime } from "/web/stats-figures.js";
 import { minutesLeft, readerKind } from "/web/book-places.js";
 import { pageReader } from "/web/book-pages.js";
+import { stripReader } from "/web/book-strip.js";
 import { textReader } from "/web/book-text.js";
 
 // How this browser names itself in your places.
@@ -115,13 +116,14 @@ export async function bookReader(id, ctx) {
   if (!ctx.current()) return;
   const kind = readerKind(manifest);
   const back = h("a", { class: "button tertiary", href: "#/books" }, "Books");
-  if (kind !== "pages" && kind !== "text") {
+  const open = { pages: pageReader, strip: stripReader, text: textReader }[kind];
+  if (!open) {
     return show(manifest.metadata.title, back, h("h1", {}, manifest.metadata.title), emptyState("This plays in the reader app; the web reader shows books and comics."));
   }
   const notice = newerNotice((locator) => reader.goTo(locator));
   const left = leftLine(id, manifest);
   const places = keeper(id, (locator) => notice.show(locator));
-  const reader = (kind === "pages" ? pageReader : textReader)(id, manifest, place, (at) => {
+  const reader = open(id, manifest, place, (at) => {
     places.note(at);
     left.at(at);
   });

@@ -29301,7 +29301,7 @@
         "required": ["@context", "metadata", "links", "readingOrder", "toc"],
         "properties": {
           "@context": {"type": "string"},
-          "metadata": {"$ref": "#/components/schemas/DivinaMetadata"},
+          "metadata": {"oneOf": [{"$ref": "#/components/schemas/DivinaMetadata"}, {"$ref": "#/components/schemas/WebtoonMetadata"}]},
           "links": {
             "type": "array",
             "items": {
@@ -29335,6 +29335,26 @@
           "published": {"type": ["integer", "null"], "description": "The year."},
           "language": {"type": ["string", "null"]},
           "readingProgression": {"enum": ["ltr", "rtl"]},
+          "numberOfPages": {"type": "integer"},
+          "prepared": {"type": "boolean", "description": "Always true: a comic whose pages can't be served has no manifest."}
+        },
+        "additionalProperties": false
+      },
+      "WebtoonMetadata": {
+        "type": "object",
+        "description": "A comic's, for a webtoon: the same, with `layout`. Its file says it's one (a Webtoon or Long Strip tag or genre), or most of its pages are at least twice as tall as wide.",
+        "required": ["@type", "conformsTo", "title", "series", "position", "number", "published", "language", "readingProgression", "layout", "numberOfPages", "prepared"],
+        "properties": {
+          "@type": {"type": "string"},
+          "conformsTo": {"type": "string"},
+          "title": {"type": "string"},
+          "series": {"type": ["string", "null"]},
+          "position": {"type": ["integer", "null"], "description": "Its number in its series, when whole."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\")."},
+          "published": {"type": ["integer", "null"], "description": "The year."},
+          "language": {"type": ["string", "null"]},
+          "readingProgression": {"enum": ["ltr", "rtl"]},
+          "layout": {"const": "scrolled", "description": "Its pages follow one another down one long strip, to be scrolled."},
           "numberOfPages": {"type": "integer"},
           "prepared": {"type": "boolean", "description": "Always true: a comic whose pages can't be served has no manifest."}
         },
