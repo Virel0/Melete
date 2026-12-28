@@ -26,14 +26,14 @@ pub(super) async fn approve(
         serde_json::from_slice(&body)
             .map_err(|err| ApiError::new(StatusCode::BAD_REQUEST, format!("the body: {err}")))?
     };
-    let mut view = requests::approve(
+    let mut view = crate::musicbrainz::for_someone(requests::approve(
         &state.pool,
         state.sources.tmdb.as_deref(),
         state.musicbrainz.as_deref(),
         id,
         &current.user,
         &choice,
-    )
+    ))
     .await?
     .map_err(refused)?;
     if choice.searches_now() {

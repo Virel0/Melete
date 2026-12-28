@@ -95,8 +95,10 @@ pub(super) async fn search(
         crate::ratings::fetch_unknown(&state.pool, tmdb, &titles).await?;
     }
     let mut shown = Vec::with_capacity(found.len());
-    // Artists looked up for portraits in this search, closest first.
+    // Artists looked up for portraits in this search, closest first, and until when: the
+    // results are worth more than their pictures.
     let mut lookups = crate::artist_portraits::LOOKUPS;
+    let until = tokio::time::Instant::now() + PORTRAITS_WAIT;
     for candidate in found {
         let keep = match candidate.tmdb_id {
             Some(id) => {
@@ -111,7 +113,7 @@ pub(super) async fn search(
                 &current.access,
                 current.user.id,
                 candidate,
-                &mut lookups,
+                (&mut lookups, until),
             )
             .await?;
             shown.push(seen.into());
@@ -119,6 +121,9 @@ pub(super) async fn search(
     }
     Ok(Json(shown))
 }
+
+/// How long one search's results wait for artists' portraits to be looked up.
+const PORTRAITS_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// A result as the user is shown it ([`request_search::as_seen_by`]), with its picture. A
 /// movie's or series' poster as discovery gives one: a title Melete knows, or with posters of
@@ -133,7 +138,7 @@ async fn pictured(
     access: &crate::access::Access,
     user: i64,
     mut candidate: Candidate,
-    lookups: &mut usize,
+    (lookups, until): (&mut usize, tokio::time::Instant),
 ) -> Result<Candidate, ApiError> {
     if let Some(id) = candidate.tmdb_id {
         let tv = candidate.kind == "series";
@@ -155,9 +160,16 @@ async fn pictured(
             wikimedia,
         };
         let artist = seen.mb_artist_id.as_deref();
-        let offered =
-            crate::artist_portraits::offer(&state.pool, &services, artist, lookups, user, now)
-                .await?;
+        let offer =
+            crate::artist_portraits::offer(&state.pool, &services, artist, lookups, user, now);
+        let offered = match tokio::time::timeout_at(until, offer).await {
+            Ok(offered) => offered?,
+            Err(_) => {
+                // Those known already still show theirs.
+                *lookups = 0;
+                None
+            }
+        };
         (seen.poster, seen.poster_credit) = offered.unzip();
     }
     Ok(seen)
