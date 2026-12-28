@@ -10,6 +10,7 @@ import { ago } from "/web/manage-parts.js";
 import { seesAllMusic } from "/web/music-access.js";
 import { playlistPicker } from "/web/music-playlist-pick.js";
 import { volumesSaid } from "/web/book-volumes.js";
+import { waitsNote } from "/web/approved-at-once.js";
 
 export const KINDS = { movie: "Movie", series: "Series", artist: "Artist", album: "Album", song: "Song" };
 const STATES = { requested: "Waiting for an admin", approved: "Approved", declined: "Declined" };
@@ -241,6 +242,7 @@ export function requestRow(ctx, r, { decide: deciding, ...mineOpts } = {}) {
         decision(r) ? [" ", decision(r)] : null,
       ),
       r.state === "declined" && r.reason ? h("p", { class: "note" }, `Why: ${r.reason}`) : null,
+      waitsNote(r, ctx.me.is_admin),
       progress,
       pick,
     ),

@@ -1,6 +1,6 @@
 //! Request at most two TS files. Only serve a cut the helper has already
 //! renamed into place and listed in its atomically published playlist.
-use super::{Clip, MediaSource, Reader, SECOND, STEP, command};
+use super::{Audio, Clip, MediaSource, Reader, SECOND, STEP, command};
 use crate::probe::pieria::source::{Budget, exchange_part};
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 
@@ -96,7 +96,9 @@ async fn attempt(
     if !last {
         starts.push(((n + 1) * STEP).to_string());
     }
-    let mut child = spawn(helper, dir.path(), clip, api, &starts, first)?;
+    let mut child = conversion_command(helper, dir.path(), clip, api, &starts, first)
+        .spawn()
+        .ok()?;
     let pipe = exchange_part(
         source,
         child.stdin.take()?,
@@ -157,17 +159,20 @@ async fn attempt(
     Some(Outcome::Cut(data))
 }
 
-fn spawn(
+fn conversion_command(
     helper: &Path,
     dir: &Path,
     clip: &Clip,
     api: Api,
     starts: &[String],
     first: u64,
-) -> Option<tokio::process::Child> {
+) -> tokio::process::Command {
     let mut cmd = command(helper);
-    cmd.current_dir(dir).args([
-        "transcode-source",
+    cmd.current_dir(dir).arg("transcode-source");
+    if clip.audio == Audio::BatchedCopy {
+        cmd.arg("--batch-reads");
+    }
+    cmd.args([
         "--video",
         "0",
         "--codec",
@@ -186,7 +191,7 @@ fn spawn(
     if let Some([w, h]) = clip.scale {
         cmd.args(["--scale", &format!("{w}x{h}")]);
     }
-    if clip.audio {
+    if clip.audio != Audio::None {
         cmd.args(["--audio", "1", "--audio-codec", "copy"]);
     }
     // SAFETY: the Linux child makes only a resource-limit system call
@@ -210,7 +215,7 @@ fn spawn(
             Ok(())
         });
     }
-    cmd.spawn().ok()
+    cmd
 }
 
 async fn read(path: &Path, max: u64) -> Option<Vec<u8>> {
@@ -253,6 +258,41 @@ async fn ready(dir: &Path, first: u64, expected: u64) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_only_requested_audio_copies_on_both_encoders() {
+        for api in [Api::Cpu, Api::Vaapi] {
+            for audio in [Audio::None, Audio::Copy, Audio::BatchedCopy] {
+                let clip = Clip {
+                    duration: STEP * 2,
+                    audio,
+                    scale: None,
+                    quality: super::super::Quality::Low,
+                };
+                let cmd = conversion_command(
+                    Path::new("helper"),
+                    Path::new("private"),
+                    &clip,
+                    api,
+                    &["0".to_string()],
+                    0,
+                );
+                let args: Vec<_> = cmd
+                    .as_std()
+                    .get_args()
+                    .map(|arg| arg.to_str().unwrap())
+                    .collect();
+                assert_eq!(args[0], "transcode-source");
+                assert_eq!(args[1] == "--batch-reads", audio == Audio::BatchedCopy);
+                assert_eq!(args.contains(&"--batch-reads"), audio == Audio::BatchedCopy);
+                assert_eq!(
+                    args.ends_with(&["--audio", "1", "--audio-codec", "copy"]),
+                    audio != Audio::None
+                );
+                assert!(!args.contains(&"private"));
+            }
+        }
+    }
 
     #[tokio::test]
     async fn only_the_expected_completed_cut_can_be_served() {
@@ -315,7 +355,7 @@ printf 'J{"segments":1}'
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
         let clip = Clip {
             duration: STEP * 2,
-            audio: true,
+            audio: Audio::Copy,
             scale: Some([640, 360]),
             quality: super::super::Quality::Low,
         };

@@ -5,6 +5,7 @@
 import { field, form, group, sectioned } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural } from "/web/lib.js";
 import { follow } from "/web/progress.js";
+import { askedSaid } from "/web/approved-at-once.js";
 import { decide, settings } from "/web/requests-admin.js";
 import { imports } from "/web/requests-imports.js";
 import { ALL_KINDS, bookAsking } from "/web/book-asking.js";
@@ -27,10 +28,7 @@ export function requestsPage(section, ctx) {
 }
 
 // What asking said, in words for the one who asked.
-function outcome(asked) {
-  if (asked.state === "approved") return `Approved: ${asked.title} is on its way.`;
-  return `Asked for ${asked.title}. An admin will decide.`;
-}
+const outcome = (asked) => askedSaid(asked, "is on its way.");
 
 // ---------- Ask for something ----------
 

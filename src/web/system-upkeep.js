@@ -19,6 +19,7 @@ const TASKS = {
   segments: "Intros and credits",
   trickplay: "Seek-bar previews",
   "same-files": "Files kept twice",
+  "full-check": "Full check of the libraries",
   works: "Classical works",
   lyrics: "Lyrics",
   "cover-colours": "Cover colours",

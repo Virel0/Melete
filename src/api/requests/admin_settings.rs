@@ -24,17 +24,7 @@ pub(super) async fn settings(State(state): State<RequestState>) -> Result<Json<V
             })
         })
         .collect();
-    let users: Vec<(i64, String, bool, bool)> = sqlx::query_as(
-        "SELECT id, username, is_admin, requests_approved FROM users ORDER BY username",
-    )
-    .fetch_all(&state.pool)
-    .await?;
-    let users: Vec<Value> = users
-        .into_iter()
-        .map(|(id, username, is_admin, approved)| {
-            json!({ "id": id, "username": username, "is_admin": is_admin, "requests_approved": approved || is_admin })
-        })
-        .collect();
+    let users = requests::everyone(&state.pool).await?;
     Ok(Json(json!({ "defaults": defaults, "users": users })))
 }
 
@@ -122,7 +112,10 @@ pub(super) async fn set_defaults(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct UserSetting {
-    pub(super) requests_approved: bool,
+    /// Everything, or nothing.
+    pub(super) requests_approved: Option<bool>,
+    /// Or exactly these kinds.
+    pub(super) approved_services: Option<Vec<String>>,
 }
 
 pub(super) async fn set_user(
@@ -130,13 +123,27 @@ pub(super) async fn set_user(
     Path(id): Path<i64>,
     Json(body): Json<UserSetting>,
 ) -> Result<StatusCode, ApiError> {
-    let changed = sqlx::query("UPDATE users SET requests_approved = ? WHERE id = ?")
-        .bind(body.requests_approved)
-        .bind(id)
-        .execute(&state.pool)
-        .await?
-        .rows_affected();
-    if changed == 0 {
+    let bad = |message: String| ApiError::new(StatusCode::BAD_REQUEST, message);
+    let services = match (body.requests_approved, body.approved_services) {
+        (Some(true), None) => requests::SERVICES.to_vec(),
+        (Some(false), None) => Vec::new(),
+        (None, Some(named)) => named
+            .iter()
+            .map(|name| requests::SERVICES.into_iter().find(|s| s == name))
+            .collect::<Option<Vec<_>>>()
+            .ok_or_else(|| {
+                bad(format!(
+                    "approved_services lists {}",
+                    requests::SERVICES.join(", ")
+                ))
+            })?,
+        _ => {
+            return Err(bad(
+                "give requests_approved or approved_services, one of them".into(),
+            ));
+        }
+    };
+    if !requests::let_through(&state.pool, id, &services).await? {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such user"));
     }
     Ok(StatusCode::NO_CONTENT)

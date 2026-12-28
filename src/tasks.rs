@@ -60,6 +60,11 @@ pub const TASKS: [Task; 29] = [
         wake: Some(|| jobs::SAME_FILES.notify_one()),
     },
     Task {
+        name: "full-check",
+        what: "reads every file of the libraries from start to end to find damaged ones, while an admin has it on (Libraries); waits while someone watches",
+        wake: Some(|| jobs::FULL_CHECK.notify_one()),
+    },
+    Task {
         name: "import-subtitles",
         what: "fetches from OpenSubtitles the subtitles new imports lack, in the languages set for them",
         wake: Some(|| jobs::IMPORT_SUBTITLES.notify_one()),

@@ -7,7 +7,7 @@ use axum::http::StatusCode;
 
 use super::super::super::ApiError;
 use super::{Edition, Pages, not_found};
-use crate::books::archive::Archive;
+use crate::books::unpacked;
 use crate::library::books::MOST_PAGE_BYTES;
 
 /// The image `name` from the edition's archive or folder, read with the caps a scan reads with;
@@ -19,11 +19,17 @@ pub(super) async fn read_source(edition: &Edition, name: String) -> Result<Vec<u
         edition.rel_path.clone(),
         edition.format == "images",
     );
-    let read = crate::library::health::within(&root, crate::library::health::LIMIT, move || {
+    let limit = match edition.format.as_str() {
+        // Read whole the first time, to be unpacked.
+        "cbr" | "cb7" => whole_file_limit(edition.size),
+        _ => crate::library::health::LIMIT,
+    };
+    let read = crate::library::health::within(&root, limit, move || {
         if folder {
             read_from_folder(&at, &rel_path, &name)
         } else {
-            Archive::open(&at.join(&rel_path)).and_then(|mut a| a.read(&name, MOST_PAGE_BYTES))
+            unpacked::open_to_read(&at.join(&rel_path))
+                .and_then(|mut a| a.read(&name, MOST_PAGE_BYTES))
         }
     })
     .await;
@@ -58,9 +64,9 @@ fn read_from_folder(root: &Path, rel_path: &str, name: &str) -> anyhow::Result<V
     Ok(std::fs::read(&path)?)
 }
 
-/// How long reading a PDF of `size` bytes from its library may take: the library's usual
+/// How long reading a file of `size` bytes whole from its library may take: the library's usual
 /// limit and a second more for each MiB, as a network share can be slow.
-fn pdf_reading_limit(size: i64) -> Duration {
+fn whole_file_limit(size: i64) -> Duration {
     let size = u64::try_from(size)
         .unwrap_or(0)
         .min(crate::books::pdf::MOST_BYTES);
@@ -83,7 +89,7 @@ pub(super) async fn read_pdf_page(
     };
     let root = PathBuf::from(&edition.root);
     let path = root.join(&edition.rel_path);
-    let read = crate::library::health::within(&root, pdf_reading_limit(edition.size), move || {
+    let read = crate::library::health::within(&root, whole_file_limit(edition.size), move || {
         crate::books::pdf::read(&path)
     })
     .await;

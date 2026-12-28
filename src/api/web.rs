@@ -299,6 +299,10 @@ mod tests {
         assert!(admin.contains("await bookDefaults(libraries, browsed)"));
         assert!(module("book-defaults.js").contains("/requests/settings/books/${kind}"));
         assert!(module("manage-services.js").contains(r#"key: "books","#));
+        // Its History is in the sidebar with Activity, so it needs a page of its own here.
+        assert!(module("admin.js").contains(
+            "activity: queueFor, history: historyFor, replaced: replacedFor, \"book-formats\""
+        ));
         assert!(
             module("admin.js").contains(
                 "books: { wanted: wantedBooks, comics: wantedComics, decide: toDecideFor"

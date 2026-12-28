@@ -1,6 +1,6 @@
 //! Explicit conversion of an existing preview. The selector, stream and
 //! login checks are shared with direct playback. No public media URLs.
-use super::{ApiError, Lease, Response, missing, unavailable};
+use super::{ApiError, Lease, Origin, Response, Selection, missing, unavailable};
 use crate::media_source::{MediaSource, Shared};
 use crate::probe::pieria::source::exchange;
 use axum::{
@@ -37,10 +37,20 @@ pub(super) struct Request {
     helper: PathBuf,
     part: Option<u64>,
     quality: Quality,
+    batch_reads: bool,
+}
+
+// Only an ordinary download opened as complete can read ahead. A selection
+// pinned to piece verification stays pinned even if Deluge has since finished.
+fn batch_reads(origin: &Origin, verified: bool, setting: Option<&str>) -> bool {
+    matches!(origin, Origin::Download { .. }) && !verified && setting == Some("1")
 }
 
 impl Request {
-    pub(super) fn parse(request: &axum::extract::Request) -> Result<Option<Self>, ApiError> {
+    pub(super) fn parse(
+        request: &axum::extract::Request,
+        selection: &Selection,
+    ) -> Result<Option<Self>, ApiError> {
         let Some(raw) = request.uri().query() else {
             return Ok(None);
         };
@@ -66,7 +76,16 @@ impl Request {
             helper,
             part,
             quality,
+            batch_reads: batch_reads(
+                &selection.origin,
+                selection.verified,
+                std::env::var("MELETE_PIERIA_PREVIEW_BATCH").ok().as_deref(),
+            ),
         }))
+    }
+
+    pub(super) fn grouped_cut(&self) -> bool {
+        self.part.is_some() && self.batch_reads
     }
 
     pub(super) async fn serve(self, file: Shared, login: &Lease) -> Result<Response, ApiError> {
@@ -118,7 +137,11 @@ impl Request {
         if !child.wait().await.ok()?.success() {
             return None;
         }
-        Clip::supported(serde_json::from_slice(&data).ok()?, self.quality)
+        Clip::supported(
+            serde_json::from_slice(&data).ok()?,
+            self.quality,
+            self.batch_reads,
+        )
     }
 }
 
@@ -173,15 +196,22 @@ fn reply(mime: &'static str, body: impl IntoResponse) -> Response {
         .into_response()
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Audio {
+    None,
+    Copy,
+    BatchedCopy,
+}
+
 struct Clip {
     duration: u64,
-    audio: bool,
+    audio: Audio,
     scale: Option<[u32; 2]>,
     quality: Quality,
 }
 
 impl Clip {
-    fn supported(r: Report, quality: Quality) -> Option<Self> {
+    fn supported(r: Report, quality: Quality, batch_reads: bool) -> Option<Self> {
         let duration = r.duration_ns?;
         if r.schema != pieria_probe::SCHEMA
             || r.container != Container::Mp4
@@ -207,7 +237,7 @@ impl Clip {
         }
         let size = quality.size(v.width, v.height)?;
         let audio = match rest {
-            [] => false,
+            [] => Audio::None,
             [track] if track.codec == Codec::Aac && track.index == 1 => {
                 let Details::Audio(a) = &track.details else {
                     return None;
@@ -218,7 +248,11 @@ impl Clip {
                 {
                     return None;
                 }
-                true
+                if batch_reads {
+                    Audio::BatchedCopy
+                } else {
+                    Audio::Copy
+                }
             }
             _ => return None,
         };
@@ -263,10 +297,24 @@ impl Clip {
 mod tests {
     use super::*;
     #[test]
+    fn only_completed_downloads_can_opt_into_larger_reads() {
+        let download = Origin::Download { id: 1, added: 1 };
+        let temporary = Origin::Stream(String::new());
+        for setting in [None, Some(""), Some("true"), Some("1 "), Some("256")] {
+            assert!(!batch_reads(&download, false, setting));
+        }
+        assert!(batch_reads(&download, false, Some("1")));
+        assert!(!batch_reads(&download, true, Some("1")));
+        for verified in [false, true] {
+            assert!(!batch_reads(&temporary, verified, Some("1")));
+        }
+    }
+
+    #[test]
     fn each_segment_keeps_its_selected_quality() {
         let clip = Clip {
             duration: 13 * SECOND,
-            audio: false,
+            audio: Audio::None,
             scale: None,
             quality: Quality::Hd,
         };
@@ -286,7 +334,7 @@ mod tests {
         for (duration, count) in [(1, 1), (4, 1), (7, 1), (8, 2), (13, 3), (14400, 3600)] {
             let clip = Clip {
                 duration: duration * SECOND,
-                audio: true,
+                audio: Audio::Copy,
                 scale: None,
                 quality: Quality::Low,
             };

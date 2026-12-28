@@ -3,6 +3,7 @@
 // also be found on Open Library, and a manga series on MangaUpdates, when those are on, and
 // asked for as what was found. Part of Requests' Ask for something.
 
+import { askedSaid } from "/web/approved-at-once.js";
 import { field, form, group } from "/web/forms.js";
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { volumesAsked } from "/web/book-volumes.js";
@@ -24,10 +25,7 @@ export const COLOURS = [
 // Every request kind, books' too: the web UI lists them all (apps get only the kinds they name).
 export const ALL_KINDS = "movie,series,artist,album,song,book,audiobook,comic";
 
-function said(asked) {
-  if (asked.state === "approved") return `Approved: ${asked.title} is being looked for. Follow it under Your requests.`;
-  return `Asked for ${asked.title}. An admin will decide.`;
-}
+const said = (asked) => askedSaid(asked, "is being looked for. Follow it under Your requests.");
 
 export function bookAsking(ctx) {
   const what = field("ask-book-kind", "What", h("select", {}, ASKABLE.map(([key, name]) => h("option", { value: key }, name))));
