@@ -51,11 +51,12 @@ pub(super) async fn copy_all(
         .map_err(|err| Stop::Retry(err.to_string()))?;
     make_dirs(pool, id, &plan.dir).await?;
     let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
-    let placed: String = sqlx::query_scalar("SELECT placed FROM downloads WHERE id = ?")
-        .bind(id)
-        .fetch_one(pool)
-        .await
-        .map_err(db)?;
+    let (placed, _added): (String, i64) =
+        sqlx::query_as("SELECT placed, added_at FROM downloads WHERE id = ?")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .map_err(db)?;
     let placed: Vec<String> = serde_json::from_str(&placed).unwrap_or_default();
     let mut tracker = Tracker::new(pool, id, &plan.files);
     let copied = tracker.progress();
@@ -72,8 +73,17 @@ pub(super) async fn copy_all(
         say(pool, id, super::CHECKING).await?;
         aside = verify::check_staged(check, &staged).await?;
     }
+    #[cfg(all(feature = "pieria", target_os = "linux"))]
+    let cue = if let Some(check) = check.filter(|_| aside.is_empty()) {
+        let seconds = check.measured.lock().ok().and_then(|m| *m);
+        verify::audio::observe(&staged, seconds).await
+    } else {
+        None
+    };
     let staged = verify::set_aside(pool, id, staged, &aside).await;
     place_all(pool, id, staged, placed).await?;
+    #[cfg(all(feature = "pieria", target_os = "linux"))]
+    seedbox.listening.record(id, _added, cue);
     left.other = aside.into_iter().map(|(_, why)| why).collect();
     Ok(left)
 }

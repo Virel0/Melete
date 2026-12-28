@@ -176,6 +176,9 @@ function downloadRow(d, actions, found) {
         : d.message
           ? h("p", { class: d.state === "failed" ? "error" : "note" }, d.message)
           : null,
+      d.state === "imported" && d.audio_cue
+        ? h("p", { class: "note" }, h("strong", {}, "Listen to check. "), d.audio_cue, ". Only short samples of the first audio track were checked.")
+        : null,
       found,
     ),
     actions,
