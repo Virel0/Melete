@@ -199,3 +199,28 @@ async fn while_musicbrainz_is_busy_its_kept_to_look_up_and_can_be_taken_back() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(send(&app, "GET", list, &bob, None).await.1, json!([]));
 }
+
+#[tokio::test]
+async fn asking_again_once_musicbrainz_answers_takes_it_off_the_list() {
+    let (pool, app, _, bob) = rig(true).await;
+    let user: i64 = sqlx::query_scalar("SELECT id FROM users WHERE username = 'bob'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let new = NewRequest {
+        kind: "album".into(),
+        deezer_id: Some(fake::OK_COMPUTER),
+        ..NewRequest::default()
+    };
+    let album = json!({"kind": "album", "deezer_id": fake::OK_COMPUTER});
+    // Made, and then asked for already: off the list either way.
+    for status in [StatusCode::CREATED, StatusCode::CONFLICT] {
+        let called = ("OK Computer".to_owned(), None);
+        let kept = crate::asked_later::keep(&pool, user, &new, called, 0).await;
+        kept.unwrap().unwrap();
+        let answer = send(&app, "POST", "/api/v1/requests", &bob, Some(album.clone())).await;
+        assert_eq!(answer.0, status);
+        let left = crate::asked_later::list(&pool, user).await.unwrap();
+        assert!(left.is_empty(), "{status}");
+    }
+}

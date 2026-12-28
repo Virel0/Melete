@@ -39,6 +39,9 @@ const fn patience(seconds: u64) -> Duration {
     }
 }
 
+/// Who didn't answer, for something to be kept.
+pub const MUSICBRAINZ: &str = "MusicBrainz";
+
 /// Something asked for that's still being looked up, or was given up.
 #[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
 pub struct LookedUp {
@@ -66,6 +69,57 @@ pub struct LookedUp {
 
 const COLUMNS: &str = "id, iif(why IS NULL, 'looking_up', 'given_up') AS state, kind, deezer_id,
     title, artist, asked_at, tries, iif(why IS NULL, next_at, NULL) AS next_at, why";
+
+/// `new`, found on Deezer, as it's asked for by MusicBrainz's id, with whatever asking for it as
+/// `user` needs from MusicBrainz read already: asked right after as something a person waits for
+/// ([`musicbrainz::for_someone`]), it then fails no more partway for MusicBrainz being busy.
+/// Nothing is written.
+///
+/// # Errors
+///
+/// The inner [`Refused`] as [`matching::on_musicbrainz`] gives one, and when an artist or album
+/// takes longer than `patience`; the outer when the database fails.
+pub async fn find(
+    pool: &SqlitePool,
+    deezer: Option<&deezer::Client>,
+    mb: Option<&musicbrainz::Client>,
+    user: &User,
+    new: NewRequest,
+    patience: Duration,
+) -> anyhow::Result<Result<NewRequest, Refused>> {
+    // A song has its own limit, and is asked for by name past it.
+    if new.kind == "song" {
+        return Ok(matching::on_musicbrainz(deezer, mb, new).await);
+    }
+    let approved = requests::music_goes_through(pool, user).await?;
+    let looking = async {
+        let new = matching::on_musicbrainz(deezer, mb, new).await?;
+        match (mb, &new.mb_artist_id, &new.mb_release_group_id) {
+            (Some(mb), Some(artist), _) => {
+                answered(mb.artist(artist).await)?;
+                if approved {
+                    answered(mb.artist_albums(artist).await)?;
+                }
+            }
+            (Some(mb), _, Some(album)) => answered(mb.release_group(album).await)?,
+            _ => {}
+        }
+        Ok(new)
+    };
+    let found = tokio::time::timeout(patience, musicbrainz::for_someone(looking)).await;
+    Ok(found.unwrap_or(Err(Refused::Outside(MUSICBRAINZ))))
+}
+
+/// Whether MusicBrainz answered; that it has no such thing is an answer, for asking to refuse.
+fn answered<T>(found: Result<T, musicbrainz::Error>) -> Result<(), Refused> {
+    match found {
+        Ok(_) | Err(musicbrainz::Error::NotFound) => Ok(()),
+        Err(err) => {
+            tracing::warn!(error = %err, "reading what's asked for from MusicBrainz failed");
+            Err(Refused::Outside(MUSICBRAINZ))
+        }
+    }
+}
 
 /// Asks for `new` as `user`, and when that approves it, starts fetching it, unless it says to
 /// wait.
@@ -113,7 +167,8 @@ pub async fn keep(
     let kept: Option<LookedUp> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "INSERT INTO asked_later (user_id, kind, deezer_id, title, artist, request, asked_at, next_at)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8
-             WHERE (SELECT count(*) FROM asked_later WHERE user_id = ?1) < ?9
+             WHERE (SELECT count(*) FROM asked_later WHERE user_id = ?1
+                        AND NOT (kind = ?2 AND deezer_id = ?3)) < ?9
          ON CONFLICT (user_id, kind, deezer_id) DO UPDATE SET request = excluded.request,
              asked_at = excluded.asked_at, tries = 1, next_at = excluded.next_at, why = NULL
          RETURNING {COLUMNS}"
@@ -131,7 +186,7 @@ pub async fn keep(
     .await?;
     Ok(kept.ok_or_else(|| {
         Refused::Conflict(format!(
-            "MusicBrainz didn't answer, and {MOST} things you asked for are still being looked up there"
+            "MusicBrainz didn't answer, and {MOST} things you asked for are listed as being looked up there or given up already; take some back first"
         ))
     }))
 }
@@ -156,6 +211,17 @@ pub async fn take_back(pool: &SqlitePool, id: i64, user: i64) -> sqlx::Result<bo
     Ok(gone.rows_affected() > 0)
 }
 
+/// Takes what `user` asked for by Deezer's id off the list: it's been asked for.
+pub async fn asked(pool: &SqlitePool, user: i64, kind: &str, deezer_id: i64) -> sqlx::Result<()> {
+    sqlx::query("DELETE FROM asked_later WHERE user_id = ? AND kind = ? AND deezer_id = ?")
+        .bind(user)
+        .bind(kind)
+        .bind(deezer_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 /// Looks up what's due for as long as the server runs, while finding music on Deezer is on.
 pub async fn work(pool: SqlitePool, mb: Arc<musicbrainz::Client>, sources: fulfil::Sources) {
     let Some(deezer) = deezer::shared() else {
@@ -176,27 +242,44 @@ pub async fn work(pool: SqlitePool, mb: Arc<musicbrainz::Client>, sources: fulfi
     }
 }
 
+/// One due, as it was asked for: asked for again meanwhile, it's another.
 #[derive(sqlx::FromRow)]
 struct Due {
+    id: i64,
     request: String,
     asked_at: i64,
+    #[sqlx(flatten)]
+    user: Asker,
+}
+
+#[derive(Clone, sqlx::FromRow)]
+struct Asker {
     user_id: i64,
     username: String,
     is_admin: bool,
+}
+
+impl From<Asker> for User {
+    fn from(asker: Asker) -> Self {
+        User {
+            id: asker.user_id,
+            username: asker.username,
+            is_admin: asker.is_admin,
+        }
+    }
 }
 
 /// Looks up the one longest due, and asks for it or gives it up. Whether one was due.
 async fn next(
     pool: &SqlitePool,
     deezer: &deezer::Client,
-    mb: &musicbrainz::Client,
+    mb: &Arc<musicbrainz::Client>,
     sources: &fulfil::Sources,
     now: i64,
 ) -> anyhow::Result<bool> {
     if !crate::settings::deezer_search(pool).await? {
         return Ok(false);
     }
-    // Its next try is set first, so one that fails some other way isn't tried again at once.
     let due: Option<(i64, i64)> = sqlx::query_as(
         "SELECT id, tries FROM asked_later WHERE why IS NULL AND next_at <= ?
          ORDER BY next_at, id LIMIT 1",
@@ -207,59 +290,46 @@ async fn next(
     let Some((id, tries)) = due else {
         return Ok(false);
     };
+    // Its next try is set first, so one that fails some other way isn't tried again at once.
     let after = AFTER[usize::try_from(tries)?.min(AFTER.len() - 1)];
     sqlx::query("UPDATE asked_later SET tries = tries + 1, next_at = ? WHERE id = ?")
         .bind(now + after)
         .bind(id)
         .execute(pool)
         .await?;
-    let Some(due) = still_asked(pool, id).await? else {
+    let Some(due) = by_id(pool, id).await? else {
         return Ok(true);
     };
     let Ok(new) = serde_json::from_str(&due.request) else {
-        give_up(pool, id, "it can't be read any more; ask for it again").await?;
+        due.give_up(pool, "it can't be read any more; ask for it again")
+            .await?;
         return Ok(true);
     };
+    let late = now - due.asked_at >= KEPT_FOR;
+    let user = User::from(due.user.clone());
     // Someone is waiting for it, if not at this moment.
-    let looking = matching::on_musicbrainz(Some(deezer), Some(mb), new, PATIENCE);
-    let found = musicbrainz::for_someone(looking).await;
-    let asked = match found {
-        // Taken back, or its asker removed, while it was looked up: nothing is asked for.
-        Ok(new) => match still_asked(pool, id).await? {
-            None => return Ok(true),
-            Some(due) => {
-                let user = User {
-                    id: due.user_id,
-                    username: due.username,
-                    is_admin: due.is_admin,
-                };
-                ask(pool, Some(mb), sources, &user, new).await?.map(|_| ())
-            }
-        },
-        Err(refused) => Err(refused),
-    };
-    match asked {
-        Ok(()) | Err(Refused::Already(_)) => {
-            sqlx::query("DELETE FROM asked_later WHERE id = ?")
-                .bind(id)
-                .execute(pool)
-                .await?;
+    match find(pool, Some(deezer), Some(mb), &user, new, PATIENCE).await? {
+        Ok(new) => {
+            // Asking is finished even when this work is stopped, as it is when settings change.
+            let (pool, mb, sources) = (pool.clone(), mb.clone(), sources.clone());
+            let asking = async move { due.ask(&pool, &mb, &sources, new).await };
+            tokio::spawn(musicbrainz::for_someone(asking)).await??;
         }
-        Err(Refused::Outside(which)) if now - due.asked_at >= KEPT_FOR => {
+        Err(Refused::Outside(which)) if late => {
             let why = format!("{which} didn't answer for three days; ask for it again");
-            give_up(pool, id, &why).await?;
+            due.give_up(pool, &why).await?;
         }
         // Its next try is set.
         Err(Refused::Outside(_)) => {}
-        Err(refused) => give_up(pool, id, &refused.to_string()).await?,
+        Err(refused) => due.give_up(pool, &refused.to_string()).await?,
     }
     Ok(true)
 }
 
-/// What's still to be looked up under `id`, and who asked.
-async fn still_asked(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<Due>> {
+/// What's still to be looked up under `id`, and who asked, as they are now.
+async fn by_id(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<Due>> {
     sqlx::query_as(
-        "SELECT l.request, l.asked_at, l.user_id, u.username, u.is_admin
+        "SELECT l.id, l.request, l.asked_at, l.user_id, u.username, u.is_admin
          FROM asked_later l JOIN users u ON u.id = l.user_id WHERE l.id = ?",
     )
     .bind(id)
@@ -267,13 +337,48 @@ async fn still_asked(pool: &SqlitePool, id: i64) -> sqlx::Result<Option<Due>> {
     .await
 }
 
-async fn give_up(pool: &SqlitePool, id: i64, why: &str) -> sqlx::Result<()> {
-    sqlx::query("UPDATE asked_later SET why = ? WHERE id = ?")
-        .bind(why)
-        .bind(id)
-        .execute(pool)
-        .await?;
-    Ok(())
+impl Due {
+    /// Asks for what it was found to be, `new`, unless it was taken back, asked for again
+    /// (another choice, perhaps) or its asker removed while it was looked up; as its asker is
+    /// now, who may be an admin no more.
+    async fn ask(
+        self,
+        pool: &SqlitePool,
+        mb: &musicbrainz::Client,
+        sources: &fulfil::Sources,
+        new: NewRequest,
+    ) -> anyhow::Result<()> {
+        let still = by_id(pool, self.id).await?;
+        let same = |d: &Due| d.request == self.request && d.asked_at == self.asked_at;
+        let Some(now) = still.filter(same) else {
+            return Ok(());
+        };
+        match ask(pool, Some(mb), sources, &now.user.into(), new).await? {
+            Ok(_) | Err(Refused::Already(_)) => {
+                sqlx::query(
+                    "DELETE FROM asked_later WHERE id = ? AND request = ? AND asked_at = ?",
+                )
+                .bind(self.id)
+                .bind(&self.request)
+                .bind(self.asked_at)
+                .execute(pool)
+                .await?;
+            }
+            Err(refused) => self.give_up(pool, &refused.to_string()).await?,
+        }
+        Ok(())
+    }
+
+    async fn give_up(&self, pool: &SqlitePool, why: &str) -> sqlx::Result<()> {
+        sqlx::query("UPDATE asked_later SET why = ? WHERE id = ? AND request = ? AND asked_at = ?")
+            .bind(why)
+            .bind(self.id)
+            .bind(&self.request)
+            .bind(self.asked_at)
+            .execute(pool)
+            .await?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]

@@ -24,7 +24,8 @@ pub(super) async fn create(
         // Something found on Deezer is asked for as what it is on MusicBrainz.
         let new = match new.deezer_id {
             Some(_) => {
-                match matching::on_musicbrainz(deezer, mb, new, asked_later::AT_ONCE).await {
+                let wait = asked_later::AT_ONCE;
+                match asked_later::find(&state.pool, deezer, mb, user, new, wait).await? {
                     Ok(new) => new,
                     Err(refused) => return Ok(Err(refused)),
                 }
@@ -34,11 +35,14 @@ pub(super) async fn create(
         asked_later::ask(&state.pool, mb, &state.sources, user, new).await
     })
     .await?;
+    if let (Ok(_) | Err(Refused::Already(_)), Some((id, new))) = (&asked, &by_deezer) {
+        asked_later::asked(&state.pool, user.id, &new.kind, *id).await?;
+    }
     let why = match asked {
         Ok(view) => return Ok((StatusCode::CREATED, Json(view)).into_response()),
         Err(why) => why,
     };
-    let (Refused::Outside("MusicBrainz"), Some(deezer), Some((id, new))) =
+    let (Refused::Outside(asked_later::MUSICBRAINZ), Some(deezer), Some((id, new))) =
         (&why, deezer, by_deezer)
     else {
         return Err(refused(why));

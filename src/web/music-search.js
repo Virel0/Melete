@@ -71,16 +71,26 @@ export function lookingUp(ctx, any) {
     h("p", { class: "note" }, "MusicBrainz, which says which artist or album is meant, didn't answer when you asked. Melete keeps asking it, then makes your request."),
     list,
   );
-  let [timer, drawn] = [null, ""];
-  const draw = async () => {
-    const found = await api("/requests/looking-up");
-    if (!ctx.current()) return;
+  let timer = null;
+  let rows = new Map();
+  const later = () => {
     clearTimeout(timer);
-    if (found.length) timer = setTimeout(() => ctx.current() && draw().catch(() => {}), AGAIN);
-    // Drawn only when something changed, so a button in use stays put.
-    if (drawn === JSON.stringify(found)) return;
-    drawn = JSON.stringify(found);
-    list.replaceChildren(...found.map((one) => lookedUpRow(ctx, one, draw)));
+    timer = setTimeout(() => ctx.current() && draw().catch(() => {}), AGAIN);
+  };
+  const draw = async () => {
+    // Read again whether this answers or not, while the page is open and any is listed.
+    if (rows.size) later();
+    const found = await api("/requests/looking-up");
+    if (!ctx.current()) return clearTimeout(timer);
+    if (found.length) later();
+    else clearTimeout(timer);
+    const same = found.length === rows.size && found.every((one, i) => [...rows.keys()][i] === one.id);
+    // Rows stay where they are while the same ones are listed, so a button in use does too.
+    if (!same) {
+      rows = new Map(found.map((one) => [one.id, rows.get(one.id) ?? lookedUpRow(ctx, one, draw)]));
+      list.replaceChildren(...[...rows.values()].map((row) => row.el));
+    }
+    for (const one of found) rows.get(one.id).say(one);
     box.hidden = found.length === 0;
     any(found.length > 0);
   };
@@ -102,7 +112,13 @@ function lookedUpRow(ctx, one, draw) {
       back.disabled = false;
     }
   });
+  const how = h("p", { class: "note" });
+  const say = (now) => {
+    how.textContent =
+      now.state === "given_up"
+        ? `Not asked for: ${now.why}.`
+        : `You asked ${ago(now.asked_at).replace(/^now$/, "just now")}; MusicBrainz has been asked ${now.tries === 1 ? "once" : `${now.tries} times`}.`;
+  };
   const by = one.artist ? ` by ${one.artist}` : "";
-  const how = one.state === "given_up" ? `Not asked for: ${one.why}.` : `You asked ${ago(one.asked_at).replace(/^now$/, "just now")}; MusicBrainz has been asked ${one.tries === 1 ? "once" : `${one.tries} times`}.`;
-  return h("li", {}, h("div", {}, h("strong", {}, one.title), by, h("p", { class: "note" }, how)), h("div", { class: "row-actions" }, back, said));
+  return { el: h("li", {}, h("div", {}, h("strong", {}, one.title), by, how), h("div", { class: "row-actions" }, back, said)), say };
 }

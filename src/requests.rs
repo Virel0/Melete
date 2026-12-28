@@ -167,8 +167,12 @@ pub async fn create(
     if wanted_already || goes_through(pool, user, id).await? {
         // Approved by the requester's standing, or because it's on its way already.
         let by = (!wanted_already).then_some(user.id);
-        if let Err(refused) = approve_at_once(pool, tmdb, mb, id, by, &choice).await? {
+        let approved = approve_at_once(pool, tmdb, mb, id, by, &choice).await;
+        // Failed partway (TMDB or MusicBrainz didn't answer): nothing is kept, to ask again.
+        if !matches!(approved, Ok(Ok(()))) {
             restore_or_drop(pool, id, reopened).await?;
+        }
+        if let Err(refused) = approved? {
             return Ok(Err(refused));
         }
     }
