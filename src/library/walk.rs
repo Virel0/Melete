@@ -204,6 +204,7 @@ fn stray(
             why,
             size,
             modified,
+            other: None,
         });
     }
     Ok(())
