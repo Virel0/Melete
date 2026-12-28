@@ -5,7 +5,7 @@
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
-import { privateStreams } from "/web/watch-only.js";
+import { privateStreams, waitForVideos } from "/web/watch-only.js";
 import { conversionQuality, playConverted, previewBuffer } from "/web/preview-buffer.js";
 import { checking, copyingBar } from "/web/progress.js";
 
@@ -390,10 +390,15 @@ export function previewPanel(ctx) {
     panel.hidden = false;
     panel.focus();
     try {
-      const result = stream
+      let result = stream
         ? await api(`/streams/${row.id}`, { signal: request.signal })
         : await api(`/downloads/${row.id}/preview`, { method: "POST", signal: request.signal });
       if (!current()) return;
+      if (stream && Array.isArray(result.items) && !result.items.length) {
+        result = await waitForVideos(row.id, request.signal, current, status);
+        if (!current()) return;
+        if (!result) { status.textContent = "No video listed yet. Try Choose video again later."; return; }
+      }
       const files = result.items.filter((file) => /^grab\.[0-9a-f]{32}$/.test(file.id));
       if (!files.length) throw new Error();
       const downloading = stream || row.state === "downloading";

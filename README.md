@@ -65,6 +65,8 @@ or share material you don't have the rights to.
 - Downloads through Deluge on a download server (a seedbox, say), copied home over SFTP with
   the host key pinned, and imported into the right folder; music also through Soulseek via
   slskd. RSS sync, upgrades, a blocklist, and import lists from TMDB, IMDb and Rotten Tomatoes.
+- [Stream without importing](docs/streaming/watch-only.md) lets an admin watch a video
+  through a download server without keeping a library copy at home.
 - Requests: anyone signed in can ask for a movie, a series, an artist, an album or a song, and
   follow its progress; admins approve or let requests through at once.
 
