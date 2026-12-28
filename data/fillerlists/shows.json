@@ -6,7 +6,7 @@
   "url": "https://creativecommons.org/licenses/by-sa/4.0/"
  },
  "credit": "Anime filler data from FillerLists (https://fillerlists.com/data) and its sources, under CC BY-SA 4.0.",
- "updated": "2026-12-18",
+ "updated": "2026-12-27",
  "fields": [
   {
    "key": "n",
@@ -154,18 +154,18 @@
     "wikidata": "Q70331950"
    },
    "url": "https://fillerlists.com/black-clover",
-   "status": "ongoing",
-   "lastChecked": "2026-12-18",
-   "lastAired": "2026-12-12",
-   "episodeCount": 181,
+   "status": "paused",
+   "lastChecked": "2026-12-27",
+   "lastAired": "2026-12-26",
+   "episodeCount": 183,
    "counts": {
-    "canon": 143,
+    "canon": 145,
     "mixed": 2,
     "anime-canon": 1,
     "unknown": 0,
     "filler": 35
    },
-   "fillerPct": 19.3,
+   "fillerPct": 19.1,
    "fillerEpisodes": "13, 29, 66, 82, 123-125, 130-157",
    "json": "https://fillerlists.com/data/black-clover.json",
    "csv": "https://fillerlists.com/data/black-clover.csv"
