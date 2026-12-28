@@ -39,6 +39,8 @@ pub static SEGMENTS: Notify = Notify::const_new();
 pub static TRICKPLAY: Notify = Notify::const_new();
 /// Wakes the look for files kept twice (after a scan and probe).
 pub static SAME_FILES: Notify = Notify::const_new();
+/// Wakes the fuller check when an admin turns it on.
+pub static FULL_CHECK: Notify = Notify::const_new();
 /// Wakes the fetching of subtitles new imports lack (after a scan and probe).
 pub static IMPORT_SUBTITLES: Notify = Notify::const_new();
 

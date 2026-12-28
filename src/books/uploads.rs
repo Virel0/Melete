@@ -17,6 +17,7 @@ use sqlx::SqlitePool;
 use tokio::io::AsyncWriteExt;
 
 use crate::auth::User;
+use crate::books::unpacked;
 
 mod adding;
 mod look;
@@ -26,8 +27,8 @@ pub use look::Seen;
 
 /// The largest file taken.
 pub const MOST_BYTES: u64 = 2 << 30;
-/// The kinds of file taken, by their extensions.
-pub const FORMATS: [&str; 3] = ["epub", "pdf", "cbz"];
+/// The kinds of file taken, by their extensions; the last two only where [`formats`] says.
+const FORMATS: [&str; 5] = ["epub", "pdf", "cbz", "cbr", "cb7"];
 /// Files one person may have waiting at once, being received included.
 const MOST_WAITING: usize = 5;
 /// How long a file waits to be added.
@@ -54,6 +55,12 @@ pub enum Refused {
     NotFound,
     /// It's in the library already, or its library can't take it now.
     Conflict(String),
+}
+
+/// The kinds of file taken here: CBR and CB7 only where something unpacks them.
+pub fn formats() -> &'static [&'static str] {
+    let all = if unpacked::can_read() { 5 } else { 3 };
+    &FORMATS[..all]
 }
 
 /// The folder files are received into, under `data_dir`.

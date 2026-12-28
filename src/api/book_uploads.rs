@@ -93,7 +93,7 @@ struct Library {
 struct Options {
     allowed: bool,
     max_bytes: u64,
-    formats: [&'static str; 3],
+    formats: &'static [&'static str],
     libraries: Vec<Library>,
 }
 
@@ -111,7 +111,7 @@ async fn options(
     Ok(Json(Options {
         allowed: uploads::may_add(&state.pool, &current.user).await?,
         max_bytes: uploads::MOST_BYTES,
-        formats: uploads::FORMATS,
+        formats: uploads::formats(),
         libraries,
     }))
 }

@@ -10,7 +10,7 @@ pub struct Seen {
     pub id: String,
     /// Which libraries may take it: "book", "comic", or "either" for a PDF.
     pub kind: &'static str,
-    /// epub, pdf or cbz.
+    /// epub, pdf, cbz, cbr or cb7.
     pub format: &'static str,
     /// Its size in bytes.
     pub size: u64,
@@ -27,10 +27,13 @@ pub struct Seen {
 /// The format a file's name says, or why it isn't taken.
 pub(super) fn format_of(name: &str) -> Result<&'static str, String> {
     let extension = name.rsplit_once('.').map(|(_, e)| e.to_lowercase());
-    FORMATS
-        .into_iter()
-        .find(|f| extension.as_deref() == Some(f))
-        .ok_or_else(|| "only EPUB, PDF and CBZ files can be added".into())
+    let taken = formats();
+    let format = taken.iter().find(|f| extension.as_deref() == Some(f));
+    format.copied().ok_or_else(|| {
+        let names: Vec<String> = taken.iter().map(|f| f.to_uppercase()).collect();
+        let (last, others) = names.split_last().map_or(("", &[][..]), |(l, o)| (l, o));
+        format!("only {} and {last} files can be added", others.join(", "))
+    })
 }
 
 fn said(text: Option<String>) -> Option<String> {
@@ -54,7 +57,7 @@ pub(super) async fn look(
         let seen = match format {
             "epub" => of_epub(&path, &name),
             "pdf" => of_pdf(&path, &name),
-            _ => of_comic(&path, &name),
+            _ => of_comic(&path, &name, format),
         };
         // An error may name the file it's about, which is the sender's under another name.
         Ok(seen.map_err(|why| why.replace(&*path.to_string_lossy(), &name)))
@@ -104,14 +107,14 @@ fn of_pdf(path: &Path, name: &str) -> Result<Seen, String> {
     })
 }
 
-fn of_comic(path: &Path, name: &str) -> Result<Seen, String> {
+fn of_comic(path: &Path, name: &str, format: &'static str) -> Result<Seen, String> {
     let read = crate::library::books::comic_says(path)
         .map_err(|err| format!("this comic can't be read: {err:#}"))?;
     let named = naming::comic(name, false);
     Ok(Seen {
         id: String::new(),
         kind: "comic",
-        format: "cbz",
+        format,
         size: 0,
         title: said(Some(read.title)),
         author: None,

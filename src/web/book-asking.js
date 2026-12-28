@@ -1,8 +1,8 @@
 // Asking for a book, an audiobook or a comic or manga series by its name: a book by its title
 // and author, a series all of it, from a volume on, or some volumes. A book or audiobook can
 // also be found on Open Library, and a manga series on MangaUpdates, when those are on, and
-// asked for as what was found. Part of Requests' Ask for something,
-// shown once one of these is chosen there.
+// asked for as what was found. Part of Requests' Ask for something, shown once
+// one of these is chosen there.
 
 import { askedSaid } from "/web/approved-at-once.js";
 import { field, form } from "/web/forms.js";
