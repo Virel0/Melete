@@ -18,6 +18,7 @@ use tokio::sync::Semaphore;
 use super::super::ApiError;
 use super::super::auth::CurrentUser;
 
+mod aloud;
 mod art;
 mod cache;
 mod draw;
@@ -29,6 +30,7 @@ mod progress;
 mod source;
 mod text;
 mod whole;
+pub(super) use aloud::{chapter as read_along_chapter, recordings as read_along};
 pub(super) use art::illustrations;
 use cache::Tally;
 pub(super) use listen::{audio, play, stream};
