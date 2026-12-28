@@ -17631,6 +17631,25 @@
         }
       }
     },
+    "/api/v1/books/editions/{id}/panels/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A comic page's panels, in reading order",
+        "description": "`p000.json` for a comic's first page: where each panel is on it, in the order they're read (the way the comic's manifest says it reads), for reading a panel at a time. Found by rule from the empty gutters between panels, on the page as it's served by default; nothing leaves the server. `panels` is empty when the page is to be shown whole: a cover or a splash page, a strip (read by scrolling), or a page whose gutters aren't clear, such as one with art running over them. Panels side by side with no clear gutter between them come as one. Everything drawn on the page is in one panel or another, save a page's number.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`p000.json`…: the page's name in the manifest, with `.json`.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PagePanels"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such page you may see, or one that can't be drawn", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/books/editions/{id}/images/{file}": {
       "get": {
         "tags": ["Books"],
@@ -29674,6 +29693,25 @@
           "images": {"type": "integer"}
         },
         "additionalProperties": false
+      },
+      "PagePanels": {
+        "type": "object",
+        "required": ["width", "height", "panels"],
+        "properties": {
+          "width": {"type": "integer", "description": "The page's width in pixels, as its manifest gives it: panels are placed on a page this size, however large it's served."},
+          "height": {"type": "integer"},
+          "panels": {"type": "array", "description": "In reading order; empty when the page is read whole.", "items": {"$ref": "#/components/schemas/PagePanel"}}
+        }
+      },
+      "PagePanel": {
+        "type": "object",
+        "required": ["x", "y", "width", "height"],
+        "properties": {
+          "x": {"type": "integer", "description": "From the page's left edge."},
+          "y": {"type": "integer", "description": "From the page's top."},
+          "width": {"type": "integer"},
+          "height": {"type": "integer"}
+        }
       },
       "BookChapter": {
         "type": "object",

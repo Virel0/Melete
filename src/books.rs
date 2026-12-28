@@ -11,6 +11,7 @@ pub mod comicinfo;
 pub mod contents;
 pub mod epub;
 pub mod naming;
+pub mod panels;
 pub mod pdf;
 pub mod unpacked;
 pub mod uploads;

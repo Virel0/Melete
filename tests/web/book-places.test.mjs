@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/book-places.js", import.meta.url), "utf8");
-const { indexOf, pageKey, pagePlace, readerKind, runs, textPlace } = await import(
+const { indexOf, pageKey, pagePlace, panelStep, panelView, readerKind, runs, textPlace } = await import(
   `data:text/javascript,${encodeURIComponent(source)}`
 );
 
@@ -88,4 +88,30 @@ test("italics are marked runs, never markup", () => {
     { text: " again <b>", italic: false },
   ]);
   assert.deepEqual(runs(null), []);
+});
+
+test("a panel fills the reader, in the middle of it", () => {
+  const page = { width: 1000, height: 1500 };
+  const shown = { width: 400, height: 600 };
+  const stage = { width: 800, height: 600 };
+  const panel = { x: 500, y: 0, width: 500, height: 500 };
+  const view = panelView(panel, page, shown, stage);
+  // 200 pixels tall on the page as it's shown, and 576 once it fills the stage's height.
+  assert.equal(view.scale, 2.88);
+  // Its middle lands on the middle of the image, which is the stage's.
+  assert.ok(Math.abs(view.x + view.scale * 0.4 * 750 - 200) < 1e-9);
+  assert.ok(Math.abs(view.y + view.scale * 0.4 * 250 - 300) < 1e-9);
+  // The whole page's worth stays about as it was; a tiny one isn't blown up past sharpness.
+  assert.equal(panelView({ x: 0, y: 0, ...page }, page, shown, stage).scale, 0.96);
+  assert.equal(panelView({ x: 0, y: 0, width: 20, height: 20 }, page, shown, stage).scale, 4);
+});
+
+test("panels are stepped through before the page turns", () => {
+  assert.equal(panelStep(0, 3, 1), 1);
+  assert.equal(panelStep(2, 3, 1), null);
+  assert.equal(panelStep(1, 3, -1), 0);
+  assert.equal(panelStep(0, 3, -1), null);
+  // A page shown whole.
+  assert.equal(panelStep(0, 0, 1), null);
+  assert.equal(panelStep(0, 0, -1), null);
 });
