@@ -33,7 +33,7 @@ pub enum Kind {
     NotWhatItSays,
     /// A program, a shortcut or a script.
     Runs,
-    /// Media that can't be opened: damaged, or cut short.
+    /// Media that's damaged or cut short: it can't be opened, or the fuller check found it so.
     Damaged,
     /// The same as another file, byte for byte.
     SameTwice,
@@ -164,7 +164,8 @@ struct Unreadable {
 }
 
 /// Looks at each library file that couldn't be read when it was new: one that's really something
-/// else is noted as that, and a video that can't be opened as damaged. A library that isn't
+/// else is noted as that, and a video that can't be opened as damaged, with those the fuller
+/// check ([`super::full_check`]) found damaged. A library that isn't
 /// responding keeps what was noted.
 pub async fn check_unreadable(pool: &SqlitePool) -> anyhow::Result<()> {
     let files: Vec<Unreadable> = sqlx::query_as(
@@ -207,6 +208,13 @@ pub async fn check_unreadable(pool: &SqlitePool) -> anyhow::Result<()> {
             }
         }
         if answered {
+            let known: Vec<String> = found.iter().map(|f| f.rel_path.clone()).collect();
+            let read_whole = super::full_check::damaged(pool, id, LOOKED_AT).await?;
+            found.extend(
+                read_whole
+                    .into_iter()
+                    .filter(|f| !known.contains(&f.rel_path)),
+            );
             crate::db::retry_busy("noting unreadable files", || {
                 replace(pool, id, &found, "('not_what_it_says', 'damaged')")
             })

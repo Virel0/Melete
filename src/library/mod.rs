@@ -4,6 +4,7 @@ pub(crate) mod books;
 pub mod changed;
 mod extensions;
 pub mod extras;
+pub mod full_check;
 pub mod gapless;
 pub mod health;
 mod music;

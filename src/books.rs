@@ -19,6 +19,8 @@ pub mod pdf;
 )]
 pub mod read_along;
 pub mod shown;
+pub mod unpacked;
+pub mod uploads;
 pub mod xml;
 
 /// Who someone is to a book, as stored in `book_credits.role`.

@@ -1,6 +1,7 @@
 //! The ffmpeg command line for a plan: video on the GPU or the CPU, audio, HLS, copying, and
 //! burned-in subtitles.
 
+use super::software::{has_avx, software_encoder};
 use super::tonemap::*;
 use super::vaapi::*;
 use super::*;
@@ -199,31 +200,7 @@ pub(super) fn video_encoder_args(plan: &Plan, hw: Hardware, args: &mut Vec<OsStr
         (Hardware::Nvenc, VideoCodec::H264 | VideoCodec::Copy) => {
             push(&["-c:v", "h264_nvenc", "-preset", "p4", "-forced-idr", "1"])
         }
-        (Hardware::Software, VideoCodec::Hevc) => push(&[
-            "-c:v",
-            "libx265",
-            "-preset",
-            "veryfast",
-            "-forced-idr",
-            "1",
-            // Plain HDR10, as from NVENC, rather than Dolby Vision metadata carried over.
-            "-dolbyvision",
-            "0",
-            "-x265-params",
-            "log-level=error",
-        ]),
-        (Hardware::Software, VideoCodec::Av1) => push(&[
-            "-c:v",
-            "libsvtav1",
-            "-preset",
-            "10",
-            // As libx265: plain HDR10, without Dolby Vision metadata.
-            "-dolbyvision",
-            "0",
-        ]),
-        (Hardware::Software, VideoCodec::H264 | VideoCodec::Copy) => {
-            push(&["-c:v", "libx264", "-preset", "veryfast"])
-        }
+        (Hardware::Software, codec) => push(&software_encoder(codec, has_avx())),
     }
     if plan.codec == VideoCodec::Hevc {
         // Apple players want the parameter sets in the sample entry, tagged hvc1.
