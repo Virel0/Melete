@@ -107,9 +107,19 @@ impl Song {
 }
 
 #[derive(Deserialize)]
-struct Listed<T> {
-    #[serde(default = "Vec::new")]
-    data: Vec<T>,
+struct Listed {
+    #[serde(default)]
+    data: Vec<serde_json::Value>,
+}
+
+impl Listed {
+    /// The rows that can be read; one that can't (a title missing, say) doesn't lose the rest.
+    fn rows<T: DeserializeOwned>(listed: Option<Self>) -> Vec<T> {
+        let rows = listed.map(|l| l.data).unwrap_or_default();
+        rows.into_iter()
+            .filter_map(|row| serde_json::from_value(row).ok())
+            .collect()
+    }
 }
 
 /// Deezer answers 200 with this in place of what was asked for: nothing there, too many
@@ -202,10 +212,10 @@ impl Client {
 
     /// An artist's albums, singles and EPs, 100 at most.
     pub async fn artist_albums(&self, id: i64) -> anyhow::Result<Vec<Album>> {
-        let listed: Option<Listed<Album>> = self
+        let listed = self
             .read(&format!("artist/{id}/albums"), &[("limit", "100")])
             .await?;
-        Ok(listed.map(|l| l.data).unwrap_or_default())
+        Ok(Listed::rows(listed))
     }
 
     async fn search<T: DeserializeOwned>(&self, kind: &str, words: &str) -> anyhow::Result<Vec<T>> {
@@ -214,8 +224,8 @@ impl Client {
             return Ok(Vec::new());
         }
         let query = [("q", words.as_str()), ("limit", LIMIT)];
-        let listed: Option<Listed<T>> = self.read(&format!("search/{kind}"), &query).await?;
-        Ok(listed.map(|l| l.data).unwrap_or_default())
+        let listed = self.read(&format!("search/{kind}"), &query).await?;
+        Ok(Listed::rows(listed))
     }
 
     /// What's at `path`, at its turn; None when Deezer has nothing there. Errors never say the

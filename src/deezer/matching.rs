@@ -6,7 +6,7 @@
 //!   its title and artist, as a song always could be;
 //! - an album by its title, artist and type when MusicBrainz has just one such, else by its
 //!   barcode, which one album has;
-//! - an artist by their albums: the one of that name who made them.
+//! - an artist by their albums: the one of that name who made several of them.
 //!
 //! What can't be told for sure is refused, saying so: the wrong artist's whole music would
 //! otherwise be fetched.
@@ -26,6 +26,8 @@ const PATIENCE: Duration = Duration::from_secs(40);
 const SONG_PATIENCE: Duration = Duration::from_secs(8);
 /// Titles an artist is told by at most.
 const MOST_TITLES: usize = 12;
+/// MusicBrainz's stand-in for a compilation's artists: no one whose music can be asked for.
+const VARIOUS_ARTISTS: &str = "89ad4ac3-39f7-470e-963a-56509c546377";
 
 /// `new`, asked for by its `deezer_id`, as it's asked for by MusicBrainz's id, or for a song
 /// MusicBrainz doesn't have (or can't say in time), by its title and artist.
@@ -148,7 +150,9 @@ fn as_song(new: NewRequest, song: &Song, recording: Option<String>) -> NewReques
 async fn song_id(mb: Option<&musicbrainz::Client>, song: &Song) -> Option<String> {
     let code = song.isrc.as_deref()?;
     let found = tokio::time::timeout(SONG_PATIENCE, mb?.songs_with_isrc(code)).await;
-    let songs = found.ok()?.ok()?;
+    let mut songs = found.ok()?.ok()?;
+    // Its title in full before one that differs in brackets: another version, by mistake.
+    songs.sort_by_key(|s| !same_name(&s.title, &song.title));
     songs
         .into_iter()
         .find(|s| {
@@ -217,8 +221,9 @@ fn bare(title: &str) -> &str {
     }
 }
 
-/// The titles an artist is told by: albums before EPs and singles, each once.
-fn titles(mut albums: Vec<Album>) -> Vec<String> {
+/// The titles an artist is told by: albums before EPs and singles, each once, and none that is
+/// only their name, which another of the name has too.
+fn titles(mut albums: Vec<Album>, name: &str) -> Vec<String> {
     albums.sort_by_key(|a| match a.kind.as_deref() {
         Some("album") => 0,
         Some("ep") => 1,
@@ -228,7 +233,7 @@ fn titles(mut albums: Vec<Album>) -> Vec<String> {
     albums
         .iter()
         .map(|a| bare(&a.title))
-        .filter(|t| !fold(t).is_empty() && seen.insert(fold(t)))
+        .filter(|t| !fold(t).is_empty() && fold(t) != fold(name) && seen.insert(fold(t)))
         .take(MOST_TITLES)
         .map(str::to_owned)
         .collect()
@@ -239,14 +244,14 @@ async fn artist_id(deezer: &Client, mb: &musicbrainz::Client, id: i64) -> Result
     let artist = answered("artist", deezer.artist(id).await)?;
     let name = artist.name.trim();
     let albums = answered("artist", deezer.artist_albums(id).await.map(Some))?;
-    let titles = titles(albums);
+    let titles = titles(albums, name);
     let groups = mb.albums_called(&titles, name).await.map_err(unanswered)?;
     who(&groups, name, &titles).ok_or_else(|| unsure("artist", name))
 }
 
-/// Which artist called `name` made the most of `titles`: at least two of them (or the only
-/// one), and more than twice as many as anyone else of the name, as another band of the name
-/// can have an album or two called the same.
+/// Which artist called `name` made the most of `titles`: at least two of them and a third of
+/// them all, and more than twice as many as anyone else of the name, as another band of the
+/// name can have an album or two called the same ("Live", "Home").
 fn who(groups: &[ReleaseGroupDetail], name: &str, titles: &[String]) -> Option<String> {
     let titles: BTreeSet<String> = titles.iter().map(|t| fold(t)).collect();
     let mut made: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
@@ -256,7 +261,8 @@ fn who(groups: &[ReleaseGroupDetail], name: &str, titles: &[String]) -> Option<S
             continue;
         }
         for credit in &group.artist_credit {
-            if same_name(&credit.artist.name, name) || same_name(&credit.name, name) {
+            let called = same_name(&credit.artist.name, name) || same_name(&credit.name, name);
+            if called && credit.artist.id != VARIOUS_ARTISTS {
                 let theirs = made.entry(credit.artist.id.as_str()).or_default();
                 theirs.insert(title.clone());
             }
@@ -266,7 +272,8 @@ fn who(groups: &[ReleaseGroupDetail], name: &str, titles: &[String]) -> Option<S
     counted.sort_unstable_by(|a, b| b.cmp(a));
     let (most, id) = *counted.first()?;
     let next = counted.get(1).map_or(0, |(n, _)| *n);
-    (most >= titles.len().min(2) && most > 2 * next).then(|| id.to_owned())
+    let enough = most >= 2 && 3 * most >= titles.len() && most > 2 * next;
+    enough.then(|| id.to_owned())
 }
 
 #[cfg(test)]

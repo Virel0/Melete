@@ -9,7 +9,8 @@ import { api, h } from "/web/lib.js";
 const KINDS = ["artist", "album", "song"];
 export const isMusic = (kind) => KINDS.includes(kind);
 
-// Searches for `params` (kind, q, and artist): what was found, and which service found it.
+// Searches for `params` (kind, q, and artist): what was found, which service found it, and
+// whether MusicBrainz is on, to be searched instead.
 export async function searchMusic(params, { musicbrainz = false, signal } = {}) {
   if (musicbrainz) return { source: "MusicBrainz", results: await api(`/requests/search?${params}`, { signal }) };
   return api(`/requests/search/music?${params}`, { signal });
@@ -28,7 +29,23 @@ export function askedBy(c) {
 // While it's being asked for: an artist or album of Deezer's is found on MusicBrainz first.
 export const asking = (c, words) => (c.deezer_id && c.kind !== "song" ? `${words} Finding it on MusicBrainz first, which can take half a minute.` : words);
 
-// Under Deezer's results: MusicBrainz's instead, when `search` is pressed.
-export function elsewhere(search) {
-  return h("p", { class: "note" }, "From Deezer, the best known first. Not there? ", h("button", { type: "button", class: "quiet", onclick: search }, "Search MusicBrainz instead"));
+// Under what was found on Deezer: MusicBrainz's instead, while it's on. `search` brings them,
+// and Deezer's stay, with why, when it can't.
+export function elsewhere(found, search) {
+  if (found.source !== "Deezer") return "";
+  const from = "From Deezer, the best known first.";
+  if (!found.musicbrainz) return h("p", { class: "note" }, from);
+  const said = h("span", { role: "status" });
+  const button = h("button", { type: "button", class: "quiet" }, "Search MusicBrainz instead");
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    said.textContent = " Searching MusicBrainz, which can take half a minute…";
+    try {
+      await search();
+    } catch (err) {
+      said.textContent = ` ${err.message}`;
+    }
+    button.disabled = false;
+  });
+  return h("p", { class: "note" }, from, " Not there? ", button, said);
 }

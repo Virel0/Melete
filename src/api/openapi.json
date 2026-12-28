@@ -5104,8 +5104,18 @@
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "409": {
-            "description": "You've asked for it already (and it's waiting, or still on the wanted list), or TMDB or MusicBrainz isn't set up",
+            "description": "You've asked for it already (and it's waiting, or still on the wanted list), or TMDB or MusicBrainz isn't set up, or finding music on Deezer is off",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Deezer or MusicBrainz didn't answer about music found on Deezer: nothing was asked for, so ask again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -23092,6 +23102,7 @@
         "type": "object",
         "required": [
           "source",
+          "musicbrainz",
           "results"
         ],
         "properties": {
@@ -23103,16 +23114,20 @@
             ],
             "description": "Which service answered."
           },
+          "musicbrainz": {
+            "type": "boolean",
+            "description": "Whether MusicBrainz is on: `GET /api/v1/requests/search` then has what Deezer doesn't."
+          },
           "results": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MusicCandidate"
+              "$ref": "#/components/schemas/MusicRequestCandidate"
             }
           }
         },
         "additionalProperties": false
       },
-      "MusicCandidate": {
+      "MusicRequestCandidate": {
         "type": "object",
         "required": [
           "kind",

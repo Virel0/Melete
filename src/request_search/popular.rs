@@ -1,13 +1,14 @@
 //! Music to request from Deezer, for people looking for what's well known: Deezer's own order,
 //! which puts the best known first, and MusicBrainz's results when Deezer is off or doesn't
 //! answer. Deezer's results have no MusicBrainz ids, so what's in the library, wanted or asked
-//! for already is told by title and artist, folded as searches compare them.
+//! for already is told by title and artist, folded as searches compare them, and for an album by
+//! its type or size too: a single is often called what its album is.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use super::*;
 use crate::deezer::{self, Album, Artist, Song};
-use crate::search_keys::search_key;
+use crate::search_keys::{fold, search_key};
 
 /// Where a music search's results are from.
 pub const DEEZER: &str = "Deezer";
@@ -52,10 +53,12 @@ pub async fn search_music(
     if let Some(deezer) = deezer {
         match on_deezer(deezer, kind, q.trim(), artist).await {
             Ok(mut found) => {
-                for c in &mut found {
-                    c.closeness = how_close(q.trim(), &c.title, c.artist.as_deref());
-                }
                 mark_by_name(pool, asker, kind, &mut found).await?;
+                let close = |mut c: Candidate| {
+                    c.closeness = how_close(q.trim(), &c.title, c.artist.as_deref());
+                    c
+                };
+                let found = found.into_iter().map(|l| close(l.candidate)).collect();
                 return Ok(Ok((DEEZER, found)));
             }
             Err(err) if mb.is_none() => return Ok(Err(outside(DEEZER, err))),
@@ -90,8 +93,61 @@ fn counted(n: i64, one: &str, more: &str) -> String {
     format!("{} {}", thousands(n), if n == 1 { one } else { more })
 }
 
-fn an_artist(a: Artist) -> Candidate {
-    Candidate {
+/// A result of Deezer's, with what tells an album from another of its title and artist.
+struct Listed {
+    candidate: Candidate,
+    /// `Album`, `Single` or `EP`, as MusicBrainz names them.
+    kind: Option<&'static str>,
+    /// How many songs an album has.
+    songs: Option<i64>,
+}
+
+impl Listed {
+    fn plain(candidate: Candidate) -> Self {
+        Listed {
+            candidate,
+            kind: None,
+            songs: None,
+        }
+    }
+
+    fn name(&self) -> Name {
+        Name::of(&self.candidate.title, self.candidate.artist.as_deref())
+    }
+
+    /// Whether an album of the type `theirs` can be this one; any can when either isn't known.
+    fn of_kind(&self, theirs: Option<&str>) -> bool {
+        self.kind
+            .zip(theirs)
+            .is_none_or(|(ours, theirs)| ours.eq_ignore_ascii_case(theirs))
+    }
+}
+
+/// A title and artist as they're compared: folded, but a title of signs alone ("+", "÷
+/// (Deluxe)"), which folds to nothing, as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Name {
+    title: String,
+    artist: String,
+}
+
+impl Name {
+    fn of(title: &str, artist: Option<&str>) -> Self {
+        let words = title.split(['(', '[']).next().unwrap_or_default();
+        let signs = !words.trim().is_empty() && fold(words).is_empty();
+        Name {
+            title: if signs || fold(title).is_empty() {
+                title.trim().to_lowercase()
+            } else {
+                fold(title)
+            },
+            artist: fold(artist.unwrap_or_default()),
+        }
+    }
+}
+
+fn an_artist(a: Artist) -> Listed {
+    Listed::plain(Candidate {
         kind: "artist".into(),
         deezer_id: Some(a.id),
         detail: a
@@ -99,60 +155,65 @@ fn an_artist(a: Artist) -> Candidate {
             .map(|n| counted(n, "fan on Deezer", "fans on Deezer")),
         title: a.name,
         ..Candidate::default()
-    }
+    })
 }
 
-fn an_album(a: Album) -> Candidate {
-    let kind = match a.kind.as_deref() {
-        Some("album") => Some("Album"),
-        Some("single") => Some("Single"),
-        Some("ep") => Some("EP"),
-        Some("compile") => Some("Compilation"),
-        _ => None,
+fn an_album(a: Album) -> Listed {
+    let (said, kind) = match a.kind.as_deref() {
+        Some("album") => (Some("Album"), Some("Album")),
+        Some("single") => (Some("Single"), Some("Single")),
+        Some("ep") => (Some("EP"), Some("EP")),
+        // An album with a second type on MusicBrainz.
+        Some("compile") => (Some("Compilation"), Some("Album")),
+        _ => (None, None),
     };
     let songs = a.songs.map(|n| counted(n, "song", "songs"));
-    let about: Vec<String> = [kind.map(str::to_owned), songs]
+    let about: Vec<String> = [said.map(str::to_owned), songs]
         .into_iter()
         .flatten()
         .collect();
-    Candidate {
-        kind: "album".into(),
-        deezer_id: Some(a.id),
-        artist: Some(a.artist().to_owned()).filter(|n| !n.is_empty()),
-        detail: (!about.is_empty()).then(|| about.join(", ")),
-        title: a.title,
-        ..Candidate::default()
+    Listed {
+        kind,
+        songs: a.songs,
+        candidate: Candidate {
+            kind: "album".into(),
+            deezer_id: Some(a.id),
+            artist: Some(a.artist().to_owned()).filter(|n| !n.is_empty()),
+            detail: (!about.is_empty()).then(|| about.join(", ")),
+            title: a.title,
+            ..Candidate::default()
+        },
     }
 }
 
-fn a_song(s: Song) -> Candidate {
+fn a_song(s: Song) -> Listed {
     let about: Vec<String> = [s.album().map(str::to_owned), s.duration.map(length)]
         .into_iter()
         .flatten()
         .collect();
-    Candidate {
+    Listed::plain(Candidate {
         kind: "song".into(),
         deezer_id: Some(s.id),
         artist: Some(s.artist().to_owned()).filter(|n| !n.is_empty()),
         detail: (!about.is_empty()).then(|| about.join(", ")),
         title: s.title,
         ..Candidate::default()
-    }
+    })
 }
 
 /// Deezer's results in its order. It lists the same song or album once for each edition and
-/// album it's on: only the first of a title and artist is kept.
+/// album it's on: only the first of a title, artist and type is kept. Two artists of a name are
+/// two artists.
 async fn on_deezer(
     deezer: &deezer::Client,
     kind: &str,
     q: &str,
     artist: Option<&str>,
-) -> anyhow::Result<Vec<Candidate>> {
+) -> anyhow::Result<Vec<Listed>> {
     let words = [Some(q), artist];
     let words = words.into_iter().flatten().collect::<Vec<_>>().join(" ");
-    let found: Vec<Candidate> = match kind {
+    let mut found: Vec<Listed> = match kind {
         "artist" => {
-            // Two artists of a name are two artists.
             let found = deezer.artists(&words).await?;
             return Ok(found.into_iter().map(an_artist).collect());
         }
@@ -166,74 +227,94 @@ async fn on_deezer(
         }
     };
     let mut seen = HashSet::new();
-    Ok(found
-        .into_iter()
-        .filter(|c| key(c).is_empty() || seen.insert(key(c)))
-        .collect())
+    found.retain(|l| seen.insert((l.name(), l.kind)));
+    Ok(found)
 }
 
-/// What a result is told by: its title and artist, folded, as the library's rows are keyed.
-fn key(c: &Candidate) -> String {
-    search_key(&[Some(&c.title), c.artist.as_deref()])
+/// Something here by its name: its id, and an album's type or how many of its songs are here.
+struct Here {
+    name: Name,
+    id: i64,
+    kind: Option<String>,
+    songs: i64,
 }
 
-/// Marks results in a library the asker may see, wanted, or asked for by them already, all by
-/// title and artist. An album in the library has its cover.
+/// Up to this many songs make a single.
+const SINGLE: i64 = 3;
+
+impl Here {
+    /// Whether it can be `listed`: of its name, of its type when that's known, and not a single
+    /// where that's an album or the other way round.
+    fn is(&self, listed: &Listed, name: &Name) -> bool {
+        let alike = match listed.songs {
+            Some(songs) if self.songs > 0 && songs > 0 => {
+                (songs <= SINGLE) == (self.songs <= SINGLE)
+            }
+            _ => true,
+        };
+        self.name == *name && listed.of_kind(self.kind.as_deref()) && alike
+    }
+}
+
+/// Marks results in a library the asker may see, wanted, or asked for by them already, by title
+/// and artist. An album in the library has its cover.
 async fn mark_by_name(
     pool: &SqlitePool,
     asker: &Asker<'_>,
     kind: &str,
-    found: &mut [Candidate],
+    found: &mut [Listed],
 ) -> anyhow::Result<()> {
-    let keys: Vec<String> = found.iter().map(key).filter(|k| !k.is_empty()).collect();
-    if keys.is_empty() {
+    if found.is_empty() {
         return Ok(());
     }
-    let here = in_library(pool, asker.access, kind, &keys).await?;
-    let wanted: HashSet<String> = wanted(pool, kind).await?.into_iter().map(named).collect();
-    let asked: Vec<(i64, String, Option<String>)> = sqlx::query_as(
-        "SELECT id, title, artist FROM requests
-         WHERE user_id = ? AND kind = ? AND state != 'declined' ORDER BY id",
-    )
-    .bind(asker.user_id)
-    .bind(kind)
-    .fetch_all(pool)
-    .await?;
-    let asked: HashMap<String, i64> = asked
-        .into_iter()
-        .map(|(id, title, artist)| (named((title, artist)), id))
-        .collect();
-    for c in found {
-        let key = key(c);
-        if key.is_empty() {
-            continue;
-        }
-        if let Some(id) = here.get(&key) {
-            c.in_library = true;
-            c.poster = (kind == "album").then(|| format!("/api/v1/music/albums/{id}/cover"));
-        }
-        c.wanted = wanted.contains(&key);
-        c.requested = asked.get(&key).copied();
+    let here = in_library(pool, asker.access, kind, found).await?;
+    let wanted = wanted(pool, kind).await?;
+    let asked = asked_for(pool, asker.user_id, kind).await?;
+    for listed in found {
+        let name = listed.name();
+        let first = |among: &[Here]| among.iter().find(|h| h.is(listed, &name)).map(|h| h.id);
+        let (in_library, wanted, requested) = (first(&here), first(&wanted), first(&asked));
+        let c = &mut listed.candidate;
+        c.in_library = in_library.is_some();
+        c.poster = in_library
+            .filter(|_| kind == "album")
+            .map(|id| format!("/api/v1/music/albums/{id}/cover"));
+        c.wanted = wanted.is_some();
+        c.requested = requested;
     }
     Ok(())
 }
 
-fn named((title, artist): (String, Option<String>)) -> String {
-    search_key(&[Some(&title), artist.as_deref()])
+/// A row as these queries give one: id, title, artist, type and songs.
+type Row = (i64, String, Option<String>, Option<String>, i64);
+
+fn named(rows: Vec<Row>) -> Vec<Here> {
+    rows.into_iter()
+        .map(|(id, title, artist, kind, songs)| Here {
+            name: Name::of(&title, artist.as_deref()),
+            id,
+            kind,
+            songs,
+        })
+        .collect()
 }
 
-/// The library's rows with these keys that the asker may see, by key.
+/// The library's rows that may be one of `found` and that the asker may see.
 async fn in_library(
     pool: &SqlitePool,
     access: &Access,
     kind: &str,
-    keys: &[String],
-) -> anyhow::Result<HashMap<String, i64>> {
+    found: &[Listed],
+) -> anyhow::Result<Vec<Here>> {
+    let keys: Vec<String> = found
+        .iter()
+        .map(|l| search_key(&[Some(&l.candidate.title), l.candidate.artist.as_deref()]))
+        .collect();
     let among = "search_key IN (SELECT value FROM json_each(?))";
     let (album, track) = (access.album_sql("a"), access.track_sql("t"));
     let sql = match kind {
         "artist" => format!(
-            "SELECT ar.search_key, ar.id FROM music_artists ar WHERE ar.{among}
+            "SELECT ar.id, ar.name, NULL, NULL, 0 FROM music_artists ar WHERE ar.{among}
                AND (EXISTS (SELECT 1 FROM music_albums a WHERE a.artist_id = ar.id
                        AND a.missing_since IS NULL AND {album})
                     OR EXISTS (SELECT 1 FROM music_track_artists ta
@@ -241,36 +322,53 @@ async fn in_library(
                        WHERE ta.artist_id = ar.id AND t.missing_since IS NULL AND {track}))"
         ),
         "album" => format!(
-            "SELECT a.search_key, a.id FROM music_albums a WHERE a.{among}
-               AND a.missing_since IS NULL AND {album} ORDER BY a.id DESC"
+            "SELECT a.id, a.title, a.artist_name, NULL,
+                 (SELECT count(*) FROM music_tracks t
+                  WHERE t.album_id = a.id AND t.missing_since IS NULL)
+             FROM music_albums a WHERE a.{among}
+               AND a.missing_since IS NULL AND {album} ORDER BY a.id"
         ),
         _ => format!(
-            "SELECT t.search_key, t.id FROM music_tracks t WHERE t.{among}
+            "SELECT t.id, t.title, t.artist, NULL, 0 FROM music_tracks t WHERE t.{among}
                AND t.missing_since IS NULL AND {track}"
         ),
     };
-    let rows: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
-        .bind(serde_json::to_string(keys)?)
+    let rows = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(serde_json::to_string(&keys)?)
         .fetch_all(pool)
         .await?;
-    Ok(rows.into_iter().collect())
+    Ok(named(rows))
 }
 
-/// What's wanted and looked out for of a kind, by title and artist; an artist only when all
-/// their music is.
-async fn wanted(pool: &SqlitePool, kind: &str) -> sqlx::Result<Vec<(String, Option<String>)>> {
+/// What's wanted and looked out for of a kind; an artist only when all their music is.
+async fn wanted(pool: &SqlitePool, kind: &str) -> sqlx::Result<Vec<Here>> {
     let sql = match kind {
         "artist" => {
-            "SELECT name, NULL FROM wanted_artists WHERE monitored = 1 AND monitor_new = 'all'"
+            "SELECT id, name, NULL, NULL, 0 FROM wanted_artists
+             WHERE monitored = 1 AND monitor_new = 'all'"
         }
         "album" => {
-            "SELECT w.title, a.name FROM wanted_albums w
+            "SELECT w.id, w.title, a.name, w.album_type, 0 FROM wanted_albums w
              JOIN wanted_artists a ON a.id = w.wanted_artist_id
              WHERE w.monitored = 1 AND a.monitored = 1"
         }
-        _ => "SELECT title, artist FROM wanted_songs",
+        _ => "SELECT id, title, artist, NULL, 0 FROM wanted_songs",
     };
-    sqlx::query_as(sql).fetch_all(pool).await
+    sqlx::query_as(sql).fetch_all(pool).await.map(named)
+}
+
+/// What the user has asked for of a kind and still stands, the newest first.
+async fn asked_for(pool: &SqlitePool, user_id: i64, kind: &str) -> sqlx::Result<Vec<Here>> {
+    sqlx::query_as(
+        "SELECT r.id, r.title, r.artist, w.album_type, 0 FROM requests r
+         LEFT JOIN wanted_albums w ON w.mb_release_group_id = r.mb_release_group_id
+         WHERE r.user_id = ? AND r.kind = ? AND r.state != 'declined' ORDER BY r.id DESC",
+    )
+    .bind(user_id)
+    .bind(kind)
+    .fetch_all(pool)
+    .await
+    .map(named)
 }
 
 #[cfg(test)]

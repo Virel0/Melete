@@ -64,12 +64,15 @@ async function ask(ctx) {
     books.choose(k);
     search.hidden = !books.box.hidden;
   };
+  // Counts searches: an answer to one that isn't the newest is dropped.
+  let asks = 0;
   kind.input.addEventListener("change", () => {
+    asks += 1;
     shape();
     results.replaceChildren();
   });
 
-  const look = async (musicbrainz) => {
+  const look = async () => {
     const words = q.input.value.trim();
     if (!words) {
       q.fail(kind.input.value === "artist" ? "Enter the artist's name." : "Enter a title to look for.");
@@ -78,34 +81,38 @@ async function ask(ctx) {
     const params = new URLSearchParams({ kind: kind.input.value, q: words });
     if (!by.box.hidden && by.input.value.trim()) params.set("artist", by.input.value.trim());
     results.replaceChildren(h("p", { class: "status" }, "Looking…"));
-    let found;
+    const mine = ++asks;
     try {
-      found = isMusic(kind.input.value) ? await searchMusic(params, { musicbrainz }) : { results: await api(`/requests/search?${params}`) };
+      const found = isMusic(kind.input.value) ? await searchMusic(params) : { results: await api(`/requests/search?${params}`) };
+      return mine === asks && ctx.current() ? list(found, params) : null;
     } catch (err) {
+      if (mine !== asks) return null;
       results.replaceChildren();
       throw err;
     }
-    if (!ctx.current()) return null;
-    const { source, results: list } = found;
-    const instead = source === "Deezer" ? elsewhere(onMusicBrainz) : "";
+  };
+  // Lists what was found; what Deezer doesn't have can be looked for on MusicBrainz.
+  const list = (found, params) => {
+    const instead = elsewhere(found, async () => {
+      const mine = ++asks;
+      try {
+        const theirs = await searchMusic(params, { musicbrainz: true });
+        if (mine === asks && ctx.current()) announce(list(theirs, params) ?? "Nothing found on MusicBrainz.");
+      } catch (err) {
+        if (err instanceof SignedOut) return ctx.signedOut();
+        throw err;
+      }
+    });
+    const rows = found.results;
     results.replaceChildren(
-      list.length
-        ? h("ul", { class: "rows" }, list.map((c) => candidateRow(ctx, c)))
+      rows.length
+        ? h("ul", { class: "rows" }, rows.map((c) => candidateRow(ctx, c)))
         : h("p", { class: "status" }, "Nothing found. Try fewer words, or another spelling."),
       instead,
     );
-    return list.length ? `${plural(list.length, "result", "results")}.` : null;
+    return rows.length ? `${plural(rows.length, "result", "results")}.` : null;
   };
-  // What Deezer doesn't have, looked for on MusicBrainz with the same words.
-  const onMusicBrainz = async () => {
-    try {
-      announce((await look(true)) ?? "Nothing found on MusicBrainz.");
-    } catch (err) {
-      if (err instanceof SignedOut) return ctx.signedOut();
-      results.replaceChildren(h("p", { class: "error", role: "alert" }, err.message));
-    }
-  };
-  const search = form([q, by], "Search", () => look(false));
+  const search = form([q, by], "Search", look);
   shape();
 
   return [
@@ -132,8 +139,12 @@ export function candidateRow(ctx, c) {
     c.in_library ? h("span", { class: "badge" }, "In your library") : null,
     c.wanted && !c.in_library ? h("span", { class: "badge" }, "Wanted") : null,
   ];
-  if (c.requested) {
-    actions.append(h("a", { class: "badge", href: "#/requests/mine" }, "You asked for this"));
+  // Deezer's artists and albums are told by name alone, and another of the name can still be
+  // asked for; the server says when it's the same one.
+  const byName = c.deezer_id && c.kind !== "song";
+  if (c.requested) actions.append(h("a", { class: "badge", href: "#/requests/mine" }, byName ? "You asked for one called this" : "You asked for this"));
+  if (c.requested && !byName) {
+    // Nothing more to ask for.
   } else if (c.in_library && (c.kind === "movie" || c.kind === "album" || c.kind === "song")) {
     // Nothing to ask for: it's here.
   } else {

@@ -44,3 +44,11 @@ async fn requests_keep_apart() {
     assert!(from.elapsed() >= Duration::from_millis(80));
     assert_eq!(asked(&log).len(), 3);
 }
+
+#[tokio::test]
+async fn a_row_that_cant_be_read_doesnt_lose_the_rest() {
+    let (client, _) = testing::start().await;
+    let albums = client.artist_albums(testing::RADIOHEAD).await.unwrap();
+    let titles: Vec<&str> = albums.iter().map(|a| a.title.as_str()).collect();
+    assert_eq!(titles, ["OK Computer (Deluxe)", "Radiohead", "Kid A"]);
+}

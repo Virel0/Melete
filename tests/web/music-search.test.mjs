@@ -6,8 +6,11 @@ const source = readFileSync(new URL("../../src/web/music-search.js", import.meta
 const fakes = `
 export const asked = [];
 const api = async (path) => (asked.push(path), path.includes("/music?") ? { source: "Deezer", results: [1] } : [2]);
-const h = () => null;`;
-const { asked, askedBy, asking, isMusic, resultId, searchMusic } = await import(`data:text/javascript,${encodeURIComponent(fakes + source)}`);
+const h = (tag, attrs, ...children) => ({
+  tag, attrs, children, textContent: children.filter((c) => typeof c === "string").join(""),
+  addEventListener(name, run) { this[name] = run; },
+});`;
+const { asked, askedBy, asking, elsewhere, isMusic, resultId, searchMusic } = await import(`data:text/javascript,${encodeURIComponent(fakes + source)}`);
 
 const deezers = { kind: "album", deezer_id: 7, tmdb_id: null, mb_release_group_id: null, mb_artist_id: null };
 const theirs = { kind: "album", deezer_id: null, mb_release_group_id: "group", mb_artist_id: "artist" };
@@ -37,4 +40,24 @@ test("only what has to be found on MusicBrainz first says it takes a while", () 
   assert.match(asking(deezers, "Asking…"), /Finding it on MusicBrainz first/);
   assert.equal(asking({ ...deezers, kind: "song" }, "Asking…"), "Asking…");
   assert.equal(asking(theirs, "Asking…"), "Asking…");
+});
+
+test("MusicBrainz is offered under Deezer's results only while it's on", () => {
+  const button = (found) => elsewhere(found, () => {})?.children?.some((c) => c.tag === "button") ?? false;
+  assert.equal(button({ source: "Deezer", musicbrainz: true }), true);
+  assert.equal(button({ source: "Deezer", musicbrainz: false }), false);
+  assert.equal(elsewhere({ source: "MusicBrainz", musicbrainz: true }, () => {}), "");
+});
+
+test("a search of MusicBrainz that fails says why beside its button, to press again", async () => {
+  let fail;
+  const line = elsewhere({ source: "Deezer", musicbrainz: true }, () => new Promise((_, no) => (fail = no)));
+  const [button, said] = ["button", "span"].map((tag) => line.children.find((c) => c.tag === tag));
+  const pressed = button.click();
+  assert.equal(button.disabled, true);
+  assert.match(said.textContent, /Searching MusicBrainz/);
+  fail(new Error("MusicBrainz is busy."));
+  await pressed;
+  assert.equal(button.disabled, false);
+  assert.equal(said.textContent, " MusicBrainz is busy.");
 });

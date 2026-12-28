@@ -51,6 +51,9 @@ fn one(path: &str) -> Option<Value> {
         "artist/2" => json!({"id": 2, "name": "Radiohead", "nb_fan": 1}),
         "artist/1/albums" => json!({"data": [
             album(OK_COMPUTER, "OK Computer (Deluxe)", "Radiohead", ""),
+            album(14, "Radiohead", "Radiohead", ""),
+            {"id": 15, "title": null},
+            album(16, "Kid A", "Radiohead", ""),
         ]}),
         "artist/2/albums" => nothing_of(2),
         "album/10" => album(OK_COMPUTER, "OK Computer", "Radiohead", "724385522925"),

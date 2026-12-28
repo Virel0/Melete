@@ -64,6 +64,7 @@ export function findPart(page) {
   });
   search.addEventListener("submit", (event) => {
     event.preventDefault();
+    v.musicbrainz = null;
     clearTimeout(v.timer);
     find(v, { again: true });
     if (!music) return;
@@ -142,7 +143,8 @@ async function find(v, { again = false } = {}) {
     }),
   );
   // Soulseek's search for the same words looks for the albums found among its folders.
-  v.asking = { words, albums: asking.then((all) => all[kinds.findIndex(([kind]) => kind === "album")]?.value?.results ?? []) };
+  const before = v.asking;
+  v.asking = { words, albums: asking.then((all) => all[kinds.findIndex(([kind]) => kind === "album")]?.value ?? null) };
   const answers = await asking;
   // With Soulseek searched too, each song says where it's from.
   const sourced = await v.slskd;
@@ -151,12 +153,34 @@ async function find(v, { again = false } = {}) {
   v.results.removeAttribute("aria-busy");
   const failed = answers.find((a) => a.status === "rejected")?.reason;
   if (failed instanceof SignedOut) return v.page.ctx.signedOut();
+  // Pressed for and not answering: Deezer's results stay, with why.
+  if (musicbrainz && v.shown?.words === words && answers.every((a) => a.status === "rejected")) {
+    v.musicbrainz = null;
+    v.asking = before;
+    show(v);
+    v.said.append(` ${failed.message}`);
+    return;
+  }
+  let albumsFrom = null;
+  let offered = false;
   const groups = kinds.map(([kind, name], i) => {
     const { source, results: found } = answers[i].status === "fulfilled" ? answers[i].value : { source: null, results: null };
+    if (kind === "album") albumsFrom = source;
+    if (answers[i].value?.musicbrainz) offered = true;
     return { kind, name, source, found: (kind === "song" || kind === "album") && sourced && found ? found.map((c) => ({ ...c, source })) : found };
   });
-  v.shown = { words, groups, failed };
+  v.shown = { words, groups, failed, albumsFrom, offered };
   show(v);
+  pairAgain(v);
+}
+
+// Soulseek was asked about other albums than those shown now (Deezer's, and MusicBrainz's were
+// pressed for since): it's asked again, about these.
+function pairAgain(v) {
+  const { words, albumsFrom } = v.shown;
+  if (!albumsFrom || v.seek?.words !== words || !v.seek.albums || v.seek.from === albumsFrom) return;
+  v.seek = null;
+  seek(v);
 }
 
 // Looks on Soulseek for the words in the box, unless that's done or being done for them already:
@@ -168,13 +192,14 @@ async function seek(v) {
   if ([...words.replace(/\s/g, "")].length < SEEK_FEWEST || v.seeking) return;
   if (v.seek?.words === words && !v.seek.error) return;
   if (!(await v.slskd) || v.seeking || v.q.value.trim() !== words) return;
-  const asked = { words, songs: null, albums: null, error: null };
+  const asked = { words, songs: null, albums: null, from: null, error: null };
   v.seek = asked;
   v.seeking = true;
   if (v.shown?.words === words) show(v);
   try {
-    const found = v.asking?.words === words ? await v.asking.albums : [];
-    const albums = found.filter((c) => c.artist).map((c) => ({ mb_release_group_id: String(resultId(c)), title: c.title, artist: c.artist }));
+    const found = v.asking?.words === words ? await v.asking.albums : null;
+    asked.from = found?.source ?? null;
+    const albums = (found?.results ?? []).filter((c) => c.artist).map((c) => ({ mb_release_group_id: String(resultId(c)), title: c.title, artist: c.artist }));
     const heard = await api("/requests/soulseek/candidates", { method: "POST", body: { q: words, albums } });
     asked.songs = heard.songs.map((c) => ({ ...c, source: "Soulseek" }));
     asked.albums = new Map(heard.albums.map((a) => [a.mb_release_group_id, a.detail]));
@@ -191,7 +216,9 @@ async function seek(v) {
     if (v.seekTimer === null) seek(v);
     return;
   }
-  if (v.shown?.words === words) show(v);
+  if (v.shown?.words !== words) return;
+  show(v);
+  pairAgain(v);
 }
 
 // Closest to the words first, by the server's one measure for both sources; MusicBrainz's
@@ -248,7 +275,7 @@ function draw(v, words, groups, partly, asked) {
       ),
     );
   const from = [...new Set(groups.map((g) => g.source).filter(Boolean))];
-  const instead = from.includes("Deezer") ? [elsewhere(() => onMusicBrainz(v))] : [];
+  const instead = from.includes("Deezer") ? [elsewhere({ source: "Deezer", musicbrainz: v.shown.offered }, () => onMusicBrainz(v))] : [];
   if (!total) {
     v.said.textContent = `${from.join(" and ") || v.source} found nothing for “${words}”.${partly}${status}`;
     v.results.replaceChildren(h("p", { class: "note" }, "Try another spelling, or fewer words."), ...instead);
@@ -264,7 +291,7 @@ function draw(v, words, groups, partly, asked) {
 function onMusicBrainz(v) {
   v.musicbrainz = v.q.value.trim();
   v.q.focus();
-  find(v, { again: true });
+  return find(v, { again: true });
 }
 
 // A result's row, made once; an album's says who shares it on Soulseek once that's known.
@@ -290,7 +317,7 @@ function trouble(v, err) {
     v.said.textContent = "Melete can't be reached right now, so nothing was searched.";
     v.results.replaceChildren(h("p", { class: "note" }, "Check the connection; the search goes on as you type. ", retry));
   } else if (err.status === 502) {
-    v.said.textContent = `${v.source} is busy or didn't answer.`;
+    v.said.textContent = v.source === "Deezer" ? "Neither Deezer nor MusicBrainz answered." : `${v.source} is busy or didn't answer.`;
     v.results.replaceChildren(h("p", { class: "note" }, "Keep typing to search again, or ", retry));
   } else {
     v.said.textContent = err.message;

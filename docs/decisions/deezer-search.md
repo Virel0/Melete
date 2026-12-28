@@ -8,7 +8,8 @@ it's switched on there, and then never directly.
 What Deezer found is asked for by its `deezer_id` and wanted by MusicBrainz's
 id: an album by its title, artist and type when MusicBrainz has just one such,
 else by its barcode; an artist only as the one of the name who made at least
-two of their albums, and more than twice as many as anyone else of the name; a
+two of their albums and a third of those compared, and more than twice as many
+as anyone else of the name (an album called only what they are doesn't count); a
 song by its recording code when the title and artist fit too, else by title and
 artist. An artist or album that can't be told for sure is refused, and nothing
 is asked for.

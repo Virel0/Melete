@@ -47,7 +47,7 @@ async fn an_artist_is_the_one_of_the_name_who_made_their_albums() {
     assert_eq!(
         matched("artist", fake::RADIOHEAD).await,
         Ok((some(mb_fake::RADIOHEAD), None, None, None, None)),
-        "by OK Computer, its edition left out"
+        "by Kid A and OK Computer, its edition left out"
     );
     let Err(Refused::Invalid(why)) = matched("artist", fake::OTHER_RADIOHEAD).await else {
         panic!("a band of the name with other albums isn't Radiohead");
@@ -190,9 +190,24 @@ fn an_artist_is_told_by_most_of_the_albums_or_not_at_all() {
     assert_eq!(who(&even, "Nirvana", &theirs), None);
     assert_eq!(who(&groups[..1], "Nirvana", &theirs), None);
     assert_eq!(who(&[], "Nirvana", &theirs), None);
-    // Their only album is enough when no one else of the name has it.
-    let only = titles(&["Bleach"]);
-    assert_eq!(who(&groups, "Nirvana", &only).as_deref(), Some("us"));
+    // Their only album isn't enough: another of the name may be the one with it.
+    assert_eq!(who(&groups, "Nirvana", &titles(&["Bleach"])), None);
+    // Nor are two of many, which anyone's could be called.
+    let many = titles(&["Live", "Home", "A", "B", "C", "D", "E"]);
+    let common = [group("Live", &[us]), group("Home", &[us])];
+    assert_eq!(who(&common, "Nirvana", &many), None);
+    assert_eq!(
+        who(&common, "Nirvana", &many[..6]).as_deref(),
+        Some("us"),
+        "a third of them is"
+    );
+    // A compilation's stand-in is no one.
+    let various = (VARIOUS_ARTISTS, "Various Artists");
+    let hits = [group("Hits", &[various]), group("More Hits", &[various])];
+    assert_eq!(
+        who(&hits, "Various Artists", &titles(&["Hits", "More Hits"])),
+        None
+    );
 }
 
 #[test]
@@ -210,12 +225,8 @@ fn titles_are_albums_first_without_their_editions_each_once() {
         album("album", "?!"),
     ];
     assert_eq!(
-        titles(all),
-        [
-            "Stick Season",
-            "(What's the Story)",
-            "Cape Elizabeth",
-            "Dial Drunk"
-        ]
+        titles(all, "dial drunk"),
+        ["Stick Season", "(What's the Story)", "Cape Elizabeth"],
+        "and not one that's only their name"
     );
 }

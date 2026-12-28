@@ -135,6 +135,8 @@ pub(super) struct MusicFound {
 pub(super) struct MusicSearch {
     /// "Deezer" or "MusicBrainz".
     source: &'static str,
+    /// Whether MusicBrainz is on, to be searched for what Deezer doesn't have.
+    musicbrainz: bool,
     results: Vec<MusicFound>,
 }
 
@@ -176,7 +178,11 @@ pub(super) async fn search_music(
             deezer_id,
         });
     }
-    Ok(Json(MusicSearch { source, results }))
+    Ok(Json(MusicSearch {
+        source,
+        musicbrainz: state.musicbrainz.is_some(),
+        results,
+    }))
 }
 
 /// How long one search's results wait for artists' portraits to be looked up.
