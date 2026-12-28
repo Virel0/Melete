@@ -6,7 +6,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::extract::{Query, State};
+use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router, middleware};
 use serde::{Deserialize, Serialize};
@@ -103,14 +103,20 @@ fn routes_limited(
             get(pages::audio),
         )
         .with_state(pages.clone());
-    // Keeping a place, and asking for a stream link, are playback, as for films and music;
-    // reading a place needs only read.
+    // Keeping a place or marks, and asking for a stream link, are playback, as for films and
+    // music; reading them needs only read.
     let progress = Router::new()
         .route(
             "/api/v1/books/editions/{id}/progress",
             get(pages::progress).put(pages::put_progress),
         )
         .route("/api/v1/books/progress", get(pages::progress_list))
+        .route(
+            "/api/v1/books/marks",
+            get(pages::marks)
+                .post(pages::send_marks)
+                .layer(DefaultBodyLimit::max(pages::MOST_MARK_BYTES)),
+        )
         .route(
             "/api/v1/books/editions/{id}/audio/{file}/play",
             post(pages::play),

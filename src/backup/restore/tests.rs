@@ -64,6 +64,30 @@ async fn a_restore_goes_back_to_the_copy_and_keeps_what_was_there() {
 }
 
 #[tokio::test]
+async fn a_restore_starts_the_cursors_of_peoples_marks_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = database(dir.path(), &all()).await;
+    sqlx::query(
+        "INSERT INTO book_mark_orders (user_id, began_at, last) SELECT id, 5, 9 FROM users",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let made = by_hand(&pool, dir.path()).await.unwrap();
+    pool.close().await;
+    restore(dir.path(), &made.file, &all()).await.unwrap();
+    let pool = crate::db::open(dir.path()).await.unwrap();
+    let orders: Vec<(i64, i64)> = sqlx::query_as("SELECT began_at, last FROM book_mark_orders")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert_eq!(orders.len(), 1);
+    let now = crate::db::now_ms();
+    assert!((now - 60_000..=now).contains(&orders[0].0), "{orders:?}");
+    assert_eq!(orders[0].1, 9);
+}
+
+#[tokio::test]
 async fn no_restore_while_the_server_runs() {
     let dir = tempfile::tempdir().unwrap();
     let pool = database(dir.path(), &all()).await;

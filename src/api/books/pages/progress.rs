@@ -22,7 +22,7 @@ const LONGEST_TEXT: usize = 1_000;
 const LONGEST_DEVICE: usize = 100;
 /// How far ahead of the server's clock a device's time may be: a later one is taken as now, so
 /// a clock set wrong can't keep its place winning for ever.
-const AHEAD_MS: i64 = 60_000;
+pub(super) const AHEAD_MS: i64 = 60_000;
 
 /// A place in an edition, as written and as kept.
 #[derive(Debug, Deserialize, Serialize, sqlx::FromRow)]
@@ -99,7 +99,7 @@ pub(in crate::api::books) async fn one(
 
 /// Whether `href` names a resource of `edition`: a chapter of a book, a page of a comic, a
 /// part of an audiobook.
-async fn names_a_resource(
+pub(super) async fn names_a_resource(
     pool: &SqlitePool,
     edition: &Edition,
     href: &str,
