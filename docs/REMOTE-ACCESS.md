@@ -544,6 +544,10 @@ address of the same IP version as the device. With multiple addresses of that
 version, enter the server IP manually. The local check then verifies the exact
 address you entered. A match means that the daemon reports running with that IP.
 
+If automatic selection fails, follow the message in the preview. For example,
+sign in on the server or ask the tailnet administrator to approve the server.
+Melete never shows a sign-in link or lists possible server IPs on failure.
+
 The browser's direct peer check is separate. Sign in from the intended device
 to test the real connection, port, network policy and firewall.
 
