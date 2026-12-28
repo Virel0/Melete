@@ -147,9 +147,12 @@ fn lossless(s: &pieria_probe::Stream) -> bool {
 /// rounded to microseconds. Preserve it even for a fractional sample clock.
 fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
     let mut result = accept(bytes)?;
-    if result.info.video.is_empty()
-        && matches!(result.info.audio.as_slice(), [a] if matches!(a.codec.as_str(), "alac" | "flac"))
-    {
+    let lossless_audio = result.info.video.is_empty()
+        && matches!(result.info.audio.as_slice(), [a] if matches!(a.codec.as_str(), "alac" | "flac"));
+    let hevc_movie = result.info.container.as_deref()
+        == Some(adapter::container_name(Container::Mp4))
+        && matches!(result.info.video.as_slice(), [v] if v.codec == "hevc");
+    if lossless_audio || hevc_movie {
         let seconds = result.info.duration_seconds.ok_or(Failure::Invalid)?;
         let micros = (seconds * 1_000_000.).round() as u64;
         let rate = (u128::from(size) * 8_000_000)
@@ -262,6 +265,33 @@ fn picture(codec: &Codec, v: &pieria_probe::Video) -> bool {
     }
 }
 
+/// The common checks below validate the HEVC profile, colour and AAC
+/// layout. Require a progressive picture and distinct tracks on the same
+/// timeline. A helper reporting an audio delay needs the reference probe.
+fn hevc_mp4(streams: &[pieria_probe::Stream]) -> bool {
+    let [video, rest @ ..] = streams else {
+        return false;
+    };
+    if video.codec != Codec::Hevc
+        || video.id == 0
+        || video.forced
+        || !matches!(&video.details, Details::Video(v) if v.interlaced == Some(false))
+    {
+        return false;
+    }
+    match rest {
+        [] => true,
+        [a] => {
+            a.codec == Codec::Aac
+                && a.id != 0
+                && a.id != video.id
+                && !a.forced
+                && matches!(&a.details, Details::Audio(sound) if sound.encoder_delay.is_none())
+        }
+        _ => false,
+    }
+}
+
 fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
     accept_for(bytes, Use::Library)
 }
@@ -296,6 +326,7 @@ fn accept_for(bytes: &[u8], purpose: Use) -> Result<Probed, Failure> {
     let supported = match (raw.container, raw.streams.as_slice()) {
         (Container::Matroska, _) => matroska(&raw),
         (Container::Flac, [a]) => a.codec == Codec::Flac,
+        (Container::Mp4, tracks) if matches!(purpose, Use::Library) && hevc_mp4(tracks) => true,
         (Container::Mp4, [s]) => matches!(s.codec, Codec::H264 | Codec::Aac | Codec::Alac),
         (Container::Mp4, [v, a]) => v.codec == Codec::H264 && a.codec == Codec::Aac,
         _ => false,
