@@ -149,7 +149,8 @@ export function pageReader(id, manifest, place, note) {
   }
 
   image.addEventListener("load", () => place());
-  const resized = () => place();
+  // The window or a line under the page changed the room there is.
+  const resized = new ResizeObserver(() => place());
   guide.addEventListener("click", () => {
     guided = !guided;
     keepPanels(guided);
@@ -178,12 +179,12 @@ export function pageReader(id, manifest, place, note) {
     el: h("div", { class: "reader-body", dir: direction }, stage, h("div", { class: "reader-foot" }, count, guide, controls)),
     start() {
       document.addEventListener("keydown", keys);
-      addEventListener("resize", resized);
+      resized.observe(stage);
       go(index, { quiet: true });
     },
     stop() {
       document.removeEventListener("keydown", keys);
-      removeEventListener("resize", resized);
+      resized.disconnect();
     },
     goTo(locator) {
       go(indexOf(manifest, locator.href), { quiet: true });
