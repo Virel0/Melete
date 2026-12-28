@@ -9,6 +9,7 @@
 //! someone asks for it, by more than its name ([`matching`]).
 
 pub mod matching;
+pub mod pictures;
 
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
@@ -17,7 +18,11 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use tokio::sync::Mutex;
 
+use pictures::Picture;
+
 const BASE: &str = "https://api.deezer.com";
+/// Where its covers and artists' pictures are ([`pictures`]).
+const IMAGES: &str = "https://cdn-images.dzcdn.net";
 /// Deezer takes 50 requests in five seconds from one address; this keeps under it.
 const SPACING: Duration = Duration::from_millis(110);
 /// How long a request may take. MusicBrainz is asked instead when Deezer is slower.
@@ -40,6 +45,7 @@ pub struct Artist {
     /// the name.
     #[serde(rename = "nb_fan")]
     pub fans: Option<i64>,
+    picture_medium: Option<String>,
 }
 
 /// An artist's name, as an album or a song gives it.
@@ -64,6 +70,7 @@ pub struct Album {
     /// Its barcode; only its own page has it.
     #[serde(rename = "upc")]
     pub barcode: Option<String>,
+    cover_medium: Option<String>,
     artist: Option<By>,
 }
 
@@ -85,9 +92,22 @@ pub struct Song {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 struct OnAlbum {
     title: Option<String>,
+    cover_medium: Option<String>,
+}
+
+impl Artist {
+    /// Their picture.
+    pub fn picture(&self) -> Option<Picture> {
+        Picture::at(self.picture_medium.as_deref()?)
+    }
 }
 
 impl Album {
+    /// Its cover.
+    pub fn picture(&self) -> Option<Picture> {
+        Picture::at(self.cover_medium.as_deref()?)
+    }
+
     /// Who it's by; empty when Deezer doesn't say.
     pub fn artist(&self) -> &str {
         self.artist.as_ref().map_or("", |a| a.name.trim())
@@ -95,6 +115,11 @@ impl Album {
 }
 
 impl Song {
+    /// The cover of the album it's on.
+    pub fn picture(&self) -> Option<Picture> {
+        Picture::at(self.album.as_ref()?.cover_medium.as_deref()?)
+    }
+
     /// Who it's by; empty when Deezer doesn't say.
     pub fn artist(&self) -> &str {
         self.artist.as_ref().map_or("", |a| a.name.trim())
@@ -139,6 +164,7 @@ struct Why {
 pub struct Client {
     http: crate::proxy::Http,
     base: String,
+    images: String,
     next: Mutex<Instant>,
     spacing: Duration,
 }
@@ -149,7 +175,11 @@ pub struct Client {
 pub fn shared() -> Option<Arc<Client>> {
     static SHARED: OnceLock<Option<Arc<Client>>> = OnceLock::new();
     SHARED
-        .get_or_init(|| Client::with_base(BASE.into(), SPACING).ok().map(Arc::new))
+        .get_or_init(|| {
+            Client::with_bases(BASE.into(), IMAGES.into(), SPACING)
+                .ok()
+                .map(Arc::new)
+        })
         .clone()
 }
 
@@ -160,13 +190,33 @@ fn plain(words: &str) -> String {
     words.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// Why a request failed, without its address.
+fn failed(err: reqwest::Error) -> anyhow::Error {
+    anyhow::anyhow!("Deezer: {}", err.without_url())
+}
+
+/// What a successful answer says, up to `most` bytes.
+async fn body(mut response: reqwest::Response, most: usize) -> anyhow::Result<Vec<u8>> {
+    let status = response.status();
+    anyhow::ensure!(status.is_success(), "Deezer answered {status}");
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(failed)? {
+        anyhow::ensure!(
+            body.len() + chunk.len() <= most,
+            "Deezer's answer was too large"
+        );
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 impl Client {
-    /// A client for `base`, with its own spacing.
+    /// A client for `base` and its `images`, with its own spacing.
     ///
     /// # Errors
     ///
     /// Fails only when the HTTP client can't be built.
-    pub fn with_base(base: String, spacing: Duration) -> anyhow::Result<Self> {
+    pub fn with_bases(base: String, images: String, spacing: Duration) -> anyhow::Result<Self> {
         let http = crate::proxy::Http::new(crate::proxy::Service::Deezer, |b| {
             b.timeout(TIMEOUT)
                 .redirect(reqwest::redirect::Policy::none())
@@ -175,6 +225,7 @@ impl Client {
         Ok(Self {
             http,
             base,
+            images,
             next: Mutex::new(Instant::now()),
             spacing,
         })
@@ -248,18 +299,8 @@ impl Client {
             }
             *next = Instant::now() + self.spacing;
         }
-        let failed = |err: reqwest::Error| anyhow::anyhow!("Deezer: {}", err.without_url());
-        let mut response = self.http.get(url).send().await.map_err(failed)?;
-        let status = response.status();
-        anyhow::ensure!(status.is_success(), "Deezer answered {status}");
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(failed)? {
-            anyhow::ensure!(
-                body.len() + chunk.len() <= MAX_BYTES,
-                "Deezer's answer was too large"
-            );
-            body.extend_from_slice(&chunk);
-        }
+        let response = self.http.get(url).send().await.map_err(failed)?;
+        let body = body(response, MAX_BYTES).await?;
         let unreadable = || anyhow::anyhow!("Deezer's answer couldn't be read");
         let said: Failed = serde_json::from_slice(&body).map_err(|_| unreadable())?;
         match said.error {

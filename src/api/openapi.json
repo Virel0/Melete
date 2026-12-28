@@ -5224,7 +5224,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Find music to ask for, the best known first",
-        "description": "Artists, albums or songs on Deezer while finding music there is on (`MELETE_DEEZER_SEARCH`, off by default), 20 at most in Deezer's own order, which puts the best known first and forgives typos; on MusicBrainz, as `GET /api/v1/requests/search` gives them, when it's off or Deezer doesn't answer. `source` says which answered: show it. A result of Deezer's has a `deezer_id` and none of MusicBrainz's ids: ask for it with `POST /api/v1/requests` and its `kind` and `deezer_id`, nothing else. Being in the library, wanted or asked for already is then told by its title and artist, and it has a picture only when it's an album in a library you may see. Only the words go to api.deezer.com, which sees the server's address, or the proxy's with Deezer switched on under Proxy; Deezer is then never asked directly. MusicBrainz has things Deezer doesn't: `GET /api/v1/requests/search` always searches it. A route of its own, so apps that ask by MusicBrainz's ids never meet a result without one.",
+        "description": "Artists, albums or songs on Deezer while finding music there is on (`MELETE_DEEZER_SEARCH`, off by default), 20 at most in Deezer's own order, which puts the best known first and forgives typos; on MusicBrainz, as `GET /api/v1/requests/search` gives them, when it's off or Deezer doesn't answer. `source` says which answered: show it. A result of Deezer's has a `deezer_id` and none of MusicBrainz's ids: ask for it with `POST /api/v1/requests` and its `kind` and `deezer_id`, nothing else. Being in the library, wanted or asked for already is then told by its title and artist, and its `poster` is the cover of an album in a library you may see, else Deezer's picture while those are on (`MELETE_DEEZER_PICTURES`, off by default), served by this server. Only the words go to api.deezer.com, which sees the server's address, or the proxy's with Deezer switched on under Proxy; Deezer is then never asked directly. MusicBrainz has things Deezer doesn't: `GET /api/v1/requests/search` always searches it. A route of its own, so apps that ask by MusicBrainz's ids never meet a result without one.",
         "parameters": [
           {
             "name": "kind",
@@ -7162,6 +7162,39 @@
           },
           "502": {
             "description": "The Cover Art Archive failed, or its cover was over 10 MiB",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/music/deezer-pictures/{picture}": {
+      "get": {
+        "tags": ["Music"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "The picture of music found on Deezer",
+        "description": "Use the `poster` a music search gives (`GET /api/v1/requests/search/music`); only those are served. With Deezer's pictures on (`MELETE_DEEZER_PICTURES`, off by default, and finding music on Deezer on), a picture a search listed is served for 30 days after it was last listed (2000 at most remembered): 500 pixels wide, fetched once by the server from Deezer's image server, which sees only which picture, and kept. With `size`, a JPEG that many pixels wide at most, made once from it and kept. Served only to a user a search listed it for in the last 30 days (answering 404 to anyone else). When Deezer has no such picture, or fails to give it, it's not asked again for them for a day, and answers 404 until then. Clients may keep it a day.",
+        "parameters": [
+          {"name": "picture", "in": "path", "required": true, "description": "What it's of and Deezer's hash of it, as the search gave it.", "schema": {"type": "string", "pattern": "^(cover|artist)-[0-9a-f]{32}$"}},
+          {"name": "size", "in": "query", "required": false, "description": "Width in pixels: 160 for rows, 400 for grids and shelves, 600 for players, 800 for page headers. Leave out for the picture as it is.", "schema": {"type": "integer", "enum": [160, 400, 600, 800]}}
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "image/jpeg": {"schema": {"type": "string", "format": "binary"}},
+              "image/png": {"schema": {"type": "string", "format": "binary"}},
+              "image/webp": {"schema": {"type": "string", "format": "binary"}}
+            }
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "Not one a search listed lately, Deezer's pictures are off, or Deezer has no such picture or failed to give it in the last day",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Deezer failed, or its picture was over 10 MiB",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -23231,7 +23264,7 @@
               "string",
               "null"
             ],
-            "description": "An album's cover on this server, when it's in a library you may see. One of MusicBrainz's has the pictures RequestCandidate says."
+            "description": "Its picture on this server: an album's cover when it's in a library you may see, else Deezer's cover or artist's picture while those are on (`MELETE_DEEZER_PICTURES`, off by default). One of MusicBrainz's has the pictures RequestCandidate says."
           },
           "poster_credit": {
             "type": [

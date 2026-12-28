@@ -47,12 +47,20 @@ pub(super) const DEEZER_SEARCH: Service = Service {
     group: Group::Metadata,
     purpose: "Finding music to request quickly, the best known first",
     about: "Finding artists, albums and songs to request on Deezer: quicker than MusicBrainz, forgiving of typos, and with the best known first. The words typed in a search go to api.deezer.com, which sees the server's address, and so does Deezer's id for what someone asks for; nothing else about who searched or asked leaves the server, and no account is used. To hide the server's address from Deezer too, switch on “Deezer through the proxy” under Proxy: Deezer is then only ever asked through the proxy. What's asked for is still wanted by its MusicBrainz id, so MusicBrainz, which must be on for artists and albums, is asked once for the one Deezer means: an artist by their albums, an album by its title and artist or its barcode, a song by its recording code (or it's wanted by its title and artist). When Deezer doesn't answer, MusicBrainz is searched as before. Turned off, nothing is asked of Deezer.",
-    fields: &[field(
-        "MELETE_DEEZER_SEARCH",
-        "Find music on Deezer",
-        "No account needed.",
-        Input::Toggle { on: "on" },
-    )],
+    fields: &[
+        field(
+            "MELETE_DEEZER_SEARCH",
+            "Find music on Deezer",
+            "No account needed.",
+            Input::Toggle { on: "on" },
+        ),
+        field(
+            "MELETE_DEEZER_PICTURES",
+            "Show Deezer's covers and artists' pictures",
+            "For music found there that isn't in the library. Each is fetched once by the server from Deezer's image server (dzcdn.net), which sees which picture and the server's address (the proxy's, with Deezer switched on there), and cached: only those a search showed, for 30 days, 2000 at most. Needs finding music on Deezer on.",
+            Input::Toggle { on: "on" },
+        ),
+    ],
 };
 
 pub(super) const ALBUM_COVERS: Service = Service {

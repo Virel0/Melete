@@ -20,8 +20,6 @@ answers in under half a second, the best known first, with no account. Names
 alone don't tell two artists called the same apart, and asking for the wrong
 one would fetch all their music, so names are never enough by themselves.
 
-Only the words typed and Deezer's ids go to Deezer. Its answers have pictures
-too, which are left out: they'd be fetched from its image servers, and nothing
-is loaded from outside by a browser.
+Only the words typed and Deezer's ids go to Deezer.
 
 Date: 2026-12-28

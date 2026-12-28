@@ -233,6 +233,16 @@ pub(crate) async fn forget_pictures(
             "couldn't forget covers of music not in the library"
         ),
     }
+    match crate::deezer::pictures::prune(pool, &artwork_dir.join("music"), now).await {
+        Ok(forgotten) if forgotten > 0 => {
+            tracing::info!(forgotten, "forgot Deezer's pictures of music")
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(
+            error = format!("{err:#}"),
+            "couldn't forget Deezer's pictures of music"
+        ),
+    }
     match crate::artist_portraits::prune(pool, &artwork_dir.join("music"), now).await {
         Ok(forgotten) if forgotten > 0 => tracing::info!(forgotten, "forgot artists' portraits"),
         Ok(_) => {}

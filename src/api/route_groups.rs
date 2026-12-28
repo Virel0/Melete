@@ -33,11 +33,12 @@ pub(super) fn music_routes(
         .merge(music_flags::routes(pool.clone()))
         .merge(music_collections::routes(pool.clone()))
         .merge(music_recent::routes(pool.clone(), coverart.is_some()))
-        .merge(music::routes_with(
+        .merge(music::routes_picturing(
             pool.clone(),
             artwork_dir.join("music"),
             coverart,
             wikimedia,
+            crate::deezer::shared(),
         ))
         .merge(music_play::routes(pool.clone(), converter))
         .merge(music_plays::routes(pool.clone()))

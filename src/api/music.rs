@@ -37,6 +37,7 @@ use crate::coverart;
 mod albums;
 mod artists;
 mod covers;
+mod deezer_pictures;
 mod portraits;
 mod search_covers;
 mod shuffle;
@@ -45,6 +46,7 @@ mod tracks;
 pub(super) use albums::*;
 pub(super) use artists::*;
 use covers::*;
+use deezer_pictures::*;
 use portraits::*;
 use search_covers::*;
 use shuffle::*;
@@ -69,11 +71,13 @@ pub(super) struct MusicState {
     pub(super) coverart: Option<Arc<coverart::Client>>,
     /// Commons, for artists' portraits; there only with MusicBrainz on.
     wikimedia: Option<Arc<crate::wikimedia::Client>>,
+    /// Deezer, for pictures of music found there.
+    deezer: Option<Arc<crate::deezer::Client>>,
 }
 
 /// The music browsing routes, for everyone signed in. `covers` is where pictures from tags and
 /// the Cover Art Archive are kept; without `coverart`, the Cover Art Archive isn't asked.
-/// Without Commons: the server's are [`routes_with`].
+/// Without Commons and Deezer: the server's are [`routes_picturing`].
 #[cfg(test)]
 pub fn routes(
     pool: SqlitePool,
@@ -83,12 +87,25 @@ pub fn routes(
     routes_with(pool, covers, coverart, None)
 }
 
-/// [`routes`], with Commons for artists' portraits (`wikimedia`; without it, none is fetched).
+/// [`routes`], with Commons for artists' portraits.
+#[cfg(test)]
 pub fn routes_with(
     pool: SqlitePool,
     covers: PathBuf,
     coverart: Option<Arc<coverart::Client>>,
     wikimedia: Option<Arc<crate::wikimedia::Client>>,
+) -> Router {
+    routes_picturing(pool, covers, coverart, wikimedia, None)
+}
+
+/// [`routes`], with Commons for artists' portraits (`wikimedia`; without it, none is fetched),
+/// and Deezer for pictures of music found there.
+pub fn routes_picturing(
+    pool: SqlitePool,
+    covers: PathBuf,
+    coverart: Option<Arc<coverart::Client>>,
+    wikimedia: Option<Arc<crate::wikimedia::Client>>,
+    deezer: Option<Arc<crate::deezer::Client>>,
 ) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -107,6 +124,10 @@ pub fn routes_with(
             get(release_group_cover),
         )
         .route("/api/v1/music/artist-portraits/{id}", get(artist_portrait))
+        .route(
+            "/api/v1/music/deezer-pictures/{picture}",
+            get(deezer_picture),
+        )
         .route("/api/v1/music/tracks", get(list_tracks))
         .route("/api/v1/music/genres", get(genres))
         .merge(super::music_classical::routes())
@@ -116,6 +137,7 @@ pub fn routes_with(
             covers,
             coverart,
             wikimedia,
+            deezer,
         })
 }
 
