@@ -13,6 +13,8 @@ use tokio::{process::Command, sync::Semaphore, time::timeout};
 
 mod job;
 mod quality;
+#[cfg(test)]
+mod timing;
 use quality::Quality;
 
 pub(super) fn offer(mut choices: serde_json::Value, hls: bool) -> serde_json::Value {
@@ -212,11 +214,11 @@ struct Clip {
 
 impl Clip {
     fn supported(r: Report, quality: Quality, batch_reads: bool) -> Option<Self> {
-        let duration = r.duration_ns?;
+        let movie = r.duration_ns?;
         if r.schema != pieria_probe::SCHEMA
             || r.container != Container::Mp4
             || r.start_ns != Some(0)
-            || !(SECOND..=14400 * SECOND).contains(&duration)
+            || !(SECOND..=14400 * SECOND).contains(&movie)
         {
             return None;
         }
@@ -224,9 +226,13 @@ impl Clip {
         let Details::Video(v) = &first.details else {
             return None;
         };
+        // The last cut ends on the picture clock. Rounding or a final
+        // audio packet can carry the movie across a four-second boundary.
+        let duration = first.duration_ns?;
+        let tail = movie.checked_sub(duration)?;
         if first.index != 0
             || !matches!(first.codec, Codec::H264 | Codec::Hevc)
-            || first.duration_ns != Some(duration)
+            || duration < SECOND
             || v.dolby_vision.is_some()
             || v.hdr.is_some()
             || v.hdr10_plus
@@ -237,14 +243,18 @@ impl Clip {
         }
         let size = quality.size(v.width, v.height)?;
         let audio = match rest {
-            [] => Audio::None,
+            [] if tail <= SECOND / 1000 => Audio::None,
             [track] if track.codec == Codec::Aac && track.index == 1 => {
                 let Details::Audio(a) = &track.details else {
                     return None;
                 };
+                let rate = a.sample_rate?;
                 if !matches!(a.channels, Some(1 | 2))
                     || a.profile != Some(AudioProfile::AacLc)
-                    || !matches!(a.sample_rate, Some(44100 | 48000))
+                    || !matches!(rate, 32000 | 44100 | 48000)
+                    || (tail != 0
+                        && (track.duration_ns != Some(movie)
+                            || tail > 1024 * SECOND / u64::from(rate)))
                 {
                     return None;
                 }
