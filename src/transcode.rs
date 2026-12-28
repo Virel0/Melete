@@ -34,6 +34,7 @@ mod logged;
 mod plan;
 mod running;
 mod settings;
+mod software;
 mod starting;
 mod tonemap;
 mod vaapi;
