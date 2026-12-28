@@ -64,3 +64,9 @@ test("a folder and what was dismissed can't be picked", () => {
   assert.equal(canMove(page, { kind: "empty_folder" }), false);
   assert.equal(canMove({ ...page, dismissed: true }, page.found[0]), false);
 });
+
+test("every kind the server lists has its own heading", () => {
+  const kinds = runInNewContext(`${source}\nKINDS.map((k) => k.key)`, {});
+  const api = JSON.parse(readFileSync(new URL("../../src/api/openapi.json", import.meta.url), "utf8"));
+  assert.deepEqual([...kinds], api.components.schemas.LibraryFinding.properties.kind.enum);
+});

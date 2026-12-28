@@ -23,7 +23,7 @@ pub struct Task {
 }
 
 /// Every background task, in the order the System page lists them.
-pub const TASKS: [Task; 27] = [
+pub const TASKS: [Task; 28] = [
     Task {
         name: "library",
         what: "scans the libraries on their schedule and imported folders at once, probes files, deals with replaced files and the trash, and runs TMDB matching (run now: a whole scan)",
@@ -53,6 +53,11 @@ pub const TASKS: [Task; 27] = [
         name: "trickplay",
         what: "makes seek-bar previews from files' keyframes",
         wake: Some(|| jobs::TRICKPLAY.notify_one()),
+    },
+    Task {
+        name: "same-files",
+        what: "looks for files kept twice, after each scan: only files of the same size are compared, and only those that look the same are read whole",
+        wake: Some(|| jobs::SAME_FILES.notify_one()),
     },
     Task {
         name: "import-subtitles",

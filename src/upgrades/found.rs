@@ -1,8 +1,8 @@
 //! Moving files an admin picked from the report of files that don't look right
 //! ([`crate::library::odd`]) to their library's trash: only a regular file inside its library,
-//! only while it's still the size and age it was noted with, and never over anything. Each is
-//! recorded so it can be put back, and is deleted 30 days later with the rest of the trash. A
-//! folder is never moved.
+//! only while it's still the size and age it was noted with, never over anything, and one of two
+//! copies only while the other is there, before and after. Each is recorded so it can be put back,
+//! and is deleted 30 days later with the rest of the trash. A folder is never moved.
 
 use super::*;
 use crate::library::health::{self, Settled};
@@ -37,6 +37,28 @@ struct FoundRow {
     size: i64,
     modified_at: Option<i64>,
     folder: bool,
+    /// For one of two copies: the other's library folder, path and age.
+    other_root: Option<String>,
+    other_rel_path: Option<String>,
+    other_modified_at: Option<i64>,
+}
+
+impl FoundRow {
+    /// Whether the other copy of a file kept twice is still there as it was; true of any other
+    /// file. Blocking.
+    fn other_is_there(&self) -> bool {
+        let (Some(root), Some(rel_path), Some(modified)) = (
+            &self.other_root,
+            &self.other_rel_path,
+            self.other_modified_at,
+        ) else {
+            return true;
+        };
+        let root = Path::new(root);
+        inside(root, rel_path).is_some_and(|other| {
+            really_inside(root, &other).is_ok() && as_scanned(&other, self.size, modified)
+        })
+    }
 }
 
 /// Moves the files of the findings `ids` to their libraries' trash, one after another. One that
@@ -48,8 +70,10 @@ pub async fn trash_found(pool: &SqlitePool, ids: &[i64]) -> anyhow::Result<Found
         let _one_at_a_time = TRASH_LOCK.lock().await;
         let row: Option<FoundRow> = sqlx::query_as(
             "SELECT f.id, f.library_id, l.path AS root, f.rel_path, f.size, f.modified_at,
-                 f.kind = 'empty_folder' AS folder
-             FROM library_findings f JOIN libraries l ON l.id = f.library_id WHERE f.id = ?",
+                 f.kind = 'empty_folder' AS folder, o.path AS other_root, f.other_rel_path,
+                 f.other_modified_at
+             FROM library_findings f JOIN libraries l ON l.id = f.library_id
+             LEFT JOIN libraries o ON o.id = f.other_library_id WHERE f.id = ?",
         )
         .bind(id)
         .fetch_optional(pool)
@@ -87,6 +111,7 @@ async fn move_found(pool: &SqlitePool, row: &FoundRow) -> anyhow::Result<Result<
     };
     let (from_moved, to_moved) = (from.clone(), to.clone());
     let (pool_after, row_after, size) = (pool.clone(), row.clone(), row.size);
+    let asked = row.clone();
     let settled = health::settle(
         &from.clone(),
         TRASH_LIMIT,
@@ -100,7 +125,21 @@ async fn move_found(pool: &SqlitePool, row: &FoundRow) -> anyhow::Result<Result<
             if !as_scanned(&from, size, modified) {
                 return Err("it has changed since it was noted; scan its library again".into());
             }
-            move_as_scanned(&from, &to, size, modified)
+            if !asked.other_is_there() {
+                return Err("the other copy has changed or isn't there any more".into());
+            }
+            move_as_scanned(&from, &to, size, modified)?;
+            if asked.other_is_there() {
+                return Ok(());
+            }
+            // They were one file, reached by two paths.
+            crate::transfer::move_without_replacing(&to, &from).map_err(|err| {
+                format!(
+                    "the other copy went with it, and it couldn't be put back from {}: {err}",
+                    to.display()
+                )
+            })?;
+            Err("the other copy is this same file, reached another way".into())
         },
         move |moved| async move {
             if let Err(why) = moved {

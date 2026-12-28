@@ -12,6 +12,7 @@ const KINDS = [
   { key: "not_what_it_says", name: "Not what the name says", note: "Media by its name, something else inside. Don't open these; move them to the trash unless you know what they are." },
   { key: "runs", name: "Programs, shortcuts and scripts", note: "Media never needs one. Move any you didn't put there yourself to the trash." },
   { key: "damaged", name: "Can't be opened", note: "Damaged or cut short. The title may need a new download." },
+  { key: "same_twice", name: "Kept twice", note: "The same as another file, which isn't listed: each says where that one is. When they're for two different episodes or films, one has the wrong video, so check which before you move it." },
   { key: "leftover", name: "Leftovers", note: "Half files from downloads that didn't finish, and archives Melete doesn't open." },
   { key: "empty_folder", name: "Empty folders", note: "Nothing is in them." },
   { key: "unknown", name: "Not recognised", note: "Kinds of files Melete doesn't know. They may belong to another program." },

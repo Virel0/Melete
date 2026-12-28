@@ -11,9 +11,11 @@ use crate::{
 };
 
 mod between;
+mod same_files;
 mod steps;
 
 pub(crate) use between::*;
+pub(crate) use same_files::find_same_files;
 pub(crate) use steps::number_episodes;
 use steps::*;
 

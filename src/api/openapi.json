@@ -5924,7 +5924,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Files in the libraries that nothing uses, or that don't look right",
-        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
+        "description": "What the latest whole scan of each library, and the reading of new files, noted: programs, shortcuts and scripts; leftovers (half files, archives) and empty folders; kinds of files Melete doesn't know; videos that can't be opened; files kept twice, all copies but one; and media that is really something else. What libraries ordinarily carry (`.nfo`, artwork, subtitles, lyrics, a disc's own files) isn't listed, nor is a folder with an ignore marker. At most 2,000 a library. It's a report: Melete changes none of these files by itself; POST /api/v1/admin/library-findings/trash moves the ones an admin picks.",
         "parameters": [
           {
             "name": "dismissed",
@@ -5983,7 +5983,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Move picked files to the trash",
-        "description": "Moves each finding's file to its library's .melete-trash folder, where it waits 30 days (GET /api/v1/trash) and can be put back (POST /api/v1/trash/{id}/restore). Only a regular file inside its library that is still the size and age it was noted with is moved, never over anything; one that isn't, or whose library can't be written or isn't responding, is left with the reason and the rest go on. An empty folder is never moved. A file the library used (a video that can't be opened, say) then counts as missing. Ids no longer in the report are passed over.",
+        "description": "Moves each finding's file to its library's .melete-trash folder, where it waits 30 days (GET /api/v1/trash) and can be put back (POST /api/v1/trash/{id}/restore). Only a regular file inside its library that is still the size and age it was noted with is moved, never over anything; one that isn't, whose other copy (same_twice) isn't there as it was, or whose library can't be written or isn't responding, is left with the reason and the rest go on. An empty folder is never moved. A file the library used (a video that can't be opened, say) then counts as missing. Ids no longer in the report are passed over.",
         "requestBody": {
           "required": true,
           "content": {
@@ -13755,6 +13755,7 @@
                 "music-analysis",
                 "segments",
                 "trickplay",
+                "same-files",
                 "import-subtitles",
                 "works",
                 "lyrics",
@@ -22754,8 +22755,8 @@
           "library": {"type": "string", "description": "The library's name."},
           "path": {"type": "string", "description": "Its path in the library."},
           "kind": {
-            "enum": ["not_what_it_says", "runs", "damaged", "leftover", "empty_folder", "unknown"],
-            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened; leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
+            "enum": ["not_what_it_says", "runs", "damaged", "same_twice", "leftover", "empty_folder", "unknown"],
+            "description": "not_what_it_says: media by its name, something else by what's in it; runs: a program, a shortcut or a script; damaged: a video that can't be opened; same_twice: byte for byte the same as another file, which isn't listed (why says where it is); leftover: half a file, or an archive; empty_folder: a folder with nothing in it; unknown: a kind of file Melete doesn't know."
           },
           "why": {"type": "string", "description": "Why it's listed, in plain words."},
           "size": {"type": "integer", "description": "In bytes; 0 for a folder."},
@@ -27943,6 +27944,7 @@
               "music-analysis",
               "segments",
               "trickplay",
+              "same-files",
               "import-subtitles",
               "works",
               "lyrics",

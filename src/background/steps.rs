@@ -123,6 +123,7 @@ pub(super) fn wake_after_probing() {
     // intros and credits.
     jobs::SEGMENTS.notify_one();
     jobs::TRICKPLAY.notify_one();
+    jobs::SAME_FILES.notify_one();
     jobs::IMPORT_SUBTITLES.notify_one();
 }
 
