@@ -501,3 +501,49 @@ fn an_encrypted_pdf_is_copy_protected_and_one_not_read_in_time_is_read_again() {
     std::fs::write(&path, pdf(&[(600, 800)])).unwrap();
     assert_eq!(comics::pdf(Path::new("/bin/false"), &path), None);
 }
+
+#[tokio::test]
+async fn cbr_and_cb7_comics_are_read_like_cbz() {
+    use crate::books::unpacked::testing::{rar4, rar5, seven_zip};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let (first, second) = (page(100, 150), page(300, 150));
+    let files: [(&str, &[u8]); 3] = [
+        ("p10.png", &second),
+        ("p2.png", &first),
+        ("ComicInfo.xml", COMIC_INFO),
+    ];
+    let folder = root.join("Some Manga");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("v01.cbr"), rar5(&files)).unwrap();
+    std::fs::write(folder.join("v02.cbr"), rar4(&files)).unwrap();
+    let loose = tempfile::tempdir().unwrap();
+    for (name, contents) in files {
+        std::fs::write(loose.path().join(name), contents).unwrap();
+    }
+    seven_zip(loose.path(), &folder.join("v03.cb7"));
+    let whole = rar5(&files);
+    let page = whole.windows(4).position(|w| w == b"IHDR").unwrap();
+    std::fs::write(folder.join("v04.cbr"), &whole[..page + 6]).unwrap();
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+    super::super::scan(&pool, &library).await.unwrap();
+    for name in ["v01.cbr", "v02.cbr", "v03.cb7"] {
+        let pages = pages_of(&pool, &format!("Some Manga/{name}")).await;
+        let names: Vec<(&str, bool)> = pages.iter().map(|p| (p.0.as_str(), p.2)).collect();
+        assert_eq!(names, [("p2.png", false), ("p10.png", true)], "{name}");
+        let credits = credits_of(&pool, &format!("Some Manga/{name}")).await;
+        assert_eq!(credits[0].1, "Mangaka", "{name}");
+    }
+    let rows = editions_of(&pool).await;
+    let why = rows[3].3.as_deref().unwrap();
+    assert!(why.starts_with("it's damaged"), "{why}");
+
+    // One listed when nothing here could unpack it is read as soon as something can.
+    sqlx::query("UPDATE book_editions SET read_error = ? WHERE rel_path LIKE '%v01.cbr'")
+        .bind(NO_UNPACKER)
+        .execute(&pool)
+        .await
+        .unwrap();
+    super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!(editions_of(&pool).await[0].3, None);
+}

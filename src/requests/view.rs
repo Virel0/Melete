@@ -40,6 +40,9 @@ pub struct RequestView {
     pub state: String,
     /// Why it was declined; null otherwise.
     pub reason: Option<String>,
+    /// Why it waits although its requester's go straight through: what an admin has to settle;
+    /// null otherwise.
+    pub waits_because: Option<String>,
     /// When it was asked for, in Unix seconds.
     pub created_at: i64,
     /// When it was approved or declined, in Unix seconds; null while it waits.
@@ -80,6 +83,7 @@ pub(super) struct Row {
     pub(super) poster: Option<String>,
     pub(super) state: String,
     pub(super) reason: Option<String>,
+    pub(super) waits_because: Option<String>,
     pub(super) created_at: i64,
     pub(super) decided_at: Option<i64>,
     pub(super) decided_by: Option<String>,
@@ -111,7 +115,7 @@ pub(super) fn columns() -> String {
     format!(
         "SELECT r.id, r.user_id, u.username, r.kind, r.service, r.tmdb_id, r.season,
             r.mb_artist_id, r.mb_release_group_id, r.mb_recording_id, r.title, r.year, r.artist,
-            r.poster, r.state, r.reason, r.created_at, r.decided_at, d.username AS decided_by,
+            r.poster, r.state, r.reason, r.waits_because, r.created_at, r.decided_at, d.username AS decided_by,
             coalesce(r.wanted_movie_id, r.wanted_series_id, r.wanted_artist_id, r.wanted_album_id,
                      r.wanted_song_id, r.wanted_book_id, r.wanted_comic_id) AS wanted_id,
             r.author, r.isbn, r.ol_work_id, r.mu_series_id, r.language, r.volumes, r.from_volume,
@@ -166,6 +170,7 @@ pub(super) async fn view(pool: &SqlitePool, row: Row) -> anyhow::Result<RequestV
         poster,
         state: row.state,
         reason: row.reason,
+        waits_because: row.waits_because,
         created_at: row.created_at,
         decided_at: row.decided_at,
         decided_by: row.decided_by,

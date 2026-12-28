@@ -465,3 +465,27 @@ mod panels;
 mod pdf;
 mod progress;
 mod text;
+
+#[tokio::test]
+async fn a_cbrs_pages_are_served_and_the_file_downloads_as_it_is() {
+    let (app, token, pool, library, _cache) = comics().await;
+    let rar = crate::books::unpacked::testing::rar5(&[
+        ("a/1.jpg", &jpeg(400, 600)),
+        ("b/2.jpg", &jpeg(800, 600)),
+    ]);
+    std::fs::write(library.path().join("v01.cbr"), &rar).unwrap();
+    sqlx::query("UPDATE book_editions SET rel_path = 'v01.cbr', format = 'cbr' WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let at = "/api/v1/books/editions/1";
+    for (page, size) in [("p001.jpg", (800, 600)), ("p000.jpg", (400, 600))] {
+        let (status, kind, bytes) = fetch(&app, &token, &format!("{at}/{page}")).await;
+        assert_eq!((status, kind.as_str()), (StatusCode::OK, "image/jpeg"));
+        assert_eq!(size_of(&bytes), size);
+    }
+    let (status, kind, bytes) = fetch(&app, &token, "/api/v1/books/opds/editions/1/download").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kind, "application/vnd.comicbook-rar");
+    assert_eq!(bytes, rar);
+}
