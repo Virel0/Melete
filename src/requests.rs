@@ -18,12 +18,14 @@ use crate::tmdb;
 use crate::want::{self, Placement, Seasons, Wanted};
 
 mod approving;
+mod at_once;
 mod changes;
 mod choosing;
 mod look_up;
 mod view;
 
 pub use approving::*;
+pub use at_once::*;
 pub use changes::*;
 pub use choosing::*;
 use look_up::*;
@@ -159,12 +161,7 @@ pub async fn create(
         Err(refused) => return Ok(Err(refused)),
     };
     let wanted_already = wanted_already(pool, &new, &found).await?;
-    let let_through: bool = user.is_admin
-        || sqlx::query_scalar("SELECT requests_approved = 1 FROM users WHERE id = ?")
-            .bind(user.id)
-            .fetch_one(pool)
-            .await?;
-    if wanted_already || let_through {
+    if wanted_already || goes_through(pool, user, id).await? {
         // Approved by the requester's standing, or because it's on its way already.
         let by = (!wanted_already).then_some(user.id);
         if let Err(refused) = approve_at_once(pool, tmdb, mb, id, by, &choice).await? {
@@ -193,7 +190,7 @@ async fn approve_at_once(
             Ok(Err(refused))
         }
         Err(refused) => {
-            tracing::info!(request = id, why = %refused, "a request couldn't be approved at once");
+            still_waits(pool, id, &refused).await?;
             Ok(Ok(()))
         }
         Ok(()) => Ok(Ok(())),

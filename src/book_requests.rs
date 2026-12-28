@@ -355,21 +355,14 @@ pub async fn create(
         Err(refused) => return Ok(Err(refused)),
     };
     let wanted_already = wanted(pool, &asked).await?.is_some();
-    let let_through: bool = user.is_admin
-        || sqlx::query_scalar("SELECT requests_approved = 1 FROM users WHERE id = ?")
-            .bind(user.id)
-            .fetch_one(pool)
-            .await?;
-    if wanted_already || let_through {
+    if wanted_already || requests::goes_through(pool, user, id).await? {
         let by = (!wanted_already).then_some(user.id);
         match approve_request(pool, id, by, &choice).await? {
             Err(refused @ (Refused::Invalid(_) | Refused::NoLibrary(_))) if choice.chooses() => {
                 requests::restore_or_drop(pool, id, reopened).await?;
                 return Ok(Err(refused));
             }
-            Err(refused) => {
-                tracing::info!(request = id, why = %refused, "a request couldn't be approved at once");
-            }
+            Err(refused) => requests::still_waits(pool, id, &refused).await?,
             Ok(()) => {}
         }
     }

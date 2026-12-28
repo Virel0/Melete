@@ -64,6 +64,9 @@ div.stacks table.data tbody th { font-weight: 600; max-width: 22rem; }
 div.stacks table.data .r { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
 div.stacks table.data .num { font-variant-numeric: tabular-nums; }
 div.stacks table.data input[type="checkbox"] { width: 1.25rem; height: 1.25rem; accent-color: var(--accent); }
+/* Approved at once: a box for each kind, in line with its name once stacked. */
+div.stacks table.at-once input[type="checkbox"] { display: block; min-height: auto; margin: var(--space-1) 0; }
+div.stacks table.at-once tbody tr { align-items: center; }
 
 /* Make room: the count, Choose all and (on a phone, where the columns' names are hidden) the
    order above the table; the columns' names sort it, and look like names until pointed at. */
