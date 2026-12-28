@@ -29,6 +29,23 @@ pub(crate) use audio::{AUDIOBOOK_EXTENSIONS, set_ffprobe};
 use comics::{comic_archive, comic_folder};
 use save::store;
 
+/// What a comic archive says about itself, for one that isn't in a library (yet).
+pub(crate) struct ComicSays {
+    pub(crate) title: String,
+    pub(crate) series: Option<String>,
+    pub(crate) number: Option<Number>,
+}
+
+/// Opens the comic archive at `path` as a scan would: every page must be an image it can read.
+pub(crate) fn comic_says(path: &Path) -> anyhow::Result<ComicSays> {
+    let read = comic_archive(path)?;
+    Ok(ComicSays {
+        title: read.title,
+        series: read.series,
+        number: read.number,
+    })
+}
+
 /// Ebooks a books library adopts.
 pub(crate) const BOOK_EXTENSIONS: &[&str] = &["epub", "pdf", "mobi", "azw3", "azw"];
 /// Comics a comics library adopts, besides folders of images.

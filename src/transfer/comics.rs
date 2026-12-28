@@ -276,7 +276,7 @@ pub(crate) async fn decided_volumes(pool: &SqlitePool, id: i64) -> anyhow::Resul
 
 /// A volume's number as a file name gives it: two digits for a whole one ("03"), else as it
 /// is ("10.5").
-fn label(number: f64) -> String {
+pub(crate) fn volume_label(number: f64) -> String {
     if number.fract() == 0.0 {
         format!("{:02}", number as i64)
     } else {
@@ -353,7 +353,7 @@ pub(crate) fn volumes<'a>(
         .map(|(number, file, rank)| Volume {
             file,
             number,
-            name: format!("Volume {}.{}", label(number), extensions[rank]),
+            name: format!("Volume {}.{}", volume_label(number), extensions[rank]),
         })
         .collect())
 }

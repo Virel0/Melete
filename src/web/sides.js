@@ -1,7 +1,7 @@
 // The three sides of the web UI and what the header lists for each; shell.js draws them.
 //
 // - Watch, for everyone: Home, Movies, Shows, Anime (when a library has the anime category),
-//   My List, and Books (when there are books or comics to read). Anime is kept apart from shows wherever the web separates them.
+//   My List, and Books (when there's a books or comics library). Anime is kept apart from shows wherever the web separates them.
 // - Listen, for everyone: the music sections.
 // - Manage, for admins, and only where the way in opens admin pages: Manage's services, each
 //   with its health in words (manage-services.js).
@@ -31,7 +31,7 @@ export function sideOf({ parts }) {
 }
 
 // Watch's entries, given the categories the video libraries use (from /browse/libraries) and
-// whether there's anything to read (from /books/library).
+// whether there's a books or comics library (from /books/library and /books/uploads).
 export function watchEntries(categories, reading = false) {
   const list = ({ parts }, kind) => parts[0] === kind && !parts[1];
   return [
