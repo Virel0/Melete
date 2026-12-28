@@ -23,10 +23,11 @@ pub fn whole_file_args(
         "pipe:1",
         "-nostats",
     ]);
-    let gpu = plan.gpu_decode && hw == Hardware::Nvenc && plan.codec != VideoCodec::Copy;
-    if gpu {
-        push(&["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
+    let gpu = plan.gpu_decode && hw.on_gpu() && plan.codec != VideoCodec::Copy;
+    if plan.codec != VideoCodec::Copy {
+        args.extend(gpu_input_args(hw, gpu));
     }
+    let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
     push(&["-i"]);
     let mut input = OsString::from("file:");
     input.push(&plan.input);

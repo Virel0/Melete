@@ -24,7 +24,7 @@ fn service(path: &str) -> Result<Service, ApiError> {
     Service::parse(path).ok_or_else(|| {
         ApiError::new(
             StatusCode::BAD_REQUEST,
-            "the service is movies, series, anime or artists",
+            "the service is movies, series, anime, artists, books or comics",
         )
     })
 }

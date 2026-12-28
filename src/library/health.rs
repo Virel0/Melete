@@ -26,6 +26,8 @@ pub use settle::*;
 pub const EVERY: Duration = Duration::from_secs(60);
 /// How long a read of a library's folder may take before the library counts as not responding.
 pub const LIMIT: Duration = Duration::from_secs(15);
+/// Why a library whose folder is empty counts as not responding.
+pub const EMPTY: &str = "its folder is empty; is the share mounted?";
 
 /// A library that isn't responding.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,7 +166,7 @@ fn read(root: &Path) -> Result<(), String> {
     match entries.next() {
         Some(Ok(_)) => Ok(()),
         Some(Err(err)) => Err(format!("its folder can't be read: {err}")),
-        None => Err("its folder is empty; is the share mounted?".into()),
+        None => Err(EMPTY.into()),
     }
 }
 
@@ -254,20 +256,30 @@ pub async fn load(pool: &SqlitePool, libraries: &[Library]) -> sqlx::Result<()> 
 /// Takes in how a read of the library's folder went; answers what changed. The lock is let go
 /// before anything is written to the database.
 fn note(library: &Library, read: Result<(), String>, now: i64) -> Option<Change> {
+    note_named((library.id, &library.name), &library.path, read, now)
+}
+
+/// [`note`], for the library `name` at `root`.
+fn note_named(
+    (id, name): (i64, &str),
+    root: &Path,
+    read: Result<(), String>,
+    now: i64,
+) -> Option<Change> {
     let mut known = known();
     let Err(why) = read else {
-        return known.down.remove(&library.path).map(|was| Change::Back {
-            name: library.name.clone(),
+        return known.down.remove(root).map(|was| Change::Back {
+            name: name.to_owned(),
             since: was.since,
         });
     };
-    let new = !known.down.contains_key(&library.path);
+    let new = !known.down.contains_key(root);
     let down = known
         .down
-        .entry(library.path.clone())
+        .entry(root.to_path_buf())
         .or_insert_with(|| Down {
-            id: library.id,
-            name: library.name.clone(),
+            id,
+            name: name.to_owned(),
             since: now,
             why: why.clone(),
         });
@@ -301,13 +313,7 @@ async fn check_with(
     let mut changes = Vec::new();
     for (library, read) in reads {
         let change = note(library, read, now);
-        let down = down_at(&library.path);
-        sqlx::query("UPDATE libraries SET unreachable_since = ?, unreachable_why = ? WHERE id = ?")
-            .bind(down.as_ref().map(|d| d.since))
-            .bind(down.as_ref().map(|d| d.why.clone()))
-            .bind(library.id)
-            .execute(pool)
-            .await?;
+        record(pool, library.id, &library.path).await?;
         match &change {
             Some(Change::Stopped(down)) => tracing::warn!(
                 library = down.name,
@@ -324,6 +330,25 @@ async fn check_with(
         changes.extend(change);
     }
     Ok(changes)
+}
+
+/// Writes down whether library `id` at `root` answers, as last known.
+async fn record(pool: &SqlitePool, id: i64, root: &Path) -> sqlx::Result<()> {
+    let down = down_at(root);
+    sqlx::query("UPDATE libraries SET unreachable_since = ?, unreachable_why = ? WHERE id = ?")
+        .bind(down.as_ref().map(|d| d.since))
+        .bind(down.as_ref().map(|d| d.why.clone()))
+        .bind(id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Reads one library's folder now rather than at the next check, and records whether it answers.
+pub async fn check_one(pool: &SqlitePool, id: i64, name: &str, root: &Path) -> sqlx::Result<()> {
+    let read = answers(root, LIMIT, read).await;
+    note_named((id, name), root, read, unix_now());
+    record(pool, id, root).await
 }
 
 /// Whether the first check since the server started is in, and who waits for it.
@@ -376,6 +401,7 @@ pub async fn findings(pool: &SqlitePool) -> sqlx::Result<Vec<Finding>> {
     let folders: Vec<String> = sqlx::query_scalar("SELECT path FROM libraries")
         .fetch_all(pool)
         .await?;
+    let new = super::new_empty::waiting(pool).await?;
     let now = unix_now();
     Ok(all_down()
         .into_iter()
@@ -387,12 +413,19 @@ pub async fn findings(pool: &SqlitePool) -> sqlx::Result<Vec<Finding>> {
         .map(|down| Finding {
             level: Level::Problem,
             code: "library_unreachable",
-            message: format!(
-                "The {} library hasn't responded for {} min: {}. Scans leave it alone, copies into it wait, and players say it isn't responding, until it answers again.",
-                down.name,
-                (now - down.since).max(0) / 60,
-                down.why
-            ),
+            message: if new.iter().any(|w| w.id == down.id) {
+                format!(
+                    "The {} library's folder is empty, so downloads for it wait. If the folder is new, start using it on the Libraries page; if it should have files, its share isn't mounted.",
+                    down.name
+                )
+            } else {
+                format!(
+                    "The {} library hasn't responded for {} min: {}. Scans leave it alone, copies into it wait, and players say it isn't responding, until it answers again.",
+                    down.name,
+                    (now - down.since).max(0) / 60,
+                    down.why
+                )
+            },
             count: 0,
             id: Some(down.id),
         })

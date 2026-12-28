@@ -179,13 +179,14 @@ async fn make(
         let made = subtitle(tools, &input, &info, (file_id, size, modified), track).await?;
         tokio::fs::copy(&made, subtitle_path(&tools.root, id, track)).await?;
     }
-    let hw = tools.transcoder.hardware();
-    let plan = transcode::plan(input, &info, settings, hw).map_err(|why| anyhow::anyhow!(why))?;
+    let plan = transcode::plan(input, &info, settings, tools.transcoder.hardware())
+        .map_err(|why| anyhow::anyhow!(why))?;
+    let hw = tools.transcoder.hardware_for(&plan);
     let part = tools.root.join(format!("{id}.mp4.part"));
     let ran = run(pool, tools, id, &plan, hw, &part).await;
     let ran = match ran {
         // The GPU failed: once more on the CPU, as live conversions do.
-        Err(err) if hw == Hardware::Nvenc => {
+        Err(err) if hw.on_gpu() => {
             tracing::warn!(
                 id,
                 error = format!("{err:#}"),

@@ -276,6 +276,23 @@ fn transcoding_is_on_the_cpu_unless_the_gpu_file_is_added() {
 }
 
 #[test]
+fn the_intel_and_amd_file_only_hands_over_the_graphics_devices() {
+    let vaapi = read("compose.vaapi.yaml");
+    assert_eq!(
+        lines_with(&vaapi, "MELETE_HWACCEL"),
+        ["MELETE_HWACCEL: ${MELETE_HWACCEL:-vaapi}"]
+    );
+    assert_eq!(lines_with(&vaapi, "- /dev/dri"), ["- /dev/dri:/dev/dri"]);
+    assert!(
+        lines_with(&vaapi, "- ${MELETE_RENDER_GROUP")[0].contains("stat -c %g"),
+        "unset, compose says how to find it"
+    );
+    for not in ["image", "build", "privileged", "cap_add", "user"] {
+        assert!(lines_with(&vaapi, not).is_empty(), "{not}");
+    }
+}
+
+#[test]
 fn a_hosts_own_compose_file_is_never_tracked() {
     let ignored = read(".gitignore");
     assert!(

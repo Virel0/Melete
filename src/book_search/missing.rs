@@ -130,15 +130,29 @@ pub async fn name(pool: &SqlitePool, target: Target) -> anyhow::Result<String> {
 }
 
 /// Whether a wanted book or comic is monitored and missing with nothing on its way (a held
-/// download is on its way until an admin chooses): a book no library of its kind has, by its
-/// author and title or an ISBN it's wanted by; a comic with a wanted volume no comics library
-/// has, or, while how many volumes its series has isn't known, one none of whose wanted
-/// volumes a library has.
+/// download is on its way until an admin chooses).
 pub async fn still_missing(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> {
-    let missing: bool = match target {
+    let table = match target {
+        Target::Book(_) => "wanted_books",
+        Target::Comic(_) => "wanted_comics",
+    };
+    let monitored: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ? AND monitored = 1)"
+    )))
+    .bind(target.id())
+    .fetch_one(pool)
+    .await?;
+    Ok(monitored && !on_disk(pool, target).await? && !taken(pool, target).await?)
+}
+
+/// Whether all that's wanted is in a library: a book in one of its kind, by its author and
+/// title or an ISBN it's wanted by; every wanted volume of a comic, or, while how many volumes
+/// its series has isn't known, any of them. One that isn't wanted any more counts as there.
+pub async fn on_disk(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> {
+    Ok(match target {
         Target::Book(id) => {
             sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM wanted_books w WHERE w.id = ? AND w.monitored = 1
+                "SELECT NOT EXISTS (SELECT 1 FROM wanted_books w WHERE w.id = ?
                  AND NOT EXISTS (SELECT 1 FROM book_works k
                      JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
                      JOIN libraries l ON l.id = e.library_id
@@ -150,20 +164,10 @@ pub async fn still_missing(pool: &SqlitePool, target: Target) -> anyhow::Result<
             .fetch_one(pool)
             .await?
         }
-        Target::Comic(id) => {
-            let monitored: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM wanted_comics WHERE id = ? AND monitored = 1)",
-            )
-            .bind(id)
-            .fetch_one(pool)
-            .await?;
-            match book_release::comic_with_count(pool, id).await? {
-                Some((wanted, count)) if monitored => comic_missing(&wanted, count),
-                _ => false,
-            }
-        }
-    };
-    Ok(missing && !taken(pool, target).await?)
+        Target::Comic(id) => book_release::comic_with_count(pool, id)
+            .await?
+            .is_none_or(|(wanted, count)| !comic_missing(&wanted, count)),
+    })
 }
 
 /// Whether a comic has a wanted volume no comics library has; while how many volumes it has

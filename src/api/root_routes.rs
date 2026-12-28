@@ -62,6 +62,11 @@ pub fn library_routes(pool: SqlitePool) -> Router {
             "/api/v1/libraries/{name}/scan",
             axum::routing::post(scan_library),
         )
+        .route("/api/v1/libraries/to-start", get(libraries_to_start))
+        .route(
+            "/api/v1/libraries/{name}/start",
+            axum::routing::post(start_library),
+        )
         .route(
             "/api/v1/movies/{id}/rescan",
             axum::routing::post(rescan_movie),

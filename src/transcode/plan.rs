@@ -187,12 +187,6 @@ fn make_plan(
         .pixel_format
         .as_deref()
         .is_some_and(|p| p.contains("10") || p.contains("12"));
-    // Burning subtitles happens on the CPU, so frames are decoded there.
-    let gpu_decode = hw == Hardware::Nvenc
-        && codec != VideoCodec::Copy
-        && NVDEC_CODECS.contains(&video.codec.as_str())
-        && !(video.codec == "h264" && high_bit_depth)
-        && settings.burn_subtitle.is_none();
     let out_width =
         ((source_width * out_height) as f64 / source_height as f64 / 2.0).round() as i64 * 2;
     let burn = picture_burn(info, settings, out_width, out_height)?;
@@ -204,6 +198,20 @@ fn make_plan(
         .min(audio.and_then(|a| a.channels).unwrap_or(2));
     // What players without Dolby Vision see: a profile 7 or 8.1 file is HDR10 to them.
     let picture = video.picture();
+    let dolby_vision_only = picture == Picture::DolbyVisionOnly;
+    let gpu_decode = codec != VideoCodec::Copy
+        && match hw {
+            // Burning subtitles happens on the CPU, so frames are decoded there.
+            Hardware::Nvenc => {
+                NVDEC_CODECS.contains(&video.codec.as_str())
+                    && !(video.codec == "h264" && high_bit_depth)
+                    && settings.burn_subtitle.is_none()
+            }
+            // ffmpeg decodes what the chip can't on the CPU. Dolby Vision of its own is tone
+            // mapped there, whole.
+            Hardware::Vaapi(_) => !dolby_vision_only,
+            Hardware::Software => false,
+        };
     let keep_hdr = codec.keeps_hdr()
         && settings.burn_subtitle.is_none()
         && matches!(picture, Picture::Hdr10 | Picture::Hlg);
@@ -236,7 +244,7 @@ fn make_plan(
             && !tonemap
             && settings.burn_subtitle.is_none(),
         fmp4,
-        dolby_vision_only: picture == Picture::DolbyVisionOnly,
+        dolby_vision_only,
         dolby_vision,
         dual_layer: false,
         vision_fallback: None,

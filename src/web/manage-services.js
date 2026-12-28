@@ -89,13 +89,22 @@ export const SERVICES = [
     ],
   },
   {
-    // Books, audiobooks and comics: what's wanted and their requests, until they're searched for.
+    // Books, audiobooks and comics.
     key: "books",
     name: "Books",
     health: ["books"],
     groups: [
       { name: "Wanted", items: [{ key: "wanted", name: "Wanted books" }, { key: "comics", name: "Wanted comics" }] },
+      ACTIVITY,
       { name: "Requests", items: [{ key: "decide", name: "To decide" }, { key: "defaults", name: "Where they go" }] },
+      {
+        name: "Settings",
+        items: [
+          { key: "book-formats", name: "Formats" },
+          { key: "indexers", name: "Indexers" },
+          { key: "downloading", name: "Downloading" },
+        ],
+      },
     ],
   },
   {
@@ -149,6 +158,7 @@ export const SERVICES = [
         name: "Settings",
         items: [
           { key: "users", name: "Users" },
+          { key: "at-once", name: "Approved at once" },
           { key: "libraries", name: "Libraries" },
           { key: "services", name: "Outside services" },
           { key: "features", name: "Features" },

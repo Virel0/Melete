@@ -1,4 +1,4 @@
-//! HLS transcoding with ffmpeg: NVENC on the GPU, or libx264 on the CPU.
+//! HLS transcoding with ffmpeg: NVENC or VA-API on the GPU, or libx264 on the CPU.
 //!
 //! The playlist lists the whole file in fixed segments up front, so players know its length and
 //! can seek anywhere. ffmpeg encodes ahead of the viewer; a request outside what it has made, or
@@ -34,7 +34,10 @@ mod logged;
 mod plan;
 mod running;
 mod settings;
+mod software;
 mod starting;
+mod tonemap;
+mod vaapi;
 mod viewers_first;
 mod watchdog;
 mod whole;
@@ -48,6 +51,7 @@ use logged::{Stopped, started};
 pub use plan::*;
 pub use running::*;
 pub use settings::*;
+pub use vaapi::Chip;
 pub use viewers_first::{after_viewers, background};
 pub use whole::*;
 
@@ -89,18 +93,27 @@ const NVDEC_CODECS: &[&str] = &[
 pub enum Hardware {
     /// On an NVIDIA GPU, with NVENC (and NVDEC where the codec allows).
     Nvenc,
+    /// On an Intel or AMD graphics chip, through VA-API.
+    Vaapi(Chip),
     /// On the CPU, with libx264 or libx265.
     Software,
 }
 
 impl Hardware {
-    /// The hardware `MELETE_HWACCEL` names: "nvenc" or "none"; None for anything else.
+    /// The hardware `MELETE_HWACCEL` names: "nvenc", "vaapi" or "none"; None for
+    /// anything else.
     pub fn parse(value: &str) -> Option<Self> {
         match value {
             "nvenc" => Some(Self::Nvenc),
+            "vaapi" => Some(Self::Vaapi(Chip::default())),
             "none" => Some(Self::Software),
             _ => None,
         }
+    }
+
+    /// Whether it's a graphics card or chip.
+    pub fn on_gpu(self) -> bool {
+        self != Self::Software
     }
 }
 
@@ -334,7 +347,7 @@ impl Transcoder {
                             && !chunks.is_empty();
                         match r.exited() {
                             _ if assemble => Next::Assemble(chunks, path),
-                            Some(Err(log)) if r.hw == Hardware::Nvenc && finished.is_none() => {
+                            Some(Err(log)) if r.hw.on_gpu() && finished.is_none() => {
                                 Next::OnCpu(log)
                             }
                             Some(Err(log)) => Next::Failed(log),
@@ -369,7 +382,7 @@ impl Transcoder {
                         // Drop the dead run, so the next request starts afresh instead of
                         // finding it again (and it stops holding a slot).
                         if let Some(dead) = running.remove(session) {
-                            if dead.hw == Hardware::Nvenc {
+                            if dead.hw.on_gpu() {
                                 self.ask_gpu_check();
                             }
                             dead.stop(Stopped::Failed);
@@ -427,7 +440,7 @@ impl Transcoder {
                             return Ok(path);
                         }
                         match r.exited() {
-                            Some(Err(log)) if r.hw == Hardware::Nvenc && !listed => {
+                            Some(Err(log)) if r.hw.on_gpu() && !listed => {
                                 let start = r.start;
                                 self.retry_on_cpu(&mut running, session, plan, start, &log)?;
                             }

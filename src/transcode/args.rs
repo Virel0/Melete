@@ -1,6 +1,9 @@
 //! The ffmpeg command line for a plan: video on the GPU or the CPU, audio, HLS, copying, and
 //! burned-in subtitles.
 
+use super::software::{has_avx, software_encoder};
+use super::tonemap::*;
+use super::vaapi::*;
 use super::*;
 
 /// What the ffmpeg in use can do beyond plain ffmpeg.
@@ -25,14 +28,17 @@ impl Abilities {
     }
 }
 
-/// HDR to SDR on the CPU. Dolby Vision with no HDR10 picture (profile 5) needs its metadata
-/// applied, which only `tonemapx` does; everything else keeps zscale's tone mapping.
-pub(super) fn software_tonemap(plan: &Plan, abilities: Abilities) -> &'static str {
-    if plan.dolby_vision_only && abilities.tonemapx {
-        "tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:r=tv"
-    } else {
-        "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv"
-    }
+/// ffmpeg's options before the input for decoding on the GPU, and for the device itself where
+/// its filters need one named.
+pub(super) fn gpu_input_args(hw: Hardware, decode: bool) -> Vec<OsString> {
+    let args = match hw {
+        Hardware::Nvenc if decode => ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+            .map(str::to_owned)
+            .into(),
+        Hardware::Vaapi(chip) => vaapi_input_args(chip, decode),
+        Hardware::Nvenc | Hardware::Software => Vec::new(),
+    };
+    args.into_iter().map(OsString::from).collect()
 }
 
 /// [`ffmpeg_args_for`] with plain ffmpeg.
@@ -53,11 +59,9 @@ pub fn ffmpeg_args_for(
         return copy_args(plan, start, dir);
     }
     let mut args: Vec<OsString> = Vec::new();
+    args.extend(["-hide_banner", "-nostdin", "-v", "error", "-y"].map(OsString::from));
+    args.extend(gpu_input_args(hw, plan.gpu_decode));
     let mut push = |items: &[&str]| args.extend(items.iter().map(OsString::from));
-    push(&["-hide_banner", "-nostdin", "-v", "error", "-y"]);
-    if plan.gpu_decode {
-        push(&["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]);
-    }
     let offset = format!("{:.3}", start as f64 * SEGMENT_SECONDS);
     if start > 0 {
         push(&["-ss", &offset]);
@@ -124,6 +128,7 @@ pub(super) fn video_filters(plan: &Plan, hw: Hardware, abilities: Abilities) -> 
             }
             filters.extend(cuda_scale_and_tonemap(plan));
         }
+        Hardware::Vaapi(_) => filters.extend(vaapi_filters(plan, abilities)),
         Hardware::Software => {
             filters.extend(software_scale_and_tonemap(plan, abilities));
             filters.push(
@@ -185,6 +190,7 @@ pub(super) fn video_encoder_args(plan: &Plan, hw: Hardware, args: &mut Vec<OsStr
     let bitrate = plan.bitrate.to_string();
     let bufsize = (plan.bitrate * 2).to_string();
     match (hw, plan.codec) {
+        (Hardware::Vaapi(_), codec) => push(&vaapi_encoder(codec)),
         (Hardware::Nvenc, VideoCodec::Hevc) => {
             push(&["-c:v", "hevc_nvenc", "-preset", "p4", "-forced-idr", "1"])
         }
@@ -194,31 +200,7 @@ pub(super) fn video_encoder_args(plan: &Plan, hw: Hardware, args: &mut Vec<OsStr
         (Hardware::Nvenc, VideoCodec::H264 | VideoCodec::Copy) => {
             push(&["-c:v", "h264_nvenc", "-preset", "p4", "-forced-idr", "1"])
         }
-        (Hardware::Software, VideoCodec::Hevc) => push(&[
-            "-c:v",
-            "libx265",
-            "-preset",
-            "veryfast",
-            "-forced-idr",
-            "1",
-            // Plain HDR10, as from NVENC, rather than Dolby Vision metadata carried over.
-            "-dolbyvision",
-            "0",
-            "-x265-params",
-            "log-level=error",
-        ]),
-        (Hardware::Software, VideoCodec::Av1) => push(&[
-            "-c:v",
-            "libsvtav1",
-            "-preset",
-            "10",
-            // As libx265: plain HDR10, without Dolby Vision metadata.
-            "-dolbyvision",
-            "0",
-        ]),
-        (Hardware::Software, VideoCodec::H264 | VideoCodec::Copy) => {
-            push(&["-c:v", "libx264", "-preset", "veryfast"])
-        }
+        (Hardware::Software, codec) => push(&software_encoder(codec, has_avx())),
     }
     if plan.codec == VideoCodec::Hevc {
         // Apple players want the parameter sets in the sample entry, tagged hvc1.
@@ -427,6 +409,10 @@ pub(super) fn burn_graph(
                 before.extend(["hwdownload".into(), "format=nv12".into()]);
             }
             "format=nv12"
+        }
+        Hardware::Vaapi(_) => {
+            before.extend(vaapi_before_drawing(plan, abilities));
+            "format=nv12,hwupload"
         }
         Hardware::Software => {
             before.extend(software_scale_and_tonemap(plan, abilities));

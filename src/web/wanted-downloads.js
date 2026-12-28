@@ -25,6 +25,7 @@ export const FOR_AREA = {
   movies: (d) => d.wanted_movie_id !== null,
   series: (d) => d.wanted_series_id !== null,
   music: (d) => d.wanted_album_id !== null || d.wanted_song_id !== null,
+  books: (d) => d.wanted_book_id !== null || d.wanted_comic_id !== null,
 };
 
 // Which downloads can be removed: a torrent still downloading or waiting on the download server,
@@ -108,7 +109,7 @@ function rowActions(page, d) {
   // home anyway, or refuses it (blocklisted, and searched for again). A comic's volumes already
   // placed go to the trash then, so that asks first.
   if (d.held) {
-    const book = !Object.values(FOR_AREA).some((isFor) => isFor(d));
+    const book = FOR_AREA.books(d);
     for (const [label, path, saying] of [
       ["Import anyway", "import-anyway", `Importing ${d.title} ${book ? "unchecked" : "whatever it holds"}`],
       book

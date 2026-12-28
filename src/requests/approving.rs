@@ -319,7 +319,8 @@ pub(crate) async fn decided(
     by: Option<i64>,
 ) -> anyhow::Result<Result<(), Refused>> {
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE requests SET state = 'approved', {column} = ?, decided_at = ?, decided_by = ?
+        "UPDATE requests SET state = 'approved', {column} = ?, decided_at = ?, decided_by = ?,
+             waits_because = NULL
          WHERE id = ? AND state = 'requested'"
     )))
     .bind(wanted_id)

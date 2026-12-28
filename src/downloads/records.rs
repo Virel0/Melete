@@ -24,6 +24,10 @@ pub struct Download {
     pub wanted_album_id: Option<i64>,
     /// The wanted song it's for; None when it's for something else or that entry was removed.
     pub wanted_song_id: Option<i64>,
+    /// The wanted book or audiobook it's for; None as for the others.
+    pub wanted_book_id: Option<i64>,
+    /// The wanted comic series it's for; None as for the others.
+    pub wanted_comic_id: Option<i64>,
     /// The season it holds; None when it isn't one season of a series.
     pub season: Option<i64>,
     /// The episode it holds within `season`; None for a whole season or anything else.
@@ -72,6 +76,8 @@ pub(super) struct DownloadRow {
     pub(super) wanted_series_id: Option<i64>,
     pub(super) wanted_album_id: Option<i64>,
     pub(super) wanted_song_id: Option<i64>,
+    pub(super) wanted_book_id: Option<i64>,
+    pub(super) wanted_comic_id: Option<i64>,
     pub(super) season: Option<i64>,
     pub(super) episode: Option<i64>,
     pub(super) state: String,
@@ -108,6 +114,8 @@ impl From<DownloadRow> for Download {
             wanted_series_id: r.wanted_series_id,
             wanted_album_id: r.wanted_album_id,
             wanted_song_id: r.wanted_song_id,
+            wanted_book_id: r.wanted_book_id,
+            wanted_comic_id: r.wanted_comic_id,
             season: r.season,
             episode: r.episode,
             state: r.state,
@@ -132,7 +140,7 @@ impl From<DownloadRow> for Download {
 pub(super) fn download_columns() -> String {
     format!(
         "SELECT id, source, infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
-        wanted_song_id, season, episode, state, progress, size, message, added_at, completed_at, destination,
+        wanted_song_id, wanted_book_id, wanted_comic_id, season, episode, state, progress, size, message, added_at, completed_at, destination,
         copied, copy_total, copy_rate, held,
         (SELECT json_group_array(json_extract(value, '$.rel_path')) FROM json_each(replaces))
             AS replaces,
