@@ -6,8 +6,8 @@ use crate::media_source::{self, MAX_READ, MediaSource};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub(crate) mod hls;
+pub(super) mod language;
 pub(crate) mod library_text;
-mod staged;
 
 // A long MP4's index is read several times over, and a fragmented one takes about three
 // requests a fragment, so a film can need far more than its headers. The deadline bounds a probe
@@ -93,10 +93,8 @@ pub(crate) async fn exchange_part(
 pub(super) async fn staged_report(program: &Path, path: &Path) -> Result<(Vec<u8>, u64), Failure> {
     let task = async {
         let file = media_source::local(path).await.map_err(|_| Failure::Read)?;
-        let mut command = Command::new(program);
-        command.arg("probe-source");
-        let bytes = invoke(command, file.as_ref(), MAX_REPORT).await?;
-        staged::check(file.as_ref()).await?;
+        let bytes = probe_source(program, file.as_ref()).await?;
+        language::check(file.as_ref()).await?;
         Ok((bytes, file.size()))
     };
     tokio::time::timeout(Duration::from_secs(5), task)
@@ -104,26 +102,37 @@ pub(super) async fn staged_report(program: &Path, path: &Path) -> Result<(Vec<u8
         .map_err(|_| Failure::TimedOut)?
 }
 
+/// Keep one descriptor for the helper, the sample clock and the MP4 tags.
+/// The scan has already vetted links inside the library.
+pub(super) async fn library_file(path: &Path) -> Result<media_source::Shared, Failure> {
+    let path = tokio::fs::canonicalize(path)
+        .await
+        .map_err(|_| Failure::Read)?;
+    media_source::local(&path)
+        .await
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::InvalidInput => Failure::Invalid,
+            _ => Failure::Read,
+        })
+}
+
+pub(super) async fn probe_source(
+    program: &Path,
+    file: &dyn MediaSource,
+) -> Result<Vec<u8>, Failure> {
+    let mut command = Command::new(program);
+    command.arg("probe-source");
+    invoke(command, file, MAX_REPORT).await
+}
+
 pub(crate) async fn report(
     program: &Path,
     path: &Path,
     budget: Duration,
 ) -> Result<Vec<u8>, Failure> {
-    measured_report(program, path, budget)
-        .await
-        .map(|(data, _)| data)
-}
-
-/// Pair the report with the exact length seen by the helper. The path may
-/// have been replaced by the time the host converts the sample clock.
-pub(super) async fn measured_report(
-    program: &Path,
-    path: &Path,
-    budget: Duration,
-) -> Result<(Vec<u8>, u64), Failure> {
     let mut command = Command::new(program);
     command.arg("probe-source");
-    measured(command, path, budget, MAX_REPORT).await
+    run(command, path, budget, MAX_REPORT).await
 }
 
 pub(crate) async fn run(
@@ -132,33 +141,12 @@ pub(crate) async fn run(
     budget: Duration,
     limit: u64,
 ) -> Result<Vec<u8>, Failure> {
-    measured(command, path, budget, limit)
-        .await
-        .map(|(data, _)| data)
-}
-
-async fn measured(
-    command: Command,
-    path: &Path,
-    budget: Duration,
-    limit: u64,
-) -> Result<(Vec<u8>, u64), Failure> {
     if budget.is_zero() {
         return Err(Failure::TimedOut);
     }
     let task = async {
-        // The scan already vetted a link inside the library: open what it leads to.
-        let path = tokio::fs::canonicalize(path)
-            .await
-            .map_err(|_| Failure::Read)?;
-        let file = media_source::local(&path)
-            .await
-            .map_err(|error| match error.kind() {
-                std::io::ErrorKind::InvalidInput => Failure::Invalid,
-                _ => Failure::Read,
-            })?;
-        let data = invoke(command, file.as_ref(), limit).await?;
-        Ok((data, file.size()))
+        let file = library_file(path).await?;
+        invoke(command, file.as_ref(), limit).await
     };
     tokio::time::timeout(budget, task)
         .await
