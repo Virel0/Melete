@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use axum::routing::get;
+use axum::routing::{get, put};
 use axum::{Json, Router, middleware};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -27,6 +27,10 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/manage/books", get(managed))
+        .route(
+            "/api/v1/manage/books/editions/{id}/moods",
+            put(super::books::put_moods),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(pool)
 }

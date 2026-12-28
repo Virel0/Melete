@@ -85,6 +85,7 @@ fn routes_limited(
             get(pages::panels),
         )
         .route("/api/v1/books/editions/{id}/pace", get(pages::pace))
+        .route("/api/v1/books/editions/{id}/moods", get(pages::moods))
         .route(
             "/api/v1/books/editions/{id}/illustrations",
             get(pages::illustrations),
@@ -307,5 +308,6 @@ fn entry(row: Row) -> Result<LibraryEntry, ApiError> {
 
 mod opds;
 mod pages;
+pub(super) use pages::put_moods;
 #[cfg(test)]
 mod tests;

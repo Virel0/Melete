@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/book-places.js", import.meta.url), "utf8");
-const { indexOf, minutesLeft, pageKey, pagePlace, panelStep, panelView, readerKind, runs, stripPlace, textPlace } = await import(
+const { indexOf, minutesLeft, moodRows, moodsOf, pageKey, pagePlace, panelStep, panelView, readerKind, runs, stripPlace, textPlace } = await import(
   `data:text/javascript,${encodeURIComponent(source)}`
 );
 
@@ -145,4 +145,40 @@ test("a webtoon is a strip, and its place is by height", () => {
   });
   assert.equal(stripPlace(webtoon, 1, 1).totalProgression, 1);
   assert.equal(stripPlace(webtoon, 1, 7).totalProgression, 1);
+});
+
+test("moods are set for chapters, and scenes inside them are kept", () => {
+  const moods = [
+    { href: "chapters/c000.json", block: 7, mood: "dark", intensity: 3 },
+    { href: "chapters/c001.json", block: 0, mood: "calm", intensity: 1 },
+  ];
+  const rows = moodRows(book, moods);
+  assert.deepEqual(
+    rows.map((r) => [r.title, r.mood, r.intensity, r.scenes]),
+    [
+      ["Front matter", null, 2, 1],
+      ["One", "calm", 1, 0],
+    ],
+  );
+  rows[0].mood = "warm";
+  rows[1].mood = null;
+  assert.deepEqual(moodsOf(rows, moods), [
+    { href: "chapters/c000.json", block: 0, mood: "warm", intensity: 2 },
+    { href: "chapters/c000.json", block: 7, mood: "dark", intensity: 3 },
+  ]);
+});
+
+test("a comic's moods are by its chapters, or for all of it", () => {
+  const chapters = { ...comic, toc: [{ title: "Chapter 1", start: 0, href: "p000.jpg" }, { title: "Chapter 2", start: 2, href: "p002.jpg" }] };
+  const scene = { href: "p003.jpg", block: 0, mood: "tense", intensity: 2 };
+  assert.deepEqual(
+    moodRows(chapters, [scene]).map((r) => [r.title, r.mood, r.scenes]),
+    [
+      ["Chapter 1", null, 0],
+      ["Chapter 2", null, 1],
+    ],
+  );
+  const whole = moodRows({ ...comic, toc: [] }, [scene]);
+  assert.deepEqual(whole.map((r) => [r.title, r.href, r.scenes]), [["All of it", "p000.jpg", 1]]);
+  assert.deepEqual(moodsOf(whole, [scene]), [scene]);
 });

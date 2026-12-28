@@ -22,6 +22,7 @@ mod art;
 mod cache;
 mod draw;
 mod listen;
+mod moods;
 mod pace;
 mod panels;
 mod progress;
@@ -31,6 +32,8 @@ mod whole;
 pub(super) use art::illustrations;
 use cache::Tally;
 pub(super) use listen::{audio, play, stream};
+pub(super) use moods::one as moods;
+pub(in crate::api) use moods::put as put_moods;
 pub(super) use pace::pace;
 pub(super) use panels::panels;
 pub(super) use progress::{list as progress_list, one as progress, put as put_progress};
@@ -258,6 +261,14 @@ fn page_file(number: usize) -> String {
     format!("p{number:03}.jpg")
 }
 
+/// The page number `file` gives, when it's exactly as [`page_file`] writes it: `p001.jpg`, not
+/// `p0001.jpg`, so each page is cached once.
+fn page_number(file: &str) -> Option<usize> {
+    let digits = file.strip_prefix('p')?.strip_suffix(".jpg")?;
+    let number = digits.parse().ok()?;
+    (file == page_file(number)).then_some(number)
+}
+
 /// `GET /api/v1/books/editions/{id}/manifest.json`: a comic's Divina manifest, or a book's
 /// (see [`text::manifest`]).
 pub(super) async fn manifest(
@@ -414,17 +425,7 @@ async fn page(
     if edition.format == "epub" {
         return Ok(None);
     }
-    // Only the page's own name: `p001.jpg`, not `p0001.jpg`, so each page is cached once.
-    let Some(number) = file
-        .strip_prefix('p')
-        .and_then(|f| f.strip_suffix(".jpg"))
-        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
-        .and_then(|n| n.parse::<usize>().ok())
-        .filter(|&n| file == page_file(n))
-    else {
-        return Ok(None);
-    };
-    let Ok(number) = i64::try_from(number) else {
+    let Some(number) = page_number(file).and_then(|n| i64::try_from(n).ok()) else {
         return Ok(None);
     };
     let row: Option<(i64, String, Option<i64>, Option<i64>)> = sqlx::query_as(
