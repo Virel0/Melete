@@ -17,24 +17,15 @@ use tokio::sync::Semaphore;
 use super::super::super::ApiError;
 use super::super::super::auth::CurrentUser;
 use super::draw::{drawn, fit};
-use super::source::drawable;
 use super::{Asked, Edition, Link, Pages, bounds, edition, not_found};
 use crate::books::archive::Archive;
-use crate::books::blocks::{self, Block};
 use crate::books::contents::{self, Layout};
-use crate::books::epub::MOST_XML;
-use crate::library::books::MOST_PAGE_BYTES;
+use crate::books::shown::{self, Shown};
 
 /// The widest a book's image is served by default.
 const IMAGE_WIDTH: u32 = 1400;
-/// Bytes of an image read for its size, before reading it whole.
-const HEAD_BYTES: u64 = 256 << 10;
 /// A chapter's title when it has none: what comes before the book's first chapter.
 const UNTITLED: &str = "Front matter";
-/// Most blocks a chapter is served with: past it, the rest is cut.
-const MOST_BLOCKS: usize = 20_000;
-/// Most bytes of text a chapter is served with: past it, the rest is cut.
-const MOST_TEXT: usize = 8 << 20;
 /// Chapters read from books at once: more wait their turn.
 pub(super) static READING: Semaphore = Semaphore::const_new(4);
 
@@ -294,76 +285,41 @@ impl Served {
     }
 }
 
-/// Whether `err` is the archive giving out, which ends the reading rather than one image.
-fn gave_out(err: &anyhow::Error) -> bool {
-    format!("{err:#}").contains("unpacks to more")
-}
-
 /// The blocks of the documents `parts` of the book at `path` (see [`read_blocks`]).
 fn read_chapter(path: &Path, parts: &[String]) -> anyhow::Result<(Vec<Served>, bool)> {
     let (mut archive, layout) = contents::open(path)?;
     read_blocks(&mut archive, &layout, parts)
 }
 
-/// The blocks of the documents `parts` of an open book, and whether they were cut at
-/// [`MOST_BLOCKS`] or [`MOST_TEXT`]: an image as the address it's served at with the size it's
-/// served at by default, and left out when the book doesn't list it, doesn't hold it, or it
-/// can't be drawn.
+/// The blocks of the documents `parts` of an open book, and whether they were cut
+/// ([`shown::chapter`]): an image as the address it's served at with the size it's served at by
+/// default.
 pub(super) fn read_blocks(
     archive: &mut Archive,
     layout: &Layout,
     parts: &[String],
 ) -> anyhow::Result<(Vec<Served>, bool)> {
-    let mut out = Vec::new();
-    let mut text = 0usize;
-    for part in parts {
-        let xhtml = crate::books::xml::text(&archive.read(part, MOST_XML)?);
-        for block in blocks::blocks(&xhtml, part)? {
-            if out.len() >= MOST_BLOCKS || text > MOST_TEXT {
-                return Ok((out, true));
+    let (blocks, cut) = shown::chapter(archive, layout, parts)?;
+    let served = |block| match block {
+        Shown::Heading(x) => Served::text("h", Some(x)),
+        Shown::Paragraph(x) => Served::text("p", Some(x)),
+        Shown::Break => Served::text("break", None),
+        Shown::Image {
+            index,
+            width,
+            height,
+        } => {
+            let (w, h) = fit(width, height, IMAGE_WIDTH, u32::MAX);
+            Served {
+                t: "img",
+                x: None,
+                src: Some(image_file(index)),
+                w: Some(w),
+                h: Some(h),
             }
-            out.push(match block {
-                Block::Heading(x) => {
-                    text += x.len();
-                    Served::text("h", Some(x))
-                }
-                Block::Paragraph(x) => {
-                    text += x.len();
-                    Served::text("p", Some(x))
-                }
-                Block::Break => Served::text("break", None),
-                Block::Image(name) => {
-                    let Some(index) = layout.image(&name) else {
-                        continue;
-                    };
-                    let mut head = match archive.read_start(&name, HEAD_BYTES) {
-                        Ok(head) => head,
-                        Err(err) if gave_out(&err) => return Err(err),
-                        Err(_) => continue,
-                    };
-                    if imagesize::blob_size(&head).is_err() {
-                        head = match archive.read(&name, MOST_PAGE_BYTES) {
-                            Ok(whole) => whole,
-                            Err(err) if gave_out(&err) => return Err(err),
-                            Err(_) => continue,
-                        };
-                    }
-                    let Some((width, height)) = drawable(&head) else {
-                        continue;
-                    };
-                    let (w, h) = fit(width, height, IMAGE_WIDTH, u32::MAX);
-                    Served {
-                        t: "img",
-                        x: None,
-                        src: Some(image_file(index)),
-                        w: Some(w),
-                        h: Some(h),
-                    }
-                }
-            });
         }
-    }
-    Ok((out, false))
+    };
+    Ok((blocks.into_iter().map(served).collect(), cut))
 }
 
 /// `GET /api/v1/books/editions/{id}/images/{file}`: one of the book's images (`i000.jpg`…, by

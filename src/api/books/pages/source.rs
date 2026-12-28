@@ -1,4 +1,4 @@
-//! Reading a page's image from its edition's archive or folder, and whether it can be drawn.
+//! Reading a page's image from its edition's archive or folder.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -8,18 +8,7 @@ use axum::http::StatusCode;
 use super::super::super::ApiError;
 use super::{Edition, Pages, not_found};
 use crate::books::unpacked;
-use crate::library::books::{MOST_PAGE_BYTES, MOST_PIXELS};
-
-/// An image's size, when its header gives one and it isn't too large to draw.
-pub(super) fn drawable(image: &[u8]) -> Option<(u32, u32)> {
-    let size = imagesize::blob_size(image).ok()?;
-    let (width, height) = (
-        u32::try_from(size.width).ok()?,
-        u32::try_from(size.height).ok()?,
-    );
-    (width > 0 && height > 0 && u64::from(width) * u64::from(height) <= MOST_PIXELS)
-        .then_some((width, height))
-}
+use crate::library::books::MOST_PAGE_BYTES;
 
 /// The image `name` from the edition's archive or folder, read with the caps a scan reads with;
 /// a 503 while the library isn't responding, a 404 when it's gone or can't be read.
