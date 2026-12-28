@@ -18,6 +18,7 @@ import { setMusicAccess } from "/web/music-access.js";
 import { startTogether } from "/web/music-together.js";
 import { codeStep } from "/web/two-factor.js";
 import { codeSignIn } from "/web/sign-in-code.js";
+import { forgetDevices, watchForDevices } from "/web/sign-in-device.js";
 import { installPalette, paletteKeys } from "/web/palette.js";
 import { favouritesPage } from "/web/favourites.js";
 import { playerPage } from "/web/player.js";
@@ -37,6 +38,7 @@ import { collectionPage, collectionsPage, personPage } from "/web/people.js";
 import { wantedPage } from "/web/wanted-page.js";
 import { retrier } from "/web/party-intent.js";
 import { booksPage } from "/web/books.js";
+import { bookAddPage } from "/web/book-adding.js";
 import { bookReader } from "/web/book-reader.js";
 
 const main = document.getElementById("main");
@@ -89,6 +91,7 @@ function signIn(message) {
   // No private listening, sleep timer or kept queue carries over to whoever signs in next.
   forgetExtras();
   forgetSaved();
+  forgetDevices();
   stopShell();
   // The next to sign in here may be someone else.
   forgetSavedHomes();
@@ -157,7 +160,7 @@ function signIn(message) {
   const heading = () => h("h1", { class: "wordmark" }, document.querySelector(".wordmark-mark").cloneNode(true), "Melete");
   const box = h("div", { class: "sign-in" }, heading(), said, form, otherWay, codeWay);
   withCode.addEventListener("click", () => {
-    codeWaiting = codeSignIn({ deviceName: deviceName(), signedIn: startSession, back: () => signIn(null) });
+    codeWaiting = codeSignIn({ deviceName: deviceName(), username: username.value.trim(), signedIn: startSession, back: () => signIn(null) });
     box.replaceChildren(heading(), codeWaiting.el);
     codeWaiting.focus();
   });
@@ -217,6 +220,7 @@ function startSession(user) {
   startSaved(user);
   startBar();
   startTogether(user);
+  watchForDevices();
   render();
 }
 
@@ -281,6 +285,14 @@ async function render() {
     }
     if (kind === "search" && !id) return searchPage(params, gen);
     if (kind === "books" && !id) return booksPage({ current: () => gen === generation });
+    if (kind === "books" && id === "add" && !under) {
+      return bookAddPage({
+        me,
+        current: () => gen === generation,
+        onLeave: (fn) => leaving.push(fn),
+        signedOut: () => signIn("Your session ended. Sign in again."),
+      });
+    }
     if (kind === "books" && /^\d+$/.test(id) && !under) {
       return bookReader(id, { current: () => gen === generation, onLeave: (fn) => leaving.push(fn) });
     }
