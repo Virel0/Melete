@@ -228,7 +228,7 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!(addr = %config.bind, version = env!("CARGO_PKG_VERSION"), "listening");
 
     let transcoder = start_transcoder(&config)?;
-    log_ways_in(&config.ways_in);
+    config.ways_in.log();
     start_stems(&pool, &config, &transcoder);
     local_ai::start(&pool, &config.data_dir, &config.ffmpeg, &transcoder);
     // Compressing for Make room: only what an admin queued, never while video is converted.
@@ -328,6 +328,7 @@ fn start_transcoder(config: &config::Config) -> anyhow::Result<Arc<transcode::Tr
     let mut protected: Vec<&std::path::Path> = vec![&config.data_dir];
     protected.extend(config.libraries.iter().map(|l| l.path.as_path()));
     transcode::check_dir(&config.transcode_dir, &protected)?;
+    books::unpacked::set_folder(config.data_dir.join("unpacking"));
     let transcoder = transcode::Transcoder::new(
         config.ffmpeg.clone(),
         config.hwaccel,
@@ -342,28 +343,6 @@ fn start_transcoder(config: &config::Config) -> anyhow::Result<Arc<transcode::Tr
     transcoder.spawn_supervisor();
     transcoder.put_viewers_first();
     Ok(transcoder)
-}
-
-/// Says which ways in reach Melete, warning about ones that look like an untrusted proxy and
-/// ones a trusted proxy opens the household's parts by.
-fn log_ways_in(ways_in: &ways_in::WaysIn) {
-    match &ways_in.ways {
-        Some(ways) => {
-            let names: Vec<&str> = ways.iter().map(|w| w.name.as_str()).collect();
-            tracing::info!(ways = ?names, "only the ways in listed reach Melete");
-            for way in ways {
-                if let Some(max) = way.max_bitrate {
-                    tracing::info!(
-                        way = way.name,
-                        max,
-                        "video through this way is held to max bits per second"
-                    );
-                }
-            }
-            ways_in.warn_at_start();
-        }
-        None => tracing::info!("MELETE_WAYS_IN is not set; every address reaches everything"),
-    }
 }
 
 /// Music split into its parts by the separator beside Melete, when it's set up.

@@ -7,7 +7,9 @@
 
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::os::unix::fs::FileExt;
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, bail};
 
@@ -27,9 +29,36 @@ const LOCAL_HEADER: u64 = 30;
 /// a comment of up to 64 KiB, and ZIP64's locator before it.
 const MOST_TAIL: u64 = 22 + 0xFFFF + 20;
 
+/// An open file read from a place of its own, so several can read the same one at once.
+struct Shared {
+    file: Arc<File>,
+    at: u64,
+}
+
+impl Read for Shared {
+    fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.file.read_at(buffer, self.at)?;
+        self.at += read as u64;
+        Ok(read)
+    }
+}
+
+impl Seek for Shared {
+    fn seek(&mut self, to: SeekFrom) -> std::io::Result<u64> {
+        let from = |base: u64, by: i64| base.checked_add_signed(by);
+        self.at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::Current(by) => from(self.at, by),
+            SeekFrom::End(by) => from(self.file.metadata()?.len(), by),
+        }
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
+}
+
 /// An archive open for reading.
 pub struct Archive {
-    zip: zip::ZipArchive<BufReader<File>>,
+    zip: zip::ZipArchive<BufReader<Shared>>,
     /// Each file's name, when it's safe (see [`safe_name`]), by its index in the archive.
     names: Vec<Option<String>>,
     /// Bytes that may still be unpacked from it.
@@ -39,7 +68,12 @@ pub struct Archive {
 impl Archive {
     /// Opens the archive at `path`, refusing one that isn't a ZIP or lists too much.
     pub fn open(path: &Path) -> anyhow::Result<Self> {
-        let mut file = File::open(path)?;
+        Self::from_file(Arc::new(File::open(path)?))
+    }
+
+    /// Opens the archive in `file`, as [`Archive::open`] does.
+    pub fn from_file(file: Arc<File>) -> anyhow::Result<Self> {
+        let mut file = Shared { file, at: 0 };
         size_up(&mut file)?;
         let zip = zip::ZipArchive::new(BufReader::new(file)).context("not a ZIP archive")?;
         if zip.len() as u64 > MOST_ENTRIES {
@@ -141,7 +175,7 @@ impl Archive {
 }
 
 /// Whether every file in the archive at `path` unpacks to what was put in, by the sums kept
-/// with them. What can't be told (encrypted, or packed in a way that isn't read) counts as
+/// with them; a RAR or a 7-Zip is unpacked for it. What can't be told (encrypted, or packed in a way that isn't read) counts as
 /// sound, as does what's past [`MOST_SUMMED`].
 ///
 /// # Errors
@@ -149,8 +183,11 @@ impl Archive {
 /// The file couldn't be read.
 pub fn sound(path: &Path) -> std::io::Result<bool> {
     use std::io::ErrorKind;
-    let mut archive = match Archive::open(path) {
+    let mut archive = match super::unpacked::open(path) {
         Ok(archive) => archive,
+        Err(err) if super::unpacked::not_now(&err) => {
+            return Err(std::io::Error::other(format!("{err:#}")));
+        }
         // It was read when it was new, so it's damage unless the disk refused.
         Err(err) => {
             let refused = err
@@ -195,7 +232,7 @@ pub fn sound(path: &Path) -> std::io::Result<bool> {
 /// Refuses an archive whose entries overlap: each entry's header and packed data must end
 /// before the next entry (or the directory) starts. Entries sharing their data would let a small
 /// archive unpack the same bytes many times over.
-fn refuse_overlaps(zip: &zip::ZipArchive<BufReader<File>>) -> anyhow::Result<()> {
+fn refuse_overlaps(zip: &zip::ZipArchive<BufReader<Shared>>) -> anyhow::Result<()> {
     let mut spans = Vec::with_capacity(zip.len());
     for i in 0..zip.len() {
         let entry = zip.by_index_data(i)?;
@@ -241,8 +278,8 @@ pub fn safe_name(name: &str) -> Option<String> {
 /// ends the file, its directory ends where it starts and begins with an entry, one disk). The
 /// reader skips a record that fails its own checks and looks further back, so a small fake
 /// record after a real directory of millions of entries is refused here, not trusted.
-fn size_up(file: &mut File) -> anyhow::Result<()> {
-    let len = file.metadata()?.len();
+fn size_up(file: &mut (impl Read + Seek)) -> anyhow::Result<()> {
+    let len = file.seek(SeekFrom::End(0))?;
     let tail_len = len.min(MOST_TAIL);
     let tail_start = len - tail_len;
     file.seek(SeekFrom::Start(tail_start))?;
