@@ -42,20 +42,38 @@ function tile(entry, place) {
   );
 }
 
+// A comic goes by its series, its number beside it: its own title is often only "Volume 03".
+const named = (entry) => (entry.kind === "manga" ? { ...entry, title: entry.series } : entry);
+
 function shelf(title, entries, places) {
   return h(
     "section",
     { class: "book-shelf", "aria-label": title },
     h("h2", {}, title),
-    h("ul", { class: "grid" }, entries.map((e) => tile(e, places.get(e.id)))),
+    h("ul", { class: "grid" }, entries.map((e) => tile(named(e), places.get(e.id)))),
+  );
+}
+
+// The page's heading, with asking for a book and, for whoever may, adding a file.
+function heading(allowed) {
+  return h(
+    "div",
+    { class: "books-head" },
+    h("h1", {}, "Books"),
+    h(
+      "div",
+      { class: "row-actions" },
+      h("a", { class: "button quiet", href: "#/requests/ask" }, "Ask for a book"),
+      allowed ? h("a", { class: "button quiet", href: "#/books/add" }, "Add a file") : null,
+    ),
   );
 }
 
 export async function booksPage({ current }) {
   show("Books", h("h1", {}, "Books"), placeholders("books", { kind: "cards" }));
-  let library, progress;
+  let library, progress, adding;
   try {
-    [library, progress] = await Promise.all([api("/books/library"), api("/books/progress")]);
+    [library, progress, adding] = await Promise.all([api("/books/library"), api("/books/progress"), api("/books/uploads")]);
   } catch (err) {
     if (!current()) return;
     if (err.status) return show("Books", h("h1", {}, "Books"), failed("the books", err, () => booksPage({ current })));
@@ -63,7 +81,7 @@ export async function booksPage({ current }) {
   }
   if (!current()) return;
   if (!library.length) {
-    return show("Books", h("h1", {}, "Books"), emptyState("No books or comics you may read are in a library yet."));
+    return show("Books", heading(adding.allowed), emptyState("No books or comics you may read are in a library yet."));
   }
   const places = new Map(progress.map((p) => [p.edition, p]));
   const started = progress
@@ -72,7 +90,7 @@ export async function booksPage({ current }) {
     .filter(Boolean);
   show(
     "Books",
-    h("h1", {}, "Books"),
+    heading(adding.allowed),
     unlessEmpty(started, (list) => shelf("Continue reading", list, places)),
     unlessEmpty(
       library.filter((e) => e.kind === "book"),

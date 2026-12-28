@@ -79,3 +79,17 @@ body:has(#tab-bar:not([hidden])) :is(.reader.text, .reader.strip) .reader-left {
 .reader-text img { display: block; max-width: 100%; height: auto; margin: var(--space-5) auto; border-radius: var(--radius-m); }
 .reader-text hr { width: 30%; margin: var(--space-6) auto; border: 0; border-block-start: 1px solid var(--line); }
 .reader.text .reader-foot { max-width: 38rem; margin-inline: auto; }
+
+/* Adding files: a file's own name as its heading, however long. */
+.book-file { overflow-wrap: anywhere; }
+.books-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.books-head h1 { margin: 0; }
+.books-head + * { margin-block-start: var(--space-5); }
+.book-adding { margin-block-start: var(--space-5); }
+.book-adding, .book-files { display: grid; gap: var(--space-5); }
+.book-files:empty { display: none; }
+.book-adding .group { margin: 0; min-width: 0; }
+/* The title has its own line, so a long author's name can't push it out. */
+.book-shelf .card-line { flex-wrap: wrap; }
+.book-shelf .card-line .title { flex: 1 0 100%; }
+.book-shelf .card-line .meta { flex: 0 1 auto; min-width: 0; }

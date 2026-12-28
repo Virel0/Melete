@@ -34,7 +34,8 @@ Every pull request must pass:
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
-The tests need `ffmpeg` and `ffprobe` on the `PATH`: some make a real clip and read it. They
+The tests need `ffmpeg` and `ffprobe` on the `PATH`: some make a real clip and read it. The
+tests of CBR and CB7 comics need `bsdtar` (Debian: `libarchive-tools`) at `/usr/bin/bsdtar`. They
 need `node` (20 or later) too: the web UI's logic in `tests/web/` runs with Node's test runner.
 CI also runs `cargo audit`, checks the shell scripts, refuses OpenSSL and native-tls in the dependency
 tree, and reports long files and functions.
