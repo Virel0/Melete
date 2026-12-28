@@ -17650,6 +17650,23 @@
         }
       }
     },
+    "/api/v1/books/editions/{id}/pace": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "How fast you read a book or comic, and how long it has left",
+        "description": "Your reading speed, in words a minute for a book (an EPUB) and pages a minute for a comic or a PDF, learned from your own sittings (GET /api/v1/me/history/sittings): this edition's once you've read it for ten minutes, else the latest of the same kind. Sittings too short, slow or fast to be reading don't count. `perMinute` and `minutesLeft` are null until there's enough to go by, and stay so for someone who keeps no history. For the time left in a chapter, divide its words (the manifest's `toc`) by `perMinute`. Nothing leaves the server.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookPace"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such edition you may see, an audiobook (its manifest gives its length), or a book whose words or pages haven't been counted yet", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/books/editions/{id}/images/{file}": {
       "get": {
         "tags": ["Books"],
@@ -29693,6 +29710,18 @@
           "images": {"type": "integer"}
         },
         "additionalProperties": false
+      },
+      "BookPace": {
+        "type": "object",
+        "required": ["unit", "total", "read", "perMinute", "learnedFrom", "minutesLeft"],
+        "properties": {
+          "unit": {"type": "string", "enum": ["words", "pages"], "description": "What the rest is counted in."},
+          "total": {"type": "integer", "description": "All of the edition's words or pages."},
+          "read": {"type": "integer", "description": "How many come before your place in it."},
+          "perMinute": {"type": ["number", "null"], "description": "Your speed; null until enough has been read."},
+          "learnedFrom": {"type": ["string", "null"], "enum": ["this", "others", null], "description": "Whether the speed is from this edition, or from others of its kind."},
+          "minutesLeft": {"type": ["integer", "null"], "description": "From your place to the end, at that speed."}
+        }
       },
       "PagePanels": {
         "type": "object",

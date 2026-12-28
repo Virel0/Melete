@@ -6,7 +6,8 @@
 
 import { SignedOut, api, h, show } from "/web/lib.js";
 import { emptyState, failed, placeholders } from "/web/page-parts.js";
-import { readerKind } from "/web/book-places.js";
+import { shortTime } from "/web/stats-figures.js";
+import { minutesLeft, readerKind } from "/web/book-places.js";
 import { pageReader } from "/web/book-pages.js";
 import { textReader } from "/web/book-text.js";
 
@@ -68,6 +69,34 @@ function newerNotice(goTo) {
   };
 }
 
+// The line that says how long is left at your own reading speed: empty until it's known.
+function leftLine(id, manifest) {
+  const el = h("p", { class: "reader-left hint" });
+  let pace = null;
+  let at = null;
+  const say = () => {
+    const left = at && minutesLeft(pace, manifest, manifest.readingOrder.findIndex((r) => r.href === at.href), at);
+    if (!left) return;
+    const parts = [
+      left.chapter ? `${shortTime(left.chapter)} left in this chapter` : null,
+      left.all ? `${shortTime(left.all)} ${left.chapter ? "in the book" : "left"}` : null,
+    ].filter(Boolean);
+    el.textContent = parts.length ? `About ${parts.join(", ")}` : "";
+  };
+  return {
+    el,
+    at(place) {
+      at = place;
+      say();
+    },
+    // A book read before its words were counted has none: the line stays empty.
+    load: () => api(`/books/editions/${id}/pace`).then((answer) => {
+      pace = answer;
+      say();
+    }, () => {}),
+  };
+}
+
 export async function bookReader(id, ctx) {
   show("Reading", placeholders("the book", { kind: "lines" }));
   let manifest, place;
@@ -90,8 +119,12 @@ export async function bookReader(id, ctx) {
     return show(manifest.metadata.title, back, h("h1", {}, manifest.metadata.title), emptyState("This plays in the reader app; the web reader shows books and comics."));
   }
   const notice = newerNotice((locator) => reader.goTo(locator));
+  const left = leftLine(id, manifest);
   const places = keeper(id, (locator) => notice.show(locator));
-  const reader = (kind === "pages" ? pageReader : textReader)(id, manifest, place, places.note);
+  const reader = (kind === "pages" ? pageReader : textReader)(id, manifest, place, (at) => {
+    places.note(at);
+    left.at(at);
+  });
   ctx.onLeave(() => {
     reader.stop();
     places.flush(true);
@@ -107,7 +140,10 @@ export async function bookReader(id, ctx) {
       h("div", { class: "reader-head" }, back, h("h1", { class: "clip" }, manifest.metadata.title)),
       notice.el,
       reader.el,
+      left.el,
     ),
   );
   reader.start();
+  left.at(place ?? { href: manifest.readingOrder[0].href, progression: 0, totalProgression: 0 });
+  left.load();
 }

@@ -115,3 +115,13 @@ export function panelStep(panel, count, by) {
   const to = panel + by;
   return to >= 0 && to < count ? to : null;
 }
+
+// The minutes left at the reader's own speed (`pace`, from GET /books/editions/{id}/pace) from a
+// `place` in resource `index`: in the chapter (null when it has no words of its own) and in all
+// of it. Null until Melete knows how fast they read.
+export function minutesLeft(pace, manifest, index, place) {
+  if (!pace?.perMinute) return null;
+  const at = (units, through) => Math.ceil((units * (1 - clamp(through))) / pace.perMinute);
+  const words = pace.unit === "words" ? manifest.toc?.[index]?.words : null;
+  return { chapter: words == null ? null : at(words, place.progression), all: at(pace.total, place.totalProgression) };
+}

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/book-places.js", import.meta.url), "utf8");
-const { indexOf, pageKey, pagePlace, panelStep, panelView, readerKind, runs, textPlace } = await import(
+const { indexOf, minutesLeft, pageKey, pagePlace, panelStep, panelView, readerKind, runs, textPlace } = await import(
   `data:text/javascript,${encodeURIComponent(source)}`
 );
 
@@ -114,4 +114,17 @@ test("panels are stepped through before the page turns", () => {
   // A page shown whole.
   assert.equal(panelStep(0, 0, 1), null);
   assert.equal(panelStep(0, 0, -1), null);
+});
+
+test("the time left is at the reader's own speed", () => {
+  const pace = { unit: "words", total: 400, perMinute: 40 };
+  const place = { progression: 0.5, totalProgression: 0.625 };
+  assert.deepEqual(minutesLeft(pace, book, 1, place), { chapter: 4, all: 4 });
+  assert.deepEqual(minutesLeft(pace, book, 0, { progression: 0, totalProgression: 0 }), { chapter: 3, all: 10 });
+  // Pages have no words: only the whole comic's.
+  const pages = { unit: "pages", total: 4, perMinute: 2 };
+  assert.deepEqual(minutesLeft(pages, comic, 0, { progression: 0, totalProgression: 0.25 }), { chapter: null, all: 2 });
+  // Not known yet.
+  assert.equal(minutesLeft({ ...pace, perMinute: null }, book, 0, place), null);
+  assert.equal(minutesLeft(null, book, 0, place), null);
 });

@@ -25,7 +25,7 @@ h1 + .book-shelf { margin-block-start: var(--space-5); }
   /* One cell of exactly the stage's size, which the page is then kept within. */
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
-  height: calc(100dvh - 14rem);
+  height: calc(100dvh - 14rem - var(--left-line, 0rem));
   min-height: 16rem;
   border-radius: var(--radius-l);
   background: var(--surface-sunk);
@@ -33,12 +33,25 @@ h1 + .book-shelf { margin-block-start: var(--space-5); }
   overflow: hidden;
 }
 /* A phone's tab bar takes the foot of the screen too, and the count gets a line of its own. */
-body:has(#tab-bar:not([hidden])) .reader.pages .reader-stage { height: calc(100dvh - 17rem - var(--tab-bar-height, 4rem)); }
+body:has(#tab-bar:not([hidden])) .reader.pages .reader-stage { height: calc(100dvh - 17rem - var(--left-line, 0rem) - var(--tab-bar-height, 4rem)); }
 .reader-page { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; transform-origin: 0 0; }
 /* From one panel to the next. */
 .reader-page.gliding { transition: transform 0.3s ease; }
 .reader-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); margin-block-start: var(--space-4); }
 .reader-count { margin: 0; color: var(--muted); }
+/* How long is left: under a comic's buttons, and on screen all the while in a book. */
+.reader-left { margin: var(--space-3) 0 0; line-height: 1.5; }
+.reader-left:empty { display: none; }
+.reader.pages:has(.reader-left:not(:empty)) { --left-line: 2.25rem; }
+.reader.text .reader-left {
+  position: sticky;
+  bottom: 0;
+  max-width: 38rem;
+  margin-inline: auto;
+  padding-block: var(--space-2);
+  background: var(--bg);
+}
+body:has(#tab-bar:not([hidden])) .reader.text .reader-left { bottom: var(--tab-bar-height, 4rem); }
 .reader-controls { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 18rem; }
 .reader-controls input[type="range"] { flex: 1; accent-color: var(--accent); }
 
