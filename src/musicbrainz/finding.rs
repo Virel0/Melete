@@ -56,16 +56,7 @@ fn words_query(field: &str, text: &str) -> Option<String> {
     if words.is_empty() {
         return None;
     }
-    let loose: Vec<String> = words
-        .iter()
-        .map(|w| {
-            if w.chars().count() >= LOOSE_FROM {
-                format!("{w}~")
-            } else {
-                w.clone()
-            }
-        })
-        .collect();
+    let loose: Vec<String> = words.iter().map(|w| loose(w)).collect();
     Some(format!(
         "{field}:{}^4 OR {field}:({})^2 OR {field}:({})",
         phrase(&words.join(" ")),
@@ -79,8 +70,32 @@ fn narrowed(field: &str, text: &str, artist: Option<&str>) -> Option<String> {
     let query = words_query(field, text)?;
     Some(match artist.and_then(|a| words_query("artist", a)) {
         Some(by) => format!("({query}) AND ({by})"),
-        None => query,
+        None => match either(field, text) {
+            Some(either) => format!("{query} OR ({either})^4"),
+            None => query,
+        },
     })
+}
+
+/// Every word of `text` loosely, each in `field` or in the artist's name: people type a title and
+/// who it's by in one go. None for one word, which is a title.
+fn either(field: &str, text: &str) -> Option<String> {
+    let words = words(text);
+    let each = words.iter().map(|w| {
+        let w = loose(w);
+        format!("({field}:{w} OR artist:{w})")
+    });
+    (words.len() > 1).then(|| each.collect::<Vec<_>>().join(" AND "))
+}
+
+/// A word as it's matched: loosely, unless it's short.
+fn loose(word: &str) -> String {
+    let near = if word.chars().count() >= LOOSE_FROM {
+        "~"
+    } else {
+        ""
+    };
+    format!("{word}{near}")
 }
 
 impl Client {
@@ -90,11 +105,13 @@ impl Client {
             return Ok(Vec::new());
         };
         let found: Artists = self.find("artist", query).await?;
-        Ok(found
+        let found: Vec<_> = found
             .artists
             .into_iter()
             .map(|s| (s.score, s.item))
-            .collect())
+            .collect();
+        self.turns.saw_artists(&found);
+        Ok(found)
     }
 
     /// Albums (release groups) whose titles have these words, by an artist with those words
@@ -108,11 +125,13 @@ impl Client {
             return Ok(Vec::new());
         };
         let found: Groups = self.find("release-group", query).await?;
-        Ok(found
+        let found: Vec<_> = found
             .release_groups
             .into_iter()
             .map(|s| (s.score, s.item))
-            .collect())
+            .collect();
+        self.turns.saw_albums(&found);
+        Ok(found)
     }
 
     /// Recordings whose titles have any of the words of `title`, by `artist` as a phrase,
@@ -147,11 +166,13 @@ impl Client {
             return Ok(Vec::new());
         };
         let found: Recordings = self.find("recording", query).await?;
-        Ok(found
+        let found: Vec<_> = found
             .recordings
             .into_iter()
             .map(|s| (s.score, s.item))
-            .collect())
+            .collect();
+        self.turns.saw_songs(&found);
+        Ok(found)
     }
 }
 
@@ -180,6 +201,26 @@ mod tests {
             words("Sigur Rós – Ágætis byrjun"),
             ["sigur", "rós", "ágætis", "byrjun"]
         );
+    }
+
+    #[test]
+    fn a_title_and_its_artist_can_be_typed_together() {
+        let query = narrowed("recording", "Creep of Radiohead", None).unwrap();
+        assert!(
+            query.ends_with(
+                "OR ((recording:creep~ OR artist:creep~) AND (recording:of OR artist:of) \
+                 AND (recording:radiohead~ OR artist:radiohead~))^4"
+            ),
+            "{query}"
+        );
+        // One word is a title, and an artist given apart is looked for as one.
+        assert!(
+            !narrowed("recording", "Creep", None)
+                .unwrap()
+                .contains("artist")
+        );
+        let apart = narrowed("recording", "No Surprises", Some("Radiohead")).unwrap();
+        assert!(!apart.contains("artist:no"), "{apart}");
     }
 
     #[tokio::test]

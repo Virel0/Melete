@@ -9,13 +9,13 @@ pub(super) async fn create(
     Json(new): Json<NewRequest>,
 ) -> Result<(StatusCode, Json<RequestView>), ApiError> {
     let searches_now = new.choice().searches_now();
-    let mut view = requests::create(
+    let mut view = crate::musicbrainz::for_someone(requests::create(
         &state.pool,
         state.sources.tmdb.as_deref(),
         state.musicbrainz.as_deref(),
         &current.user,
         new,
-    )
+    ))
     .await?
     .map_err(refused)?;
     // Approved at once by the requester's standing, or a season of a series wanted already

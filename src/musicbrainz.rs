@@ -14,10 +14,13 @@ mod finding;
 mod links;
 mod moved;
 mod releases;
+mod turns;
 
 pub use answers::*;
 use moved::*;
 pub use releases::*;
+use turns::Turns;
+pub use turns::for_someone;
 
 const BASE: &str = "https://musicbrainz.org/ws/2";
 const USER_AGENT: &str = concat!("Melete/", env!("CARGO_PKG_VERSION"));
@@ -25,17 +28,14 @@ const USER_AGENT: &str = concat!("Melete/", env!("CARGO_PKG_VERSION"));
 const SPACING: Duration = Duration::from_millis(1100);
 /// The largest answer read; a release with its tracks is a few kilobytes.
 const MAX_BYTES: usize = 4 * 1024 * 1024;
-/// How long to wait after a 503 before the one retry.
+/// How long to wait after a 503 before asking again.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 
 /// A MusicBrainz client that keeps to one request a second, shared by everything that asks.
 pub struct Client {
     http: crate::proxy::Http,
     base: String,
-    /// When the next request may go.
-    next: Mutex<Instant>,
-    spacing: Duration,
-    busy_wait: Duration,
+    turns: Turns,
 }
 
 /// Why a lookup gave nothing.
@@ -84,9 +84,7 @@ impl Client {
         Ok(Self {
             http,
             base,
-            next: Mutex::new(Instant::now()),
-            spacing,
-            busy_wait,
+            turns: Turns::new(spacing, busy_wait),
         })
     }
 
@@ -124,6 +122,9 @@ impl Client {
         if !crate::library::tags::is_mbid(id) {
             return Err(Error::NotFound);
         }
+        if let Some(album) = self.turns.album(id) {
+            return Ok(album);
+        }
         let body = self
             .lookup("release-group", id, "inc=artist-credits&fmt=json")
             .await?;
@@ -139,6 +140,9 @@ impl Client {
     pub async fn artist(&self, id: &str) -> Result<Artist, Error> {
         if !crate::library::tags::is_mbid(id) {
             return Err(Error::NotFound);
+        }
+        if let Some(artist) = self.turns.artist(id) {
+            return Ok(artist);
         }
         let body = self.lookup("artist", id, "fmt=json").await?;
         serde_json::from_str(&body).map_err(|err| Error::Failed(format!("its answer: {err}")))
@@ -218,6 +222,9 @@ impl Client {
         if !crate::library::tags::is_mbid(id) {
             return Err(Error::NotFound);
         }
+        if let Some(song) = self.turns.song(id) {
+            return Ok(song);
+        }
         let body = self
             .lookup(
                 "recording",
@@ -283,67 +290,6 @@ impl Client {
             Fetched::Body(body) => Ok(body),
             Fetched::Moved(status, location) => Err(refused(status, url, location.as_deref())),
         }
-    }
-
-    /// One request at its turn; a busy answer is retried once after a pause, and a redirect
-    /// is handed back as it came.
-    async fn fetch(&self, url: &str) -> Result<Fetched, Error> {
-        for attempt in 0..2 {
-            self.wait_turn().await;
-            let mut response = self
-                .http
-                .get(url)
-                .header("Accept", "application/json")
-                .send()
-                .await
-                .map_err(|err| Error::Failed(err.without_url().to_string()))?;
-            let status = response.status();
-            if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
-                if attempt == 0 {
-                    tokio::time::sleep(self.busy_wait).await;
-                    continue;
-                }
-                break;
-            }
-            if status == reqwest::StatusCode::NOT_FOUND {
-                return Err(Error::NotFound);
-            }
-            if status.is_redirection() {
-                let location = response.headers().get(reqwest::header::LOCATION);
-                let location = location.and_then(|l| l.to_str().ok()).map(str::to_owned);
-                return Ok(Fetched::Moved(status, location));
-            }
-            if status.is_client_error() {
-                return Err(Error::Refused(format!("answered {status}")));
-            }
-            if !status.is_success() {
-                return Err(Error::Failed(format!("answered {status}")));
-            }
-            let mut body = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|err| Error::Failed(err.without_url().to_string()))?
-            {
-                if body.len() + chunk.len() > MAX_BYTES {
-                    return Err(Error::Failed("its answer was too large".into()));
-                }
-                body.extend_from_slice(&chunk);
-            }
-            return String::from_utf8(body)
-                .map(Fetched::Body)
-                .map_err(|_| Error::Failed("its answer wasn't text".into()));
-        }
-        Err(Error::Failed("busy; try again later".into()))
-    }
-
-    async fn wait_turn(&self) {
-        let mut next = self.next.lock().await;
-        let now = Instant::now();
-        if *next > now {
-            tokio::time::sleep(*next - now).await;
-        }
-        *next = Instant::now() + self.spacing;
     }
 }
 

@@ -125,7 +125,9 @@ pub async fn search(
             "artist narrows an album or song search".into(),
         )));
     }
-    let found: Vec<Candidate> = match find(tmdb, mb, kind, q, artist).await? {
+    // Someone is waiting for it: it goes ahead of background matching.
+    let asked = musicbrainz::for_someone(find(tmdb, mb, kind, q, artist));
+    let found: Vec<Candidate> = match asked.await? {
         Ok(found) => found,
         Err(refused) => return Ok(Err(refused)),
     };
@@ -269,7 +271,7 @@ async fn albums(
             (score, c)
         })
         .collect();
-    Ok(Ok(ranked(q, found)))
+    Ok(Ok(typed_first(q, ranked(q, found))))
 }
 
 /// Songs called `q` on MusicBrainz, by `artist` when given.
@@ -311,7 +313,7 @@ async fn songs(
             (score, c)
         })
         .collect();
-    Ok(Ok(ranked(q, found)))
+    Ok(Ok(typed_first(q, ranked(q, found))))
 }
 
 /// How closely a name matches what was typed, closest first: the same words, starting with
@@ -334,6 +336,12 @@ fn closeness(q: &str, name: &str) -> u8 {
 fn ranked(q: &str, mut found: Vec<(i64, Candidate)>) -> Vec<Candidate> {
     found.sort_by_key(|(score, c)| (std::cmp::Reverse(*score), closeness(q, &c.title)));
     found.into_iter().map(|(_, c)| c).collect()
+}
+
+/// What was typed whole, alone or with who it's by, before the rest, each as they were.
+fn typed_first(q: &str, mut found: Vec<Candidate>) -> Vec<Candidate> {
+    found.sort_by_key(|c| how_close(q, &c.title, c.artist.as_deref()) != 100);
+    found
 }
 
 /// Narrows a music candidate's `in_library` to the libraries `access` lets the user see: an
@@ -722,6 +730,23 @@ mod tests {
                 "Radiohead"
             ]
         );
+    }
+
+    #[test]
+    fn a_title_typed_with_its_artist_comes_before_better_scored_others() {
+        let by = |title: &str, artist: &str| Candidate {
+            title: title.into(),
+            artist: Some(artist.into()),
+            ..Candidate::default()
+        };
+        let found = vec![
+            by("Radiohead", "Creepers"),
+            by("Creep", "TLC"),
+            by("Creep", "Radiohead"),
+        ];
+        let first = typed_first("creep radiohead", found);
+        assert_eq!(first[0].artist.as_deref(), Some("Radiohead"));
+        assert_eq!(first[1].title, "Radiohead", "the rest as they were");
     }
 
     #[tokio::test]
