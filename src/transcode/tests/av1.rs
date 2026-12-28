@@ -58,20 +58,26 @@ fn sdr_av1_on_the_gpu_and_the_cpu() {
     );
 }
 
-/// The plain code has to be real to the encoder, and make a picture: an option it doesn't know
-/// would fail every AV1 conversion on the processors that need it.
+/// Check both choices everywhere. Exercise the fallback even on newer x86 processors.
+/// On ARM, forcing plain C can leave SVT-AV1 without working picture operations.
 #[test]
-fn av1_without_avx_uses_the_encoders_plain_code() {
+fn av1_encodes_with_the_fallback_on_x86_and_native_code_elsewhere() {
     let encoder = |avx| crate::transcode::software::software_encoder(VideoCodec::Av1, avx);
     assert!(!encoder(true).contains(&"-svtav1-params"));
     let plain = encoder(false);
     assert!(plain.ends_with(&["-svtav1-params", "asm=c"]), "{plain:?}");
+    let options = if cfg!(target_arch = "x86_64") {
+        plain
+    } else {
+        assert!(crate::transcode::software::has_avx());
+        encoder(true)
+    };
     let dir = tempfile::tempdir().unwrap();
-    let made = dir.path().join("plain.mp4");
+    let made = dir.path().join("encoded.mp4");
     let status = std::process::Command::new("ffmpeg")
         .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
         .arg("testsrc2=size=320x240:rate=24:duration=1")
-        .args(plain)
+        .args(options)
         .args(["-pix_fmt", "yuv420p", "-b:v", "300000"])
         .arg(&made)
         .status()
