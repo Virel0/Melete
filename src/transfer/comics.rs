@@ -276,11 +276,20 @@ pub(crate) async fn decided_volumes(pool: &SqlitePool, id: i64) -> anyhow::Resul
 
 /// A volume's number as a file name gives it: two digits for a whole one ("03"), else as it
 /// is ("10.5").
-fn label(number: f64) -> String {
+pub(crate) fn volume_label(number: f64) -> String {
     if number.fract() == 0.0 {
         format!("{:02}", number as i64)
     } else {
         number.to_string()
+    }
+}
+
+/// A chapter's number in its file's name: "012", "012.5".
+pub(crate) fn chapter_label(number: f64) -> String {
+    let part = number.to_string();
+    match part.split_once('.') {
+        Some((whole, part)) => format!("{whole:0>3}.{part}"),
+        None => format!("{part:0>3}"),
     }
 }
 
@@ -318,15 +327,6 @@ fn is_wanted(wanted: &Wanted, (number, chapter): (f64, bool)) -> bool {
         value: number,
     };
     !book_release::wanted_volumes(wanted, &at, &at).is_empty()
-}
-
-/// A chapter's number in its file's name: "012", "012.5".
-fn chapter_label(number: f64) -> String {
-    let part = number.to_string();
-    match part.split_once('.') {
-        Some((whole, part)) => format!("{whole:0>3}.{part}"),
-        None => format!("{part:0>3}"),
-    }
 }
 
 /// The release's files that are wanted volumes (or chapters, when they're wanted), each in the best format of `ranking` the
@@ -387,7 +387,7 @@ pub(crate) fn volumes<'a>(
             number,
             name: match chapter {
                 true => format!("Chapter {}.{}", chapter_label(number), extensions[rank]),
-                false => format!("Volume {}.{}", label(number), extensions[rank]),
+                false => format!("Volume {}.{}", volume_label(number), extensions[rank]),
             },
         })
         .collect())

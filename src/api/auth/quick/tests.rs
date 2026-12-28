@@ -6,6 +6,8 @@ use super::super::*;
 use crate::db;
 use crate::logging::testing::capture;
 
+mod offered;
+
 /// The sign-in routes over a Quick Connect store the test holds, so it can run codes out, and
 /// the viewer's password.
 async fn setup() -> (SqlitePool, Router, Arc<QuickConnect>, String) {

@@ -1,0 +1,5 @@
+Decision: An admin can have every video, track, EPUB and comic archive read from start to end, to find those that are damaged or cut short. ffmpeg reads a video's streams without decoding its pictures, and takes H.264 and HEVC apart into their units; music is decoded; an archive's files are compared with the sums kept in it. It's paused every other 2 seconds, waits while a video is converted or someone's place in one was kept in the last 90 seconds, and keeps which files it has read in which version, so it carries on after a restart. What it finds joins the files that don't look right as damaged.
+
+Why: A scan reads only the start of a file, and a copy that broke off or a stretch that was never written shows up only when someone gets there. Decoding every picture would take many times as long for little more: tried on clips damaged on purpose, reading them through found those cut short and those with a megabyte of zeros or noise in them, and none of the sound ones; a spoilt 16 KB inside a frame can pass. Only the messages that damage gave are counted, as ffmpeg also complains about files that play well.
+
+Date: 2026-12-27

@@ -3,6 +3,8 @@ use crate::rss::tests::{indexer, releases, setup, want_dune};
 use crate::search::Target;
 use crate::wanted_edit::{self, Kind};
 
+mod books;
+
 /// Every event of the service, oldest first: (kind, title, release).
 async fn events(pool: &SqlitePool, service: Service) -> Vec<(String, String, Option<String>)> {
     let (_, mut page) = list(pool, service, &Filter::default(), 500, 0)

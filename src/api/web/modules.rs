@@ -4,9 +4,10 @@ macro_rules! scripts {
 }
 
 /// The page's modules, by the name they're served under in `/web/`.
-pub(super) const MODULES: [(&str, &str); 234] = scripts! {
+pub(super) const MODULES: [(&str, &str); 238] = scripts! {
     "app.js",
     "books.js",
+    "book-adding.js",
     "book-reader.js",
     "book-pages.js",
     "book-text.js",
@@ -29,6 +30,7 @@ pub(super) const MODULES: [(&str, &str); 234] = scripts! {
     "party-guests.js",
     "library-sweep.js",
     "library-findings.js",
+    "library-full-check.js",
     "guest-party.js",
     "guest-invite.js",
     "guest-join.js",
@@ -92,6 +94,7 @@ pub(super) const MODULES: [(&str, &str); 234] = scripts! {
     "licences.js",
     "two-factor.js",
     "sign-in-code.js",
+    "sign-in-device.js",
     "languages.js",
     "playback-prefs.js",
     "favourites.js",
@@ -170,6 +173,7 @@ pub(super) const MODULES: [(&str, &str); 234] = scripts! {
     "wanted-songs.js",
     "wanted-books.js",
     "book-volumes.js",
+    "approved-at-once.js",
     "book-formats.js",
     "replay.js",
     "replay-cards.js",

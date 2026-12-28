@@ -1,5 +1,6 @@
-//! What nothing in the libraries uses, or doesn't look right (admins only): dismissing it, or
-//! moving files an admin picked to their library's trash (`upgrades::trash_found`).
+//! What nothing in the libraries uses, or doesn't look right (admins only): dismissing it,
+//! moving files an admin picked to their library's trash (`upgrades::trash_found`), or having
+//! every file read whole (`library::full_check`).
 
 use std::sync::Arc;
 
@@ -12,6 +13,7 @@ use sqlx::SqlitePool;
 
 use super::ApiError;
 use super::auth::{AppState, require_admin};
+use crate::library::full_check::{self, Status};
 use crate::library::odd::{self, Finding};
 
 /// Most findings one request dismisses.
@@ -29,6 +31,10 @@ pub fn routes(pool: SqlitePool) -> Router {
         .route("/api/v1/admin/library-findings", get(list))
         .route("/api/v1/admin/library-findings/dismiss", post(dismiss))
         .route("/api/v1/admin/library-findings/trash", post(trash))
+        .route(
+            "/api/v1/admin/library-findings/full-check",
+            get(full_check).post(set_full_check),
+        )
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
         .with_state(pool)
 }
@@ -91,6 +97,32 @@ async fn trash(
     Ok(Json(
         crate::upgrades::trash_found(&pool, &picked.ids).await?,
     ))
+}
+
+/// Where the fuller check of the libraries stands.
+async fn full_check(State(pool): State<SqlitePool>) -> Result<Json<Status>, ApiError> {
+    Ok(Json(full_check::status(&pool).await?))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Check {
+    run: bool,
+    #[serde(default)]
+    everything: bool,
+}
+
+/// Turns the fuller check on or off, and says where it stands.
+async fn set_full_check(
+    State(pool): State<SqlitePool>,
+    Json(check): Json<Check>,
+) -> Result<Json<Status>, ApiError> {
+    if check.run {
+        full_check::start(&pool, check.everything).await?;
+    } else {
+        full_check::stop(&pool).await?;
+    }
+    Ok(Json(full_check::status(&pool).await?))
 }
 
 #[cfg(test)]
