@@ -33,7 +33,7 @@ const PAGES = [
   { name: "Your Replay", href: "#/replay", kind: "Page", words: "year recap wrapped review story" },
   { name: "Calendar", href: "#/calendar", kind: "Page", words: "upcoming coming soon air dates releases schedule" },
   { name: "Add a book file", href: "#/books/add", kind: "Page", words: "upload epub pdf cbz comic manga volume import" },
-  { name: "Ask for something", href: "#/requests/ask", kind: "Requests", words: "request add new find" },
+  { name: "Ask for something", href: "#/requests/ask", kind: "Requests", words: "request add new find book audiobook manga comic movie series album" },
   { name: "Your requests", href: "#/requests/mine", kind: "Requests" },
   { name: "Playlist imports", href: "#/requests/imports", kind: "Requests", words: "spotify m3u" },
   { name: "Your account", href: "#/settings/account", kind: "Setting", words: "password sessions sign out devices" },
