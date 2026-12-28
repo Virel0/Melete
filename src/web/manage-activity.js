@@ -102,6 +102,7 @@ export function replacedFor(ctx) {
     series: (l) => l?.kind === "shows" && l.category !== "anime",
     anime: (l) => l?.kind === "shows" && l.category === "anime",
     music: (l) => l?.kind === "music",
+    books: (l) => ["books", "audiobooks", "comics"].includes(l?.kind),
   }[key];
   return trash({ ...ctx, trashOnly: only });
 }

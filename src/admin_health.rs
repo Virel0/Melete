@@ -283,9 +283,10 @@ async fn downloads_held(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<
                 Level::Waiting,
                 "downloads_held",
                 format!(
-                    "{} held because of what's in {}: import or block {}.",
+                    "{} held because of what's in {}: import or {} {}.",
                     plural(held, "download is", "downloads are"),
                     if held == 1 { "it" } else { "them" },
+                    if area == "books" { "refuse" } else { "block" },
                     if held == 1 { "it" } else { "them" },
                 ),
                 held,
@@ -301,13 +302,14 @@ async fn downloads_held(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<
 async fn downloads_by_area(
     pool: &SqlitePool,
     which: &str,
-) -> sqlx::Result<[(&'static str, i64); 4]> {
-    let (movies, series, anime, music): (i64, i64, i64, i64) =
+) -> sqlx::Result<[(&'static str, i64); 5]> {
+    let (movies, series, anime, music, books): (i64, i64, i64, i64, i64) =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT count(d.wanted_movie_id),
                 count(CASE WHEN t.service = 'series' THEN 1 END),
                 count(CASE WHEN t.service = 'anime' THEN 1 END),
-                count(d.wanted_album_id) + count(d.wanted_song_id)
+                count(d.wanted_album_id) + count(d.wanted_song_id),
+                count(d.wanted_book_id) + count(d.wanted_comic_id)
          FROM downloads d
          LEFT JOIN title_event_titles t ON t.kind = 'series' AND t.wanted_id = d.wanted_series_id
          WHERE {which}"
@@ -319,6 +321,7 @@ async fn downloads_by_area(
         ("series", series),
         ("anime", anime),
         ("music", music),
+        ("books", books),
     ])
 }
 

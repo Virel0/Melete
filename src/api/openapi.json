@@ -4935,8 +4935,8 @@
             "name": "kind",
             "in": "path",
             "required": true,
-            "description": "movies, series, albums or songs.",
-            "schema": {"type": "string", "enum": ["movies", "series", "albums", "songs"]}
+            "description": "movies, series, albums, songs, books (audiobooks too) or comics.",
+            "schema": {"type": "string", "enum": ["movies", "series", "albums", "songs", "books", "comics"]}
           },
           {
             "name": "id",
@@ -5709,11 +5709,20 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Let a user's requests skip approval, or not",
+        "summary": "Choose which of a user's requests skip approval",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "User id.", "schema": {"type": "integer"}}],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestUserSetting"}}}
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {"$ref": "#/components/schemas/RequestUserSetting"},
+                  {"$ref": "#/components/schemas/RequestUserKinds"}
+                ]
+              }
+            }
+          }
         },
         "responses": {
           "204": {"description": "Saved"},
@@ -14354,7 +14363,7 @@
             "in": "query",
             "required": false,
             "description": "Only failed downloads for movies, series or music; every failed download without it.",
-            "schema": {"enum": ["movies", "series", "music"]}
+            "schema": {"enum": ["movies", "series", "music", "books"]}
           }
         ]
       }
@@ -15890,6 +15899,47 @@
             "description": "No such library",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
+        }
+      }
+    },
+    "/api/v1/libraries/to-start": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Libraries whose folder is empty and never had anything",
+        "description": "Downloads for these wait until an admin says the folder is new (`POST /api/v1/libraries/{name}/start`). The folders are looked at once a minute.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {
+            "type": "object",
+            "required": ["id", "name", "path"],
+            "properties": {
+              "id": {"type": "integer"},
+              "name": {"type": "string"},
+              "path": {"type": "string", "description": "The folder, as Melete sees it."}
+            },
+            "additionalProperties": false
+          }}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/libraries/{name}/start": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Start using a library whose folder is new and empty",
+        "description": "An empty folder is what an unmounted share looks like, so nothing is copied into it or scanned. This says the folder really is new: a small hidden file (`.melete-library`) is put in it, and downloads waiting for the library go ahead. Refused for a library Melete has ever seen files in. `GET /api/v1/libraries/to-start` says which can be started.",
+        "parameters": [{"name": "name", "in": "path", "required": true, "description": "The library's name.", "schema": {"type": "string"}}],
+        "responses": {
+          "204": {"description": "Started"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "409": {"description": "It had files before, or its folder isn't empty", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "Its folder can't be read or written to; why", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -21839,6 +21889,8 @@
           "wanted_series_id",
           "wanted_album_id",
           "wanted_song_id",
+          "wanted_book_id",
+          "wanted_comic_id",
           "season",
           "episode",
           "state",
@@ -21876,6 +21928,8 @@
             "description": "The wanted album it was grabbed for. Album downloads wait on the download server until albums are imported."
           },
           "wanted_song_id": {"type": ["integer", "null"], "description": "A Soulseek download of a wanted song."},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "The wanted book or audiobook it was grabbed for."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "The wanted comic series it was grabbed for."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"]},
           "state": {
@@ -22203,8 +22257,8 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["movie", "series", "album", "song", "artist", "download"],
-            "description": "artist: a whole-artist search; download: one no longer tied to a wanted title."
+            "enum": ["movie", "series", "album", "song", "artist", "download", "book", "audiobook", "comic"],
+            "description": "artist: a whole-artist search; download: one no longer tied to a wanted title, and in the list of what's on the move, a book's, audiobook's or comic's, with its title. book, audiobook and comic are given only for one asked for by its id, and on requests of those kinds."
           },
           "wanted_id": {
             "type": ["integer", "null"],
@@ -22257,6 +22311,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22292,6 +22347,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22370,6 +22429,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22415,6 +22475,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22683,8 +22747,29 @@
       "RequestUserSetting": {
         "type": "object",
         "required": ["requests_approved"],
-        "properties": {"requests_approved": {"type": "boolean"}},
+        "properties": {
+          "requests_approved": {
+            "type": "boolean",
+            "description": "Every kind goes through, kinds added later included; false for none."
+          }
+        },
         "additionalProperties": false
+      },
+      "RequestUserKinds": {
+        "type": "object",
+        "required": ["approved_services"],
+        "properties": {
+          "approved_services": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/RequestService"},
+            "description": "Exactly these kinds go through. All of them is the same as `requests_approved: true`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestService": {
+        "type": "string",
+        "enum": ["movies", "series", "anime", "music", "books", "audiobooks", "comics", "manga"]
       },
       "RequestSettings": {
         "type": "object",
@@ -22699,14 +22784,19 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["id", "username", "is_admin", "requests_approved"],
+              "required": ["id", "username", "is_admin", "requests_approved", "approved_services"],
               "properties": {
                 "id": {"type": "integer"},
                 "username": {"type": "string"},
                 "is_admin": {"type": "boolean"},
                 "requests_approved": {
                   "type": "boolean",
-                  "description": "Their requests skip approval (always, for an admin)."
+                  "description": "Every request of theirs skips approval (always, for an admin)."
+                },
+                "approved_services": {
+                  "type": "array",
+                  "items": {"$ref": "#/components/schemas/RequestService"},
+                  "description": "The kinds whose requests of theirs skip approval: all of them with `requests_approved`."
                 }
               },
               "additionalProperties": false
