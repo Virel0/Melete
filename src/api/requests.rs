@@ -8,7 +8,8 @@ use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event, Sse};
-use axum::routing::{get, post, put};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{delete, get, post, put};
 use axum::{Extension, Json, Router, middleware};
 use futures_util::Stream;
 use serde::{Deserialize, Serialize};
@@ -118,6 +119,8 @@ pub fn routes_finding(
             "/api/v1/requests/imports/{id}",
             get(one_import).delete(remove_import),
         )
+        .route("/api/v1/requests/looking-up", get(looking_up))
+        .route("/api/v1/requests/looking-up/{id}", delete(stop_looking_up))
         .route(
             "/api/v1/requests/{id}",
             get(one).put(change).delete(withdraw),

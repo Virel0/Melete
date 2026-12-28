@@ -599,10 +599,13 @@ pub mod testing {
             .route(
                 "/release-group",
                 axum::routing::get(
-                    |State((log, _)): State<Fake>, RawQuery(query): RawQuery| async move {
+                    |State((log, busy)): State<Fake>, RawQuery(query): RawQuery| async move {
                         let query = query.unwrap_or_default();
                         if query.contains("query=") {
                             log.lock().unwrap().push(format!("search release-group {query}"));
+                            if take_busy(&busy) {
+                                return (StatusCode::SERVICE_UNAVAILABLE, "busy".to_owned());
+                            }
                             let radiohead = serde_json::json!([{"name": "Radiohead", "joinphrase": "",
                                 "artist": {"id": super::testing::RADIOHEAD, "name": "Radiohead"}}]);
                             let mut groups = vec![serde_json::json!({

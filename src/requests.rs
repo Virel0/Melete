@@ -33,7 +33,7 @@ pub use view::*;
 
 /// A request as asked for. Each kind is named by its own id; the title and year come from
 /// TMDB or MusicBrainz, not from here.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewRequest {
     /// "movie", "series", "artist", "album" or "song".

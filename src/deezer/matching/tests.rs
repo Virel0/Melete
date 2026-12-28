@@ -38,6 +38,15 @@ async fn matched(kind: &str, id: i64) -> Result<Asked, Refused> {
         .map(by_what)
 }
 
+/// [`super::on_musicbrainz`], as someone asking waits for it.
+async fn on_musicbrainz(
+    deezer: Option<&Client>,
+    mb: Option<&musicbrainz::Client>,
+    new: NewRequest,
+) -> Result<NewRequest, Refused> {
+    super::on_musicbrainz(deezer, mb, new, Duration::from_secs(40)).await
+}
+
 fn some(text: &str) -> Option<String> {
     Some(text.to_owned())
 }

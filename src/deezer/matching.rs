@@ -20,8 +20,6 @@ use crate::named_covers::client::same_name;
 use crate::requests::{NewRequest, Refused};
 use crate::search_keys::fold;
 
-/// How long MusicBrainz is asked about an artist or album, all its questions together.
-const PATIENCE: Duration = Duration::from_secs(40);
 /// How long it's asked about a song, which can be asked for without it.
 const SONG_PATIENCE: Duration = Duration::from_secs(8);
 /// Titles an artist is told by at most.
@@ -30,7 +28,8 @@ const MOST_TITLES: usize = 12;
 const VARIOUS_ARTISTS: &str = "89ad4ac3-39f7-470e-963a-56509c546377";
 
 /// `new`, asked for by its `deezer_id`, as it's asked for by MusicBrainz's id, or for a song
-/// MusicBrainz doesn't have (or can't say in time), by its title and artist.
+/// MusicBrainz doesn't have (or can't say in time), by its title and artist. MusicBrainz is asked
+/// about an artist or album for `patience`, all its questions together.
 ///
 /// # Errors
 ///
@@ -40,6 +39,7 @@ pub async fn on_musicbrainz(
     deezer: Option<&Client>,
     mb: Option<&musicbrainz::Client>,
     new: NewRequest,
+    patience: Duration,
 ) -> Result<NewRequest, Refused> {
     let id = match new.deezer_id {
         Some(id) if id > 0 => id,
@@ -87,7 +87,7 @@ pub async fn on_musicbrainz(
                     album_id(deezer, mb, id).await
                 }
             };
-            let found = tokio::time::timeout(PATIENCE, found)
+            let found = tokio::time::timeout(patience, found)
                 .await
                 .unwrap_or(Err(Refused::Outside("MusicBrainz")))?;
             Ok(if new.kind == "artist" {
@@ -103,6 +103,18 @@ pub async fn on_musicbrainz(
             })
         }
     }
+}
+
+/// What an artist or album is called on Deezer, and who an album is by; None when Deezer has no
+/// such thing or doesn't answer.
+pub async fn called(deezer: &Client, kind: &str, id: i64) -> Option<(String, Option<String>)> {
+    if kind == "artist" {
+        let artist = deezer.artist(id).await.ok()??;
+        return Some((artist.name, None));
+    }
+    let album = deezer.album(id).await.ok()??;
+    let artist = Some(album.artist().to_owned()).filter(|a| !a.is_empty());
+    Some((album.title, artist))
 }
 
 /// What Deezer has under an id, or why there's nothing.

@@ -104,7 +104,7 @@ impl Choice {
 
 /// Why what a request chooses is refused, if it is: anyone but an admin choosing, or a choice
 /// that doesn't fit the kind asked for. Only kinds requests take are checked.
-pub(super) async fn refuse_choice(
+pub async fn refuse_choice(
     pool: &SqlitePool,
     user: &User,
     kind: &str,

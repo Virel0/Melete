@@ -10,7 +10,7 @@ const h = (tag, attrs, ...children) => ({
   tag, attrs, children, textContent: children.filter((c) => typeof c === "string").join(""),
   addEventListener(name, run) { this[name] = run; },
 });`;
-const { asked, askedBy, asking, elsewhere, isMusic, resultId, searchMusic } = await import(`data:text/javascript,${encodeURIComponent(fakes + source)}`);
+const { asked, askedBy, asking, elsewhere, isMusic, keptLooking, resultId, searchMusic } = await import(`data:text/javascript,${encodeURIComponent(fakes + source)}`);
 
 const deezers = { kind: "album", deezer_id: 7, tmdb_id: null, mb_release_group_id: null, mb_artist_id: null };
 const theirs = { kind: "album", deezer_id: null, mb_release_group_id: "group", mb_artist_id: "artist" };
@@ -60,4 +60,9 @@ test("a search of MusicBrainz that fails says why beside its button, to press ag
   await pressed;
   assert.equal(button.disabled, false);
   assert.equal(said.textContent, " MusicBrainz is busy.");
+});
+
+test("what MusicBrainz didn't answer about is said to be looked up, and a request isn't", () => {
+  assert.match(keptLooking({ state: "looking_up", title: "Stick Season" }), /keeps looking Stick Season up there/);
+  assert.equal(keptLooking({ state: "approved", title: "Stick Season" }), null);
 });
