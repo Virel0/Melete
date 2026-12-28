@@ -10,6 +10,7 @@
 //! torrents aren't stalled; the library is never touched.
 
 use super::*;
+use crate::book_search::Target as Wanted;
 use crate::search::Target;
 use crate::transfer::{Again, search_again_for};
 
@@ -31,6 +32,8 @@ struct Stalled {
     season: Option<i64>,
     episode: Option<i64>,
     wanted_album_id: Option<i64>,
+    wanted_book_id: Option<i64>,
+    wanted_comic_id: Option<i64>,
     /// No seeder seen and no progress for [`DEAD_AFTER`].
     dead: bool,
 }
@@ -56,6 +59,7 @@ pub async fn replace_stalled(
     let since = unix_now() - STALLED_AFTER;
     let stalled: Vec<Stalled> = sqlx::query_as(
         "SELECT id, infohash, wanted_movie_id, wanted_series_id, season, episode, wanted_album_id,
+             wanted_book_id, wanted_comic_id,
              coalesce(seedless_since <= ?2, 0) AS dead
          FROM downloads
          WHERE state = 'downloading' AND source = 'torrent' AND infohash IS NOT NULL
@@ -261,7 +265,8 @@ pub(super) async fn keep_going(
     Ok(resumed > 0)
 }
 
-/// Searches again for what the download was for: its movie or season, or its album.
+/// Searches again for what the download was for: its movie or season, its album, or its
+/// book or comic series.
 async fn search(
     pool: &SqlitePool,
     sources: &crate::fulfil::Sources,
@@ -283,9 +288,15 @@ async fn search(
     if let Some(target) = target {
         return search_again_for(pool, sources, target).await;
     }
-    match download.wanted_album_id {
-        Some(album) => search_album(pool, sources, album).await,
-        None => Ok(Again::Not(
+    match (
+        download.wanted_album_id,
+        download.wanted_book_id,
+        download.wanted_comic_id,
+    ) {
+        (Some(album), ..) => search_album(pool, sources, album).await,
+        (_, Some(book), _) => search_book(pool, sources, Wanted::Book(book)).await,
+        (.., Some(comic)) => search_book(pool, sources, Wanted::Comic(comic)).await,
+        _ => Ok(Again::Not(
             "it isn't for a wanted title any more, so nothing was searched for".into(),
         )),
     }
@@ -320,6 +331,39 @@ async fn search_album(
     };
     let mut grabbed = Vec::new();
     crate::artist_search::grab_best(pool, &music, search_id, &mut grabbed).await?;
+    Ok(
+        match grabbed.into_iter().find(|g| g.download_id.is_some()) {
+            Some(g) => Again::Grabbed(g.title),
+            None => Again::Not("searched again; nothing else to grab yet".into()),
+        },
+    )
+}
+
+/// Searches again for a wanted book or comic, still monitored and still missing, and grabs the
+/// best of what's found.
+async fn search_book(
+    pool: &SqlitePool,
+    sources: &crate::fulfil::Sources,
+    target: Wanted,
+) -> anyhow::Result<Again> {
+    if !crate::book_search::still_missing(pool, target).await? {
+        return Ok(Again::Not(
+            "it isn't monitored or is in the library already, so it wasn't searched for again"
+                .into(),
+        ));
+    }
+    let client = crate::torznab::Client::new()?;
+    let slskd = sources.slskd.as_deref();
+    let search_id = match crate::book_search::search(pool, &client, slskd, target).await? {
+        Ok(search_id) => search_id,
+        Err(refused) => return Ok(Again::Not(format!("couldn't search again: {refused}"))),
+    };
+    let both = crate::artist_search::Sources {
+        slskd: sources.slskd.clone(),
+        pipeline: sources.pipeline.clone(),
+    };
+    let mut grabbed = Vec::new();
+    crate::book_search::grab_best(pool, &both, search_id, &mut grabbed).await?;
     Ok(
         match grabbed.into_iter().find(|g| g.download_id.is_some()) {
             Some(g) => Again::Grabbed(g.title),
@@ -381,6 +425,40 @@ mod tests {
         .await
         .unwrap();
         (pool, sources, fake, id)
+    }
+
+    #[tokio::test]
+    async fn a_stalled_books_torrent_is_replaced_too() {
+        const FIRST: &str = "Frank Herbert - Dune (1965) EPUB";
+        const OTHER: &str = "Frank Herbert - Dune PDF";
+        let pool = setup().await;
+        sqlx::query(
+            "INSERT INTO wanted_books (id, kind, title, author, key, monitored, added_at)
+             VALUES (4, 'book', 'Dune', 'Frank Herbert', 'name:frank herbert␟dune', 1, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let feed = indexer(&pool, "[7020]").await;
+        feed.lock().unwrap().0 = releases(&[(FIRST, ""), (OTHER, "")]);
+        let (sources, _fake) = torrents().await;
+        let first = search_book(&pool, &sources, Wanted::Book(4)).await.unwrap();
+        assert!(matches!(first, Again::Grabbed(ref t) if t == FIRST));
+        sqlx::query("UPDATE downloads SET message = 'Downloading', added_at = ?")
+            .bind(unix_now() - 5 * 3600)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(replace_stalled(&pool, &sources).await.unwrap(), 1);
+        let after: Vec<(String, String, Option<i64>)> =
+            sqlx::query_as("SELECT title, state, wanted_book_id FROM downloads ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(after[0], (FIRST.into(), "failed".into(), Some(4)));
+        assert_eq!(after[1], (OTHER.into(), "downloading".into(), Some(4)));
+        assert_eq!(blocked(&pool).await, [FIRST]);
     }
 
     async fn row(pool: &SqlitePool, id: i64) -> (String, String) {

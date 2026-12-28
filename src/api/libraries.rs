@@ -1,6 +1,7 @@
 //! The libraries with what each holds, and the titles TMDB matching couldn't settle.
 
 use super::*;
+use crate::library::new_empty;
 
 #[derive(Debug, PartialEq, Serialize, sqlx::FromRow)]
 pub(super) struct LibrarySummary {
@@ -56,6 +57,38 @@ pub(super) async fn list_libraries(
     .fetch_all(&pool)
     .await?;
     Ok(Json(libraries))
+}
+
+/// The libraries whose folder is empty and that never had anything: downloads for them wait
+/// until an admin says the folder is new ([`start_library`]).
+pub(super) async fn libraries_to_start(
+    State(pool): State<SqlitePool>,
+) -> Result<Json<Vec<Value>>, ApiError> {
+    let waiting = new_empty::waiting(&pool).await?;
+    Ok(Json(
+        waiting
+            .iter()
+            .map(|w| json!({ "id": w.id, "name": w.name, "path": w.path }))
+            .collect(),
+    ))
+}
+
+/// An admin says a library's empty folder is new: downloads may go into it from now on.
+pub(super) async fn start_library(
+    State(pool): State<SqlitePool>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Result<StatusCode, ApiError> {
+    match new_empty::start(&pool, &name).await? {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(refused) => {
+            let status = match refused {
+                new_empty::Refused::NotFound => StatusCode::NOT_FOUND,
+                new_empty::Refused::HadFiles | new_empty::Refused::NotEmpty => StatusCode::CONFLICT,
+                new_empty::Refused::Folder(_) => StatusCode::SERVICE_UNAVAILABLE,
+            };
+            Err(ApiError::new(status, refused.to_string()))
+        }
+    }
 }
 
 #[derive(Debug, sqlx::FromRow)]

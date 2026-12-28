@@ -9,10 +9,12 @@ use sqlx::SqlitePool;
 
 use crate::db::unix_now;
 
+mod books;
 mod seasons;
 mod songs;
 mod wanted;
 
+pub use books::of_book;
 pub use seasons::*;
 use songs::*;
 use wanted::*;
@@ -42,7 +44,8 @@ pub enum Step {
 /// How one wanted title is getting on.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Progress {
-    /// movie, series, album, song, or artist for a whole-artist search.
+    /// movie, series, album, song, book, audiobook, comic, or artist for a whole-artist search;
+    /// download in the list of what's on the move for a book's, or one for nothing wanted.
     pub kind: &'static str,
     /// The wanted item's id (for an artist search, the wanted artist's).
     pub wanted_id: Option<i64>,
@@ -178,8 +181,9 @@ fn from_download(row: DownloadRow) -> Progress {
 const DOWNLOAD_COLUMNS: &str = "SELECT d.id, d.source, d.title, d.state, d.progress, d.message,
         d.updated_at, d.wanted_movie_id, d.wanted_series_id, d.wanted_album_id, d.wanted_song_id,
         d.season, d.episode, d.copied, d.copy_total, d.copy_rate, d.dead_at IS NOT NULL AS dead,
-        coalesce(m.title, s.title, al.title || ' by ' || ar.name, so.title || ' by ' || so.artist)
-            AS wanted_title,
+        coalesce(m.title, s.title, al.title || ' by ' || ar.name, so.title || ' by ' || so.artist,
+            bo.title || ' by ' || bo.author || iif(bo.kind = 'audiobook', ' (audiobook)', ''),
+            co.title) AS wanted_title,
         -- Imported in the last two minutes into a movie or series folder not matched yet.
         (d.state = 'imported' AND d.updated_at >= CAST(strftime('%s', 'now') AS INTEGER) - 120
          AND EXISTS (
@@ -201,7 +205,9 @@ const DOWNLOAD_COLUMNS: &str = "SELECT d.id, d.source, d.title, d.state, d.progr
      LEFT JOIN wanted_series s ON s.id = d.wanted_series_id
      LEFT JOIN wanted_albums al ON al.id = d.wanted_album_id
      LEFT JOIN wanted_artists ar ON ar.id = al.wanted_artist_id
-     LEFT JOIN wanted_songs so ON so.id = d.wanted_song_id";
+     LEFT JOIN wanted_songs so ON so.id = d.wanted_song_id
+     LEFT JOIN wanted_books bo ON bo.id = d.wanted_book_id
+     LEFT JOIN wanted_comics co ON co.id = d.wanted_comic_id";
 
 /// What's on the move: every download under way, and those that finished or failed in the
 /// last day, newest first, but for a failure another download has since made up for; and

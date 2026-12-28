@@ -25,7 +25,7 @@ export const COLOURS = [
 export const ALL_KINDS = "movie,series,artist,album,song,book,audiobook,comic";
 
 function said(asked) {
-  if (asked.state === "approved") return `Approved: ${asked.title} is wanted now.`;
+  if (asked.state === "approved") return `Approved: ${asked.title} is being looked for. Follow it under Your requests.`;
   return `Asked for ${asked.title}. An admin will decide.`;
 }
 

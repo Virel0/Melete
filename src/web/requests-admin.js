@@ -68,7 +68,7 @@ export async function decide(ctx) {
       said.textContent = "Approving…";
       try {
         await api(`/requests/${r.id}/approve`, { method: "POST", body });
-        ctx.reload(book ? `Approved ${r.title}; it's wanted now.` : `Approved ${r.title}; it's being looked for.`);
+        ctx.reload(`Approved ${r.title}; it's being looked for.`);
       } catch (err) {
         if (err instanceof SignedOut) return ctx.signedOut();
         said.textContent = err.message;
