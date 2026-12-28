@@ -96,7 +96,7 @@ export const SERVICES = [
     groups: [
       { items: [{ key: "library", name: "Library" }] },
       { name: "Wanted", items: [{ key: "wanted", name: "Wanted books" }, { key: "comics", name: "Wanted comics" }] },
-      { name: "Activity", items: [{ key: "activity", name: "Queue" }, { key: "replaced", name: "Replaced files" }] },
+      ACTIVITY,
       { name: "Requests", items: [{ key: "decide", name: "To decide" }, { key: "defaults", name: "Where they go" }] },
       {
         name: "Settings",
@@ -159,6 +159,7 @@ export const SERVICES = [
         name: "Settings",
         items: [
           { key: "users", name: "Users" },
+          { key: "at-once", name: "Approved at once" },
           { key: "libraries", name: "Libraries" },
           { key: "services", name: "Outside services" },
           { key: "features", name: "Features" },

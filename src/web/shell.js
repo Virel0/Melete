@@ -34,7 +34,7 @@ const STORE = "melete.last-pages";
 let me = null;
 let canManage = false;
 let categories = [];
-// Whether any book or comic may be read, for Watch's Books.
+// Whether there's a books or comics library to see, for Watch's Books.
 let reading = false;
 let found = null;
 let side = "watch";
@@ -160,6 +160,12 @@ async function fetchCategories() {
     const books = await api("/books/library?limit=1");
     if (asked !== me) return;
     reading = books.length > 0;
+    // A library that's still empty counts: its page is where books are asked for and added.
+    if (!reading) {
+      const { libraries } = await api("/books/uploads");
+      if (asked !== me) return;
+      reading = libraries.length > 0;
+    }
     draw();
   } catch {
     // Not answering: Watch lists its entries without Books.

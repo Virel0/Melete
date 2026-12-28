@@ -12,10 +12,10 @@ use sqlx::SqlitePool;
 use super::partial_md5;
 use crate::access::Access;
 
-/// Editions KOReader can be syncing: a book's EPUB or PDF, a comic's CBZ or PDF, readable, not
+/// Editions KOReader can be syncing: a book's EPUB or PDF, a comic's CBZ, CBR, CB7 or PDF, readable, not
 /// missing, not copy-protected. `e` is `book_editions`, `l` its library.
 const NAMED: &str = "((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
-    OR (l.kind = 'comics' AND e.format IN ('cbz', 'pdf')))
+    OR (l.kind = 'comics' AND e.format IN ('cbz', 'cbr', 'cb7', 'pdf')))
     AND e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL";
 
 /// The most files read in one batch of a fill.

@@ -5,13 +5,14 @@
 
 import { SignedOut, announce, api, h, number, plural, size } from "/web/lib.js";
 import { confirmInline, group } from "/web/forms.js";
+import { fullCheck } from "/web/library-full-check.js";
 import { failed } from "/web/page-parts.js";
 
 // The kinds, the most telling first, each with what it means for the reader.
 const KINDS = [
   { key: "not_what_it_says", name: "Not what the name says", note: "Media by its name, something else inside. Don't open these; move them to the trash unless you know what they are." },
   { key: "runs", name: "Programs, shortcuts and scripts", note: "Media never needs one. Move any you didn't put there yourself to the trash." },
-  { key: "damaged", name: "Can't be opened", note: "Damaged or cut short. The title may need a new download." },
+  { key: "damaged", name: "Damaged", note: "Cut short, broken partway, or can't be opened at all. The title may need a new download." },
   { key: "same_twice", name: "Kept twice", note: "The same as another file, which isn't listed: each says where that one is. When they're for two different episodes or films, one has the wrong video, so check which before you move it." },
   { key: "leftover", name: "Leftovers", note: "Half files from downloads that didn't finish, and archives Melete doesn't open." },
   { key: "empty_folder", name: "Empty folders", note: "Nothing is in them." },
@@ -30,7 +31,7 @@ export async function libraryFindings(ctx) {
   page.bar = h("div", { class: "select-bar", role: "region", "aria-label": "Picked files", hidden: true });
   page.said = h("p", { class: "note path", role: "status", tabindex: "-1" });
   await load(page);
-  return group("Files that don't look right", box, page.bar);
+  return group("Files that don't look right", box, fullCheck(ctx, () => load(page)), page.bar);
 }
 
 async function load(page) {

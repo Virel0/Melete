@@ -20,7 +20,8 @@ COPY gluetun-roles.example.toml ./
 RUN touch src/main.rs && cargo build --release --locked ${MELETE_FEATURES:+--features "$MELETE_FEATURES"}
 
 FROM debian:trixie-slim@sha256:62bd423aeee912639ca8ee681c2b762cb3e25137e0a92b20be455898a9f034ad
-# CA certificates for HTTPS to TMDB, a font for burned-in subtitles, and jellyfin-ffmpeg (ffmpeg with NVENC/NVDEC and CUDA
+# CA certificates for HTTPS to TMDB, a font for burned-in subtitles, bsdtar for CBR and CB7
+# comics, and jellyfin-ffmpeg (ffmpeg with NVENC/NVDEC and CUDA
 # tone mapping) from Jellyfin's repository. The build stops unless the key file holds exactly
 # one key, the Jellyfin Team's.
 ARG JELLYFIN_KEY_FINGERPRINT=4918AABC486CA052358D778D49023CD01DE21A7B
@@ -33,7 +34,7 @@ RUN apt-get update \
     && echo "deb [signed-by=/usr/share/keyrings/jellyfin.gpg] https://repo.jellyfin.org/debian trixie main" \
         > /etc/apt/sources.list.d/jellyfin.list \
     && apt-get update \
-        && apt-get install -y --no-install-recommends jellyfin-ffmpeg8=8.1.3-1-trixie fonts-dejavu-core \
+        && apt-get install -y --no-install-recommends jellyfin-ffmpeg8=8.1.3-1-trixie fonts-dejavu-core libarchive-tools \
     && apt-get purge -y curl gnupg \
     && apt-get autoremove -y \
     && rm -rf /var/lib/apt/lists/* /tmp/jellyfin.asc /root/.gnupg \

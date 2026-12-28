@@ -59,8 +59,7 @@ folder of files, one per part. Numbers like `10.5` (an extra chapter) sort in pl
 | EPUB 2 and 3 | `rbook` | Apache-2.0 | Metadata (OPF), reading order, table of contents (nav or NCX), landmarks |
 | PDF | `hayro` | MIT / Apache-2.0 | Served as is, and as page images for comics in PDF. Pure Rust, so no native library joins the image; as it is young, pages are drawn with a time and memory limit and a file it can't draw is reported, not retried. PDFium is the fallback if it falls short; MuPDF is AGPL and left out |
 | CBZ | `zip` | MIT | |
-| CB7 | `sevenz-rust2` | Apache-2.0 | |
-| CBR (RAR 4 and 5) | libarchive through `compress-tools` | BSD-2 / MIT | UnRAR's own licence isn't open source, and the pure-Rust RAR readers are a few months old |
+| CBR (RAR 4 and 5), CB7 | libarchive's `bsdtar`, a program of its own | BSD-2 | It writes the archive out again as a ZIP, which is read as a CBZ is; its memory, time and output are limited. UnRAR's own licence isn't open source, and the pure-Rust RAR readers are under a year old |
 | Folders of images | the `image` crate | MIT / Apache-2.0 | JPEG, PNG, WebP, AVIF; JPEG XL with `jxl-oxide` |
 | ComicInfo.xml | read with `quick-xml` | (schema MIT) | Series, number, title, writer, artist, `Manga` (right to left), `AgeRating`, page types (front cover, double page) |
 | M4B, M4A | `mp4ameta` for chapters | MIT / Apache-2.0 | `lofty` (already used) doesn't read MP4 chapters yet |

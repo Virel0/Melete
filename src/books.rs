@@ -13,6 +13,8 @@ pub mod epub;
 pub mod naming;
 pub mod panels;
 pub mod pdf;
+pub mod unpacked;
+pub mod uploads;
 pub mod xml;
 
 /// Who someone is to a book, as stored in `book_credits.role`.
