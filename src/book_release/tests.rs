@@ -327,3 +327,40 @@ async fn a_wanted_comic_is_read_with_the_volumes_its_library_has() {
     assert!(wanted_comic(&pool, 8).await.unwrap().is_none());
     assert!(wanted_book(&pool, 7).await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn a_chapter_in_the_library_isnt_the_volume_of_its_number() {
+    let pool = crate::db::open_in_memory().await;
+    sqlx::raw_sql(
+        "INSERT INTO libraries (id, name, kind, path) VALUES (3, 'comics', 'comics', '/c');
+         INSERT INTO book_series (id, key, name) VALUES (1, 'berserk', 'Berserk');
+         INSERT INTO book_works (id, key, title, series_id, series_number, series_order) VALUES
+             (1, 'series:berserk' || char(31) || 'c2', 'Berserk c2', 1, 'c2', 2),
+             (2, 'series:berserk' || char(31) || '3', 'Berserk 3', 1, '3', 3);
+         INSERT INTO book_editions (library_id, rel_path, format, size, modified_at,
+             first_seen_generation, seen_generation, read_version, work_id, title) VALUES
+             (3, 'Berserk/c2.cbz', 'cbz', 1, 0, 1, 1, 1, 1, 'Berserk c2'),
+             (3, 'Berserk/3.cbz', 'cbz', 1, 0, 1, 1, 1, 2, 'Berserk 3');
+         INSERT INTO wanted_comics (id, title, key, manga, colour, language, library_id,
+             monitored, wants, from_volume, from_order, follow_new, added_at) VALUES
+             (7, 'Berserk', 'berserk', 1, 'colour', 'en', 3, 1, 'all', NULL, NULL, 1, 0);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let berserk = wanted_comic(&pool, 7).await.unwrap().unwrap();
+    assert_eq!(berserk.have, [3.0]);
+}
+
+#[test]
+fn a_chapter_that_says_its_volume_isnt_the_volume() {
+    for name in [
+        "Berserk Vol.03 Ch.012 (Digital)",
+        "Berserk v03 - Chapter 12",
+    ] {
+        let read = parse(name);
+        assert!(read.chapters && read.volumes.is_none(), "{name}");
+    }
+    let read = parse("Berserk v03 (c012-020) (Digital)");
+    assert!(!read.chapters && read.volumes.is_some());
+}

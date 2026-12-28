@@ -246,11 +246,104 @@ async fn reads_a_comics_library() {
             ("series:somemanga\u{1f}3".to_owned(), Some("3".to_owned())),
             ("series:somemanga\u{1f}4".to_owned(), Some("4".to_owned())),
             (
-                "series:webtoon\u{1f}12.5".to_owned(),
-                Some("12.5".to_owned())
+                "series:webtoon\u{1f}c12.5".to_owned(),
+                Some("c12.5".to_owned())
             ),
         ]
     );
+}
+
+#[tokio::test]
+async fn a_chapter_and_the_volume_of_its_number_are_two_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let info =
+        |rest: &str| format!("<ComicInfo><Series>Berserk</Series>{rest}</ComicInfo>").into_bytes();
+    let comic = |path: &str, details: Option<Vec<u8>>| {
+        let page = page(10, 15);
+        let mut held: Vec<(&str, &[u8])> = vec![("1.png", &page)];
+        if let Some(details) = &details {
+            held.push(("ComicInfo.xml", details));
+        }
+        zip(&root.join(path), &held);
+    };
+    comic("Berserk/Volume 12.cbz", None);
+    comic("Berserk/Chapter 012.cbz", None);
+    // Its number is its first chapter's; its volume is what its name says.
+    comic(
+        "Berserk/Volume 03.cbz",
+        Some(info("<Number>17</Number><Volume>3</Volume>")),
+    );
+    // A chapter whose details give only the volume it's from.
+    comic("Berserk/Chapter 020.cbz", Some(info("<Volume>3</Volume>")));
+    let (pool, library) = library(LibraryKind::Comics, root).await;
+    super::super::scan(&pool, &library).await.unwrap();
+    let numbers = || async {
+        sqlx::query_as::<_, (String, String, f64, bool)>(
+            "SELECT e.rel_path, w.series_number, w.series_order, w.chapter FROM book_editions e
+             JOIN book_works w ON w.id = e.work_id ORDER BY e.rel_path",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap()
+    };
+    let read = [
+        (
+            "Berserk/Chapter 012.cbz".to_owned(),
+            "c12".to_owned(),
+            12.0,
+            true,
+        ),
+        (
+            "Berserk/Chapter 020.cbz".to_owned(),
+            "c20".to_owned(),
+            20.0,
+            true,
+        ),
+        (
+            "Berserk/Volume 03.cbz".to_owned(),
+            "3".to_owned(),
+            3.0,
+            false,
+        ),
+        (
+            "Berserk/Volume 12.cbz".to_owned(),
+            "12".to_owned(),
+            12.0,
+            false,
+        ),
+    ];
+    assert_eq!(numbers().await, read);
+
+    // Read before chapters were told apart: chapter 20 has its work to itself and keeps it,
+    // chapter 12 shares one with volume 12, which stays the volume's.
+    sqlx::raw_sql(
+        "UPDATE book_works SET key = replace(key, 'c20', '20'), series_number = '20'
+             WHERE series_number = 'c20';
+         UPDATE book_editions SET work_id = (SELECT id FROM book_works WHERE series_number = '12')
+             WHERE rel_path = 'Berserk/Chapter 012.cbz';
+         DELETE FROM book_works WHERE series_number = 'c12';
+         UPDATE book_editions SET read_version = 6;",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let work = |path: &'static str| {
+        sqlx::query_scalar::<_, i64>("SELECT work_id FROM book_editions WHERE rel_path = ?")
+            .bind(path)
+            .fetch_one(&pool)
+    };
+    let before = (
+        work("Berserk/Chapter 020.cbz").await.unwrap(),
+        work("Berserk/Volume 12.cbz").await.unwrap(),
+    );
+    super::super::scan(&pool, &library).await.unwrap();
+    assert_eq!(numbers().await, read);
+    let after = (
+        work("Berserk/Chapter 020.cbz").await.unwrap(),
+        work("Berserk/Volume 12.cbz").await.unwrap(),
+    );
+    assert_eq!(after, before);
 }
 
 #[tokio::test]

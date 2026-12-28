@@ -20545,7 +20545,7 @@
           "edition_id": {"type": "integer", "description": "The edition last read."},
           "title": {"type": "string"},
           "series": {"type": ["string", "null"]},
-          "number": {"type": ["string", "null"], "description": "Its place in the series as written (\"10.5\")."},
+          "number": {"type": ["string", "null"], "description": "Its place in the series as written (\"10.5\"); a comic's single chapter starts with `c` (\"c12\")."},
           "authors": {"type": "array", "items": {"type": "string"}}
         },
         "additionalProperties": false
@@ -29235,7 +29235,7 @@
           },
           "volume": {
             "type": ["integer", "null"],
-            "description": "A comic's number in its series, when that's a whole number; null for books."
+            "description": "A comic's volume in its series, when that's a whole number; null for books and for a single chapter."
           },
           "year": {"type": ["integer", "null"], "description": "The year it was published, when its file says."},
           "pages": {"type": ["integer", "null"], "description": "A comic's pages; null for books."},
@@ -29251,7 +29251,7 @@
           },
           "words": {"type": ["integer", "null"], "description": "A book's words, once counted."},
           "chapters": {"type": ["integer", "null"], "description": "A book's chapters, once read."},
-          "number": {"type": ["string", "null"], "description": "Its number in its series as written, such as `10.5`."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written, such as `10.5`. A single chapter of a comic, rather than a volume, starts with `c`: `c12`."},
           "authors": {"type": "array", "items": {"type": "string"}, "description": "Every author, in the order its file gives them."},
           "format": {"enum": ["epub", "cbz", "images"], "description": "`images` is a folder of images."},
           "language": {"type": ["string", "null"], "description": "Its language as its file gives it (a BCP 47 code)."},
@@ -29294,8 +29294,8 @@
           "conformsTo": {"type": "string"},
           "title": {"type": "string"},
           "series": {"type": ["string", "null"]},
-          "position": {"type": ["integer", "null"], "description": "Its number in its series, when whole."},
-          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\")."},
+          "position": {"type": ["integer", "null"], "description": "Its volume in its series, when whole; null for a single chapter."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\"); a single chapter starts with `c` (\"c12\")."},
           "published": {"type": ["integer", "null"], "description": "The year."},
           "language": {"type": ["string", "null"]},
           "readingProgression": {"enum": ["ltr", "rtl"]},

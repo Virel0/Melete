@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/book-volumes.js", import.meta.url), "utf8");
-const { volumesAsked, volumesSaid } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const { comicNumber, volumesAsked, volumesSaid } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 test("nothing typed asks for all of it, and a plus from a volume on", () => {
   assert.deepEqual(volumesAsked("  "), {});
@@ -30,4 +30,10 @@ test("a request's volumes are said back in words", () => {
   assert.equal(volumesSaid({ volumes: [], from_volume: "5" }), "From volume 5 on");
   assert.equal(volumesSaid({ volumes: ["3"] }), "Volume 3");
   assert.equal(volumesSaid({ volumes: ["1", "2", "5"] }), "Volumes 1, 2 and 5");
+});
+
+test("a single chapter isn't shown as the volume of its number", () => {
+  assert.equal(comicNumber("c12.5"), "Chapter 12.5");
+  assert.equal(comicNumber("12"), "#12");
+  assert.equal(comicNumber(null), null);
 });

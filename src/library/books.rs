@@ -37,7 +37,7 @@ pub(crate) const COMIC_EXTENSIONS: &[&str] = &["cbz", "cbr", "cb7", "pdf"];
 pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif", "avif", "jxl"];
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
-const READ_VERSION: i64 = 6;
+const READ_VERSION: i64 = 7;
 /// Files read at once; the library usually sits on a network share.
 const READERS: usize = 4;
 /// Bytes of a page read for its size: its header, in every format but a JPEG with a large
@@ -150,7 +150,10 @@ struct Read {
     title: String,
     credits: Vec<(Role, String)>,
     series: Option<String>,
+    /// Its number in its series; a comic's one chapter's is written "c12", apart from volume 12.
     number: Option<Number>,
+    /// The volume a comic's own details say, beside its number.
+    volume: Option<Number>,
     language: Option<String>,
     isbn: Option<String>,
     publisher: Option<String>,
@@ -394,12 +397,32 @@ fn with_chapters(mut read: Read, path: &Path) -> Read {
     read
 }
 
+/// A comic's number, from its own details and what its name says. A name that says it's one
+/// chapter is believed, as is one that says a volume its details give too: a manga volume's
+/// Number is often its first chapter's.
+fn comic_number(
+    read: &mut Read,
+    named: Option<Number>,
+    chapter: bool,
+    volume: bool,
+) -> Option<Number> {
+    let (number, inside) = (read.number.take(), read.volume.take());
+    match named {
+        Some(n) if chapter => Some(Number {
+            text: format!("c{}", n.text),
+            value: n.value,
+        }),
+        Some(n) if volume && inside.as_ref().is_some_and(|v| v.value == n.value) => Some(n),
+        named => number.or(inside).or(named),
+    }
+}
+
 /// Fills in what the file didn't say from its path.
 fn named_from_path(read: &mut Read, kind: LibraryKind, found: &Found) {
     if kind == LibraryKind::Comics {
         let name = naming::comic(&found.rel_path, found.format == Format::Images);
         read.series = read.series.take().or(name.series);
-        read.number = read.number.take().or(name.number);
+        read.number = comic_number(read, name.number, name.chapter, name.volume);
         if read.published.is_none() {
             read.published = name.year.map(|y| y.to_string());
         }

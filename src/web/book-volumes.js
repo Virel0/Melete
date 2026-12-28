@@ -37,3 +37,9 @@ export function volumesSaid({ volumes, from_volume: from }) {
   }
   return from ? `From volume ${from} on` : "All volumes";
 }
+
+// A comic's place in its series: a hash and the number for a volume; a single chapter's starts with c.
+export function comicNumber(number) {
+  if (!number) return null;
+  return number.startsWith("c") ? `Chapter ${number.slice(1)}` : `#${number}`;
+}

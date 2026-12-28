@@ -57,7 +57,7 @@ pub(crate) async fn wanted_comic(
               JOIN book_works k ON k.series_id = s.id
               JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
                   AND e.library_id = l.id
-              WHERE s.key = w.key ORDER BY e.id LIMIT 1)
+              WHERE s.key = w.key ORDER BY k.chapter, e.id LIMIT 1)
          FROM wanted_comics w
          LEFT JOIN libraries l ON l.id = w.library_id AND l.kind = 'comics'
          WHERE w.id = ?",
@@ -286,13 +286,15 @@ fn label(number: f64) -> String {
 
 /// The one volume a file's name says it is, read as release names are ("v03", "Vol. 3") or as
 /// the library reads names ("Series/Volume 03.cbz", "Series 003"); None for an omnibus of
-/// several or a name that says none.
+/// several, a single chapter or a name that says none.
 fn volume_of(path: &str) -> Option<f64> {
     let name = path.rsplit('/').next().unwrap_or(path);
+    let named = naming::comic(path, false);
     match book_release::parse(name).volumes {
+        _ if named.chapter => None,
         Some((first, last)) if first.value == last.value => Some(first.value),
         Some(_) => None,
-        None => naming::comic(path, false).number.map(|n| n.value),
+        None => named.number.map(|n| n.value),
     }
 }
 

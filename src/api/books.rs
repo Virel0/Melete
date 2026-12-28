@@ -170,7 +170,7 @@ pub(super) struct LibraryEntry {
     series: String,
     /// Where its manifest and resources are, relative to the server's address.
     path: String,
-    /// A comic's number in its series, when it's a whole number.
+    /// A comic's volume in its series, when it's a whole number; none for a single chapter.
     volume: Option<i64>,
     year: Option<i64>,
     /// A comic's pages.
@@ -185,7 +185,8 @@ pub(super) struct LibraryEntry {
     /// A book's words and chapters, once known.
     words: Option<i64>,
     chapters: Option<i64>,
-    /// Its number in its series as written ("10.5").
+    /// Its number in its series as written ("10.5"); a comic's single chapter starts with c
+    /// ("c12").
     number: Option<String>,
     /// Every author, in order.
     authors: Vec<String>,
@@ -204,6 +205,8 @@ struct Row {
     series: Option<String>,
     series_number: Option<String>,
     series_order: Option<f64>,
+    /// Whether it's one chapter of a comic.
+    chapter: bool,
     published: Option<String>,
     pages: Option<i64>,
     language: Option<String>,
@@ -229,7 +232,8 @@ async fn library(
 ) -> Result<Json<Vec<LibraryEntry>>, ApiError> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.id, e.library_id, l.kind AS library_kind, e.format, e.title,
-             s.name AS series, w.series_number, w.series_order, e.published, e.pages, e.language,
+             s.name AS series, w.series_number, w.series_order, w.chapter,
+             e.published, e.pages, e.language,
              (SELECT json_group_array(name) FROM (SELECT p.name FROM book_credits c
                   JOIN book_people p ON p.id = c.person_id
                   WHERE c.edition_id = e.id AND c.role = 'author' ORDER BY c.position))
@@ -247,8 +251,8 @@ async fn library(
            AND ((l.kind = 'books' AND e.format = 'epub')
                 OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf')))
            AND {}
-         ORDER BY coalesce(s.name, e.title) COLLATE NOCASE, w.series_order, e.title COLLATE NOCASE,
-             e.id
+         ORDER BY coalesce(s.name, e.title) COLLATE NOCASE, w.chapter, w.series_order,
+             e.title COLLATE NOCASE, e.id
          LIMIT ?",
         current.access.edition_sql("e")
     )))
@@ -279,7 +283,7 @@ fn entry(row: Row) -> Result<LibraryEntry, ApiError> {
         id: row.id.to_string(),
         series: row.series.unwrap_or_else(|| row.title.clone()),
         path: format!("api/v1/books/editions/{}/", row.id),
-        volume: whole.filter(|_| comic),
+        volume: whole.filter(|_| comic && !row.chapter),
         year,
         pages: row.pages.filter(|_| comic),
         prepared: comic.then_some(row.sized && row.pages.is_some_and(|p| p > 0)),

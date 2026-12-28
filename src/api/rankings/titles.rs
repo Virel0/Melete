@@ -133,8 +133,8 @@ async fn books(
          FROM (SELECT {group} AS id, {name} AS title, e.id AS edition,
                    CASE WHEN e.cover IS NOT NULL THEN e.id END AS cover,
                    row_number() OVER (PARTITION BY {group}
-                       ORDER BY e.missing_since IS NOT NULL, w.series_order IS NULL,
-                           w.series_order, e.id) AS nth
+                       ORDER BY e.missing_since IS NOT NULL, w.chapter,
+                           w.series_order IS NULL, w.series_order, e.id) AS nth
                FROM book_editions e JOIN book_works w ON w.id = e.work_id
                LEFT JOIN book_series s ON s.id = w.series_id
                WHERE {group} IN (SELECT value FROM json_each(?)) AND {}) o

@@ -106,7 +106,8 @@ async fn edition_seen_with(
 ) -> Result<Option<Edition>, ApiError> {
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.id, l.path AS root, e.rel_path, e.format, e.size, e.modified_at, e.title,
-             s.name AS series, w.series_number, w.series_order, e.published, e.language,
+             s.name AS series, w.series_number,
+             iif(w.chapter, NULL, w.series_order) AS series_order, e.published, e.language,
              e.reading_direction, l.category, e.cover
          FROM book_editions e
          JOIN libraries l ON l.id = e.library_id

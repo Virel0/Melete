@@ -172,3 +172,16 @@ fn a_volume_fits_by_its_comicinfo_or_else_its_name() {
         Some("neither it nor its name says it's Berserk (Colored)")
     );
 }
+
+#[test]
+fn a_chapter_is_never_taken_for_the_volume_of_its_number_or_the_one_its_in() {
+    let pack = files(&[
+        "Berserk/Berserk Vol.02 Ch.012.cbz",
+        "Berserk/Chapter 003.cbz",
+    ]);
+    let wanted = berserk(Wants::All, &[], None);
+    assert_eq!(
+        volumes_err(&pack, &wanted),
+        "it holds no wanted volume in a format taken (CBZ, CBR, PDF)"
+    );
+}

@@ -5,6 +5,7 @@
 
 import { api, h, show } from "/web/lib.js";
 import { art } from "/web/cards.js";
+import { comicNumber } from "/web/book-volumes.js";
 import { drawnArt } from "/web/drawn-art.js";
 import { emptyState, failed, placeholders, unlessEmpty } from "/web/page-parts.js";
 
@@ -12,7 +13,7 @@ import { emptyState, failed, placeholders, unlessEmpty } from "/web/page-parts.j
 // and one line under it with the title and its number or author.
 function tile(entry, place) {
   const done = place ? Math.round(place.totalProgression * 100) : null;
-  const detail = entry.kind === "manga" ? (entry.number ? `#${entry.number}` : null) : entry.author;
+  const detail = entry.kind === "manga" ? comicNumber(entry.number) : entry.author;
   const cover = art(`/${entry.path}cover.jpg`, entry.title);
   // The library doesn't say which editions have a cover: one that won't load is the title drawn.
   const img = cover.querySelector("img");

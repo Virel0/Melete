@@ -297,6 +297,7 @@ async fn save_work(
         }
         _ => format!("file:{}:{}", library.id, edition.rel_path),
     };
+    keep_chapters_work(tx, library, edition, &key).await?;
     let id = sqlx::query_scalar(
         "INSERT INTO book_works (key, title, series_id, series_number, series_order)
          VALUES (?, ?, ?, ?, ?)
@@ -316,4 +317,35 @@ async fn save_work(
     .fetch_one(&mut *tx)
     .await?;
     Ok(id)
+}
+
+/// A chapter read before chapters were told from volumes shares its work's key with the volume
+/// of the same number. When the work holds nothing but this file, it becomes the chapter's, so
+/// what was read of it stays with it.
+async fn keep_chapters_work(
+    tx: &mut SqliteConnection,
+    library: &Library,
+    edition: &Found,
+    key: &str,
+) -> anyhow::Result<()> {
+    let Some((series, number)) = key
+        .split_once("\u{1f}c")
+        .filter(|_| library.kind == LibraryKind::Comics)
+    else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE book_works SET key = ?1
+         WHERE key = ?2 AND NOT EXISTS (SELECT 1 FROM book_works o WHERE o.key = ?1)
+           AND EXISTS (SELECT 1 FROM book_editions e WHERE e.work_id = book_works.id
+               AND e.library_id = ?3 AND e.rel_path = ?4)
+           AND (SELECT count(*) FROM book_editions e WHERE e.work_id = book_works.id) = 1",
+    )
+    .bind(key)
+    .bind(format!("{series}\u{1f}{number}"))
+    .bind(library.id)
+    .bind(&edition.rel_path)
+    .execute(tx)
+    .await?;
+    Ok(())
 }
