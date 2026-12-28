@@ -106,9 +106,9 @@ fn size_of(name: &str, head: &[u8]) -> anyhow::Result<Option<Size>> {
     Ok(Some((width, height)))
 }
 
-/// Reads a CBZ: its images in order with their sizes, and its ComicInfo.xml.
+/// Reads a CBZ, CBR or CB7: its images in order with their sizes, and its ComicInfo.xml.
 pub(super) fn comic_archive(path: &Path) -> anyhow::Result<Read> {
-    let mut archive = Archive::open(path)?;
+    let mut archive = unpacked::open(path)?;
     let mut names: Vec<String> = archive
         .names()
         .filter(|n| is_page(n))

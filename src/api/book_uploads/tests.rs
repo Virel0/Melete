@@ -301,6 +301,30 @@ async fn a_comic_joins_its_series_folder_as_its_volume() {
 }
 
 #[tokio::test]
+async fn a_cbr_is_opened_as_a_cbz_is_and_keeps_its_name() {
+    let r = rig().await;
+    let uri = "/api/v1/books/uploads";
+    let (_, options) = r.ask(&r.admin, "GET", uri, Body::empty()).await;
+    let formats = json!(["epub", "pdf", "cbz", "cbr", "cb7"]);
+    assert_eq!(options["formats"], formats);
+    let rar = |files: &[(&str, &[u8])]| crate::books::unpacked::testing::rar5(files);
+    let info = b"<ComicInfo><Series>Berserk</Series><Number>5</Number></ComicInfo>";
+    let file = rar(&[("001.png", PAGE), ("ComicInfo.xml", info)]);
+    let (_, seen) = r.send(&r.admin, "x.cbr", file).await;
+    assert_eq!(
+        (&seen["format"], &seen["series"], &seen["volume"]),
+        (&json!("cbr"), &json!("Berserk"), &json!("5"))
+    );
+    let id = seen["id"].as_str().unwrap();
+    let (status, _) = r.add_sent(id, comic("Berserk", Some("5"))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(r.in_library("comics"), ["Berserk", "Berserk/Volume 05.cbr"]);
+    let (status, said) = r.send(&r.admin, "a.cbr", rar(&[("a.txt", b"x")])).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(said["error"].as_str().unwrap().contains("no images"));
+}
+
+#[tokio::test]
 async fn a_file_thats_there_is_never_replaced_and_no_folder_leads_outside() {
     let r = rig().await;
     let books = r.dir.path().join("books");

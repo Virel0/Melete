@@ -30,6 +30,8 @@ pub(super) fn media_type(format: &str) -> Option<&'static str> {
         "epub" => Some("application/epub+zip"),
         "pdf" => Some("application/pdf"),
         "cbz" => Some("application/vnd.comicbook+zip"),
+        "cbr" => Some("application/vnd.comicbook-rar"),
+        "cb7" => Some("application/x-cb7"),
         _ => None,
     }
 }

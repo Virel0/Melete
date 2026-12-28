@@ -32,7 +32,7 @@ const PAGES = [
   { name: "Your stats", href: "#/stats", kind: "Page", words: "statistics time watched read listened played history anime movies shows books music genres" },
   { name: "Your Replay", href: "#/replay", kind: "Page", words: "year recap wrapped review story" },
   { name: "Calendar", href: "#/calendar", kind: "Page", words: "upcoming coming soon air dates releases schedule" },
-  { name: "Add a book file", href: "#/books/add", kind: "Page", words: "upload epub pdf cbz comic manga volume import" },
+  { name: "Add a book file", href: "#/books/add", kind: "Page", words: "upload epub pdf cbz cbr cb7 comic manga volume import" },
   { name: "Ask for something", href: "#/requests/ask", kind: "Requests", words: "request add new find" },
   { name: "Your requests", href: "#/requests/mine", kind: "Requests" },
   { name: "Playlist imports", href: "#/requests/imports", kind: "Requests", words: "spotify m3u" },

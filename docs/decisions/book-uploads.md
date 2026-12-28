@@ -1,4 +1,5 @@
-Decision: People may add EPUB, PDF and CBZ files of their own, in two steps:
+Decision: People may add EPUB, PDF, CBZ, CBR and CB7 files of their own, in two
+steps:
 the file is received into a private folder, opened and checked, and only once
 its sender has said what it is and which library it goes in is it placed
 there, under the names downloads get, in one step that never replaces a file.
