@@ -284,7 +284,7 @@ pub const SERVICES: &[Service] = &[
         name: "Download server (SFTP)",
         group: Group::Downloading,
         purpose: "Copying finished torrents home",
-        about: "Copying finished torrents home from the download server. Without it, downloads are followed but stay on the download server. Find download folders reads the saved Deluge folder settings and checks candidate directories on the pinned SFTP server. Review the mapping before saving.",
+        about: "Copying finished torrents home from the download server. Without it, downloads are followed but stay on the download server. Find download folders reads the saved Deluge folder settings and checks candidate directories on the pinned SFTP server. Review the mapping before saving. If the operator explicitly approves this exact account and folder with MELETE_SEEDBOX_AGENT and enables previews, Melete installs a Rust helper over SSH when services start or reload. The host sees the approved folder and, during eligible playback, the chosen path, size, offsets and public piece hashes. Test never installs it.",
         fields: &[
             field(
                 "MELETE_SEEDBOX_HOST",

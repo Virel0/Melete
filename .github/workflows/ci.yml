@@ -87,6 +87,15 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+      - name: Seedbox preview helper
+        working-directory: seedbox-agent
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+          cargo build --release --locked
+          bash tests/install.sh target/release/melete-seedbox-agent
+
       - name: Local AI
         # The local AI's code is built only with its feature (`docs/LOCAL-AI.md`): checked here
         # on its own, its tests with a tiny model, so Melete's own build stays as it is.

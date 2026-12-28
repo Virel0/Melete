@@ -33,6 +33,19 @@ pub(crate) struct Manifest {
 }
 
 impl Manifest {
+    fn agent_offset(&self, index: usize, start: u64, end: u64) -> Option<u64> {
+        let file = self.files.get(index)?;
+        if self.private
+            || file.padding
+            || start >= end
+            || end - start > 8 * 1024 * 1024
+            || end > file.offset + file.size
+        {
+            return None;
+        }
+        start.checked_sub(file.offset)
+    }
+
     /// Limit the size of any optional Deluge scheduling map.
     pub(crate) fn public_piece_count(&self) -> Option<usize> {
         let count = self.hashes.len() / 20;
@@ -191,7 +204,27 @@ impl Verified {
         let m = &self.manifest;
         let start = index * m.piece_len;
         let end = (start + m.piece_len).min(m.size);
-        let mut bytes = Vec::with_capacity((end - start) as usize);
+        let length = (end - start) as usize;
+        let pos = index as usize * 20;
+        let expected = &m.hashes[pos..pos + 20];
+        let selected = &m.files[self.index];
+        let mut bytes = Vec::with_capacity(length);
+        // One selected file only. Shared pieces still need the ordinary
+        // neighboring file checks. Private hashes never leave Melete.
+        if let Some(remote) = &self.neighbors
+            && remote.agent_ready()
+            && let Some(offset) = m.agent_offset(self.index, start, end)
+        {
+            bytes.resize(length, 0);
+            match remote
+                .read_piece(self.index, selected.size, offset, expected, &mut bytes)
+                .await
+            {
+                Some(true) if Sha1::digest(&bytes).as_slice() == expected => return Ok(bytes),
+                Some(_) => return Err(ErrorKind::WouldBlock.into()),
+                None => bytes.clear(),
+            }
+        }
         let first = m.files.partition_point(|f| f.offset + f.size <= start);
         let mut opened = 0;
         for (i, file) in m.files.iter().enumerate().skip(first) {
@@ -218,8 +251,7 @@ impl Verified {
                 append(&source, at - file.offset, count, &mut bytes).await?;
             }
         }
-        let pos = index as usize * 20;
-        if Sha1::digest(&bytes)[..] != m.hashes[pos..pos + 20] {
+        if Sha1::digest(&bytes).as_slice() != expected {
             return Err(ErrorKind::WouldBlock.into());
         }
         // Keep only the verified part of the selected file in the read cache.
@@ -284,6 +316,35 @@ impl MediaSource for Verified {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_reads_only_whole_public_pieces_inside_the_selection() {
+        let mut m = Manifest {
+            private: false,
+            name: [0; 32],
+            size: 32 * 1024 * 1024,
+            files: vec![Part {
+                offset: 5,
+                size: 16 * 1024 * 1024,
+                padding: false,
+                path: None,
+            }],
+            piece_len: 16384,
+            hashes: Box::default(),
+        };
+        assert_eq!(m.agent_offset(0, 16384, 32768), Some(16379));
+        assert_eq!(m.agent_offset(0, 0, 16384), None);
+        assert_eq!(m.agent_offset(0, 5, 16 * 1024 * 1024), None);
+        assert_eq!(
+            m.agent_offset(0, 16 * 1024 * 1024, 16 * 1024 * 1024 + 16384),
+            None
+        );
+        m.private = true;
+        assert_eq!(m.agent_offset(0, 16384, 32768), None);
+        m.private = false;
+        m.files[0].padding = true;
+        assert_eq!(m.agent_offset(0, 16384, 32768), None);
+    }
 
     #[test]
     fn accept_only_unambiguous_bounded_metainfo_and_the_exact_swarm() {

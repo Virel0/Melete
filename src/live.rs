@@ -126,7 +126,7 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
         Some(settings) => Some(Arc::new(downloads::Pipeline {
             deluge: deluge::Client::configured(settings)?,
             fetcher: downloads::Fetcher::new()?,
-            seedbox: settings.seedbox.clone().map(seedbox::Seedbox::new),
+            seedbox: seedbox::Seedbox::pipeline(settings),
         })),
         None => None,
     };
@@ -206,6 +206,13 @@ fn spawn_downloads(pool: &SqlitePool, built: &Built, tasks: &mut Vec<JoinHandle<
                 tracing::warn!(
                     "MELETE_SEEDBOX_HOST is not set; finished downloads stay on the download server"
                 );
+            }
+            if let Some(job) = pipeline
+                .seedbox
+                .as_ref()
+                .and_then(seedbox::Seedbox::install_agent)
+            {
+                tasks.push(job);
             }
             tasks.push(tokio::spawn(downloads::follow(
                 pool.clone(),

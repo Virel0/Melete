@@ -1,4 +1,4 @@
-//! The seedbox over SFTP: the only code that talks to it. Its host key is pinned:
+//! The seedbox over SFTP and its optional SSH helper. Its host key is pinned:
 //! a server presenting any key but `MELETE_SEEDBOX_HOST_KEY` is dropped during the handshake,
 //! before the password is sent. There's no trusting a key on first use; `host_key` shows what a
 //! server presents so an admin can check it and pin it. Each connection notes the key exchange
@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::admin_health::{Finding, Level};
 use crate::config;
 
+pub(crate) mod agent;
 pub(crate) mod folders;
 mod tidy;
 
@@ -215,9 +216,10 @@ pub async fn host_key(host: &str, port: u16) -> Result<String, Error> {
 }
 
 /// The download server as configured: its address, pinned host key, sign-in and folders. It
-/// reads, and deletes only leftovers in Melete's own folder there ([`Connection::remove_unchanged`]).
+/// reads, cleans its own leftovers and can manage an explicitly approved helper.
 pub struct Seedbox {
     settings: config::Seedbox,
+    agent: Option<Arc<agent::Plan>>,
 }
 
 /// A connection to the pinned server before any credentials are sent.
@@ -231,6 +233,7 @@ pub(crate) struct Handshake<'a> {
 
 /// A signed-in SFTP session.
 pub struct Connection {
+    agent: Option<Arc<agent::Plan>>,
     /// The SFTP session, for reading the seedbox's files.
     pub sftp: SftpSession,
     /// The key exchange the connection agreed on, for tests (admin health reads the latest).
@@ -268,7 +271,10 @@ pub struct PathCheck {
 impl Seedbox {
     /// The seedbox with these settings; nothing connects until [`connect`](Self::connect).
     pub fn new(settings: config::Seedbox) -> Self {
-        Self { settings }
+        Self {
+            settings,
+            agent: None,
+        }
     }
 
     /// Connects, checks the host key against the pinned one before anything is sent, signs in
@@ -440,6 +446,7 @@ impl Handshake<'_> {
             .await
             .map_err(|err| Error::Sftp(err.to_string()))?;
         Ok(Connection {
+            agent: self.seed.agent.clone(),
             sftp,
             #[cfg(test)]
             key_exchange: self.key_exchange,
