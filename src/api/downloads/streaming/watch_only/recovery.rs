@@ -13,6 +13,7 @@ struct Support {
     login: Lease,
     target: Selection,
     connection: Arc<Connection>,
+    schedulable: bool,
 }
 
 pub(in crate::api::downloads::streaming) fn support(
@@ -20,6 +21,7 @@ pub(in crate::api::downloads::streaming) fn support(
     login: &Lease,
     target: Selection,
     connection: Arc<Connection>,
+    schedulable: bool,
 ) -> Option<Box<dyn Recovery>> {
     if !matches!(target.origin, Origin::Stream(_)) {
         return None;
@@ -31,16 +33,82 @@ pub(in crate::api::downloads::streaming) fn support(
         login: login.unbound(),
         target,
         connection,
+        schedulable,
     }))
 }
 
 impl Recovery for Support {
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
-        Box::pin(async move { self.find(&pieces).await })
+        Box::pin(async move {
+            let found = self.find(&pieces).await;
+            if found.is_none()
+                && self.schedulable
+                && let [piece] = pieces.as_slice()
+            {
+                let _ = tokio::time::timeout(Duration::from_secs(1), self.hint(piece)).await;
+            }
+            found
+        })
     }
 }
 
 impl Support {
+    async fn hint(&self, missing: &Missing) -> Option<()> {
+        let p = self.pipeline.upgrade()?;
+        if !p.deluge.playhead {
+            return None;
+        }
+        let shelf = self.shelf.upgrade()?;
+        let Origin::Stream(id) = &self.target.origin else {
+            return None;
+        };
+        let key = self.login.key(id);
+        let target = shelf.streams.get(&key).ok()?;
+        let index = self.target.index;
+        let piece = missing.deadline_piece(&target.manifest, index)?;
+        // A random owner belongs to the ticket, never the browser selector.
+        // Rate limit retries and concurrent requests even if the plugin is absent.
+        let owner = {
+            let mut tickets = shelf.streams.tickets.lock().expect("stream tickets");
+            let t = tickets.get_mut(&key)?;
+            if !Arc::ptr_eq(&t.stream, &target) || t.closed {
+                return None;
+            }
+            let owner = match &t.hint {
+                Some((_, at)) if at.elapsed() < Duration::from_secs(2) => return None,
+                Some((owner, _)) => owner.clone(),
+                None => {
+                    let mut random = [0; 16];
+                    getrandom::fill(&mut random).ok()?;
+                    format!("{:032x}", u128::from_be_bytes(random))
+                }
+            };
+            t.hint = Some((owner.clone(), Instant::now()));
+            owner
+        };
+        // A long read can outlive the original checks. Recheck ownership,
+        // folder and file before asking the daemon for a bounded window.
+        let state = DownloadState {
+            watch: shelf,
+            pipeline: Some(p.clone()),
+            pool: self.pool.clone(),
+            slskd: None,
+        };
+        let mut login = self.login.unbound();
+        login.check().await.ok()?;
+        let current = view(&state, &p, &mut login, id, false).await.ok()?;
+        if current.hash != self.target.hash
+            || !current.files.iter().any(|f| {
+                f.schedulable && f.index == index && f.fingerprint == self.target.fingerprint
+            })
+        {
+            return None;
+        }
+        login.check().await.ok()?;
+        p.deluge.hint(&target, index, piece, &owner).await;
+        Some(())
+    }
+
     async fn find(&self, pieces: &[Missing]) -> Option<Recovered> {
         let shelf = self.shelf.upgrade()?;
         let p = self.pipeline.upgrade()?;

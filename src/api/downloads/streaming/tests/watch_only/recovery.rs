@@ -259,3 +259,137 @@ async fn shifted_gaps_require_a_current_public_search_and_both_verified_interior
         .unwrap();
     assert_eq!(interior().await.status(), 206);
 }
+
+#[tokio::test]
+async fn playhead_hints_are_optional_and_never_replace_piece_verification() {
+    for (enabled, plugin) in [(false, true), (true, false), (true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Completed");
+        std::fs::create_dir(&root).unwrap();
+        let pool = db::open_in_memory().await;
+        let (original, fake, _server, _, mut p) = setup(dir.path(), &pool).await;
+        drop(original);
+        assert!(!p.deluge.playhead);
+        Arc::get_mut(&mut p).unwrap().deluge.playhead = enabled;
+        if plugin {
+            fake.lock().unwrap().plugins.push("MeletePlayhead".into());
+        }
+        let app = routes(pool.clone(), Some(p), None);
+        let data = vec![7; 32768];
+        let hash = publish_bytes(&pool, 7, "clip.mp4", false, &data).await;
+        let admin = login(&pool, "alice", true).await;
+        let ticket = json_response(request(&app, "POST", START, &admin).await).await;
+        let file = place(&root, &fake, &hash, "clip.mp4");
+        fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][0]["size"] =
+            json!(data.len());
+        std::fs::write(&file, &data).unwrap();
+        let id = ticket["id"].as_str().unwrap();
+        let path = format!("{LIST}/{id}");
+        let files = json_response(call(&app, &path, &admin, None).await).await;
+        let selector = files["items"][0]["id"].as_str().unwrap();
+        let watch = format!("/api/v1/watch/{selector}");
+        let read = || call(&app, &watch, &admin, Some("bytes=17000-17001"));
+        assert_eq!(bytes(read().await).await, [7, 7]);
+        std::fs::write(&file, vec![0; data.len()]).unwrap();
+        let mode = |state: &str| {
+            fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["state"] = json!(state)
+        };
+        mode("Paused");
+        assert_eq!(read().await.status(), 503);
+        mode("Downloading");
+        let other = login(&pool, "bob", true).await;
+        assert_eq!(
+            call(&app, &watch, &other, Some("bytes=17000-17001"))
+                .await
+                .status(),
+            404
+        );
+        assert!(fake.lock().unwrap().hints.is_empty());
+        for _ in 0..2 {
+            let reply = read().await;
+            assert_eq!(reply.status(), 503);
+            assert!(bytes(reply).await.is_empty());
+        }
+        std::fs::write(&file, &data).unwrap();
+        assert_eq!(bytes(read().await).await, [7, 7]);
+        let server = fake.lock().unwrap();
+        assert_eq!(server.hints.len(), usize::from(enabled));
+        assert!(
+            !server
+                .calls
+                .iter()
+                .any(|m| m == "web.disconnect" || m == "core.enable_plugin")
+        );
+        if enabled {
+            let folder = server.added_options[&hash]["download_location"]
+                .as_str()
+                .unwrap();
+            let digest: String = Sha256::digest(folder.as_bytes())
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            let hint = &server.hints[0];
+            let owner = hint[4].as_str().unwrap();
+            assert_eq!(owner.len(), 32);
+            assert!(
+                owner
+                    .bytes()
+                    .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            );
+            assert_ne!(owner, id);
+            assert!(!selector.contains(owner));
+            assert_eq!(*hint, json!([hash, digest, 0, 1, owner]));
+        }
+    }
+}
+
+#[tokio::test]
+async fn playhead_leaves_managed_downloads_and_private_manifests_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let pool = db::open_in_memory().await;
+    let (original, fake, _server, _, mut p) = setup(dir.path(), &pool).await;
+    drop(original);
+    Arc::get_mut(&mut p).unwrap().deluge.playhead = true;
+    let app = routes(pool.clone(), Some(p.clone()), None);
+    let admin = login(&pool, "alice", true).await;
+    let info =
+        b"d4:infod6:lengthi7e4:name8:clip.mp412:piece lengthi16384e6:pieces20:abcdefghijklmnopqrst";
+    let public = [&info[..], b"ee"].concat();
+    let hash = deluge::torrent_hash(&public).unwrap();
+    sqlx::query("UPDATE downloads SET state='downloading',infohash=? WHERE id=1")
+        .bind(&hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    p.deluge.recent.remember(1, &hash, &public);
+    fake.lock().unwrap().torrents.insert(
+        hash,
+        json!({
+            "state":"Downloading", "save_path":"/downloads", "is_finished":false,
+            "file_progress":[0.5], "file_priorities":[1],
+            "files":[{"index":0,"path":"clip.mp4","size":7}]
+        }),
+    );
+    std::fs::write(root.join("clip.mp4"), b"example").unwrap();
+    let files = json_response(call(&app, POST, &admin, None).await).await;
+    let watch = format!(
+        "/api/v1/watch/{}",
+        files["items"][0]["id"].as_str().unwrap()
+    );
+    assert_eq!(call(&app, &watch, &admin, None).await.status(), 503);
+
+    let private = [&info[..], b"7:privatei1eee"].concat();
+    let hash = publish_torrent(&pool, 7, private, false).await;
+    let ticket = json_response(request(&app, "POST", START, &admin).await).await;
+    place(&root, &fake, &hash, "clip.mp4");
+    let path = format!("{LIST}/{}", ticket["id"].as_str().unwrap());
+    let files = json_response(call(&app, &path, &admin, None).await).await;
+    let watch = format!(
+        "/api/v1/watch/{}",
+        files["items"][0]["id"].as_str().unwrap()
+    );
+    assert_eq!(call(&app, &watch, &admin, None).await.status(), 503);
+    assert!(fake.lock().unwrap().hints.is_empty());
+}

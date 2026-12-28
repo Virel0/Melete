@@ -52,6 +52,14 @@ impl Missing {
         })
     }
 
+    /// Use the torrent offset, including files before the one being played.
+    pub(crate) fn deadline_piece(&self, manifest: &Manifest, index: usize) -> Option<u64> {
+        if manifest.piece_len > 8 * 1024 * 1024 || !self.matches(manifest, index) {
+            return None;
+        }
+        Some((manifest.files[index].offset + self.offset) / manifest.piece_len)
+    }
+
     pub(crate) fn matches(&self, manifest: &Manifest, index: usize) -> bool {
         let Some(file) = manifest.files.get(index) else {
             return false;
