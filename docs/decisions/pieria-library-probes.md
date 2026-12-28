@@ -11,8 +11,20 @@ those tags differently. Tagged probes, as music scans use, keep using
 ffprobe. Unset the variable and restart to return to ffprobe for new
 probes. Existing stored results survive that change.
 
+An MP4 can report a three-letter language and still disagree with
+ffprobe. Its extended language can say English while the media header
+says French. For an otherwise supported MP4, use the same bounded
+header check as staged imports. Inspect the container identified by
+the helper even if the file or a vetted library link has a different
+extension. Keep the same descriptor and five-second deadline.
+
+Leave extended tags, fragmented movies and uncertain headers to
+ffprobe. The extra check reads at most 128 box headers of at most
+16 bytes each and skips media payloads. Comparison mode still checks
+the original helper answer. Existing library entries are unchanged.
+
 Why: Limit the first switch to formats with tested field agreement.
 A timeout, a malformed report or an unsupported track should never
 mark an otherwise readable file as bad.
 
-Date: 2026-12-21
+Date: 2026-12-28

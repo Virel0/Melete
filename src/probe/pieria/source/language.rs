@@ -1,6 +1,6 @@
 //! Pieria prefers an MP4's extended language to the code in the media
 //! header. Even a three-letter result can disagree with ffprobe. A
-//! staged video with either spelling in doubt needs the reference check.
+//! library scan or import needs the reference check if the tag is present.
 use super::{Failure, MediaSource};
 use std::ops::Range;
 
@@ -61,7 +61,7 @@ fn one(atoms: &[Atom], kind: &[u8; 4]) -> Result<Range<u64>, Failure> {
 }
 
 /// Require an ordinary movie with one or two media headers and no extended tags.
-pub(super) async fn check(file: &dyn MediaSource) -> Result<(), Failure> {
+pub(in crate::probe::pieria) async fn check(file: &dyn MediaSource) -> Result<(), Failure> {
     let mut left = 128;
     let atoms = children(file, 0..file.size(), &mut left).await?;
     let movie = children(file, one(&atoms, b"moov")?, &mut left).await?;

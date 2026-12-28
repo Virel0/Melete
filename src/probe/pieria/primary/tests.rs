@@ -460,3 +460,35 @@ fn hevc_mp4_rate_uses_the_rounded_movie_clock() {
     let bytes = serde_json::to_vec(&raw).unwrap();
     assert_eq!(library(&bytes, 4335).unwrap().info.bit_rate, Some(416161));
 }
+
+#[tokio::test]
+async fn library_language_comes_from_the_probed_file_even_after_replacement() {
+    fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        [&(8 + body.len() as u32).to_be_bytes()[..], kind, body].concat()
+    }
+    let track = |body: &[u8]| atom(b"trak", &atom(b"mdia", body));
+    let mdhd = atom(b"mdhd", &[0; 24]);
+    let extended = atom(b"elng", b"\0\0\0\0eng\0");
+    let plain = atom(b"moov", &track(&mdhd).repeat(2));
+    let tagged = atom(
+        b"moov",
+        &[track(&mdhd), track(&[mdhd, extended].concat())].concat(),
+    );
+    let report = serde_json::to_vec(&hevc_mp4_report()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("movie.mkv");
+    std::fs::write(&path, tagged).unwrap();
+    let original = source::library_file(&path).await.unwrap();
+    std::fs::rename(&path, dir.path().join("old")).unwrap();
+    std::fs::write(&path, plain).unwrap();
+    let replacement = source::library_file(&path).await.unwrap();
+    assert_eq!(
+        checked_library(&report, original.as_ref())
+            .await
+            .unwrap_err(),
+        Failure::Unsupported
+    );
+    checked_library(&report, replacement.as_ref())
+        .await
+        .unwrap();
+}

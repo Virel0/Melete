@@ -77,9 +77,14 @@ pub(in crate::probe) async fn prefer(
         crate::library::health::opens(file)
             .await
             .map_err(ProbeError::Unreadable)?;
-        let answer = source::measured_report(program, file, Duration::from_secs(5))
+        let inspect = async {
+            let source = source::library_file(file).await?;
+            let bytes = source::probe_source(program, source.as_ref()).await?;
+            checked_library(&bytes, source.as_ref()).await
+        };
+        let answer = tokio::time::timeout(Duration::from_secs(5), inspect)
             .await
-            .and_then(|(bytes, size)| library(&bytes, size));
+            .unwrap_or(Err(Failure::TimedOut));
         Job::Probe.record(
             answer
                 .as_ref()
@@ -141,6 +146,19 @@ fn lossless(s: &pieria_probe::Stream) -> bool {
             Some(2) => a.speakers == Some(L | R),
             _ => false,
         }
+}
+
+/// A three-letter code alone cannot tell us which MP4 language tag won.
+/// Check the reported container even when the filename suggests another one.
+async fn checked_library(
+    bytes: &[u8],
+    file: &dyn crate::media_source::MediaSource,
+) -> Result<Probed, Failure> {
+    let result = library(bytes, file.size())?;
+    if result.info.container.as_deref() == Some(adapter::container_name(Container::Mp4)) {
+        source::language::check(file).await?;
+    }
+    Ok(result)
 }
 
 fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
