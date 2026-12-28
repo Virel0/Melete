@@ -129,7 +129,10 @@ impl Client {
         let body = self
             .lookup("release-group", id, "inc=artist-credits&fmt=json")
             .await?;
-        serde_json::from_str(&body).map_err(|err| Error::Failed(format!("its answer: {err}")))
+        let album: ReleaseGroupDetail = serde_json::from_str(&body)
+            .map_err(|err| Error::Failed(format!("its answer: {err}")))?;
+        self.turns.saw_albums(&[(100, album.clone())]);
+        Ok(album)
     }
 
     /// An artist by id, with its name.
@@ -427,8 +430,13 @@ pub mod testing {
     /// release fixture; a search naming "Greatest Hits"
     /// gets Queen's two release groups, "Nothing" gets nothing, others get OK Computer's.
     pub async fn start(busy_first: usize) -> (super::Client, Arc<Mutex<Vec<String>>>) {
+        start_with(Arc::new(Mutex::new(busy_first))).await
+    }
+
+    /// [`start`], busy for as many requests as `busy` says, which can change as it goes.
+    pub async fn start_with(busy: Arc<Mutex<usize>>) -> (super::Client, Arc<Mutex<Vec<String>>>) {
         let log: Arc<Mutex<Vec<String>>> = Arc::default();
-        let state = (log.clone(), Arc::new(Mutex::new(busy_first)));
+        let state = (log.clone(), busy);
         let router = axum::Router::new()
             .route(
                 "/release/{id}",
@@ -599,10 +607,13 @@ pub mod testing {
             .route(
                 "/release-group",
                 axum::routing::get(
-                    |State((log, _)): State<Fake>, RawQuery(query): RawQuery| async move {
+                    |State((log, busy)): State<Fake>, RawQuery(query): RawQuery| async move {
                         let query = query.unwrap_or_default();
                         if query.contains("query=") {
                             log.lock().unwrap().push(format!("search release-group {query}"));
+                            if take_busy(&busy) {
+                                return (StatusCode::SERVICE_UNAVAILABLE, "busy".to_owned());
+                            }
                             let radiohead = serde_json::json!([{"name": "Radiohead", "joinphrase": "",
                                 "artist": {"id": super::testing::RADIOHEAD, "name": "Radiohead"}}]);
                             let mut groups = vec![serde_json::json!({
@@ -619,6 +630,9 @@ pub mod testing {
                             return (StatusCode::OK, serde_json::json!({"release-groups": groups}).to_string());
                         }
                         log.lock().unwrap().push(format!("browse {query}"));
+                        if take_busy(&busy) {
+                            return (StatusCode::SERVICE_UNAVAILABLE, "busy".to_owned());
+                        }
                         let group = |id: &str, title: &str, primary: &str, secondary: &[&str], date: &str| {
                             serde_json::json!({"id": id, "title": title, "primary-type": primary,
                                 "secondary-types": secondary, "first-release-date": date})

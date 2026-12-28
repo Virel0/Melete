@@ -10,6 +10,8 @@
 //! Connect's codes, sign-ins under way at an identity provider, AI search counts) is made once
 //! and handed to each API built, so a save keeps it.
 
+mod music;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -309,24 +311,7 @@ fn spawn(fixed: &Fixed, built: &Built) -> Vec<JoinHandle<()>> {
     };
     match &built.musicbrainz {
         Some(mb) => {
-            tasks.push(tokio::spawn(crate::background::match_music(
-                pool.clone(),
-                mb.clone(),
-            )));
-            // Followed artists' new albums, through the same client and its pace.
-            tasks.push(tokio::spawn(follow::run(pool.clone(), mb.clone())));
-            if let Some(wikimedia) = &built.wikimedia {
-                tasks.push(tokio::spawn(crate::artist_portraits::run(
-                    pool.clone(),
-                    mb.clone(),
-                    wikimedia.clone(),
-                )));
-            }
-            tasks.push(tokio::spawn(playlist_import::work(
-                pool.clone(),
-                mb.clone(),
-                sources.clone(),
-            )));
+            music::spawn(pool, mb, built.wikimedia.as_ref(), &sources, &mut tasks);
         }
         None => tracing::info!(
             "music isn't matched to MusicBrainz, nor playlists imported, nor followed artists looked up; MELETE_MUSICBRAINZ=on turns it on"

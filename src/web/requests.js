@@ -11,7 +11,7 @@ import { imports } from "/web/requests-imports.js";
 import { ALL_KINDS, BOOK_CHOICES, bookAsking } from "/web/book-asking.js";
 import { KINDS, facts, picture, posterCredit, requestRow } from "/web/requests-row.js";
 import { trendingSection } from "/web/trending.js";
-import { askedBy, asking, elsewhere, isMusic, resultId, searchMusic } from "/web/music-search.js";
+import { askedBy, asking, elsewhere, isMusic, keptLooking, lookingUp, resultId, searchMusic } from "/web/music-search.js";
 
 export { decide, settings } from "/web/requests-admin.js";
 export { imports } from "/web/requests-imports.js";
@@ -29,7 +29,7 @@ export function requestsPage(section, ctx) {
 }
 
 // What asking said, in words for the one who asked.
-const outcome = (asked) => askedSaid(asked, "is on its way.");
+const outcome = (asked) => keptLooking(asked) ?? askedSaid(asked, "is on its way.");
 
 // ---------- Ask for something ----------
 
@@ -261,6 +261,11 @@ async function mine(ctx) {
     ".",
   );
   const live = h("p", { class: "note", role: "status" }, "Updates live while this page is open.");
+  let [asked, looked] = [first.items.length > 0, false];
+  const looking = lookingUp(ctx, (any) => {
+    looked = any;
+    empty.hidden = asked || looked;
+  });
   let previous = new Map();
   // Which "Other seasons" are open, kept across live redraws.
   const open = new Set();
@@ -290,9 +295,17 @@ async function mine(ctx) {
       list.replaceChildren(...rows.get(key));
       box.hidden = rows.get(key).length === 0;
     }
-    empty.hidden = items.length > 0;
+    asked = items.length > 0;
+    empty.hidden = asked || looked;
   };
   draw(first.items);
-  follow(ctx, `/api/v1/requests/events?kinds=${ALL_KINDS}`, "requests", draw, live);
-  return [group("Your requests", live, empty, [...stages.values()].map((s) => s.box))];
+  await looking.draw();
+  if (!ctx.current()) return [];
+  // One that's found becomes a request, which the stream tells of.
+  const redraw = (items) => {
+    draw(items);
+    looking.draw().catch(() => {});
+  };
+  follow(ctx, `/api/v1/requests/events?kinds=${ALL_KINDS}`, "requests", redraw, live);
+  return [group("Your requests", live, empty, looking.box, [...stages.values()].map((s) => s.box))];
 }

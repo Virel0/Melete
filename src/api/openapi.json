@@ -5098,6 +5098,10 @@
             "description": "Asked for (or approved at once)",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Request"}}}
           },
+          "202": {
+            "description": "Kept: an artist or album of Deezer's that MusicBrainz didn't answer about in 15 seconds. It's looked up in the background until it answers, then asked for as you would have; until then it's in `GET /api/v1/requests/looking-up`, not among your requests",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestLookedUp"}}}
+          },
           "400": {
             "description": "An unknown kind, a missing or malformed id, fields of another kind, a season for a movie, a song's title or artist empty or too long, no such title on TMDB, MusicBrainz or Deezer, or something of Deezer's that can't be told for sure on MusicBrainz",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
@@ -5108,7 +5112,7 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "502": {
-            "description": "Deezer or MusicBrainz didn't answer about music found on Deezer: nothing was asked for, so ask again",
+            "description": "Deezer didn't answer about music found there, or MusicBrainz about anything else: nothing was asked for, so ask again",
             "content": {
               "application/json": {
                 "schema": {
@@ -5435,6 +5439,42 @@
           },
           "413": {
             "description": "The file is over 8 MB",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/requests/looking-up": {
+      "get": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "What you asked for that's still being looked up",
+        "description": "Artists and albums found on Deezer that you asked for while MusicBrainz, which says which they are, didn't answer (`POST /api/v1/requests` answered 202), the newest first. Each is looked up again after half a minute, then 2, 5 and 15 minutes, then hourly, while finding music on Deezer is on; once it's found it's asked for and leaves this list for your requests, which `GET /api/v1/requests/events` tells of. One that can't be told for sure, or that MusicBrainz hasn't answered about in three days, stays as `given_up` with why, until you take it back or ask for it again.",
+        "responses": {
+          "200": {
+            "description": "Yours, 100 at most",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/RequestLookedUp"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
+    "/api/v1/requests/looking-up/{id}": {
+      "delete": {
+        "tags": ["Requests"],
+        "x-melete-access": "user",
+        "x-melete-scope": "full",
+        "summary": "Take back something being looked up",
+        "description": "It's no longer looked up, or listed once given up.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "Its id in the list.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "204": {"description": "Taken back"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {
+            "description": "No such one of yours; it may have become a request",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -27787,6 +27827,23 @@
             "description": "The Aoide playlist the import makes and fills, in your sync log (GET /api/v1/playlists/{id}); null when it makes none."
           },
           "items": {"type": "array", "items": {"$ref": "#/components/schemas/PlaylistImportTrack"}}
+        },
+        "additionalProperties": false
+      },
+      "RequestLookedUp": {
+        "type": "object",
+        "required": ["id", "state", "kind", "deezer_id", "title", "artist", "asked_at", "tries", "next_at", "why"],
+        "properties": {
+          "id": {"type": "integer", "description": "Its id in this list; the request it becomes has one of its own."},
+          "state": {"type": "string", "enum": ["looking_up", "given_up"], "description": "No request has either state, which tells the two answers of `POST /api/v1/requests` apart."},
+          "kind": {"type": "string", "enum": ["artist", "album"]},
+          "deezer_id": {"type": "integer", "description": "What it was asked for by."},
+          "title": {"type": "string", "description": "The album's title or artist's name, on Deezer."},
+          "artist": {"type": ["string", "null"], "description": "The album's artist."},
+          "asked_at": {"type": "integer", "format": "int64", "description": "Unix seconds."},
+          "tries": {"type": "integer", "description": "How often MusicBrainz has been asked."},
+          "next_at": {"type": ["integer", "null"], "format": "int64", "description": "When it's asked next; null once given up."},
+          "why": {"type": ["string", "null"], "description": "Why it was given up, to show."}
         },
         "additionalProperties": false
       },

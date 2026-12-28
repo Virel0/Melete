@@ -33,7 +33,7 @@ pub use view::*;
 
 /// A request as asked for. Each kind is named by its own id; the title and year come from
 /// TMDB or MusicBrainz, not from here.
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NewRequest {
     /// "movie", "series", "artist", "album" or "song".
@@ -167,8 +167,12 @@ pub async fn create(
     if wanted_already || goes_through(pool, user, id).await? {
         // Approved by the requester's standing, or because it's on its way already.
         let by = (!wanted_already).then_some(user.id);
-        if let Err(refused) = approve_at_once(pool, tmdb, mb, id, by, &choice).await? {
+        let approved = approve_at_once(pool, tmdb, mb, id, by, &choice).await;
+        // Failed partway (TMDB or MusicBrainz didn't answer): nothing is kept, to ask again.
+        if !matches!(approved, Ok(Ok(()))) {
             restore_or_drop(pool, id, reopened).await?;
+        }
+        if let Err(refused) = approved? {
             return Ok(Err(refused));
         }
     }

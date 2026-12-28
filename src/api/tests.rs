@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 573);
+        assert_eq!(checked, 575);
     }
 
     /// The response's fields are exactly the schema's.
@@ -3529,6 +3529,15 @@ mod openapi {
             assert_shape(&spec(), "MusicSearch", &body);
             assert_shape(&spec(), "MusicRequestCandidate", &body["results"][0]);
         }
+        let new = crate::requests::NewRequest {
+            kind: "album".into(),
+            deezer_id: Some(10),
+            ..Default::default()
+        };
+        let called = ("OK Computer".to_owned(), None);
+        let kept = crate::asked_later::keep(&pool, user.id, &new, called, 0).await;
+        let kept = serde_json::to_value(kept.unwrap().unwrap()).unwrap();
+        assert_shape(&spec(), "RequestLookedUp", &kept);
     }
 
     #[tokio::test]

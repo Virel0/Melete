@@ -8,7 +8,7 @@ import { SignedOut, announce, api, h } from "/web/lib.js";
 import { stateLabel } from "/web/page-parts.js";
 import { art } from "/web/cards.js";
 import { posterCredit } from "/web/requests-row.js";
-import { askedBy, asking, resultId } from "/web/music-search.js";
+import { askedBy, asking, resultId, keptLooking } from "/web/music-search.js";
 
 // Forms for results with no id of their own (songs found on Soulseek), told apart by number.
 let unnamed = 0;
@@ -123,6 +123,8 @@ export function addForm(page, c) {
 
 // What adding did: on the list (with a link to its page), or waiting for a place.
 function added(page, c, r) {
+  const kept = keptLooking(r);
+  if (kept) return [`${kept} `, h("a", { href: "#/requests/mine" }, "Open your requests")];
   if (r.state !== "approved" || r.wanted_id === null) return [`Asked for, but it couldn't be placed: choose where it goes under Requests, To decide.`];
   const service = r.service === "anime" || r.service === "series" ? r.service : page.key;
   const pages = { artist: `#/admin/music/artist/${r.wanted_id}`, album: null, song: "#/admin/music/songs" };

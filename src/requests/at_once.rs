@@ -33,6 +33,17 @@ pub(crate) async fn goes_through(pool: &SqlitePool, user: &User, id: i64) -> any
     .await?)
 }
 
+/// Whether `user`'s requests for music are approved at once.
+pub(crate) async fn music_goes_through(pool: &SqlitePool, user: &User) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM users WHERE id = ?1 AND (is_admin = 1 OR requests_approved = 1))
+             OR EXISTS (SELECT 1 FROM request_approvals WHERE user_id = ?1 AND service = 'music')",
+    )
+    .bind(user.id)
+    .fetch_one(pool)
+    .await
+}
+
 /// Keeps why request `id` couldn't be approved at once, to show on it while it waits.
 pub(crate) async fn still_waits(
     pool: &SqlitePool,
