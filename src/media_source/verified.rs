@@ -70,6 +70,20 @@ impl Manifest {
         (largest, self.size)
     }
 
+    /// Compare the complete piece tables of two public, single-file videos.
+    /// No part of either file may depend on bytes in another file.
+    pub(crate) fn same_video(&self, other: &Self) -> bool {
+        !self.private
+            && !other.private
+            && self.count() == 1
+            && other.count() == 1
+            && self.selectable(0)
+            && other.selectable(0)
+            && self.size == other.size
+            && self.piece_len == other.piece_len
+            && self.hashes == other.hashes
+    }
+
     pub(crate) fn selectable(&self, index: usize) -> bool {
         self.files
             .get(index)
