@@ -99,6 +99,7 @@ pub(super) fn title_routes(
         .merge(search::routes(pool.clone(), tmdb.clone(), slskd.clone()))
         .merge(songs::routes(pool.clone()))
         .merge(wanted_books::routes(pool.clone()))
+        .merge(books_managed::routes(pool.clone()))
         .merge(book_releases::routes(pool.clone()))
         .merge(book_search::routes(
             pool.clone(),
