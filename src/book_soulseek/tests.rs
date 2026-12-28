@@ -24,6 +24,7 @@ fn dune(kind: &str) -> Wanted {
         wants: Wants::All,
         have: Vec::new(),
         chapters: None,
+        better: Default::default(),
     }
 }
 

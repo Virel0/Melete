@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router, middleware};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use super::auth::{AppState, require_admin};
@@ -25,6 +25,10 @@ pub fn routes(pool: SqlitePool) -> Router {
         .route(
             "/api/v1/requests/settings/book-releases",
             get(rules).put(set_rules),
+        )
+        .route(
+            "/api/v1/requests/settings/book-upgrades",
+            get(upgrades).put(set_upgrades),
         )
         .route("/api/v1/wanted/books/{id}/release", get(try_book))
         .route("/api/v1/wanted/comics/{id}/release", get(try_comic))
@@ -45,6 +49,26 @@ async fn set_rules(
     }
     book_release::save(&pool, &rules, unix_now()).await?;
     Ok(Json(rules))
+}
+
+/// Whether books and comics Melete downloaded are upgraded.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Upgrades {
+    on: bool,
+}
+
+async fn upgrades(State(pool): State<SqlitePool>) -> Result<Json<Upgrades>, ApiError> {
+    let on = book_release::upgrades(&pool).await?;
+    Ok(Json(Upgrades { on }))
+}
+
+async fn set_upgrades(
+    State(pool): State<SqlitePool>,
+    Json(asked): Json<Upgrades>,
+) -> Result<Json<Upgrades>, ApiError> {
+    book_release::set_upgrades(&pool, asked.on, unix_now()).await?;
+    Ok(Json(asked))
 }
 
 #[derive(Deserialize)]

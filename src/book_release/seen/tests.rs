@@ -11,6 +11,7 @@ fn comic(title: &str, language: Option<&str>) -> Wanted {
         wants: Wants::All,
         have: Vec::new(),
         chapters: None,
+        better: Default::default(),
     }
 }
 

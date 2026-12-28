@@ -87,7 +87,7 @@ pub(super) async fn transfer(
         let gone = Stop::Fail("it isn't for a wanted book any more".into());
         return finish(pool, id, row.attempts, Err(gone)).await;
     };
-    let plan = match plan(pool, seedbox, row, &wanted).await? {
+    let plan = match plan(pool, seedbox, row, &wanted, (book, id)).await? {
         Ok(plan) => plan,
         Err(stop) => return finish(pool, id, row.attempts, Err(stop)).await,
     };
@@ -234,13 +234,14 @@ pub(crate) fn destination(wanted: &WantedBook) -> Result<(PathBuf, PathBuf, Stri
     Ok((root, dir, title))
 }
 
-/// Where the download goes and what of it is fetched: the best-ranked format the release has,
-/// one file of it for an ebook, every file of it for an audiobook.
+/// Where download `id` for wanted book `book` goes and what of it is fetched: the best-ranked
+/// format the release has, one file of it for an ebook, every file of it for an audiobook.
 async fn plan(
     pool: &SqlitePool,
     seedbox: &Seedbox,
     row: &Row,
     wanted: &WantedBook,
+    (book, id): (i64, i64),
 ) -> anyhow::Result<Result<Plan, Stop>> {
     let (root, dir, title) = match destination(wanted) {
         Ok(found) => found,
@@ -257,14 +258,9 @@ async fn plan(
         ))));
     };
     let files: Vec<TorrentFile> = serde_json::from_str(files)?;
-    let rules = crate::book_release::rules(pool).await?;
-    let ranking = if wanted.kind == "book" {
-        &rules.books
-    } else {
-        &rules.audiobooks
-    };
+    let ranking = crate::book_release::formats_taken(pool, book, id, &wanted.kind).await?;
     Ok(
-        pick(&files, ranking, &wanted.kind, &title).map(|picked| Plan {
+        pick(&files, &ranking, &wanted.kind, &title).map(|picked| Plan {
             root,
             dir,
             files: picked

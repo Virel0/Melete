@@ -12,7 +12,13 @@ pub async fn wanted_book(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Wa
             .bind(id)
             .fetch_optional(pool)
             .await?;
-    Ok(row.map(|(kind, title, author, language)| Wanted {
+    let Some((kind, title, author, language)) = row else {
+        return Ok(None);
+    };
+    let rules = super::rules(pool).await?;
+    let better = super::better::better_book(pool, id, None, &rules).await?;
+    let language = language.or_else(|| better.language.clone());
+    Ok(Some(Wanted {
         kind,
         title,
         author: Some(author),
@@ -21,6 +27,7 @@ pub async fn wanted_book(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Wa
         wants: Wants::All,
         have: Vec::new(),
         chapters: None,
+        better,
     }))
 }
 
@@ -87,7 +94,7 @@ pub async fn comic_with_count(
         Some(from) => Some(super::chapters_of(pool, &row.key, from, row.chapters_seen).await?),
         None => None,
     };
-    let wanted = Wanted {
+    let mut wanted = Wanted {
         kind: "comic".to_owned(),
         title: row.title,
         author: None,
@@ -96,7 +103,9 @@ pub async fn comic_with_count(
         wants,
         have: serde_json::from_str(&row.have)?,
         chapters,
+        better: super::better::better_comic(pool, id).await?,
     };
+    super::better::only_wanted(&mut wanted);
     Ok(Some((wanted, row.count)))
 }
 

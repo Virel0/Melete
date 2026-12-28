@@ -1,6 +1,6 @@
 // Formats, among Books' settings in Manage: which formats a download of a book, an audiobook
 // and a comic may be, best first, and whether manga wanted in colour may be black and white
-// when no coloured release is found.
+// when no coloured release is found; and whether what was downloaded is upgraded.
 
 import { field, form, group } from "/web/forms.js";
 import { api, h } from "/web/lib.js";
@@ -26,7 +26,7 @@ export function ranking(picked) {
 }
 
 export async function bookFormats(ctx) {
-  const now = await api("/requests/settings/book-releases");
+  const [now, upgrades] = await Promise.all([api("/requests/settings/book-releases"), api("/requests/settings/book-upgrades")]);
   if (!ctx.current()) return [];
   const kinds = KINDS.map(([key, name, formats]) => {
     const places = formats.map((_, at) =>
@@ -70,5 +70,19 @@ export async function bookFormats(ctx) {
       h("p", { class: "note" }, "What a download may be, best first. One in a format that isn't chosen is never taken. MOBI and AZW3 can't be read, so they aren't offered."),
       save,
     ),
+    group("Upgrades", ...upgrading(upgrades.on)),
+  ];
+}
+
+// Whether a better copy of a downloaded book or volume is looked for, and what becomes of the old.
+function upgrading(on) {
+  const box = h("input", { type: "checkbox", id: "upgrade-books", checked: on, "aria-describedby": "upgrade-books-about" });
+  const part = { box: h("div", { class: "check" }, box, h("label", { for: box.id }, "Replace downloads with better copies")), input: box, clear() {} };
+  return [
+    h("p", { class: "note", id: "upgrade-books-about" }, "Looks for a book in a format ranked above the one it came in, and for coloured copies of manga volumes taken in black and white. Once the better copy can be read, the old one goes to the library's trash for 30 days, where you can put it back. Only files Melete downloaded are replaced, never one somebody is partway through. Audiobooks aren't upgraded."),
+    form([part], "Save upgrades", async () => {
+      await api("/requests/settings/book-upgrades", { method: "PUT", body: { on: box.checked } });
+      return box.checked ? "Saved. Better copies are looked for from now on." : "Saved. Nothing more is replaced.";
+    }),
   ];
 }

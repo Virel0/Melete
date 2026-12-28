@@ -11,6 +11,7 @@ fn berserk(chapters: Option<Chapters>) -> Wanted {
         wants: Wants::All,
         have: vec![1.0, 2.0],
         chapters,
+        better: Default::default(),
     }
 }
 

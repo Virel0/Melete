@@ -10,11 +10,13 @@ use regex::Regex;
 
 use crate::books::naming::{self, Number};
 
+mod better;
 mod chapters;
 mod pick;
 mod rules;
 mod seen;
 mod wanted;
+pub use better::*;
 pub use chapters::*;
 pub use pick::*;
 pub use rules::*;

@@ -80,7 +80,7 @@ async fn below_cutoff(
         Some(Area::Books) => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "books aren't upgraded, so none is below a cutoff",
+                "books have no cutoff; better copies are looked for with what's missing",
             ));
         }
         Some(area) => area,

@@ -163,6 +163,16 @@ pub(super) async fn settle_upgrades(pool: &sqlx::SqlitePool) {
             "couldn't move the chapters volumes hold to the trash"
         ),
     }
+    match upgrades::trash_bettered(pool).await {
+        Ok(books) if books > 0 => {
+            tracing::info!(books, "moved books replaced by better ones to the trash")
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(
+            error = format!("{err:#}"),
+            "couldn't move the books replaced by better ones to the trash"
+        ),
+    }
     match upgrades::purge(pool).await {
         Ok(deleted) if deleted > 0 => tracing::info!(deleted, "emptied the trash of old files"),
         Ok(_) => {}

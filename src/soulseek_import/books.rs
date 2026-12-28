@@ -33,7 +33,7 @@ pub(super) async fn import(
         let gone = Stop::Fail("it isn't for a wanted book any more".into());
         return transfer::finish(pool, id, row.attempts, Err(gone)).await;
     };
-    let plan = match plan(pool, downloads, id, row, &wanted).await? {
+    let plan = match plan(pool, downloads, (book, id), row, &wanted).await? {
         Ok(plan) => plan,
         Err(stop) => return transfer::finish(pool, id, row.attempts, Err(stop)).await,
     };
@@ -78,12 +78,12 @@ pub(super) async fn import(
     }
 }
 
-/// Where the download goes and which of its files are brought: of the first format in the
+/// Where download `id` for wanted book `book` goes and which of its files are brought: of the first format in the
 /// kind's ranking it holds, as [`transfer::pick`] chooses.
 async fn plan(
     pool: &SqlitePool,
     downloads: &Path,
-    id: i64,
+    (book, id): (i64, i64),
     row: &Row,
     wanted: &WantedBook,
 ) -> anyhow::Result<Result<Plan, Stop>> {
@@ -91,12 +91,7 @@ async fn plan(
         Ok(found) => found,
         Err(stop) => return Ok(Err(stop)),
     };
-    let rules = crate::book_release::rules(pool).await?;
-    let ranking = if wanted.kind == "book" {
-        rules.books
-    } else {
-        rules.audiobooks
-    };
+    let ranking = crate::book_release::formats_taken(pool, book, id, &wanted.kind).await?;
     let stored: Stored = serde_json::from_str(&row.soulseek)?;
     let (downloads, kind) = (downloads.to_path_buf(), wanted.kind.clone());
     Ok(transfer::blocking(move || {

@@ -10,6 +10,7 @@ fn book(kind: &str, title: &str, author: &str) -> Wanted {
         wants: Wants::All,
         have: Vec::new(),
         chapters: None,
+        better: Default::default(),
     }
 }
 
@@ -23,6 +24,7 @@ fn comic(title: &str, wants: Wants, have: &[f64], colour: Option<&str>) -> Wante
         wants,
         have: have.to_vec(),
         chapters: None,
+        better: Default::default(),
     }
 }
 

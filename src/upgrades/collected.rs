@@ -11,7 +11,7 @@ use super::*;
 use crate::book_release::{Collected, collected};
 
 /// How long a place someone stopped at keeps a chapter where it is, in milliseconds.
-const READING_MS: i64 = 30 * 24 * 3600 * 1000;
+pub(super) const READING_MS: i64 = 30 * 24 * 3600 * 1000;
 
 /// A chapter Melete placed, of a series whose collected chapters go to the trash.
 #[derive(sqlx::FromRow)]

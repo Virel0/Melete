@@ -143,7 +143,9 @@ async fn plan(
     let ranking = crate::book_release::rules(pool).await?.comics;
     let decided = transfer::decided_volumes(pool, id).await?;
     let stored: Stored = serde_json::from_str(&row.soulseek)?;
-    let (downloads, wanted) = (downloads.to_path_buf(), wanted.wanted.clone());
+    let coloured = transfer::decided_coloured(pool, id).await?;
+    let wanted = wanted.wanted.of_release(coloured).into_owned();
+    let downloads = downloads.to_path_buf();
     Ok(transfer::blocking(move || {
         let files = planning::own_files(&downloads, id, &stored, |_, name| !name.starts_with('.'))?;
         let listed: Vec<TorrentFile> = files

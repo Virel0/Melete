@@ -22,6 +22,7 @@ fn berserk(wants: Wants, have: &[f64], colour: Option<&str>) -> Wanted {
         wants,
         have: have.to_vec(),
         chapters: None,
+        better: Default::default(),
     }
 }
 
@@ -243,4 +244,24 @@ async fn a_chapter_that_says_it_is_another_isnt_placed() {
     assert_eq!(check("<Volume>4</Volume>").await, None);
     let other = check("<Number>24</Number><Volume>23</Volume>").await;
     assert_eq!(other.as_deref(), Some("it says it's number 24"));
+}
+
+#[test]
+fn a_volume_here_in_black_and_white_comes_in_colour_beside_it() {
+    let pack = files(&["Berserk/Berserk v01.cbz", "Berserk/Berserk v02.cbz"]);
+    let wanted = Wanted {
+        better: crate::book_release::Better {
+            above: None,
+            volumes: vec![1.0],
+            language: None,
+        },
+        ..berserk(Wants::All, &[1.0], Some("colour"))
+    };
+    let taken = |coloured: bool| {
+        let wanted = wanted.of_release(coloured);
+        let all = volumes(&pack, &ranking(), &wanted, &[]).unwrap();
+        all.into_iter().map(|v| v.name).collect::<Vec<_>>()
+    };
+    assert_eq!(taken(true), ["Volume 01 (Coloured).cbz", "Volume 02.cbz"]);
+    assert_eq!(taken(false), ["Volume 02.cbz"]);
 }

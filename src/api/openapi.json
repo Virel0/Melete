@@ -4857,7 +4857,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Search for upgrades of everything below its cutoff in an area",
-        "description": "Starts a run in the background and answers at once; follow and stop it at /api/v1/missing-searches/{id}, as a run for what's missing. movies: every monitored wanted movie whose file is below its profile's cutoff (as `cutoff_unmet` on /api/v1/manage/movies says) with nothing on its way. series: every monitored episode of a monitored wanted series, anime too, whose file is below the cutoff, each searched for on its own so every result is judged against exactly the file it would replace. Each is checked again just before its turn: still monitored, still below its cutoff as its own search judges it, and nothing on its way. Results are decided on as any search's are, so only a release better than the file is accepted, and the best is grabbed as an RSS sync grabs, when downloads are on. Paced as a run for what's missing, and an area's one run at a time is shared by both kinds. Music and books aren't upgraded: albums and books are refused.",
+        "description": "Starts a run in the background and answers at once; follow and stop it at /api/v1/missing-searches/{id}, as a run for what's missing. movies: every monitored wanted movie whose file is below its profile's cutoff (as `cutoff_unmet` on /api/v1/manage/movies says) with nothing on its way. series: every monitored episode of a monitored wanted series, anime too, whose file is below the cutoff, each searched for on its own so every result is judged against exactly the file it would replace. Each is checked again just before its turn: still monitored, still below its cutoff as its own search judges it, and nothing on its way. Results are decided on as any search's are, so only a release better than the file is accepted, and the best is grabbed as an RSS sync grabs, when downloads are on. Paced as a run for what's missing, and an area's one run at a time is shared by both kinds. Music isn't upgraded, and books have no cutoff (better copies are looked for by a run for what's missing, see /api/v1/requests/settings/book-upgrades): albums and books are refused.",
         "requestBody": {
           "required": true,
           "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NewCutoffSearch"}}}
@@ -5721,6 +5721,45 @@
           "403": {"$ref": "#/components/responses/Forbidden"},
           "422": {
             "description": "Not the rules' shape",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          }
+        }
+      }
+    },
+    "/api/v1/requests/settings/book-upgrades": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Whether books and comics are upgraded",
+        "description": "Off until turned on. While on, RSS syncs and searches for what's missing also look for a better copy of what Melete downloaded: a wanted ebook in a format ranked above the one here, and in colour a manga volume wanted in colour that was taken in black and white. Audiobooks aren't upgraded. The better copy lands beside the old one, which goes to its library's trash, where it can be put back for 30 days, once the new one is scanned and can be read. Only a file Melete downloaded is moved, unchanged since, that nobody is partway through and that wasn't put back from the trash before, and only when the new copy is about as long and in the same language. Nothing brought home with Import anyway is replaced or replaces anything. A book or volume that came any other way is never upgraded or moved.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUpgrades"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Turn upgrades of books and comics on or off",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUpgrades"}}}
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUpgrades"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "422": {
+            "description": "Not the setting's shape",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -22833,6 +22872,15 @@
           "audiobooks": {"type": "array", "items": {"type": "string", "enum": ["M4B", "MP3", "M4A", "FLAC"]}, "minItems": 1, "uniqueItems": true, "description": "Audiobook formats taken, best first. A name that says no format is taken below them; its files are checked when it's imported."},
           "comics": {"type": "array", "items": {"type": "string", "enum": ["CBZ", "CBR", "CB7", "PDF"]}, "minItems": 1, "uniqueItems": true, "description": "Comic formats taken, best first. A name that says no format is taken below them, as for audiobooks."},
           "colour_fallback": {"type": "boolean", "description": "Whether a manga wanted in colour may be taken in black and white when no coloured release is found; it then ranks below every coloured one."}
+        },
+        "additionalProperties": false
+      },
+      "BookUpgrades": {
+        "description": "Whether books and comics Melete downloaded are upgraded.",
+        "type": "object",
+        "required": ["on"],
+        "properties": {
+          "on": {"type": "boolean", "description": "Whether better copies are looked for and what they replace goes to the trash."}
         },
         "additionalProperties": false
       },

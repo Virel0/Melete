@@ -58,8 +58,9 @@ pub(crate) use books::{
 };
 pub(crate) use cleanup::{clean_up, delete_partials, make_dirs};
 pub(crate) use comics::{
-    WantedComic, chapter_label, decided_volumes, destination as comic_destination,
-    misfit as comic_misfit, volume_label, volumes as comic_volumes, wanted_comic,
+    WantedComic, chapter_label, decided_coloured, decided_volumes,
+    destination as comic_destination, misfit as comic_misfit, volume_label,
+    volumes as comic_volumes, wanted_comic,
 };
 pub(crate) use copy::*;
 pub(crate) use destination::*;
