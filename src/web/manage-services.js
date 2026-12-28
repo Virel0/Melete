@@ -95,7 +95,7 @@ export const SERVICES = [
     health: ["books"],
     groups: [
       { name: "Wanted", items: [{ key: "wanted", name: "Wanted books" }, { key: "comics", name: "Wanted comics" }] },
-      { name: "Activity", items: [{ key: "activity", name: "Queue" }, { key: "replaced", name: "Replaced files" }] },
+      ACTIVITY,
       { name: "Requests", items: [{ key: "decide", name: "To decide" }, { key: "defaults", name: "Where they go" }] },
       {
         name: "Settings",

@@ -1,5 +1,5 @@
 // Calendar, Activity (Queue, History, Replaced files) and Wanted (Missing, Cutoff unmet, Taken
-// off) in Manage's Movies, Series, Anime and Music: the shared pages narrowed to the service's
+// off) in Manage's Movies, Series, Anime, Music and Books: the shared pages narrowed to the service's
 // own titles, and its history and Wanted lists from its managed list.
 
 import { group } from "/web/forms.js";
