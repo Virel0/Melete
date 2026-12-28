@@ -22409,6 +22409,7 @@
         "required": [
           "id",
           "preview",
+          "audio_cue",
           "source",
           "infohash",
           "title",
@@ -22434,8 +22435,8 @@
         ],
         "properties": {
           "audio_cue": {
-            "type": "string",
-            "description": "Optional listening suggestions for an imported video in the admin list. From brief samples of the first audio stream. They do not affect the import decision. Omitted when no recent cue is available."
+            "type": ["string", "null"],
+            "description": "Optional listening suggestions for an imported video in the admin list. From brief samples of the first audio stream. They do not affect the import decision. Null outside the admin list and when no recent cue is available."
           },
           "preview": {
             "type": "boolean",

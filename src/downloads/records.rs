@@ -11,7 +11,6 @@ pub struct Download {
     /// The list offers to check for eligible videos on this row for this connection.
     pub preview: bool,
     /// Local listening suggestions on an imported video in the admin list.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_cue: Option<String>,
     /// "torrent", or "soulseek" for a Soulseek user's album folder fetched by slskd.
     pub source: String,

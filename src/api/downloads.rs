@@ -917,12 +917,13 @@ mod tests {
             if row["id"] == 1 {
                 assert_eq!(row["audio_cue"], "sample cue");
             } else {
-                assert!(row.get("audio_cue").is_none());
+                assert_eq!(row.get("audio_cue"), Some(&Value::Null));
             }
         }
-        let ordinary = serde_json::to_string(&downloads::list(&pool).await.unwrap()).unwrap();
-        assert!(!ordinary.contains("sample cue"));
-        assert!(!ordinary.contains("audio_cue"));
+        let ordinary = serde_json::to_value(downloads::list(&pool).await.unwrap()).unwrap();
+        for row in ordinary.as_array().unwrap() {
+            assert_eq!(row.get("audio_cue"), Some(&Value::Null));
+        }
     }
 
     #[tokio::test]
