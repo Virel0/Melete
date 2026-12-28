@@ -289,6 +289,12 @@ async fn real_library_answers_match_without_invoking_the_fallback() {
         .await
         .unwrap();
         assert_eq!(actual, expected);
+        if name == "movie.mp4" {
+            let bytes = source::staged_report(Path::new(&program), &file)
+                .await
+                .unwrap();
+            assert_eq!(accept_for(&bytes, Use::Import).unwrap(), expected);
+        }
     }
 }
 
