@@ -20,7 +20,7 @@ pub struct Seen {
     pub author: Option<String>,
     /// The series it's of.
     pub series: Option<String>,
-    /// Its place in the series.
+    /// Its place in the series, a chapter's as "c12".
     pub volume: Option<String>,
 }
 
@@ -108,9 +108,8 @@ fn of_pdf(path: &Path, name: &str) -> Result<Seen, String> {
 }
 
 fn of_comic(path: &Path, name: &str, format: &'static str) -> Result<Seen, String> {
-    let read = crate::library::books::comic_says(path)
+    let read = crate::library::books::comic_says(path, name)
         .map_err(|err| format!("this comic can't be read: {err:#}"))?;
-    let named = naming::comic(name, false);
     Ok(Seen {
         id: String::new(),
         kind: "comic",
@@ -118,7 +117,7 @@ fn of_comic(path: &Path, name: &str, format: &'static str) -> Result<Seen, Strin
         size: 0,
         title: said(Some(read.title)),
         author: None,
-        series: said(read.series).or_else(|| said(named.series)),
-        volume: read.number.or(named.number).map(|n| n.text),
+        series: said(read.series),
+        volume: read.number.map(|n| n.text),
     })
 }

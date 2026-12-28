@@ -146,7 +146,7 @@ function details(ctx, options, seen, { added, dropped }) {
   const library = field(`${id}-library`, "Library", h("select", {}, libraries.map((l) => h("option", { value: l.id }, l.name))));
   library.box.hidden = libraries.length === 1;
   const series = text("series", "Series", seen.series ?? seen.title);
-  const volume = text("volume", "Volume", seen.volume, "Empty for a comic that isn't numbered.", 10);
+  const volume = text("volume", "Volume or chapter", seen.volume, "Such as 3, or c12 for chapter 12. Empty for a comic that isn't numbered.", 10);
   const title = text("title", "Title", seen.title);
   const author = text("author", "Author", seen.author);
   const chosen = () => libraries.find((l) => l.id === Number(library.input.value));
@@ -168,7 +168,7 @@ function details(ctx, options, seen, { added, dropped }) {
       volume: comic ? said(volume) : null,
     };
     if (comic && !body.series) series.fail("Enter the series' name.");
-    if (comic && body.volume && !/^\d+(\.\d+)?$/.test(body.volume)) volume.fail("Enter a number, such as 3 or 10.5.");
+    if (comic && body.volume && !/^c?\d+(\.\d+)?$/i.test(body.volume)) volume.fail("Enter a number, such as 3 or 10.5, or c12 for a chapter.");
     if (!comic && !body.title) title.fail("Enter the title.");
     if (!comic && !body.author) author.fail("Enter who it's by.");
     if (adding.querySelector("[aria-invalid=true]")) return null;

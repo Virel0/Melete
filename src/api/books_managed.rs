@@ -143,7 +143,7 @@ const FILES: &str = "files AS (
             ELSE iif(l.category IS 'manga', 'manga', 'comic') END AS kind,
         CASE WHEN l.kind = 'comics' THEN coalesce(s.name, w.title) ELSE w.title END AS title,
         l.name AS library, e.rel_path, e.format, e.size, e.first_seen_generation, e.cover,
-        w.series_order,
+        w.chapter, w.series_order,
         CASE WHEN e.drm = 1 THEN 'it''s copy-protected, so it isn''t opened'
              ELSE e.read_error END AS problem
     FROM book_editions e
@@ -159,7 +159,7 @@ titles AS (
          WHERE f.id = files.id ORDER BY c.position, f.edition LIMIT 1) AS author,
         (SELECT f.edition FROM files f WHERE f.id = files.id AND f.cover IS NOT NULL
              AND f.problem IS NULL AND f.format IN ('epub', 'pdf', 'cbz', 'images')
-         ORDER BY f.series_order IS NULL, f.series_order, f.edition LIMIT 1) AS cover
+         ORDER BY f.chapter, f.series_order IS NULL, f.series_order, f.edition LIMIT 1) AS cover
     FROM files GROUP BY id)";
 
 /// SQL: whether a title is one of those asked for: the filter is ?1, the words ?2.
@@ -216,7 +216,7 @@ async fn managed(
         "WITH {FILES} SELECT edition AS id, id AS \"of\", library, rel_path AS path, format, size,
              problem
          FROM files WHERE id IN (SELECT value FROM json_each(?))
-         ORDER BY series_order IS NULL, series_order, rel_path"
+         ORDER BY chapter, series_order IS NULL, series_order, rel_path"
     )))
     .bind(serde_json::to_string(&ids)?)
     .fetch_all(&mut *read)

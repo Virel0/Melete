@@ -20842,7 +20842,7 @@
           "edition_id": {"type": "integer", "description": "The edition last read."},
           "title": {"type": "string"},
           "series": {"type": ["string", "null"]},
-          "number": {"type": ["string", "null"], "description": "Its place in the series as written (\"10.5\")."},
+          "number": {"type": ["string", "null"], "description": "Its place in the series as written (\"10.5\"); a comic's single chapter starts with `c` (\"c12\")."},
           "authors": {"type": "array", "items": {"type": "string"}}
         },
         "additionalProperties": false
@@ -29600,8 +29600,8 @@
       },
       "BookUploadLibrary": {"type": "object", "description": "A library files may go in.", "required": ["id", "name", "kind"], "properties": {"id": {"type": "integer"}, "name": {"type": "string", "description": "Its name."}, "kind": {"type": "string", "description": "What it holds.", "enum": ["books", "comics"]}}, "additionalProperties": false},
       "BookUploadOptions": {"type": "object", "description": "What you may add.", "required": ["allowed", "max_bytes", "formats", "libraries"], "properties": {"allowed": {"type": "boolean", "description": "Whether you may add files."}, "max_bytes": {"type": "integer", "description": "The largest file taken."}, "formats": {"type": "array", "items": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "description": "The file extensions taken; `cbr` and `cb7` only where the server can unpack them."}, "libraries": {"type": "array", "items": {"$ref": "#/components/schemas/BookUploadLibrary"}}}, "additionalProperties": false},
-      "BookUpload": {"type": "object", "description": "A file waiting to be added, as it describes itself.", "required": ["id", "kind", "format", "size", "title", "author", "series", "volume"], "properties": {"id": {"type": "string", "description": "Add or drop it by this."}, "kind": {"type": "string", "description": "Which libraries take it: `book` a books library, `comic` a comics library, `either` both (a PDF).", "enum": ["book", "comic", "either"]}, "format": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "size": {"type": "integer", "description": "In bytes."}, "title": {"type": ["string", "null"], "description": "The book's title, or the volume's own."}, "author": {"type": ["string", "null"], "description": "Who wrote it."}, "series": {"type": ["string", "null"], "description": "The series it's of."}, "volume": {"type": ["string", "null"], "description": "Its place in the series, such as `3` or `10.5`."}}, "additionalProperties": false},
-      "BookUploadDetails": {"type": "object", "description": "What a sent file is, and where it goes.", "required": ["library_id", "title", "author", "series", "volume"], "properties": {"library_id": {"type": "integer", "description": "A books or comics library you may see."}, "title": {"type": ["string", "null"], "description": "A book's title, which it needs; for a comic, only used when it has no volume."}, "author": {"type": ["string", "null"], "description": "Who wrote the book, which a book needs. Not used for a comic."}, "series": {"type": ["string", "null"], "description": "The comic's series, which a comic needs. Not used for a book."}, "volume": {"type": ["string", "null"], "description": "Which volume of the series, a number such as `3` or `10.5`. Not used for a book."}}, "additionalProperties": false},
+      "BookUpload": {"type": "object", "description": "A file waiting to be added, as it describes itself.", "required": ["id", "kind", "format", "size", "title", "author", "series", "volume"], "properties": {"id": {"type": "string", "description": "Add or drop it by this."}, "kind": {"type": "string", "description": "Which libraries take it: `book` a books library, `comic` a comics library, `either` both (a PDF).", "enum": ["book", "comic", "either"]}, "format": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "size": {"type": "integer", "description": "In bytes."}, "title": {"type": ["string", "null"], "description": "The book's title, or the volume's own."}, "author": {"type": ["string", "null"], "description": "Who wrote it."}, "series": {"type": ["string", "null"], "description": "The series it's of."}, "volume": {"type": ["string", "null"], "description": "Its place in the series, such as `3` or `10.5`; one chapter's is `c12`."}}, "additionalProperties": false},
+      "BookUploadDetails": {"type": "object", "description": "What a sent file is, and where it goes.", "required": ["library_id", "title", "author", "series", "volume"], "properties": {"library_id": {"type": "integer", "description": "A books or comics library you may see."}, "title": {"type": ["string", "null"], "description": "A book's title, which it needs; for a comic, only used when it has no volume."}, "author": {"type": ["string", "null"], "description": "Who wrote the book, which a book needs. Not used for a comic."}, "series": {"type": ["string", "null"], "description": "The comic's series, which a comic needs. Not used for a book."}, "volume": {"type": ["string", "null"], "description": "Which volume of the series, a number such as `3` or `10.5`, or one chapter, such as `c12`. Not used for a book."}}, "additionalProperties": false},
       "BookUploadAdded": {"type": "object", "description": "Where it went.", "required": ["library_id"], "properties": {"library_id": {"type": "integer"}}, "additionalProperties": false},
       "BookUploadPerson": {"type": "object", "description": "Someone who isn't an admin, and whether they may add files.", "required": ["id", "username", "allowed"], "properties": {"id": {"type": "integer"}, "username": {"type": "string", "description": "Their username."}, "allowed": {"type": "boolean"}}, "additionalProperties": false},
       "BookUploadAllowed": {"type": "object", "description": "Whether they may add files.", "required": ["allowed"], "properties": {"allowed": {"type": "boolean"}}, "additionalProperties": false},
@@ -29637,7 +29637,7 @@
           },
           "volume": {
             "type": ["integer", "null"],
-            "description": "A comic's number in its series, when that's a whole number; null for books."
+            "description": "A comic's volume in its series, when that's a whole number; null for books and for a single chapter."
           },
           "year": {"type": ["integer", "null"], "description": "The year it was published, when its file says."},
           "pages": {"type": ["integer", "null"], "description": "A comic's pages; null for books."},
@@ -29653,7 +29653,7 @@
           },
           "words": {"type": ["integer", "null"], "description": "A book's words, once counted."},
           "chapters": {"type": ["integer", "null"], "description": "A book's chapters, once read."},
-          "number": {"type": ["string", "null"], "description": "Its number in its series as written, such as `10.5`."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written, such as `10.5`. A single chapter of a comic, rather than a volume, starts with `c`: `c12`."},
           "authors": {"type": "array", "items": {"type": "string"}, "description": "Every author, in the order its file gives them."},
           "format": {"enum": ["epub", "cbz", "cbr", "cb7", "images", "pdf"], "description": "`images` is a folder of images. Every comic's pages are served alike, whatever its format."},
           "language": {"type": ["string", "null"], "description": "Its language as its file gives it (a BCP 47 code)."},
@@ -29696,8 +29696,8 @@
           "conformsTo": {"type": "string"},
           "title": {"type": "string"},
           "series": {"type": ["string", "null"]},
-          "position": {"type": ["integer", "null"], "description": "Its number in its series, when whole."},
-          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\")."},
+          "position": {"type": ["integer", "null"], "description": "Its volume in its series, when whole; null for a single chapter."},
+          "number": {"type": ["string", "null"], "description": "Its number in its series as written (\"10.5\"); a single chapter starts with `c` (\"c12\")."},
           "published": {"type": ["integer", "null"], "description": "The year."},
           "language": {"type": ["string", "null"]},
           "readingProgression": {"enum": ["ltr", "rtl"]},

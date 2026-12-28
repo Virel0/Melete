@@ -101,7 +101,7 @@ async fn candidate(
         "SELECT count(DISTINCT w.id) FROM book_works w
              JOIN book_editions e ON e.work_id = w.id AND e.missing_since IS NULL
              JOIN libraries l ON l.id = e.library_id AND l.kind = 'comics'
-         WHERE substr(w.key, 1, length(?1)) = ?1 AND {seen}"
+         WHERE substr(w.key, 1, length(?1)) = ?1 AND NOT w.chapter AND {seen}"
     )))
     .bind(&prefix)
     .fetch_one(pool)

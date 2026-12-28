@@ -43,6 +43,11 @@ impl Number {
 pub struct ComicName {
     pub series: Option<String>,
     pub number: Option<Number>,
+    /// Whether it's one chapter, and `number` the chapter's.
+    pub chapter: bool,
+    /// Whether it's a volume with nothing numbered after it ("Series v03"), so `number` can only
+    /// be the volume's. "Series v1 012" may be the 12th issue of a first run.
+    pub volume: bool,
     /// The name without its number and tags, for a title.
     pub title: String,
     pub year: Option<i64>,
@@ -63,7 +68,14 @@ static YEAR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(((?:19|20)\d\d)\)
 /// A number after a marker: v01, Vol. 2, Volume 3, c012, Ch. 4, Chapter 5, #06, T07, Tome 8.
 static MARKED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^(?P<before>.*?)[\s._-]*(?:\b(?:v|vol\.?|volume|c|ch\.?|chap\.?|chapter|t|tome|book)|#)\s*(?P<number>\d+(?:\.\d+)?)\b",
+        r"(?i)^(?P<before>.*?)[\s._-]*(?:\b(?P<marker>v|vol\.?|volume|c|ch\.?|chap\.?|chapter|t|tome|book)|#)\s*(?P<number>\d+(?:\.\d+)?)\b",
+    )
+    .expect("valid")
+});
+/// The chapter after a volume, "Vol.3 Ch.12"; with `last`, the chapters the volume holds.
+static CHAPTER_AFTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^[\s._,-]*(?:c|ch\.?|chap\.?|chapter)\s*(?P<number>\d+(?:\.\d+)?)\b(?P<last>\s*(?:-|~|to)\s*(?:c|ch\.?)?\s*\d)?",
     )
     .expect("valid")
 });
@@ -114,6 +126,8 @@ pub fn comic(rel_path: &str, folder: bool) -> ComicName {
         Some(c) => (tidy(&c["before"]), Number::parse(&c["number"])),
         None => (bare.clone(), None),
     };
+    let (chapter, volume) = marked_as(&bare);
+    let number = chapter.clone().or(number);
     let parent = folders(rel_path)
         .last()
         .map(|f| tidy(&BRACKETS.replace_all(f, " ")));
@@ -131,8 +145,30 @@ pub fn comic(rel_path: &str, folder: bool) -> ComicName {
         },
         series,
         number,
+        chapter: chapter.is_some(),
+        volume,
         year,
     }
+}
+
+/// The one chapter a comic's name says it is, if it is one, and whether it's a volume with
+/// nothing numbered after it.
+fn marked_as(name: &str) -> (Option<Number>, bool) {
+    let Some(marked) = MARKED.captures(name) else {
+        return (None, false);
+    };
+    let Some(marker) = marked.name("marker") else {
+        return (None, false);
+    };
+    if marker.as_str().to_ascii_lowercase().starts_with('c') {
+        return (Number::parse(&marked["number"]), false);
+    }
+    let after = &name[marked.get(0).map_or(name.len(), |m| m.end())..];
+    let chapter = CHAPTER_AFTER
+        .captures(after)
+        .filter(|c| c.name("last").is_none())
+        .and_then(|c| Number::parse(&c["number"]));
+    (chapter, !after.contains(|c: char| c.is_ascii_digit()))
 }
 
 /// What a book's path says: `Author/Title.epub`, `Author/Title/…`, or
@@ -304,6 +340,32 @@ mod tests {
             named("Akira/Akira Tome 3.cbz", false),
             (some("Akira"), some("3"), None)
         );
+    }
+
+    #[test]
+    fn a_chapter_is_told_from_a_volume() {
+        let says = |p: &str| {
+            let c = comic(p, false);
+            (c.number.map(|n| n.text), c.chapter, c.volume)
+        };
+        let n = |s: &str| Some(s.to_owned());
+        for (path, said) in [
+            ("One Piece - c1001 [Group].cbz", (n("1001"), true, false)),
+            ("Berserk/Chapter 012.5.cbz", (n("12.5"), true, false)),
+            ("Berserk/Vol.03 Ch.012.cbz", (n("12"), true, false)),
+            ("Berserk/Volume 3 - Chapter 12.cbz", (n("12"), true, false)),
+            // The chapters a volume holds don't make it a chapter.
+            ("Berserk v03 (c012-020).cbz", (n("3"), false, true)),
+            ("Berserk v03 c012-020.cbz", (n("3"), false, false)),
+            ("Berserk/Volume 03 (2021).cbz", (n("3"), false, true)),
+            // A run and its issue, and names that say neither.
+            ("Saga v1 012.cbz", (n("1"), false, false)),
+            ("Saga #012.cbz", (n("12"), false, false)),
+            ("Saga/Saga 012.cbz", (n("12"), false, false)),
+            ("Watchmen.cbz", (None, false, false)),
+        ] {
+            assert_eq!(says(path), said, "{path}");
+        }
     }
 
     #[test]

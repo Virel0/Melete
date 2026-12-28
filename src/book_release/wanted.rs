@@ -58,6 +58,7 @@ pub async fn comic_with_count(
               FROM wanted_comic_volumes WHERE comic_id = w.id) AS listed,
              (SELECT coalesce(json_group_array(DISTINCT k.series_order), '[]') FROM book_series s
               JOIN book_works k ON k.series_id = s.id AND k.series_order IS NOT NULL
+                  AND NOT k.chapter
               JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
               JOIN libraries l ON l.id = e.library_id AND l.kind = 'comics'
               WHERE s.key = w.key) AS have

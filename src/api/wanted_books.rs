@@ -134,6 +134,7 @@ async fn comics(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedComic>>
              (SELECT coalesce(json_group_array(series_number), '[]') FROM
                  (SELECT DISTINCT k.series_number, k.series_order FROM book_series s
                   JOIN book_works k ON k.series_id = s.id AND k.series_number IS NOT NULL
+                      AND NOT k.chapter
                   JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
                   JOIN libraries l ON l.id = e.library_id AND l.kind = 'comics'
                   WHERE s.key = w.key ORDER BY k.series_order)) AS in_library

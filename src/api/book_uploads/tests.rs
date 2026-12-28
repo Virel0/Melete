@@ -325,6 +325,29 @@ async fn a_cbr_is_opened_as_a_cbz_is_and_keeps_its_name() {
 }
 
 #[tokio::test]
+async fn a_chapter_is_placed_as_one_beside_the_volume_of_its_number() {
+    let r = rig().await;
+    let (_, seen) = r.send(&r.admin, "Berserk%20c012.cbz", cbz("")).await;
+    assert_eq!(
+        (&seen["series"], &seen["volume"]),
+        (&json!("Berserk"), &json!("c12"))
+    );
+    let id = seen["id"].as_str().unwrap();
+    let (status, said) = r.add_sent(id, comic("Berserk", Some("c12"))).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    let (status, said) = r.add("a.cbz", cbz(""), comic("Berserk", Some("12"))).await;
+    assert_eq!(status, StatusCode::OK, "{said}");
+    assert_eq!(
+        r.in_library("comics"),
+        [
+            "Berserk",
+            "Berserk/Chapter 012.cbz",
+            "Berserk/Volume 12.cbz"
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_file_thats_there_is_never_replaced_and_no_folder_leads_outside() {
     let r = rig().await;
     let books = r.dir.path().join("books");

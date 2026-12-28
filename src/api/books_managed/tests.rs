@@ -174,3 +174,28 @@ async fn only_admins_see_it() {
     );
     assert_eq!(ask(&app, "wrong", "").await.0, StatusCode::UNAUTHORIZED);
 }
+
+#[tokio::test]
+async fn a_series_volumes_come_before_its_loose_chapters() {
+    let (pool, app, token) = shelves().await;
+    sqlx::raw_sql(
+        "INSERT INTO book_works (id, key, title, series_id, series_number, series_order) VALUES
+             (7, 'g', 'Harbour Lights c1', 1, 'c1', 1);
+         INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+             first_seen_generation, seen_generation, read_version, work_id, title, cover, drm)
+             VALUES (9, 3, 'H/0 c1.cbz', 'cbz', 1, 1, 1, 9, 1, 7, 'x', '1.jpg', 0);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (_, body) = ask(&app, &token, "?q=harbour").await;
+    let title = &body["items"][0];
+    let files: Vec<i64> = title["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| file["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(files, [2, 1, 9]);
+    assert_eq!(title["cover"], 1);
+}

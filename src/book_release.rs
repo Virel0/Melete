@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::books::naming::Number;
+use crate::books::naming::{self, Number};
 
 mod pick;
 mod rules;
@@ -63,7 +63,7 @@ pub struct BookRelease {
     pub language: Option<&'static str>,
     /// A comic's volumes, first and last (the same for one).
     pub volumes: Option<(Number, Number)>,
-    /// Whether it names chapters ("c001", "Chapter 5") and no volume.
+    /// Whether it names chapters ("c001", "Chapter 5") and no whole volume.
     pub chapters: bool,
     /// Whether it says it's abridged; "unabridged" isn't.
     pub abridged: bool,
@@ -133,7 +133,8 @@ pub fn parse(name: &str) -> BookRelease {
             || (w == "ch" && words.get(i + 1).is_some_and(|n| Number::parse(n).is_some()))
             || (w.len() > 1 && w.starts_with('c') && w[1..].bytes().all(|b| b.is_ascii_digit()))
     });
-    let volumes = volumes(name);
+    // "Vol.3 Ch.12" is the chapter, not volume 3; "v03 c012-020" is the volume.
+    let volumes = volumes(name).filter(|_| !naming::comic(name, true).chapter);
     BookRelease {
         format: the_one(&words, FORMATS),
         language: the_one(&words, LANGUAGES),

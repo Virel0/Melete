@@ -182,19 +182,30 @@ async fn among_comics(
         Ok(_) => return Ok(Err(Refused::Invalid("a comic needs its series".into()))),
         Err(refused) => return Ok(Err(refused)),
     };
+    // A volume's number, and whether it's a chapter's instead ("c12").
     let volume = match details.volume.as_deref().map(str::trim) {
         None | Some("") => None,
-        Some(said) => match Number::parse(said) {
-            Some(number) => Some(number),
-            None => return Ok(Err(Refused::Invalid("volume is a number".into()))),
-        },
+        Some(said) => {
+            let chapter = said.strip_prefix(['c', 'C']);
+            let Some(number) = Number::parse(chapter.unwrap_or(said)) else {
+                let why = "volume is a number, or c and a number for a chapter";
+                return Ok(Err(Refused::Invalid(why.into())));
+            };
+            Some((number, chapter.is_some()))
+        }
     };
     let stem = match (&volume, &title) {
-        (Some(number), _) => format!("Volume {}", crate::transfer::volume_label(number.value)),
+        (Some((n, true)), _) => format!("Chapter {}", crate::transfer::chapter_label(n.value)),
+        (Some((n, false)), _) => format!("Volume {}", crate::transfer::volume_label(n.value)),
         (None, Some(title)) => folder_name(title, None),
         (None, None) => folder_name(&series, None),
     };
-    if let Some(number) = &volume {
+    if let Some((number, chapter)) = &volume {
+        let (c, what) = if *chapter {
+            ("c", "chapter")
+        } else {
+            ("", "volume")
+        };
         let there: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
             "SELECT EXISTS (SELECT 1 FROM book_works w
                  JOIN book_editions e ON e.work_id = w.id AND e.missing_since IS NULL
@@ -202,13 +213,13 @@ async fn among_comics(
                  WHERE w.key = ? AND {})",
             access.edition_sql("e")
         )))
-        .bind(format!("series:{}\u{1f}{}", fold(&series), number.text))
+        .bind(format!("series:{}\u{1f}{c}{}", fold(&series), number.text))
         .fetch_one(pool)
         .await?;
         if there {
-            return Ok(Err(Refused::Conflict(
-                "that volume is in the library already".into(),
-            )));
+            return Ok(Err(Refused::Conflict(format!(
+                "that {what} is in the library already"
+            ))));
         }
     }
     // The series' own folder there, when the library has some of it.

@@ -36,8 +36,8 @@ fn listed(streamed: bool) -> String {
 }
 
 /// A shelf's order: by series, or the title for an edition in none, then its place in it.
-const BY_SERIES: &str = "coalesce(s.name, e.title) COLLATE NOCASE, w.series_order,
-    e.title COLLATE NOCASE, e.id";
+const BY_SERIES: &str = "coalesce(s.name, e.title) COLLATE NOCASE, w.chapter,
+    w.series_order, e.title COLLATE NOCASE, e.id";
 
 /// A feed's options.
 #[derive(Deserialize)]
@@ -183,7 +183,8 @@ pub(super) async fn shelf(
         .await?;
     let rows: Vec<Listed> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.id, l.kind AS library_kind, e.format, e.title, e.isbn, e.language,
-             e.published, e.publisher, e.description, s.name AS series, w.series_order,
+             e.published, e.publisher, e.description, s.name AS series,
+             iif(w.chapter, NULL, w.series_order) AS series_order,
              e.cover IS NOT NULL AS covered,
              strftime('%Y-%m-%dT%H:%M:%SZ', e.modified_at, 'unixepoch') AS updated,
              CASE WHEN l.kind = 'comics' AND NOT EXISTS (SELECT 1 FROM book_pages g
