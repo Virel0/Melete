@@ -94,3 +94,24 @@ export function runs(text) {
   if (current) out.push({ text: current, italic });
   return out;
 }
+
+// Where a page's image goes to show one of its panels as large as the reader leaves room for,
+// with a little of what's around it: scaled from its top left corner, then moved. `page` is the
+// size its panels are placed on, `shown` the image's size when whole (in the middle of the
+// stage), `stage` the room there is. At most four times as large: a small panel stays sharp.
+export function panelView(panel, page, shown, stage) {
+  const k = shown.width / page.width;
+  const room = 0.96;
+  const scale = Math.min(4, (stage.width * room) / (panel.width * k), (stage.height * room) / (panel.height * k));
+  return {
+    scale,
+    x: shown.width / 2 - scale * k * (panel.x + panel.width / 2),
+    y: shown.height / 2 - scale * k * (panel.y + panel.height / 2),
+  };
+}
+
+// The panel `by` steps from `panel` on a page with `count` of them, or null when the page turns.
+export function panelStep(panel, count, by) {
+  const to = panel + by;
+  return to >= 0 && to < count ? to : null;
+}

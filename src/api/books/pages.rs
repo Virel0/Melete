@@ -21,12 +21,14 @@ use super::super::auth::CurrentUser;
 mod cache;
 mod draw;
 mod listen;
+mod panels;
 mod progress;
 mod source;
 mod text;
 mod whole;
 use cache::Tally;
 pub(super) use listen::{audio, play, stream};
+pub(super) use panels::panels;
 pub(super) use progress::{list as progress_list, one as progress, put as put_progress};
 pub(super) use text::{chapter, image};
 #[cfg(test)]
@@ -87,6 +89,16 @@ struct Edition {
     reading_direction: Option<String>,
     category: Option<String>,
     cover: Option<String>,
+}
+
+impl Edition {
+    /// Which way its pages read: as its file says, else right to left in a manga library.
+    fn direction(&self) -> &'static str {
+        match (self.reading_direction.as_deref(), self.category.as_deref()) {
+            (Some("rtl"), _) | (None, Some("manga")) => "rtl",
+            _ => "ltr",
+        }
+    }
 }
 
 /// The edition `id` when it's a readable comic or book the person may see.
@@ -276,13 +288,7 @@ pub(super) async fn manifest(
     if reading_order.is_empty() {
         return Err(not_found());
     }
-    let direction = match (
-        edition.reading_direction.as_deref(),
-        edition.category.as_deref(),
-    ) {
-        (Some("rtl"), _) | (None, Some("manga")) => "rtl",
-        _ => "ltr",
-    };
+    let direction = edition.direction();
     let position = edition
         .series_order
         .filter(|n| n.fract() == 0.0 && n.abs() < 1e12)

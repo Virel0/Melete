@@ -406,6 +406,7 @@ async fn pages_of_what_a_reader_may_not_see_are_not_served() {
     for uri in [
         "/api/v1/books/editions/1/manifest.json",
         "/api/v1/books/editions/1/p000.jpg",
+        "/api/v1/books/editions/1/panels/p000.json",
         "/api/v1/books/editions/1/cover.jpg",
     ] {
         assert_eq!(
@@ -423,6 +424,7 @@ async fn pages_of_what_a_reader_may_not_see_are_not_served() {
 }
 
 mod listen;
+mod panels;
 mod pdf;
 mod progress;
 mod text;

@@ -81,6 +81,10 @@ fn routes_limited(
             get(pages::image),
         )
         .route(
+            "/api/v1/books/editions/{id}/panels/{file}",
+            get(pages::panels),
+        )
+        .route(
             "/api/v1/books/editions/{id}/audio/{file}",
             get(pages::audio),
         )

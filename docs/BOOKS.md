@@ -290,7 +290,9 @@ new ones found and downloaded.
 3. **Open standards**: OPDS 1.2 and 2.0, OPDS-PSE, KOReader's progress sync with per-device keys.
 4. **Pacing and atmosphere by rule**: word counts, reading speed, time left, chapter-break art,
    double pages and webtoons, moods set by hand.
-5. **Panels by rule**: the panel cutter, reading order, panel crops, time per panel.
+5. **Panels by rule**: the panel cutter and reading order (built: `src/books/panels.rs`, served for
+   each page). An app shows a panel by asking for the page at a larger size and showing that part
+   of it. The time a panel needs waits for step 8, which reads the words on it.
 6. **Ebook and audiobook as one**: alignment, read-along, Media Overlays export.
 7. **Moods by model** and the ambient sound set.
 8. **Models for panels, bubbles, sound effects, depth and upscaling**, as permissive ones are
