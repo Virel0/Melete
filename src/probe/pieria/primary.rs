@@ -54,7 +54,7 @@ pub(crate) async fn import_video(
     let inspect = async {
         let report = source::staged_report(&program, file)
             .await
-            .and_then(|bytes| accept(&bytes));
+            .and_then(|bytes| accept_for(&bytes, Use::Import));
         if let Ok(candidate) = report
             && candidate.info.video.len() == 1
             && fits(&candidate.info)
@@ -162,13 +162,15 @@ fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
     Ok(result)
 }
 
-/// The last picture and the last audio sample need not coincide. Account
-/// for the entire segment and bound the spread across all three clocks.
+/// Sound and text can be interleaved. Preserve the original stream indexes
+/// and require one consistent segment clock across all sound and picture tracks.
 fn matroska(raw: &Report) -> bool {
+    const MAX_AUDIO: usize = 2;
+    const MAX_CAPTIONS: usize = 16;
     let [video, rest @ ..] = raw.streams.as_slice() else {
         return false;
     };
-    if !(1..=4).contains(&rest.len())
+    if rest.len() > MAX_AUDIO + MAX_CAPTIONS
         || video.forced
         || !matches!(video.codec, Codec::H264 | Codec::Hevc)
     {
@@ -177,37 +179,37 @@ fn matroska(raw: &Report) -> bool {
     let Some(v) = video.duration_ns else {
         return false;
     };
-    let count = rest
-        .iter()
-        .take_while(|s| matches!(s.details, Details::Audio(_)))
-        .count();
-    let (audio, captions) = rest.split_at(count);
-    if !(1..=2).contains(&count) || captions.len() > 2 || !audio.iter().all(matroska_audio) {
-        return false;
-    }
     let (mut earliest, mut latest) = (v, v);
-    for track in &raw.streams {
+    let mut audio = 0;
+    let mut captions = 0;
+    for (i, track) in raw.streams.iter().enumerate() {
         let Some(t) = track.duration_ns else {
             return false;
         };
-        if t == 0 || !t.is_multiple_of(1_000_000) {
+        if t == 0
+            || !t.is_multiple_of(1_000_000)
+            || track.id == 0
+            || raw.streams[..i].iter().any(|s| s.id == track.id)
+        {
             return false;
         }
-        if matches!(track.details, Details::Audio(_)) {
-            earliest = earliest.min(t);
-            latest = latest.max(t);
+        match &track.details {
+            Details::Video(_) if i == 0 => {}
+            Details::Audio(_) if matroska_audio(track) => {
+                audio += 1;
+                earliest = earliest.min(t);
+                latest = latest.max(t);
+            }
+            Details::Subtitle(_) if matches!(track.codec, Codec::SubRip | Codec::Ass) && t <= v => {
+                captions += 1;
+            }
+            _ => return false,
         }
     }
-    latest - earliest <= 50_000_000
+    (1..=MAX_AUDIO).contains(&audio)
+        && captions <= MAX_CAPTIONS
+        && latest - earliest <= 50_000_000
         && Some(latest) == raw.duration_ns
-        && captions.iter().all(|s| {
-            matches!(s.codec, Codec::SubRip | Codec::Ass) && s.duration_ns.is_some_and(|t| t <= v)
-        })
-        && raw
-            .streams
-            .iter()
-            .enumerate()
-            .all(|(i, s)| s.id != 0 && raw.streams[..i].iter().all(|previous| previous.id != s.id))
 }
 
 fn matroska_audio(audio: &pieria_probe::Stream) -> bool {
@@ -261,8 +263,20 @@ fn picture(codec: &Codec, v: &pieria_probe::Video) -> bool {
 }
 
 fn accept(bytes: &[u8]) -> Result<Probed, Failure> {
+    accept_for(bytes, Use::Library)
+}
+
+enum Use {
+    Library,
+    Import,
+}
+
+fn accept_for(bytes: &[u8], purpose: Use) -> Result<Probed, Failure> {
     let raw: Report = serde_json::from_slice(bytes).map_err(|_| Failure::Invalid)?;
-    if raw.schema != pieria_probe::SCHEMA
+    // A staged part can have an MP4 destination even when its bytes are
+    // Matroska. Keep the broader library checks out of import decisions.
+    if (matches!(purpose, Use::Import) && raw.container != Container::Mp4)
+        || raw.schema != pieria_probe::SCHEMA
         || !raw.chapters.is_empty()
         || !raw.attachments.is_empty()
         || raw.start_ns != Some(0)

@@ -235,3 +235,155 @@ async fn compare_generated_matroska_dub() {
     assert_eq!(found.info.audio[1].title.as_deref(), Some("Français"));
     assert!(found.info.audio[1].default);
 }
+
+fn translations(count: usize) -> Value {
+    let mut raw = bilingual();
+    let streams = raw["streams"].as_array_mut().unwrap();
+    // A caption precedes the first mix. The dub is between the first
+    // pair and all further translations.
+    let [video, original, dub, signs, full] = streams.as_slice() else {
+        panic!("expected two mixes and two captions");
+    };
+    *streams = vec![
+        video.clone(),
+        signs.clone(),
+        original.clone(),
+        full.clone(),
+        dub.clone(),
+    ];
+    for _ in 2..count {
+        streams.push(streams[1].clone());
+    }
+    for (i, s) in streams.iter_mut().enumerate() {
+        s["index"] = json!(i);
+        s["id"] = json!(100 - i);
+    }
+    raw
+}
+
+#[test]
+fn translations_keep_file_indexes_even_around_dubs() {
+    for count in [2, 3, 16] {
+        let bytes = serde_json::to_vec(&translations(count)).unwrap();
+        let info = accept(&bytes).unwrap().info;
+        assert_eq!(info.audio[0].index, 2);
+        assert_eq!(info.audio[1].index, 4);
+        assert!(info.audio[1].default);
+        assert_eq!(info.subtitles.len(), count);
+        assert_eq!(info.subtitles[0].index, 1);
+        assert!(info.subtitles[0].forced);
+        assert_eq!(info.subtitles[1].index, 3);
+        assert!(info.subtitles[1].default);
+    }
+}
+
+#[test]
+fn refuse_the_file_if_the_last_translation_is_uncertain() {
+    let mut raw = translations(17);
+    // Seventeen captions and just one mix still fit the overall track
+    // limit, so also check the per-kind limit.
+    raw["streams"].as_array_mut().unwrap().remove(4);
+    for (i, s) in raw["streams"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .enumerate()
+    {
+        s["index"] = json!(i);
+    }
+    raw["duration_ns"] = raw["streams"][2]["duration_ns"].clone();
+    assert!(accept(&serde_json::to_vec(&raw).unwrap()).is_err());
+    raw["streams"].as_array_mut().unwrap().pop();
+    assert!(accept(&serde_json::to_vec(&raw).unwrap()).is_ok());
+    for (field, value) in [
+        ("/codec", json!("pgs")),
+        ("/duration_ns", json!(2001000000)),
+        ("/duration_ns", Value::Null),
+        ("/id", json!(99)),
+        ("/index", json!(1)),
+        ("/details/text", json!(false)),
+        ("/title", json!("x".repeat(257))),
+    ] {
+        let mut changed = translations(16);
+        *changed["streams"][18].pointer_mut(field).unwrap() = value;
+        assert!(
+            accept(&serde_json::to_vec(&changed).unwrap()).is_err(),
+            "{field}"
+        );
+    }
+}
+
+#[tokio::test]
+#[ignore = "needs FFmpeg with libx264 and MELETE_TEST_PIERIA"]
+async fn compare_generated_matroska_translations() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = std::env::var_os("MELETE_TEST_PIERIA").unwrap();
+    let text = dir.path().join("sample.srt");
+    std::fs::write(&text, "1\n00:00:00,100 --> 00:00:00,700\nSample.\n").unwrap();
+    let path = dir.path().join("clip.mkv");
+    let mut ff = Command::new("ffmpeg");
+    ff.args([
+        "-nostdin",
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc2=r=24:s=96x64:d=1",
+        "-f",
+        "lavfi",
+        "-i",
+        "anullsrc=r=48000:cl=stereo:d=1",
+        "-i",
+    ])
+    .arg(text)
+    .args([
+        "-map", "0:v", "-map", "2:s", "-map", "1:a", "-map", "2:s", "-map", "1:a", "-map", "2:s",
+        "-c:v", "libx264", "-c:a", "aac", "-c:s:0", "srt", "-c:s:1", "ass", "-c:s:2", "srt",
+    ])
+    .args([
+        "-metadata:s:a:0",
+        "language=eng",
+        "-metadata:s:a:1",
+        "language=fra",
+        "-metadata:s:s:0",
+        "language=eng",
+        "-metadata:s:s:1",
+        "language=spa",
+        "-metadata:s:s:2",
+        "language=fra",
+        "-metadata:s:s:2",
+        "title=Signes",
+        "-disposition:s:0",
+        "0",
+        "-disposition:s:1",
+        "default",
+        "-disposition:s:2",
+        "forced",
+    ]);
+    assert!(ff.arg(&path).status().await.unwrap().success());
+    let expected = chapters::reference(Path::new("ffprobe"), &path)
+        .await
+        .unwrap();
+    let found = prefer(Path::new(&program), &path, async {
+        panic!("unexpected fallback for interleaved translations")
+    })
+    .await
+    .unwrap();
+    assert_eq!(found, expected);
+    assert_eq!(found.info.subtitles[2].index, 5);
+    assert_eq!(found.info.subtitles[2].title.as_deref(), Some("Signes"));
+    assert!(found.info.subtitles[2].forced);
+}
+
+#[test]
+fn matroska_eligibility_never_authorizes_a_staged_mp4_import() {
+    for raw in [report(), bilingual(), translations(16)] {
+        let bytes = serde_json::to_vec(&raw).unwrap();
+        assert!(accept(&bytes).is_ok());
+        assert_eq!(
+            accept_for(&bytes, Use::Import).unwrap_err(),
+            Failure::Unsupported
+        );
+    }
+}

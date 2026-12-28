@@ -1,7 +1,10 @@
 Decision: Try the optional Pieria library probe on MKV with one video
-followed by one or two 48 kHz audio tracks, then up to two SubRip or
-ASS tracks. Apply the same checks to both mixes. If either fails, pass
-the entire file to ffprobe so neither track is lost.
+followed by one or two 48 kHz audio tracks and up to sixteen SubRip
+or ASS tracks. The sound and text tracks may be interleaved. Keep
+the original file indexes, including a mix that follows a translation.
+If any track fails, pass the entire file to ffprobe. The optional staged
+video import check requires an actual MP4 report even if the proposed
+name ends in MP4 or M4V.
 Keep the existing H.264 limits. Allow 4:2:0 HEVC Main at 8 bits and
 Main 10 at 10 bits when the profile name and number agree. For HDR
 require Main 10, BT.2020 primaries, a limited-range non-constant
@@ -29,7 +32,9 @@ Do not log titles, tags or the report.
 Why: Ordinary Matroska files often carry a few more audio samples than
 pictures or the reverse. Melete measures playback to the end of the video,
 while the overall bit rate uses the entire segment. Keep both clocks.
-An unexplained tail still needs the reference reader.
+An unexplained tail still needs the reference reader. Multilingual
+releases can place a translation before a dub. Counting sound and text
+separately keeps both bounded without assuming a particular order.
 
 Unset MELETE_PIERIA_PROBE and restart to use only the reference reader.
 For the generated comparison set MELETE_TEST_PIERIA to a trusted absolute
@@ -37,4 +42,4 @@ CLI path and run with FFmpeg, libx265 and ffprobe available.
 
     cargo test --locked --features pieria --bin melete compare_generated_matroska_ -- --ignored
 
-Date: 2026-12-26
+Date: 2026-12-27
