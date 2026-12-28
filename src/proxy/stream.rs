@@ -32,7 +32,7 @@ pub async fn connect(service: Service, host: &str, port: u16) -> io::Result<Conn
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     let applied = current();
     if !applied.setup.uses(service) {
-        return Ok(Box::new(TcpStream::connect((bare, port)).await?));
+        return Ok(Box::new(socket(bare, port).await?));
     }
     let Some(proxy) = &applied.setup.at else {
         return Err(io::Error::other(Unreachable::NoProxy));
@@ -56,6 +56,15 @@ pub async fn connect(service: Service, host: &str, port: u16) -> io::Result<Conn
             Err(io::Error::other(why))
         }
     }
+}
+
+// SSH can send the subsystem request and the SFTP greeting as separate
+// small writes. Let the second leave before the first is acknowledged,
+// including when this socket ends at the proxy.
+async fn socket(host: &str, port: u16) -> io::Result<TcpStream> {
+    let tcp = TcpStream::connect((host, port)).await?;
+    tcp.set_nodelay(true)?;
+    Ok(tcp)
 }
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -135,7 +144,7 @@ fn reaching(
                 .trim_start_matches('[')
                 .trim_end_matches(']')
                 .to_owned();
-            let tcp = TcpStream::connect((host.as_str(), proxy.port)).await?;
+            let tcp = socket(&host, proxy.port).await?;
             let connection: Connection = match proxy.kind {
                 Kind::Https => Box::new(tls(host, tcp).await?),
                 Kind::Socks5 | Kind::Http => Box::new(tcp),

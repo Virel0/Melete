@@ -233,3 +233,11 @@ async fn a_host_that_is_no_address_isnt_put_on_the_proxy() {
     assert!(log.lock().unwrap().requests.is_empty());
     assert_eq!(applied.status.mark(), 0, "no proxy failure noted");
 }
+
+#[tokio::test]
+async fn the_seedbox_socket_sends_small_writes_without_waiting_for_an_ack() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let tcp = socket("127.0.0.1", port).await.unwrap();
+    assert!(tcp.nodelay().unwrap());
+}
