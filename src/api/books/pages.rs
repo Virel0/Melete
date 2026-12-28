@@ -90,6 +90,8 @@ struct Edition {
     language: Option<String>,
     reading_direction: Option<String>,
     category: Option<String>,
+    /// What it's about, as its file says: a JSON array.
+    subjects: String,
     cover: Option<String>,
 }
 
@@ -100,6 +102,22 @@ impl Edition {
             (Some("rtl"), _) | (None, Some("manga")) => "rtl",
             _ => "ltr",
         }
+    }
+
+    /// Whether it's a webtoon, read by scrolling down it: its file says so, or its pages are
+    /// strips, most of them at least twice as tall as wide.
+    fn scrolled(&self, pages: &[PageLink]) -> bool {
+        let subjects: Vec<String> = serde_json::from_str(&self.subjects).unwrap_or_default();
+        let says = subjects.iter().any(|subject| {
+            let plain: String = subject.chars().filter(|c| c.is_alphanumeric()).collect();
+            let plain = plain.to_lowercase();
+            ["webtoon", "webtoons", "longstrip"].contains(&plain.as_str())
+        });
+        let strips = pages
+            .iter()
+            .filter(|page| page.height >= page.width.saturating_mul(2))
+            .count();
+        says || strips * 2 > pages.len()
     }
 }
 
@@ -121,7 +139,7 @@ async fn edition_seen_with(
     Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT e.id, l.path AS root, e.rel_path, e.format, e.size, e.modified_at, e.title,
              s.name AS series, w.series_number, w.series_order, e.published, e.language,
-             e.reading_direction, l.category, e.cover
+             e.reading_direction, l.category, e.subjects, e.cover
          FROM book_editions e
          JOIN libraries l ON l.id = e.library_id
          JOIN book_works w ON w.id = e.work_id
@@ -167,6 +185,9 @@ struct Metadata {
     language: Option<String>,
     /// `rtl` or `ltr`: the file's own, else `rtl` in a manga library, else `ltr`.
     reading_progression: &'static str,
+    /// `scrolled` for a webtoon; not there for a comic read a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layout: Option<&'static str>,
     number_of_pages: usize,
     /// Whether its pages can be fetched: always, once listed.
     prepared: bool,
@@ -291,6 +312,7 @@ pub(super) async fn manifest(
         return Err(not_found());
     }
     let direction = edition.direction();
+    let layout = edition.scrolled(&reading_order).then_some("scrolled");
     let position = edition
         .series_order
         .filter(|n| n.fract() == 0.0 && n.abs() < 1e12)
@@ -311,6 +333,7 @@ pub(super) async fn manifest(
                 .and_then(|y| y.parse().ok()),
             language: edition.language,
             reading_progression: direction,
+            layout,
             number_of_pages: reading_order.len(),
             prepared: true,
         },

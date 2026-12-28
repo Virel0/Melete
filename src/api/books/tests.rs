@@ -303,6 +303,41 @@ async fn a_comics_manifest_gives_its_pages_sizes_direction_and_chapters() {
 }
 
 #[tokio::test]
+async fn a_webtoon_is_marked_as_scrolled() {
+    let (app, token, pool, ..) = comics().await;
+    let layout = |id: i64| {
+        let (app, token) = (app.clone(), token.clone());
+        async move {
+            let uri = format!("/api/v1/books/editions/{id}/manifest.json");
+            get(&app, &token, &uri).await.1["metadata"]["layout"].clone()
+        }
+    };
+    // By its pages' shape, or because its file says so; not by one tall page of two.
+    assert_eq!(layout(2).await, json!("scrolled"));
+    assert_eq!(layout(1).await, Value::Null);
+    sqlx::query("UPDATE book_pages SET height = 900 WHERE edition_id = 1 AND number = 0")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(layout(1).await, Value::Null);
+    sqlx::query("UPDATE book_editions SET subjects = '[\"Drama\", \"Long Strip\"]' WHERE id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(layout(1).await, json!("scrolled"));
+    // With exactly the fields the API document gives a webtoon's.
+    let (_, body) = get(&app, &token, "/api/v1/books/editions/2/manifest.json").await;
+    let spec: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let documented = &spec["components"]["schemas"]["WebtoonMetadata"]["properties"];
+    let keys = |of: &Value| {
+        let mut keys: Vec<String> = of.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(keys(&body["metadata"]), keys(documented));
+}
+
+#[tokio::test]
 async fn pages_and_covers_are_drawn_to_the_size_asked_and_cached() {
     let (app, token, _, _library, cache) = comics().await;
     let page = |uri: &'static str| {

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/book-places.js", import.meta.url), "utf8");
-const { indexOf, minutesLeft, pageKey, pagePlace, panelStep, panelView, readerKind, runs, textPlace } = await import(
+const { indexOf, minutesLeft, pageKey, pagePlace, panelStep, panelView, readerKind, runs, stripPlace, textPlace } = await import(
   `data:text/javascript,${encodeURIComponent(source)}`
 );
 
@@ -127,4 +127,22 @@ test("the time left is at the reader's own speed", () => {
   // Not known yet.
   assert.equal(minutesLeft({ ...pace, perMinute: null }, book, 0, place), null);
   assert.equal(minutesLeft(null, book, 0, place), null);
+});
+
+test("a webtoon is a strip, and its place is by height", () => {
+  const webtoon = {
+    metadata: { ...comic.metadata, layout: "scrolled" },
+    readingOrder: [
+      { href: "p000.jpg", width: 800, height: 2400 },
+      { href: "p001.jpg", width: 400, height: 400 },
+    ],
+    toc: [],
+  };
+  assert.equal(readerKind(webtoon), "strip");
+  assert.equal(readerKind(comic), "pages");
+  assert.deepEqual(stripPlace(webtoon, 0, 0.5), {
+    href: "p000.jpg", progression: 0.5, totalProgression: 0.375, title: null, text: null,
+  });
+  assert.equal(stripPlace(webtoon, 1, 1).totalProgression, 1);
+  assert.equal(stripPlace(webtoon, 1, 7).totalProgression, 1);
 });
