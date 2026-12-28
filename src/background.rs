@@ -11,13 +11,13 @@ use crate::{
 };
 
 mod between;
-mod same_files;
 mod steps;
+mod whole_files;
 
 pub(crate) use between::*;
-pub(crate) use same_files::find_same_files;
 pub(crate) use steps::number_episodes;
 use steps::*;
+pub(crate) use whole_files::*;
 
 /// Scans, subtitle cache cleaning, TMDB matching and probing: on the scan schedule, from the
 /// last scan the libraries remember, and when asked. Libraries never scanned wait for someone

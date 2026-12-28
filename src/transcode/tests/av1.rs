@@ -58,6 +58,28 @@ fn sdr_av1_on_the_gpu_and_the_cpu() {
     );
 }
 
+/// The plain code has to be real to the encoder, and make a picture: an option it doesn't know
+/// would fail every AV1 conversion on the processors that need it.
+#[test]
+fn av1_without_avx_uses_the_encoders_plain_code() {
+    let encoder = |avx| crate::transcode::software::software_encoder(VideoCodec::Av1, avx);
+    assert!(!encoder(true).contains(&"-svtav1-params"));
+    let plain = encoder(false);
+    assert!(plain.ends_with(&["-svtav1-params", "asm=c"]), "{plain:?}");
+    let dir = tempfile::tempdir().unwrap();
+    let made = dir.path().join("plain.mp4");
+    let status = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=320x240:rate=24:duration=1")
+        .args(plain)
+        .args(["-pix_fmt", "yuv420p", "-b:v", "300000"])
+        .arg(&made)
+        .status()
+        .expect("ffmpeg is installed");
+    assert!(status.success());
+    assert!(std::fs::metadata(&made).unwrap().len() > 5_000);
+}
+
 #[test]
 fn hdr10_av1_stays_hdr10_in_ten_bits() {
     let hdr = info("hevc", 2160, "yuv420p10le", Some("HDR10"));

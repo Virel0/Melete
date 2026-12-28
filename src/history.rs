@@ -32,16 +32,23 @@ pub enum Service {
     Anime,
     /// Artists, with their albums and songs.
     Music,
+    /// Books and audiobooks, whose own rows these are, with comics.
+    Books,
+    /// Comics alone, whose history is among the books'.
+    Comics,
 }
 
 impl Service {
-    /// The service a managed list's path names: movies, series, anime or artists.
+    /// The service a managed list's path names: movies, series, anime, artists,
+    /// books or comics.
     pub fn parse(path: &str) -> Option<Service> {
         match path {
             "movies" => Some(Service::Movies),
             "series" => Some(Service::Series),
             "anime" => Some(Service::Anime),
             "artists" => Some(Service::Music),
+            "books" => Some(Service::Books),
+            "comics" => Some(Service::Comics),
             _ => None,
         }
     }
@@ -52,6 +59,7 @@ impl Service {
             Service::Series => "series",
             Service::Anime => "anime",
             Service::Music => "music",
+            Service::Books | Service::Comics => "books",
         }
     }
 
@@ -61,6 +69,16 @@ impl Service {
             Service::Movies => "movie",
             Service::Series | Service::Anime => "series",
             Service::Music => "artist",
+            Service::Books => "book",
+            Service::Comics => "comic",
+        }
+    }
+
+    /// SQL: which of its name's events are its own, beyond the name.
+    fn own(self) -> &'static str {
+        match self {
+            Service::Comics => " AND key LIKE 'comic:%'",
+            _ => "",
         }
     }
 }
@@ -175,10 +193,12 @@ pub async fn list(
         },
         None => None,
     };
-    const WHERE: &str =
-        "WHERE service = ?1 AND (?2 IS NULL OR key = ?2) AND (?3 IS NULL OR kind = ?3)";
+    let filtered = format!(
+        "WHERE service = ?1 AND (?2 IS NULL OR key = ?2) AND (?3 IS NULL OR kind = ?3){}",
+        service.own()
+    );
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*) FROM title_events {WHERE}"
+        "SELECT count(*) FROM title_events {filtered}"
     )))
     .bind(service.name())
     .bind(&key)
@@ -187,7 +207,7 @@ pub async fn list(
     .await?;
     let events: Vec<Event> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT id, at, kind, title, season, episode, search_id, download_id, release, message
-         FROM title_events {WHERE} ORDER BY at DESC, id DESC LIMIT ?4 OFFSET ?5"
+         FROM title_events {filtered} ORDER BY at DESC, id DESC LIMIT ?4 OFFSET ?5"
     )))
     .bind(service.name())
     .bind(&key)
@@ -202,7 +222,9 @@ pub async fn list(
 /// The key a wanted title's events are kept under, when it's one of the service's.
 async fn key_of(pool: &SqlitePool, service: Service, id: i64) -> sqlx::Result<Option<String>> {
     sqlx::query_scalar(
-        "SELECT key FROM title_event_titles WHERE kind = ? AND wanted_id = ? AND service = ?",
+        "SELECT key FROM title_event_titles WHERE kind = ?1 AND wanted_id = ?2 AND service = ?3
+         UNION ALL
+         SELECT key FROM book_event_titles WHERE kind = ?1 AND wanted_id = ?2 AND ?3 = 'books'",
     )
     .bind(service.row_kind())
     .bind(id)
@@ -248,6 +270,8 @@ pub async fn searches(
         Service::Music => {
             "s.wanted_album_id IN (SELECT id FROM wanted_albums WHERE wanted_artist_id = ?1)"
         }
+        Service::Books => "s.wanted_book_id = ?1",
+        Service::Comics => "s.wanted_comic_id = ?1",
     };
     let found: Vec<PastSearch> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT s.id, s.searched_at, s.season, s.episode,
