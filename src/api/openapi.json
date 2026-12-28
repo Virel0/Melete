@@ -5709,11 +5709,20 @@
         "tags": ["Admin"],
         "x-melete-access": "admin",
         "x-melete-scope": "full",
-        "summary": "Let a user's requests skip approval, or not",
+        "summary": "Choose which of a user's requests skip approval",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "User id.", "schema": {"type": "integer"}}],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/RequestUserSetting"}}}
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {"$ref": "#/components/schemas/RequestUserSetting"},
+                  {"$ref": "#/components/schemas/RequestUserKinds"}
+                ]
+              }
+            }
+          }
         },
         "responses": {
           "204": {"description": "Saved"},
@@ -22210,6 +22219,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22245,6 +22255,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22323,6 +22337,7 @@
           "poster",
           "state",
           "reason",
+          "waits_because",
           "created_at",
           "decided_at",
           "decided_by",
@@ -22368,6 +22383,10 @@
           },
           "state": {"type": "string", "enum": ["requested", "approved", "declined"]},
           "reason": {"type": ["string", "null"], "description": "Why it was declined."},
+          "waits_because": {
+            "type": ["string", "null"],
+            "description": "Why it still waits although its asker's requests are approved at once, in words: usually there's more than one library it could go in. Null otherwise."
+          },
           "created_at": {"type": "integer", "description": "Unix seconds."},
           "decided_at": {"type": ["integer", "null"], "description": "Unix seconds."},
           "decided_by": {"type": ["string", "null"], "description": "Who decided; null when it was approved at once."},
@@ -22636,8 +22655,29 @@
       "RequestUserSetting": {
         "type": "object",
         "required": ["requests_approved"],
-        "properties": {"requests_approved": {"type": "boolean"}},
+        "properties": {
+          "requests_approved": {
+            "type": "boolean",
+            "description": "Every kind goes through, kinds added later included; false for none."
+          }
+        },
         "additionalProperties": false
+      },
+      "RequestUserKinds": {
+        "type": "object",
+        "required": ["approved_services"],
+        "properties": {
+          "approved_services": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/RequestService"},
+            "description": "Exactly these kinds go through. All of them is the same as `requests_approved: true`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RequestService": {
+        "type": "string",
+        "enum": ["movies", "series", "anime", "music", "books", "audiobooks", "comics", "manga"]
       },
       "RequestSettings": {
         "type": "object",
@@ -22652,14 +22692,19 @@
             "type": "array",
             "items": {
               "type": "object",
-              "required": ["id", "username", "is_admin", "requests_approved"],
+              "required": ["id", "username", "is_admin", "requests_approved", "approved_services"],
               "properties": {
                 "id": {"type": "integer"},
                 "username": {"type": "string"},
                 "is_admin": {"type": "boolean"},
                 "requests_approved": {
                   "type": "boolean",
-                  "description": "Their requests skip approval (always, for an admin)."
+                  "description": "Every request of theirs skips approval (always, for an admin)."
+                },
+                "approved_services": {
+                  "type": "array",
+                  "items": {"$ref": "#/components/schemas/RequestService"},
+                  "description": "The kinds whose requests of theirs skip approval: all of them with `requests_approved`."
                 }
               },
               "additionalProperties": false
