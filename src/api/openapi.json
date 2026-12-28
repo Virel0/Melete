@@ -17711,6 +17711,42 @@
         }
       }
     },
+    "/api/v1/books/editions/{id}/read-along": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "A book's recordings to read along with",
+        "description": "Each audiobook of the same work you may see, and whether Melete knows when each sentence of the ebook is read in it, so an app can switch between reading and listening at the same sentence and follow along. `ready` when it does; `listening` while the local AI is listening to it (`heard` says how far it is) and `waiting` until it does; `another_text` when the recording isn't of this text (abridged, a translation); `failed` when it couldn't be listened to (tried again after a week); `off` while an admin has this off (MELETE_LOCAL_AI_READ_ALONG, off by default; needs the local AI). To go from a moment in the recording to the text, find the last of `chapters` that starts before it and ask for its sentences. All of it is done on the server and nothing leaves it.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The ebook's edition id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadAlong"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such ebook (an EPUB) you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/read-along/{audiobook}/{file}": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "When each sentence of a chapter is read in a recording",
+        "description": "Each sentence of the chapter that's read aloud, in order: where it is in the text, and when it's read. `block` is its place among the chapter's blocks (GET /api/v1/books/editions/{id}/chapters/{file}) and `start` and `end` its characters in that block's `x`, in Unicode code points with the italic marks counted. `audio` is the audiobook's part, as its manifest names it, and `from` and `to` seconds in it. A sentence that isn't read aloud (a heading, a page left out) isn't listed; empty when none is. Worked out by a speech model, so a time can be off by a moment, and now and then more.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The ebook's edition id, from GET /api/v1/books/library.", "schema": {"type": "integer"}},
+          {"name": "audiobook", "in": "path", "required": true, "description": "The audiobook's edition id, from GET /api/v1/books/editions/{id}/read-along.", "schema": {"type": "integer"}},
+          {"name": "file", "in": "path", "required": true, "description": "`c000.json`…, the chapter's name in the ebook's manifest.", "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReadAlongChapter"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such chapter, ebook or audiobook you may see, or the two haven't been matched yet", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/books/editions/{id}/moods": {
       "get": {
         "tags": ["Books"],
@@ -29867,6 +29903,53 @@
           "perMinute": {"type": ["number", "null"], "description": "Your speed; null until enough has been read."},
           "learnedFrom": {"type": ["string", "null"], "enum": ["this", "others", null], "description": "Whether the speed is from this edition, or from others of its kind."},
           "minutesLeft": {"type": ["integer", "null"], "description": "From your place to the end, at that speed."}
+        }
+      },
+      "ReadAlong": {
+        "type": "object",
+        "required": ["audiobooks"],
+        "properties": {
+          "audiobooks": {"type": "array", "items": {"$ref": "#/components/schemas/ReadAlongRecording"}}
+        }
+      },
+      "ReadAlongRecording": {
+        "type": "object",
+        "required": ["id", "state", "heard", "sentences", "timed", "chapters"],
+        "properties": {
+          "id": {"type": "string", "description": "The audiobook's edition id."},
+          "state": {"type": "string", "enum": ["ready", "listening", "waiting", "another_text", "failed", "off"]},
+          "heard": {"type": "number", "minimum": 0, "maximum": 1, "description": "How much of it has been listened to."},
+          "sentences": {"type": "integer", "description": "The ebook's sentences; 0 until they've been matched."},
+          "timed": {"type": "integer", "description": "How many of them are read aloud."},
+          "chapters": {"type": "array", "description": "Where each chapter that's read aloud starts, in reading order.", "items": {"$ref": "#/components/schemas/ReadAlongStart"}}
+        }
+      },
+      "ReadAlongStart": {
+        "type": "object",
+        "required": ["href", "audio", "from"],
+        "properties": {
+          "href": {"type": "string", "description": "The chapter, as the ebook's manifest names it."},
+          "audio": {"type": "string", "description": "The part its first sentence is read in, as the audiobook's manifest names it."},
+          "from": {"type": "number", "description": "Seconds into that part."}
+        }
+      },
+      "ReadAlongChapter": {
+        "type": "object",
+        "required": ["sentences"],
+        "properties": {
+          "sentences": {"type": "array", "items": {"$ref": "#/components/schemas/ReadAlongSentence"}}
+        }
+      },
+      "ReadAlongSentence": {
+        "type": "object",
+        "required": ["block", "start", "end", "audio", "from", "to"],
+        "properties": {
+          "block": {"type": "integer"},
+          "start": {"type": "integer", "description": "Its first character in the block's `x`."},
+          "end": {"type": "integer", "description": "The character after its last."},
+          "audio": {"type": "string"},
+          "from": {"type": "number"},
+          "to": {"type": "number"}
         }
       },
       "BookMoods": {

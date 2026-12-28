@@ -87,6 +87,14 @@ fn routes_limited(
         .route("/api/v1/books/editions/{id}/pace", get(pages::pace))
         .route("/api/v1/books/editions/{id}/moods", get(pages::moods))
         .route(
+            "/api/v1/books/editions/{id}/read-along",
+            get(pages::read_along),
+        )
+        .route(
+            "/api/v1/books/editions/{id}/read-along/{audiobook}/{file}",
+            get(pages::read_along_chapter),
+        )
+        .route(
             "/api/v1/books/editions/{id}/illustrations",
             get(pages::illustrations),
         )
