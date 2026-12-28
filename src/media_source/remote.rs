@@ -42,7 +42,11 @@ pub(crate) async fn remote(
             source,
             set.manifest.clone(),
             index,
-            Some(Neighbors { set, connection }),
+            Some(Neighbors {
+                set,
+                connection,
+                agent: Default::default(),
+            }),
             recovery,
         ),
         None => Ok(source),
@@ -50,11 +54,31 @@ pub(crate) async fn remote(
 }
 
 pub(super) struct Neighbors {
+    agent: crate::seedbox::agent::Reader,
     set: Arc<verified::Mapping>,
     connection: Arc<Connection>,
 }
 
 impl Neighbors {
+    pub(super) fn agent_ready(&self) -> bool {
+        self.connection.agent_ready()
+    }
+
+    pub(super) async fn read_piece(
+        &self,
+        index: usize,
+        size: u64,
+        offset: u64,
+        expected: &[u8],
+        buf: &mut [u8],
+    ) -> Option<bool> {
+        let relative = self.set.paths.get(index)?.as_ref()?;
+        let path = format!("{}/{relative}", self.set.root);
+        self.agent
+            .read(&self.connection, &path, size, offset, expected, buf)
+            .await
+    }
+
     pub(super) async fn open(&self, index: usize, size: u64) -> io::Result<Shared> {
         let relative = self
             .set

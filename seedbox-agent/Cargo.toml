@@ -1,0 +1,16 @@
+[package]
+name = "melete-seedbox-agent"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rustix = { version = "=1.1.5", features = ["fs"] }
+sha1 = "=0.11.0"
+sha2 = "=0.11.3"
+
+[profile.release]
+opt-level = "s"
+strip = true
+lto = true
+panic = "abort"
