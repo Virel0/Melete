@@ -216,9 +216,10 @@ async fn plan(
     };
     let files: Vec<TorrentFile> = serde_json::from_str(files)?;
     let decided = decided_volumes(pool, id).await?;
+    let wanted = comic.wanted.of_release(decided_coloured(pool, id).await?);
     let rules = book_release::rules(pool).await?;
     Ok(
-        volumes(&files, &rules.comics, &comic.wanted, &decided).map(|volumes| Plan {
+        volumes(&files, &rules.comics, &wanted, &decided).map(|volumes| Plan {
             root,
             dir,
             files: volumes
@@ -272,6 +273,16 @@ pub(crate) async fn decided_volumes(pool: &SqlitePool, id: i64) -> anyhow::Resul
                 .collect()
         })
         .unwrap_or_default())
+}
+
+/// Whether download `id`'s name said it's coloured, as the search decided.
+pub(crate) async fn decided_coloured(pool: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT coalesce(json_extract(decision, '$.coloured'), 0) = 1 FROM downloads WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
 }
 
 /// A volume's number as a file name gives it: two digits for a whole one ("03"), else as it
@@ -387,6 +398,12 @@ pub(crate) fn volumes<'a>(
             number,
             name: match chapter {
                 true => format!("Chapter {}.{}", chapter_label(number), extensions[rank]),
+                // It lands beside the black and white one it's to replace.
+                false if wanted.better.volumes.contains(&number) => format!(
+                    "Volume {} (Coloured).{}",
+                    volume_label(number),
+                    extensions[rank]
+                ),
                 false => format!("Volume {}.{}", volume_label(number), extensions[rank]),
             },
         })

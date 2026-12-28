@@ -14,7 +14,7 @@
 
 use serde::Serialize;
 
-use super::{BookRelease, Chapters, NEVER, Rules, parse};
+use super::{Better, BookRelease, Chapters, NEVER, Rules, parse};
 use crate::books::naming::Number;
 use crate::search::comparable;
 
@@ -97,6 +97,8 @@ pub struct Wanted {
     pub have: Vec<f64>,
     /// A comic's chapters wanted before a volume collects them; None for none.
     pub chapters: Option<Chapters>,
+    /// What it may still be taken for though it's here, when books are upgraded.
+    pub better: Better,
 }
 
 /// A release's decision.
@@ -275,6 +277,7 @@ pub(crate) fn other_language(wanted: &Wanted, release: &BookRelease) -> Option<S
 /// Decides on release `name` for `wanted` under `rules`.
 pub fn decide(name: &str, wanted: &Wanted, rules: &Rules) -> Decision {
     let release: BookRelease = parse(name);
+    let wanted = &*wanted.of_release(release.coloured);
     let mut reasons = Vec::new();
     let mut volumes = Vec::new();
     match (wanted.kind.as_str(), wanted.author.as_deref()) {
@@ -312,6 +315,11 @@ pub fn decide(name: &str, wanted: &Wanted, rules: &Rules) -> Decision {
         Some(format) if NEVER.contains(&format) => reasons.push(format!("{format} is never taken")),
         Some(format) if rank.is_none() => {
             reasons.push(format!("{format} isn't a format taken for this"));
+        }
+        Some(format) if wanted.better.above.is_some_and(|above| rank <= Some(above)) => {
+            reasons.push(format!(
+                "the library has it in a format as good as {format} already"
+            ));
         }
         Some(_) => {}
         None if wanted.kind == "book" => reasons.push("it doesn't say its format".into()),

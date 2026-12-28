@@ -10,6 +10,7 @@ fn comic(wants: Wants, have: &[f64]) -> Wanted {
         wants,
         have: have.to_vec(),
         chapters: None,
+        better: Default::default(),
     }
 }
 

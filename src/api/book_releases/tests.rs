@@ -168,3 +168,23 @@ async fn admins_see_why_a_release_name_is_taken_or_not_for_a_wanted_book_or_comi
         );
     }
 }
+
+#[tokio::test]
+async fn admins_turn_upgrades_on_and_off() {
+    let pool = crate::db::open_in_memory().await;
+    let (admin, alice) = tokens(&pool).await;
+    let app = routes(pool.clone());
+    let uri = "/api/v1/requests/settings/book-upgrades";
+    for (method, body) in [("GET", Value::Null), ("PUT", json!({"on": true}))] {
+        let refused = send(&app, method, uri, &alice, body).await.0;
+        assert_eq!(refused, StatusCode::FORBIDDEN);
+    }
+    let (status, off) = send(&app, "GET", uri, &admin, Value::Null).await;
+    assert_eq!((status, &off), (StatusCode::OK, &json!({"on": false})));
+    assert_eq!(fields(&off), documented("BookUpgrades"));
+    for on in [json!({"on": true}), json!({"on": false})] {
+        let saved = send(&app, "PUT", uri, &admin, on.clone()).await;
+        assert_eq!(saved, (StatusCode::OK, on.clone()));
+        assert_eq!(send(&app, "GET", uri, &admin, Value::Null).await.1, on);
+    }
+}

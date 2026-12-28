@@ -72,6 +72,16 @@ impl Rules {
             _ => &self.comics,
         }
     }
+
+    /// `format`'s place in the ranking for a `kind`, in any case: higher is better, 0 for one
+    /// it doesn't list.
+    pub(crate) fn place(&self, kind: &str, format: &str) -> i64 {
+        let ranking = self.ranking(kind);
+        ranking
+            .iter()
+            .position(|f| f.eq_ignore_ascii_case(format))
+            .map_or(0, |i| (ranking.len() - i) as i64)
+    }
 }
 
 /// The rules in force: the saved ones, or the defaults when none were saved.

@@ -141,8 +141,8 @@ pub async fn name(pool: &SqlitePool, target: Target) -> anyhow::Result<String> {
     })
 }
 
-/// Whether a wanted book or comic is monitored and missing with nothing on its way (a held
-/// download is on its way until an admin chooses).
+/// Whether a wanted book or comic is monitored and missing, or here and looked for in something
+/// better, with nothing on its way (a held download is on its way until an admin chooses).
 pub async fn still_missing(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> {
     let table = match target {
         Target::Book(_) => "wanted_books",
@@ -154,7 +154,18 @@ pub async fn still_missing(pool: &SqlitePool, target: Target) -> anyhow::Result<
     .bind(target.id())
     .fetch_one(pool)
     .await?;
-    Ok(monitored && !on_disk(pool, target).await? && !taken(pool, target).await?)
+    Ok(monitored
+        && !taken(pool, target).await?
+        && (!on_disk(pool, target).await? || could_be_better(pool, target).await?))
+}
+
+/// Whether a wanted book or comic that's here is looked for in something better.
+async fn could_be_better(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> {
+    let wanted = match target {
+        Target::Book(id) => book_release::wanted_book(pool, id).await?,
+        Target::Comic(id) => book_release::wanted_comic(pool, id).await?,
+    };
+    Ok(wanted.is_some_and(|w| w.better.wanted()))
 }
 
 /// Whether all that's wanted is in a library: a book in one of its kind, by its author and
