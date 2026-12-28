@@ -7,12 +7,31 @@ import { api, h, metaRow } from "/web/lib.js";
 import { volumesSaid } from "/web/book-volumes.js";
 import { searchMissing } from "/web/wanted-missing.js";
 import { picture } from "/web/requests-row.js";
+import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
 
 const COLOURS = { colour: "in colour", black_and_white: "black and white" };
 
-// A row with its words and a Remove button that asks first; a book's has its cover beside it.
+// A row with its words, a search now (grabbing the best, or choosing from what's found, shown
+// under it) and a Remove button that asks first; a book's has its cover beside it.
 function wantedRow(ctx, { title, words, path, question, done, cover }) {
   const actions = h("div", { class: "row-actions" });
+  const said = h("p", { class: "note", role: "status" });
+  const found = h("div", { class: "row-results" });
+  const ask = { path: `${path}/search`, label: title };
+  const searching = (name, search) => {
+    const button = h("button", { type: "button", class: "quiet", "aria-label": `${name}: ${title}` }, name);
+    button.addEventListener("click", async () => {
+      const both = [...actions.querySelectorAll("button")];
+      for (const b of both) b.disabled = true;
+      await search();
+      for (const b of both) b.disabled = false;
+    });
+    return button;
+  };
+  actions.append(
+    searching("Search", () => (found.replaceChildren(), searchAndGrab(ctx, ask, said))),
+    searching("Search and choose", () => ((said.textContent = ""), searchAndChoose(ctx, ask, found))),
+  );
   const remove = h("button", { type: "button", class: "quiet" }, "Remove");
   remove.addEventListener("click", () =>
     confirmInline(actions, {
@@ -25,8 +44,8 @@ function wantedRow(ctx, { title, words, path, question, done, cover }) {
     }),
   );
   actions.append(remove);
-  const body = h("div", {}, h("strong", {}, title), words);
-  return cover ? h("li", { class: "pictured" }, cover, body, actions) : h("li", {}, body, actions);
+  const body = h("div", {}, h("strong", {}, title), words, said);
+  return cover ? h("li", { class: "pictured" }, cover, body, actions, found) : h("li", {}, body, actions, found);
 }
 
 const goesTo = (libraries, id) => {

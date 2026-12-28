@@ -15,6 +15,7 @@ use sqlx::SqlitePool;
 
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_admin};
+use crate::book_search::Target;
 use crate::progress::{self, Progress};
 
 /// How often the stream looks for changes.
@@ -44,14 +45,18 @@ async fn one(
     State(pool): State<SqlitePool>,
     Path((kind, id)): Path<(String, i64)>,
 ) -> Result<Json<Progress>, ApiError> {
-    let Some(kind) = progress::kind(&kind) else {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            "the kind is movies, series, albums or songs",
-        ));
+    let found = match (kind.as_str(), progress::kind(&kind)) {
+        (_, Some(kind)) => progress::of(&pool, kind, id).await?,
+        ("books", _) => progress::of_book(&pool, Target::Book(id)).await?,
+        ("comics", _) => progress::of_book(&pool, Target::Comic(id)).await?,
+        _ => {
+            return Err(ApiError::new(
+                StatusCode::NOT_FOUND,
+                "the kind is movies, series, albums, songs, books or comics",
+            ));
+        }
     };
-    progress::of(&pool, kind, id)
-        .await?
+    found
         .map(Json)
         .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "it isn't wanted"))
 }

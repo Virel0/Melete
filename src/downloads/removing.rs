@@ -86,13 +86,15 @@ pub(super) async fn tidy_partials(pool: &SqlitePool, id: i64, partials: &str) {
     }
 }
 
-/// What failed downloads to clear: every one, or those for movies, series or music.
+/// What failed downloads to clear: every one, or those for movies, series, music or books.
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum For {
     Movies,
     Series,
     Music,
+    /// Books, audiobooks and comics.
+    Books,
 }
 
 /// Removes every failed download, or only those of one kind, with their part files, as
@@ -103,6 +105,7 @@ pub async fn clear_failed(pool: &SqlitePool, only: Option<For>) -> anyhow::Resul
         Some(For::Movies) => "wanted_movie_id IS NOT NULL",
         Some(For::Series) => "wanted_series_id IS NOT NULL",
         Some(For::Music) => "(wanted_album_id IS NOT NULL OR wanted_song_id IS NOT NULL)",
+        Some(For::Books) => "(wanted_book_id IS NOT NULL OR wanted_comic_id IS NOT NULL)",
     };
     let removed: Vec<(i64, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "DELETE FROM downloads WHERE state = 'failed' AND {of} RETURNING id, partials"

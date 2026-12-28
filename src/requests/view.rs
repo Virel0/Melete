@@ -1,6 +1,7 @@
 //! A request as its requester and admins see it: one, or a page of them.
 
 use super::*;
+use crate::book_search::Target;
 
 /// A request as shown to its requester and to admins.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -131,6 +132,11 @@ pub(super) async fn view(pool: &SqlitePool, row: Row) -> anyhow::Result<RequestV
     };
     let progress = match (row.state.as_str(), row.wanted_id, kind) {
         ("approved", Some(id), Some(kind)) => progress::of(pool, kind, id).await?,
+        ("approved", Some(id), None) => match row.kind.as_str() {
+            "book" | "audiobook" => progress::of_book(pool, Target::Book(id)).await?,
+            "comic" => progress::of_book(pool, Target::Comic(id)).await?,
+            _ => None,
+        },
         _ => None,
     };
     let seasons = match (row.state.as_str(), row.wanted_id, kind) {

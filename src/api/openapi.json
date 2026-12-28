@@ -4935,8 +4935,8 @@
             "name": "kind",
             "in": "path",
             "required": true,
-            "description": "movies, series, albums or songs.",
-            "schema": {"type": "string", "enum": ["movies", "series", "albums", "songs"]}
+            "description": "movies, series, albums, songs, books (audiobooks too) or comics.",
+            "schema": {"type": "string", "enum": ["movies", "series", "albums", "songs", "books", "comics"]}
           },
           {
             "name": "id",
@@ -14304,7 +14304,7 @@
             "in": "query",
             "required": false,
             "description": "Only failed downloads for movies, series or music; every failed download without it.",
-            "schema": {"enum": ["movies", "series", "music"]}
+            "schema": {"enum": ["movies", "series", "music", "books"]}
           }
         ]
       }
@@ -21830,6 +21830,8 @@
           "wanted_series_id",
           "wanted_album_id",
           "wanted_song_id",
+          "wanted_book_id",
+          "wanted_comic_id",
           "season",
           "episode",
           "state",
@@ -21867,6 +21869,8 @@
             "description": "The wanted album it was grabbed for. Album downloads wait on the download server until albums are imported."
           },
           "wanted_song_id": {"type": ["integer", "null"], "description": "A Soulseek download of a wanted song."},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "The wanted book or audiobook it was grabbed for."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "The wanted comic series it was grabbed for."},
           "season": {"type": ["integer", "null"]},
           "episode": {"type": ["integer", "null"]},
           "state": {
@@ -22194,8 +22198,8 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["movie", "series", "album", "song", "artist", "download"],
-            "description": "artist: a whole-artist search; download: one no longer tied to a wanted title."
+            "enum": ["movie", "series", "album", "song", "artist", "download", "book", "audiobook", "comic"],
+            "description": "artist: a whole-artist search; download: one no longer tied to a wanted title, and in the list of what's on the move, a book's, audiobook's or comic's, with its title. book, audiobook and comic are given only for one asked for by its id, and on requests of those kinds."
           },
           "wanted_id": {
             "type": ["integer", "null"],

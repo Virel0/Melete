@@ -8,8 +8,8 @@ use super::*;
 
 /// SQL: for download row `d`, when it failed, the id of the first download imported for the
 /// same wanted item that finished at or after `d` was grabbed, whichever was grabbed first;
-/// NULL when there's none or `d` didn't fail. The same item is the same wanted movie, album or
-/// song, or for a series every episode of `d`'s season `d` was taken for (one download of
+/// NULL when there's none or `d` didn't fail. The same item is the same wanted movie, album,
+/// song or book (a comic series isn't: another download may bring other volumes), or for a series every episode of `d`'s season `d` was taken for (one download of
 /// several seasons isn't superseded). `d` is code, never input.
 pub fn superseded_by(d: &str) -> String {
     let after = format!(
@@ -38,12 +38,14 @@ pub fn superseded_by(d: &str) -> String {
               WHEN {d}.wanted_movie_id IS NOT NULL THEN {}
               WHEN {d}.wanted_album_id IS NOT NULL THEN {}
               WHEN {d}.wanted_song_id IS NOT NULL THEN {}
+              WHEN {d}.wanted_book_id IS NOT NULL THEN {}
               WHEN {d}.wanted_series_id IS NOT NULL AND {d}.season IS NOT NULL
                    AND {d}.seasons IS NULL THEN {}
          END)",
         first(&format!("i.wanted_movie_id = {d}.wanted_movie_id")),
         first(&format!("i.wanted_album_id = {d}.wanted_album_id")),
         first(&format!("i.wanted_song_id = {d}.wanted_song_id")),
+        first(&format!("i.wanted_book_id = {d}.wanted_book_id")),
         first(&format!(
             "i.wanted_series_id = {d}.wanted_series_id AND {brings} AND {covers}"
         )),
