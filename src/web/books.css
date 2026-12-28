@@ -58,6 +58,14 @@ body:has(#tab-bar:not([hidden])) :is(.reader.text, .reader.strip) .reader-left {
 .reader-controls { display: flex; align-items: center; gap: var(--space-3); flex: 1 1 18rem; }
 .reader-controls input[type="range"] { flex: 1; accent-color: var(--accent); }
 
+/* A chapter's mood and how strong it is, beside its name. */
+.reader-head > a:last-child { margin-inline-start: auto; }
+.mood-rows { max-width: 44rem; }
+.mood-rows label { font-weight: 600; }
+.mood-rows > li { align-items: center; }
+.mood-rows + .form-actions { margin-block-start: var(--space-4); }
+.mood-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); flex: 0 1 17rem; }
+
 /* A webtoon: one strip, as wide as a phone holds it or the window allows. */
 .reader-strip { max-width: 50rem; margin-inline: auto; background: var(--surface-sunk); }
 .reader-strip img { display: block; width: 100%; height: auto; }

@@ -194,7 +194,8 @@ made in the background and kept; anything made by a model is off until turned on
 | Read aloud | For books with no audiobook: the book read by a narrator, with a time for each sentence | A speech model (below) |
 
 Moods can also be set by hand: an admin edits a book's chapter moods in the web UI, and a book
-can carry them in a small sidecar file Melete reads, for anyone who wants to author them.
+can carry them in a small sidecar file Melete reads (`Dune.epub.moods.json` beside `Dune.epub`),
+for anyone who wants to author them, down to a scene.
 
 ### Ebook and audiobook as one
 
@@ -288,8 +289,8 @@ new ones found and downloaded.
 2. **Finding and downloading**: requests for books, series and audiobooks from the web UI and
    the app; book categories on indexers; Soulseek; import checks; Open Library and MangaUpdates.
 3. **Open standards**: OPDS 1.2 and 2.0, OPDS-PSE, KOReader's progress sync with per-device keys.
-4. **Pacing and atmosphere by rule**: word counts, reading speed, time left, chapter-break art,
-   double pages and webtoons (built), moods set by hand.
+4. **Pacing and atmosphere by rule** (built): word counts, reading speed, time left, chapter-break
+   art, double pages and webtoons, moods set by hand.
 5. **Panels by rule**: the panel cutter and reading order (built: `src/books/panels.rs`, served for
    each page). An app shows a panel by asking for the page at a larger size and showing that part
    of it. The time a panel needs waits for step 8, which reads the words on it.

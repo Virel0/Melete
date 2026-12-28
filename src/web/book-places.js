@@ -139,3 +139,29 @@ export function minutesLeft(pace, manifest, index, place) {
   const words = pace.unit === "words" ? manifest.toc?.[index]?.words : null;
   return { chapter: words == null ? null : at(words, place.progression), all: at(pace.total, place.totalProgression) };
 }
+
+// The chapters moods are set for, as rows: each chapter with the mood that starts with it, if any,
+// and how many more start inside it. A comic without chapters is one row.
+export function moodRows(manifest, moods) {
+  const toc = (manifest.toc ?? []).length ? manifest.toc : [{ href: manifest.readingOrder[0].href, title: "All of it" }];
+  const starts = toc.map((c) => indexOf(manifest, c.href));
+  const rows = toc.map((c) => {
+    const own = moods.find((m) => m.href === c.href && m.block === 0);
+    return { href: c.href, title: c.title, mood: own?.mood ?? null, intensity: own?.intensity ?? 2, scenes: 0 };
+  });
+  for (const m of scenes(rows, moods)) {
+    const at = indexOf(manifest, m.href);
+    const row = rows[starts.findLastIndex((start) => start <= at)];
+    if (row) row.scenes += 1;
+  }
+  return rows;
+}
+
+// The moods that start somewhere inside a chapter.
+const scenes = (rows, moods) => moods.filter((m) => m.block > 0 || !rows.some((r) => r.href === m.href));
+
+// Every mood as the API keeps them: those chosen in `rows`, and the scenes in `moods` as they were.
+export function moodsOf(rows, moods) {
+  const chosen = rows.filter((r) => r.mood).map((r) => ({ href: r.href, block: 0, mood: r.mood, intensity: r.intensity }));
+  return [...chosen, ...scenes(rows, moods)];
+}

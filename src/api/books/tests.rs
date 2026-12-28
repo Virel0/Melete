@@ -460,6 +460,7 @@ async fn pages_of_what_a_reader_may_not_see_are_not_served() {
 
 mod art;
 mod listen;
+mod moods;
 mod pace;
 mod panels;
 mod pdf;

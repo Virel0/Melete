@@ -139,7 +139,7 @@ export async function bookReader(id, ctx) {
     h(
       "div",
       { class: `reader ${kind}` },
-      h("div", { class: "reader-head" }, back, h("h1", { class: "clip" }, manifest.metadata.title)),
+      h("div", { class: "reader-head" }, back, h("h1", { class: "clip" }, manifest.metadata.title), ctx.admin ? h("a", { class: "button tertiary", href: `#/books/${id}/moods` }, "Moods") : null),
       notice.el,
       reader.el,
       left.el,

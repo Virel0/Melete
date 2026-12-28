@@ -17433,6 +17433,27 @@
         }
       }
     },
+    "/api/v1/manage/books/editions/{id}/moods": {
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Set the moods of a book's or comic's chapters and scenes",
+        "description": "Replaces every mood set by hand for a book or comic; an empty list removes them, leaving those of the file beside it if there's one. At most 2,000, one at a place. Kept in Melete's own database: nothing is written beside the book. Answers what GET /api/v1/books/editions/{id}/moods then does.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"type": "object", "required": ["moods"], "properties": {"moods": {"type": "array", "maxItems": 2000, "items": {"$ref": "#/components/schemas/BookMood"}}}}}}},
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMoods"}}}},
+          "400": {"description": "A chapter or page the edition doesn't have, a mood or intensity that isn't one of those, or two at one place", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No such book or comic, or an audiobook", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/manage/books": {
       "get": {
         "tags": ["Admin"],
@@ -17564,6 +17585,24 @@
           "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookPace"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "No such edition you may see, an audiobook (its manifest gives its length), or a book whose words or pages haven't been counted yet", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/books/editions/{id}/moods": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "The moods of a book's or comic's chapters and scenes",
+        "description": "Where each mood starts and how strong it is, in reading order, for an app to set its light and sound by. `href` is a chapter of a book or a page of a comic, as the manifest names it, and `block` the chapter's block it starts at (0 for its start, and for a page). A mood lasts until the next one or the end of its chapter (a comic's chapters are in its manifest's `toc`; without any, the end of the comic); a chapter with none has no mood. `from` is `hand` when an admin set them, `file` when they're from a file beside the book named after it with `.moods.json` added (`Dune.epub.moods.json`), which holds what this answers (there, `block` may be left out for 0 and `intensity` for 2), and null when there are none. Moods set by hand are used instead of the file's, not with them. The file is only read, never written. Nothing leaves the server.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "description": "The edition's id, from GET /api/v1/books/library.", "schema": {"type": "integer"}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMoods"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "No such book or comic you may see, or an audiobook", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "503": {"description": "The library isn't responding", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
         }
       }
     },
@@ -29622,6 +29661,24 @@
           "perMinute": {"type": ["number", "null"], "description": "Your speed; null until enough has been read."},
           "learnedFrom": {"type": ["string", "null"], "enum": ["this", "others", null], "description": "Whether the speed is from this edition, or from others of its kind."},
           "minutesLeft": {"type": ["integer", "null"], "description": "From your place to the end, at that speed."}
+        }
+      },
+      "BookMoods": {
+        "type": "object",
+        "required": ["from", "moods"],
+        "properties": {
+          "from": {"type": ["string", "null"], "enum": ["hand", "file", null], "description": "Set by an admin, or from the file beside the book; null when there are none."},
+          "moods": {"type": "array", "items": {"$ref": "#/components/schemas/BookMood"}}
+        }
+      },
+      "BookMood": {
+        "type": "object",
+        "required": ["href", "block", "mood", "intensity"],
+        "properties": {
+          "href": {"type": "string", "description": "The chapter (`chapters/c000.json`) or page (`p000.jpg`) it starts at, as the manifest names it."},
+          "block": {"type": "integer", "minimum": 0, "description": "The chapter's block it starts at; 0 for its start, and for a page."},
+          "mood": {"type": "string", "enum": ["calm", "warm", "joyful", "sad", "tense", "dark", "eerie", "grand"]},
+          "intensity": {"type": "integer", "minimum": 1, "maximum": 3, "description": "1 faint, 2 clear, 3 strong."}
         }
       },
       "BookIllustrations": {
