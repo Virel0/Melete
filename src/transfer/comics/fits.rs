@@ -1,17 +1,17 @@
-//! Whether a downloaded comic volume is the one wanted, by what it says about itself. A CBZ's
+//! Whether a downloaded comic volume is the one wanted, by what it says about itself. An archive's
 //! ComicInfo.xml, when it names its series, must name the wanted series (colour words left out
 //! on both sides) and, when it gives a number, the volume's; its language must be the one asked
 //! for, and a manga wanted in colour mustn't say it's black and white (nor one wanted in black
-//! and white say it's in colour). Without a ComicInfo that names the series (a CBR or PDF,
-//! which are only looked at for being one, or a CBZ without one), the file's own name and folder must name
+//! and white say it's in colour). Without a ComicInfo that names the series (a PDF,
+//! which is only looked at for being one, a CBR that can't be unpacked, or an archive without one), the file's own name and folder must name
 //! the series, as the library reads names.
 
 use std::path::Path;
 
 use crate::book_release::{Wanted, not_the_series};
-use crate::books::archive::Archive;
 use crate::books::comicinfo::{self, ComicInfo};
 use crate::books::naming;
+use crate::books::unpacked;
 
 /// Why the volume `number` copied to `path` (named `name` in the library; `rel` is where it
 /// was in the release) isn't the wanted one, or None when it is.
@@ -32,15 +32,20 @@ pub(crate) async fn misfit(
             Ok(Err(err)) => return Some(format!("its CBZ can't be read: {err:#}")),
             Err(err) => return Some(err.to_string()),
         }
+    } else if name.to_lowercase().ends_with(".cbr") || name.to_lowercase().ends_with(".cb7") {
+        // One that can't be unpacked goes by its name, as it does where nothing unpacks it.
+        let path = path.to_path_buf();
+        let read = tokio::task::spawn_blocking(move || comicinfo_of(&path)).await;
+        read.ok().and_then(Result::ok).flatten()
     } else {
         None
     };
     why_not(wanted, number, info.as_ref(), rel)
 }
 
-/// A CBZ's ComicInfo.xml, the one nearest its top; None when it has none.
+/// A comic archive's ComicInfo.xml, the one nearest its top; None when it has none.
 fn comicinfo_of(path: &Path) -> anyhow::Result<Option<ComicInfo>> {
-    let mut archive = Archive::open(path)?;
+    let mut archive = unpacked::open(path)?;
     let name = archive
         .names()
         .filter(|n| {

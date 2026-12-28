@@ -25,7 +25,7 @@ export async function requestsOverview(ctx, attention) {
   const approved = week.filter((r) => r.state === "approved").length;
   const declined = week.length - approved;
   const importsWaiting = imports.filter((i) => i.waiting > 0);
-  const straight = settings.users.filter((u) => !u.is_admin && u.requests_approved).length;
+  const straight = settings.users.filter((u) => !u.is_admin && u.approved_services.length).length;
   const others = settings.users.filter((u) => !u.is_admin).length;
   const unset = settings.defaults.filter((d) => d.library_id === null).map((d) => KINDS[d.kind] ?? d.kind);
   const oldest = waiting.reduce((min, r) => Math.min(min, r.created_at), Infinity);

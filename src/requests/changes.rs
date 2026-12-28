@@ -22,7 +22,8 @@ pub async fn decline(
         )));
     }
     let changed = sqlx::query(
-        "UPDATE requests SET state = 'declined', reason = ?, decided_at = ?, decided_by = ?
+        "UPDATE requests SET state = 'declined', reason = ?, decided_at = ?, decided_by = ?,
+             waits_because = NULL
          WHERE id = ? AND state = 'requested'",
     )
     .bind(reason)

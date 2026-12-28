@@ -40,7 +40,7 @@ pub(super) use whole::{cover, download, stream_page};
 /// SQL: whether the edition `e`, in the library `l`, is of a kind the apps are served: a
 /// book's EPUB or PDF, a comic's archive, folder or PDF, an audiobook.
 pub(super) const SERVED: &str = "((l.kind = 'books' AND e.format IN ('epub', 'pdf'))
-    OR (l.kind = 'comics' AND e.format IN ('cbz', 'images', 'pdf'))
+    OR (l.kind = 'comics' AND e.format IN ('cbz', 'cbr', 'cb7', 'images', 'pdf'))
     OR (l.kind = 'audiobooks'
         AND e.format IN ('m4b', 'm4a', 'mp3', 'ogg', 'opus', 'flac', 'audio')))";
 

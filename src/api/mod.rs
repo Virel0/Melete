@@ -17,6 +17,7 @@ mod blocklist;
 mod book_covers;
 mod book_releases;
 mod book_search;
+mod book_uploads;
 mod books;
 mod calendar;
 mod certificates;
@@ -188,6 +189,8 @@ pub struct Kept {
     pub model_downloads: Arc<crate::local_ai::download::queue::Downloads>,
     /// Melete's own WireGuard tunnel, once it's started; empty while it's off.
     pub tunnel: Arc<crate::tunnel::Slot>,
+    /// Book and comic files people sent, waiting to be added to a library.
+    pub book_uploads: Arc<crate::books::uploads::Uploads>,
 }
 
 /// Every route the server answers, keeping nothing from an API built before.
@@ -272,7 +275,7 @@ pub fn server_with(
         ai_client.clone(),
     ));
     let router = title_routes(router, &pool, artwork_dir, images, artwork, &tmdb, &slskd);
-    let books = books::routes_counting(pool.clone(), data_dir, ffmpeg.clone(), limiter.clone());
+    let books = book_routes(&pool, data_dir, ffmpeg.clone(), kept);
     let ai = (ai_client, crate::local_ai::folder(data_dir));
     let styled = styled_subtitles::routes(pool.clone(), ffmpeg.clone(), data_dir);
     let trickplay_dir = crate::trickplay::folder(data_dir);
