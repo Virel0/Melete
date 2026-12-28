@@ -9,6 +9,7 @@ fn comic(wants: Wants, have: &[f64]) -> Wanted {
         colour: None,
         wants,
         have: have.to_vec(),
+        chapters: None,
     }
 }
 

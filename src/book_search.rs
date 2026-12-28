@@ -4,6 +4,7 @@
 //! result decided on with the book release rules (see [`crate::book_release`]). Every result is
 //! kept with its reasons, as other searches' are, and the best accepted one can be grabbed,
 //! whichever source it's from: in the colour wanted first, then the most wanted volumes, then
+//! the most wanted chapters, then
 //! the best format, then the most seeders.
 
 use sqlx::SqlitePool;
@@ -346,9 +347,19 @@ pub async fn best_first(
     let mut ranked = Vec::with_capacity(rows.len());
     for (id, title, decision, seeders, user) in rows {
         let decision: serde_json::Value = serde_json::from_str(&decision)?;
+        let holds = |chapter: bool| {
+            decision["volumes"].as_array().map_or(0, |held| {
+                let is = |v: &&serde_json::Value| {
+                    v.as_str().is_some_and(|v| v.starts_with('c')) == chapter
+                };
+                held.iter().filter(is).count()
+            })
+        };
         let score = (
             !decision["fallback"].as_bool().unwrap_or(true),
-            decision["volumes"].as_array().map_or(0, Vec::len),
+            // Any volume before any number of chapters: chapters only fill in until one is out.
+            holds(false),
+            holds(true),
             decision["rank"].as_i64().unwrap_or(-1),
             seeders.unwrap_or(0),
         );

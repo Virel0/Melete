@@ -17,6 +17,7 @@ use crate::release::{self, Episodes};
 use crate::search::{self, Target};
 
 mod audio;
+mod collected;
 mod compressed;
 mod found;
 mod removing;
@@ -26,6 +27,7 @@ mod wrong;
 mod wrong_volumes;
 
 pub use audio::check_audio;
+pub use collected::trash_collected;
 pub use compressed::*;
 pub use found::{FoundMoved, trash_found};
 pub use removing::*;

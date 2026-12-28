@@ -23,6 +23,7 @@ fn dune(kind: &str) -> Wanted {
         colour: None,
         wants: Wants::All,
         have: Vec::new(),
+        chapters: None,
     }
 }
 

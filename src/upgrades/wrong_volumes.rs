@@ -24,10 +24,36 @@ pub struct VolumesSetAside {
 #[derive(sqlx::FromRow)]
 struct Placed {
     path: String,
+    #[sqlx(flatten)]
+    stamp: Stamp,
+}
+
+/// What a file was when it was placed.
+#[derive(sqlx::FromRow)]
+pub(super) struct Stamp {
     size: i64,
     modified_ns: i64,
     inode: Option<i64>,
     device: Option<i64>,
+}
+
+impl From<Stamp> for Identity {
+    fn from(stamp: Stamp) -> Self {
+        Identity {
+            size: stamp.size,
+            modified_ns: stamp.modified_ns,
+            inode: stamp.inode,
+            device: stamp.device,
+        }
+    }
+}
+
+/// Another file that must be there, as a scan saw it, for one to be moved.
+pub(super) struct Successor {
+    /// Its path in the same library, its size and when it last changed.
+    pub(super) rel: String,
+    pub(super) size: i64,
+    pub(super) modified: i64,
 }
 
 /// The comics library `path` is inside, with the path relative to it, when it's a plain path
@@ -71,13 +97,8 @@ pub async fn set_aside_placed(
                 .push(format!("{shown}: it isn't inside a comics library"));
             continue;
         };
-        let recorded = Identity {
-            size: file.size,
-            modified_ns: file.modified_ns,
-            inode: file.inode,
-            device: file.device,
-        };
-        match set_aside_one(pool, download_id, library_id, &root, &rel, recorded).await? {
+        let recorded = file.stamp.into();
+        match set_aside_one(pool, download_id, (library_id, &root), &rel, recorded, None).await? {
             Ok(id) => done.trashed.push(id),
             Err(why) => done.left.push(format!("{shown}: {why}")),
         }
@@ -85,14 +106,16 @@ pub async fn set_aside_placed(
     Ok(done)
 }
 
-/// Moves one placed volume into the trash and records it; why not, when it wasn't.
-async fn set_aside_one(
+/// Moves one placed volume or chapter into the trash and records it; why not, when it wasn't.
+/// With a `successor`, it's moved as what that replaced and only while the successor is there;
+/// without one, as the wrong file.
+pub(super) async fn set_aside_one(
     pool: &SqlitePool,
     download_id: i64,
-    library_id: i64,
-    root: &Path,
+    (library_id, root): (i64, &Path),
     rel: &str,
     recorded: Identity,
+    successor: Option<Successor>,
 ) -> anyhow::Result<Result<i64, String>> {
     let trash_path = Path::new(TRASH)
         .join(download_id.to_string())
@@ -102,13 +125,29 @@ async fn set_aside_one(
     let (Some(from), Some(to)) = (inside(root, rel), inside(root, &trash_path)) else {
         return Ok(Err("its path isn't a plain one inside the library".into()));
     };
+    let next = match &successor {
+        Some(next) => match inside(root, &next.rel) {
+            Some(path) => Some((path, next.size, next.modified)),
+            None => return Ok(Err("what replaces it isn't inside the library".into())),
+        },
+        None => None,
+    };
+    let replaced_by = successor.map(|next| next.rel);
     let size = recorded.size;
     let (from_moved, to_moved) = (from.clone(), to.clone());
     let (pool_after, rel_after) = (pool.clone(), rel.to_owned());
     let settled = health::settle(
         &from.clone(),
         TRASH_LIMIT,
-        move || move_as_placed(&from, &to, &recorded),
+        move || {
+            let there = next.is_none_or(|(path, size, modified)| {
+                path != from && removing::as_scanned(&path, size, modified)
+            });
+            if !there {
+                return Err("what replaces it isn't there as it was scanned".to_owned());
+            }
+            move_as_placed(&from, &to, &recorded)
+        },
         move |moved| async move {
             if let Err(why) = moved {
                 return Ok(Err(why));
@@ -119,6 +158,7 @@ async fn set_aside_one(
                 trash_path: &trash_path,
                 size,
                 download_id,
+                replaced_by: replaced_by.as_deref(),
             };
             match record(&pool_after, &trashed).await {
                 Ok(id) => Ok(Ok(id)),
@@ -154,13 +194,15 @@ fn move_as_placed(from: &Path, to: &Path, recorded: &Identity) -> Result<(), Str
     crate::transfer::move_without_replacing(from, to)
 }
 
-/// A volume just moved into the trash.
+/// A volume or chapter just moved into the trash.
 struct Trashed<'a> {
     library_id: i64,
     rel: &'a str,
     trash_path: &'a str,
     size: i64,
     download_id: i64,
+    /// The file that replaced it; None for the wrong file.
+    replaced_by: Option<&'a str>,
 }
 
 /// Records the volume as trashed and gone from the library, in one transaction; the trash
@@ -171,14 +213,20 @@ async fn record(pool: &SqlitePool, trashed: &Trashed<'_>) -> sqlx::Result<i64> {
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO trashed_files (library_id, rel_path, trash_path, size, download_id,
              replaced_by, trashed_at, reason)
-         VALUES (?, ?, ?, ?, ?, '', ?, 'wrong') RETURNING id",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(trashed.library_id)
     .bind(trashed.rel)
     .bind(trashed.trash_path)
     .bind(trashed.size)
     .bind(trashed.download_id)
+    .bind(trashed.replaced_by.unwrap_or_default())
     .bind(at)
+    .bind(if trashed.replaced_by.is_some() {
+        "upgrade"
+    } else {
+        "wrong"
+    })
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query(

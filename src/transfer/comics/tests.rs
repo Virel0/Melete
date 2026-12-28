@@ -21,6 +21,7 @@ fn berserk(wants: Wants, have: &[f64], colour: Option<&str>) -> Wanted {
         colour: colour.map(str::to_owned),
         wants,
         have: have.to_vec(),
+        chapters: None,
     }
 }
 
@@ -184,4 +185,62 @@ fn a_chapter_is_never_taken_for_the_volume_of_its_number_or_the_one_its_in() {
         volumes_err(&pack, &wanted),
         "it holds no wanted volume in a format taken (CBZ, CBR, PDF)"
     );
+}
+
+#[test]
+fn wanted_chapters_come_home_beside_volumes_named_as_chapters() {
+    let pack = files(&[
+        "Berserk/Berserk v03.cbz",
+        "Berserk/Berserk c020.cbz",
+        "Berserk/Berserk c021.cbr",
+        "Berserk/Berserk c021.cbz",
+        "Berserk/Berserk c021.5.cbz",
+        "Berserk/Berserk c022.cbz",
+    ]);
+    let wanted = Wanted {
+        chapters: Some(crate::book_release::Chapters {
+            from: 21.0,
+            have: vec![22.0],
+            ..Default::default()
+        }),
+        ..berserk(Wants::All, &[], None)
+    };
+    let all = volumes(&pack, &ranking(), &wanted, &[]).unwrap();
+    assert_eq!(
+        picked(&all),
+        [
+            ("Berserk/Berserk v03.cbz".into(), "Volume 03.cbz".into()),
+            ("Berserk/Berserk c021.cbz".into(), "Chapter 021.cbz".into()),
+            (
+                "Berserk/Berserk c021.5.cbz".into(),
+                "Chapter 021.5.cbz".into()
+            ),
+        ]
+    );
+    // One file whose own name says nothing is the chapter the release's name said.
+    let one = files(&["berserk.cbz"]);
+    let found = volumes(&one, &ranking(), &wanted, &["c23".to_owned()]).unwrap();
+    assert_eq!(
+        picked(&found),
+        [("berserk.cbz".into(), "Chapter 023.cbz".into())]
+    );
+}
+
+#[tokio::test]
+async fn a_chapter_that_says_it_is_another_isnt_placed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("part");
+    let wanted = berserk(Wants::All, &[], None);
+    let check = async |details: &str| {
+        let details = format!("<ComicInfo><Series>Berserk</Series>{details}</ComicInfo>");
+        crate::books::archive::testing::zip(
+            &path,
+            &[("ComicInfo.xml", details.as_bytes()), ("1.jpg", b"page")],
+        );
+        fits::misfit(&wanted, 23.0, &path, "Chapter 023.cbz", "Berserk c023.cbz").await
+    };
+    assert_eq!(check("<Number>23</Number><Volume>4</Volume>").await, None);
+    assert_eq!(check("<Volume>4</Volume>").await, None);
+    let other = check("<Number>24</Number><Volume>23</Volume>").await;
+    assert_eq!(other.as_deref(), Some("it says it's number 24"));
 }

@@ -2,6 +2,7 @@
 //! syncs, and following a comic series' new volumes on MangaUpdates or by release names.
 
 use super::*;
+use crate::book_release::Chapters;
 use crate::mangaupdates;
 
 /// A monitored wanted book or comic, by target, with its name as shown.
@@ -51,13 +52,24 @@ pub async fn follow_new_volumes(
 /// show, when it's past the last one seen: how many volumes the series has while MangaUpdates
 /// doesn't say. A comic that follows new volumes and wants only some, whose count wasn't known
 /// when it was asked for, takes the first one seen as that count, so only volumes after it are
-/// new. Returns whether anything changed, so what it wants can be read again.
+/// new. Returns whether that changed, so the volumes it wants can be read again. The last chapter
+/// they show is kept beside it.
 pub async fn see_volumes(
     pool: &SqlitePool,
     id: i64,
     wanted: &Wanted,
     names: &[&str],
 ) -> sqlx::Result<bool> {
+    if let Some(last) = book_release::last_chapter_seen(names.iter().copied(), wanted) {
+        sqlx::query(
+            "UPDATE wanted_comics SET chapters_seen = ?1
+             WHERE id = ?2 AND coalesce(chapters_seen, 0) < ?1",
+        )
+        .bind(last)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    }
     let Some(last) = book_release::last_volume_seen(names.iter().copied(), wanted) else {
         return Ok(false);
     };
@@ -170,9 +182,13 @@ pub async fn on_disk(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> 
     })
 }
 
-/// Whether a comic has a wanted volume no comics library has; while how many volumes it has
-/// isn't known, whether no library has any volume it wants.
+/// Whether a comic has a wanted volume no comics library has (while how many volumes it has
+/// isn't known, whether no library has any volume it wants), or a chapter wanted before its
+/// volume.
 fn comic_missing(wanted: &Wanted, count: Option<i64>) -> bool {
+    if wanted.chapters.as_ref().is_some_and(Chapters::missing) {
+        return true;
+    }
     match book_release::missing_volumes(wanted, count) {
         Some(volumes) => !volumes.is_empty(),
         None => {
