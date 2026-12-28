@@ -1,6 +1,6 @@
-// Requests: anyone signed in finds a movie, series, artist, album or song and asks for
-// it, or asks for a book, audiobook or comic by its name, then follows their requests live; admins decide on everyone's, and set where approved
-// ones go and whose requests go straight through.
+// Requests: anyone signed in finds a movie, series, artist, album or song and asks for it, or
+// asks for a book, audiobook or comic by its name, then follows their requests live; admins
+// decide on everyone's, and set where approved ones go and whose requests go straight through.
 
 import { field, form, group, sectioned } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural } from "/web/lib.js";
@@ -8,7 +8,7 @@ import { follow } from "/web/progress.js";
 import { askedSaid } from "/web/approved-at-once.js";
 import { decide, settings } from "/web/requests-admin.js";
 import { imports } from "/web/requests-imports.js";
-import { ALL_KINDS, bookAsking } from "/web/book-asking.js";
+import { ALL_KINDS, BOOK_CHOICES, bookAsking } from "/web/book-asking.js";
 import { KINDS, facts, picture, posterCredit, requestRow } from "/web/requests-row.js";
 import { trendingSection } from "/web/trending.js";
 
@@ -36,26 +36,39 @@ async function ask(ctx) {
   const kind = field(
     "ask-kind",
     "What",
-    h("select", {}, Object.entries(KINDS).map(([key, name]) => h("option", { value: key }, key === "artist" ? "Artist (everything they release)" : name))),
+    h(
+      "select",
+      {},
+      Object.entries(KINDS).map(([key, name]) => h("option", { value: key }, key === "artist" ? "Artist (everything they release)" : name)),
+      BOOK_CHOICES.map(([key, name]) => h("option", { value: key }, name)),
+    ),
   );
+  // A link can say what's being looked for: `#/requests/ask?kind=book`.
+  const wanted = new URLSearchParams(location.hash.split("?")[1]).get("kind");
+  if ([...kind.input.options].some((o) => o.value === wanted)) kind.input.value = wanted;
   const q = field("ask-q", "Title", h("input", { type: "search", autocomplete: "off", maxlength: 200 }));
   const by = field("ask-by", "Artist (optional)", h("input", { autocomplete: "off", maxlength: 200 }), "Narrows the search to one artist.");
   const results = h("div", { class: "results", "aria-live": "polite" });
-  const byName = songByName(ctx);
+  const [byName, books] = [
+    songByName(ctx),
+    // Books, audiobooks, comics and manga have more to say than a title.
+    bookAsking(ctx),
+  ];
 
   const shape = () => {
     const k = kind.input.value;
     q.box.querySelector("label").textContent = k === "artist" ? "Name" : "Title";
     by.box.hidden = !(k === "album" || k === "song");
     byName.hidden = k !== "song";
+    books.choose(k);
+    search.hidden = !books.box.hidden;
   };
   kind.input.addEventListener("change", () => {
     shape();
     results.replaceChildren();
   });
-  shape();
 
-  const search = form([kind, q, by], "Search", async () => {
+  const search = form([q, by], "Search", async () => {
     const words = q.input.value.trim();
     if (!words) {
       q.fail(kind.input.value === "artist" ? "Enter the artist's name." : "Enter a title to look for.");
@@ -79,18 +92,20 @@ async function ask(ctx) {
     );
     return found.length ? `${plural(found.length, "result", "results")}.` : null;
   });
+  shape();
 
   return [
     group(
       "Ask for something",
       h("p", { class: "note" }, "Find it, then ask for it. An admin decides, unless your requests go straight through; follow them under Your requests."),
+      kind.box,
       search,
       results,
+      books.box,
     ),
     // This week's trending titles, while discovery is on.
     trendingSection(ctx, { id: "ask-trending", className: "group trending" }),
     byName,
-    bookAsking(ctx),
   ];
 }
 

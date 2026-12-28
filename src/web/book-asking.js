@@ -1,10 +1,11 @@
 // Asking for a book, an audiobook or a comic or manga series by its name: a book by its title
 // and author, a series all of it, from a volume on, or some volumes. A book or audiobook can
 // also be found on Open Library, and a manga series on MangaUpdates, when those are on, and
-// asked for as what was found. Part of Requests' Ask for something.
+// asked for as what was found. Part of Requests' Ask for something, shown once
+// one of these is chosen there.
 
 import { askedSaid } from "/web/approved-at-once.js";
-import { field, form, group } from "/web/forms.js";
+import { field, form } from "/web/forms.js";
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { volumesAsked } from "/web/book-volumes.js";
 
@@ -15,6 +16,9 @@ const ASKABLE = [
   ["comic", "Comic series", "comic"],
   ["manga", "Manga series", "comic"],
 ];
+
+// Each as a choice beside films, series and music: its key and name.
+export const BOOK_CHOICES = ASKABLE.map(([key, name]) => [key, name]);
 
 export const COLOURS = [
   ["colour", "In colour"],
@@ -27,8 +31,9 @@ export const ALL_KINDS = "movie,series,artist,album,song,book,audiobook,comic";
 
 const said = (asked) => askedSaid(asked, "is being looked for. Follow it under Your requests.");
 
+// The form, and `choose(key)`, which shows it for one of those, or hides it for anything else.
 export function bookAsking(ctx) {
-  const what = field("ask-book-kind", "What", h("select", {}, ASKABLE.map(([key, name]) => h("option", { value: key }, name))));
+  let what = ASKABLE[0][0];
   const title = field("ask-book-title", "Title", h("input", { autocomplete: "off", maxlength: 300 }));
   const author = field("ask-book-author", "Author", h("input", { autocomplete: "off", maxlength: 300 }));
   const isbn = field("ask-book-isbn", "ISBN (optional)", h("input", { autocomplete: "off", inputmode: "numeric", maxlength: 20 }), "Pins down the book when the title is shared.");
@@ -53,8 +58,10 @@ export function bookAsking(ctx) {
     "A code like en or fr. Empty for the languages set in your account.",
   );
 
-  const shape = () => {
-    const k = what.input.value;
+  const choose = (k) => {
+    box.hidden = !ASKABLE.some(([key]) => key === k);
+    if (box.hidden) return;
+    what = k;
     const series = k === "comic" || k === "manga";
     title.box.querySelector("label").textContent = series ? "Series" : "Title";
     author.box.hidden = isbn.box.hidden = find.hidden = series;
@@ -64,20 +71,18 @@ export function bookAsking(ctx) {
   };
   const found = h("div", { class: "results", "aria-live": "polite" });
   const find = h("button", { type: "button", class: "quiet" }, "Find it on Open Library");
-  find.addEventListener("click", () => findWork(ctx, { what, title, author, language }, found));
+  find.addEventListener("click", () => findWork(ctx, { kind: what, title, author, language }, found));
   const findManga = h("button", { type: "button", class: "quiet" }, "Find it on MangaUpdates");
   findManga.addEventListener("click", () => findSeries(ctx, { title, volumes, followBox, colour, language }, found));
-  what.input.addEventListener("change", shape);
-  shape();
 
-  const asking = form([what, title, author, isbn, volumes, follow, colour, language], "Ask for it", async () => {
-    const [, , kind] = ASKABLE.find(([key]) => key === what.input.value);
+  const asking = form([title, author, isbn, volumes, follow, colour, language], "Ask for it", async () => {
+    const [, , kind] = ASKABLE.find(([key]) => key === what);
     const body = { kind, title: title.input.value.trim() };
     if (!body.title) title.fail(kind === "comic" ? "Enter the series' name." : "Enter the title.");
     if (kind === "comic") {
       const asked = volumesAsked(volumes.input.value);
       if (asked.error) volumes.fail(asked.error);
-      Object.assign(body, asked.error ? {} : asked, { follow: followBox.checked, manga: what.input.value === "manga" });
+      Object.assign(body, asked.error ? {} : asked, { follow: followBox.checked, manga: what === "manga" });
       if (body.manga && colour.input.value) body.colour = colour.input.value;
     } else {
       body.author = author.input.value.trim();
@@ -91,18 +96,13 @@ export function bookAsking(ctx) {
     announce(said(asked));
     return said(asked);
   });
-  return group(
-    "Books, audiobooks and comics",
-    h("p", { class: "note" }, "Ask for one by its name. An admin decides, unless your requests go straight through."),
-    asking,
-    h("div", { class: "form-actions" }, find, findManga),
-    found,
-  );
+  asking.querySelector("button[type=submit]").after(find, findManga);
+  const box = h("div", { hidden: true }, asking, found);
+  return { box, choose };
 }
 
 // Works on Open Library by the title and author typed, each with a button to ask for it.
-async function findWork(ctx, { what, title, author, language }, found) {
-  const kind = what.input.value;
+async function findWork(ctx, { kind, title, author, language }, found) {
   const q = title.input.value.trim();
   if (!q) {
     title.fail("Enter the title to look for.");
