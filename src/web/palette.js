@@ -37,7 +37,7 @@ const PAGES = [
   { name: "Playlist imports", href: "#/requests/imports", kind: "Requests", words: "spotify m3u" },
   { name: "Your account", href: "#/settings/account", kind: "Setting", words: "password sessions sign out devices" },
   { name: "Change your password", href: "#/settings/account", kind: "Setting" },
-  { name: "Sign in a device with a code", href: "#/settings/account", kind: "Setting", words: "quick connect tv" },
+  { name: "Sign in a device with a code", href: "#/settings/device", kind: "Setting", words: "quick connect tv" },
   { name: "API keys", href: "#/settings/account", kind: "Setting", words: "token" },
   { name: "My devices", href: "#/settings/account", kind: "Setting", words: "wireguard tunnel vpn away from home phone add device config" },
 ];
