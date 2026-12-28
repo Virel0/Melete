@@ -48,6 +48,9 @@ pub struct NewRequest {
     pub mb_release_group_id: Option<String>,
     /// A song's MusicBrainz recording; without one, a song is asked for by title and artist.
     pub mb_recording_id: Option<String>,
+    /// Deezer's id, for something its search found: looked up there and on MusicBrainz before
+    /// it's asked for ([`crate::deezer::matching`]).
+    pub deezer_id: Option<i64>,
     /// A song's title, when it's asked for by name.
     pub title: Option<String>,
     /// A song's artist, when it's asked for by name.

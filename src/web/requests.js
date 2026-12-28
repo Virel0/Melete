@@ -11,6 +11,7 @@ import { imports } from "/web/requests-imports.js";
 import { ALL_KINDS, BOOK_CHOICES, bookAsking } from "/web/book-asking.js";
 import { KINDS, facts, picture, posterCredit, requestRow } from "/web/requests-row.js";
 import { trendingSection } from "/web/trending.js";
+import { askedBy, asking, elsewhere, isMusic, resultId, searchMusic } from "/web/music-search.js";
 
 export { decide, settings } from "/web/requests-admin.js";
 export { imports } from "/web/requests-imports.js";
@@ -63,12 +64,15 @@ async function ask(ctx) {
     books.choose(k);
     search.hidden = !books.box.hidden;
   };
+  // Counts searches: an answer to one that isn't the newest is dropped.
+  let asks = 0;
   kind.input.addEventListener("change", () => {
+    asks += 1;
     shape();
     results.replaceChildren();
   });
 
-  const search = form([q, by], "Search", async () => {
+  const look = async () => {
     const words = q.input.value.trim();
     if (!words) {
       q.fail(kind.input.value === "artist" ? "Enter the artist's name." : "Enter a title to look for.");
@@ -77,21 +81,38 @@ async function ask(ctx) {
     const params = new URLSearchParams({ kind: kind.input.value, q: words });
     if (!by.box.hidden && by.input.value.trim()) params.set("artist", by.input.value.trim());
     results.replaceChildren(h("p", { class: "status" }, "Looking…"));
-    let found;
+    const mine = ++asks;
     try {
-      found = await api(`/requests/search?${params}`);
+      const found = isMusic(kind.input.value) ? await searchMusic(params) : { results: await api(`/requests/search?${params}`) };
+      return mine === asks && ctx.current() ? list(found, params) : null;
     } catch (err) {
+      if (mine !== asks) return null;
       results.replaceChildren();
       throw err;
     }
-    if (!ctx.current()) return null;
+  };
+  // Lists what was found; what Deezer doesn't have can be looked for on MusicBrainz.
+  const list = (found, params) => {
+    const instead = elsewhere(found, async () => {
+      const mine = ++asks;
+      try {
+        const theirs = await searchMusic(params, { musicbrainz: true });
+        if (mine === asks && ctx.current()) announce(list(theirs, params) ?? "Nothing found on MusicBrainz.");
+      } catch (err) {
+        if (err instanceof SignedOut) return ctx.signedOut();
+        throw err;
+      }
+    });
+    const rows = found.results;
     results.replaceChildren(
-      found.length
-        ? h("ul", { class: "rows" }, found.map((c) => candidateRow(ctx, c)))
+      rows.length
+        ? h("ul", { class: "rows" }, rows.map((c) => candidateRow(ctx, c)))
         : h("p", { class: "status" }, "Nothing found. Try fewer words, or another spelling."),
+      instead,
     );
-    return found.length ? `${plural(found.length, "result", "results")}.` : null;
-  });
+    return rows.length ? `${plural(rows.length, "result", "results")}.` : null;
+  };
+  const search = form([q, by], "Search", look);
   shape();
 
   return [
@@ -118,21 +139,23 @@ export function candidateRow(ctx, c) {
     c.in_library ? h("span", { class: "badge" }, "In your library") : null,
     c.wanted && !c.in_library ? h("span", { class: "badge" }, "Wanted") : null,
   ];
-  if (c.requested) {
-    actions.append(h("a", { class: "badge", href: "#/requests/mine" }, "You asked for this"));
+  // Deezer's artists and albums are told by name alone, and another of the name can still be
+  // asked for; the server says when it's the same one.
+  const byName = c.deezer_id && c.kind !== "song";
+  if (c.requested) actions.append(h("a", { class: "badge", href: "#/requests/mine" }, byName ? "You asked for one called this" : "You asked for this"));
+  if (c.requested && !byName) {
+    // Nothing more to ask for.
   } else if (c.in_library && (c.kind === "movie" || c.kind === "album" || c.kind === "song")) {
     // Nothing to ask for: it's here.
   } else {
-    const id = `season-${c.kind}-${c.tmdb_id ?? c.mb_artist_id ?? c.mb_release_group_id ?? c.mb_recording_id}`;
+    const id = `season-${c.kind}-${resultId(c)}`;
     const season =
       c.kind === "series"
         ? h("input", { id, inputmode: "numeric", autocomplete: "off", class: "year" })
         : null;
     const button = h("button", { type: "button" }, "Ask for it");
     button.addEventListener("click", async () => {
-      // Each kind is asked for by its own id.
-      const ids = { movie: "tmdb_id", series: "tmdb_id", artist: "mb_artist_id", album: "mb_release_group_id", song: "mb_recording_id" };
-      const body = { kind: c.kind, [ids[c.kind]]: c[ids[c.kind]] };
+      const body = { kind: c.kind, ...askedBy(c) };
       const wanted = season?.value.trim();
       if (wanted) {
         if (!/^\d+$/.test(wanted)) {
@@ -145,7 +168,7 @@ export function candidateRow(ctx, c) {
       }
       season?.removeAttribute("aria-invalid");
       button.disabled = true;
-      result.textContent = "Asking…";
+      result.textContent = asking(c, "Asking…");
       try {
         const asked = await api("/requests", { method: "POST", body });
         result.textContent = outcome(asked);

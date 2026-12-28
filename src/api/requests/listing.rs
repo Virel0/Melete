@@ -122,6 +122,69 @@ pub(super) async fn search(
     Ok(Json(shown))
 }
 
+/// A result of a music search, with Deezer's id when it's Deezer's.
+#[derive(Serialize)]
+pub(super) struct MusicFound {
+    #[serde(flatten)]
+    found: request_search::Found,
+    deezer_id: Option<i64>,
+}
+
+/// What a music search found, and which service found it.
+#[derive(Serialize)]
+pub(super) struct MusicSearch {
+    /// "Deezer" or "MusicBrainz".
+    source: &'static str,
+    /// Whether MusicBrainz is on, to be searched for what Deezer doesn't have.
+    musicbrainz: bool,
+    results: Vec<MusicFound>,
+}
+
+/// Artists, albums or songs on Deezer while finding music there is on, the best known first;
+/// on MusicBrainz, as [`search`] gives them, when it's off or Deezer doesn't answer. A route of
+/// its own, so apps that ask for music by MusicBrainz's ids never meet a result without one.
+pub(super) async fn search_music(
+    State(state): State<RequestState>,
+    Extension(current): Extension<CurrentUser>,
+    Query(query): Query<SearchQuery>,
+) -> Result<Json<MusicSearch>, ApiError> {
+    let user = current.user.id;
+    let asker = request_search::Asker {
+        user_id: user,
+        access: &current.access,
+    };
+    let (source, found) = request_search::search_music(
+        &state.pool,
+        state.deezer().await?,
+        state.musicbrainz.as_deref(),
+        &asker,
+        &query.kind,
+        &query.q,
+        query.artist.as_deref(),
+    )
+    .await?
+    .map_err(refused)?;
+    let mut results = Vec::with_capacity(found.len());
+    let mut lookups = crate::artist_portraits::LOOKUPS;
+    let until = tokio::time::Instant::now() + PORTRAITS_WAIT;
+    for mut candidate in found {
+        let deezer_id = candidate.deezer_id;
+        if deezer_id.is_none() {
+            let budget = (&mut lookups, until);
+            candidate = pictured(&state, &current.access, user, candidate, budget).await?;
+        }
+        results.push(MusicFound {
+            found: candidate.into(),
+            deezer_id,
+        });
+    }
+    Ok(Json(MusicSearch {
+        source,
+        musicbrainz: state.musicbrainz.is_some(),
+        results,
+    }))
+}
+
 /// How long one search's results wait for artists' portraits to be looked up.
 const PORTRAITS_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 

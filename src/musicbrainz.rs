@@ -10,6 +10,7 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 mod answers;
+mod exact;
 mod finding;
 mod links;
 mod moved;
@@ -275,9 +276,19 @@ impl Client {
         entity: &str,
         query: String,
     ) -> Result<T, Error> {
+        self.find_up_to(entity, query, FOUND).await
+    }
+
+    /// A search of one kind of entity, for `most` results.
+    async fn find_up_to<T: serde::de::DeserializeOwned>(
+        &self,
+        entity: &str,
+        query: String,
+        most: &str,
+    ) -> Result<T, Error> {
         let url = reqwest::Url::parse_with_params(
             &format!("{}/{entity}", self.base),
-            &[("query", query.as_str()), ("limit", FOUND), ("fmt", "json")],
+            &[("query", query.as_str()), ("limit", most), ("fmt", "json")],
         )
         .map_err(|err| Error::Failed(err.to_string()))?;
         let body = self.get(url.as_str()).await?;
@@ -592,13 +603,20 @@ pub mod testing {
                         let query = query.unwrap_or_default();
                         if query.contains("query=") {
                             log.lock().unwrap().push(format!("search release-group {query}"));
-                            return (StatusCode::OK, serde_json::json!({"release-groups": [{
+                            let radiohead = serde_json::json!([{"name": "Radiohead", "joinphrase": "",
+                                "artist": {"id": super::testing::RADIOHEAD, "name": "Radiohead"}}]);
+                            let mut groups = vec![serde_json::json!({
                                 "id": super::testing::OK_COMPUTER, "title": "OK Computer", "score": 100,
                                 "primary-type": "Album", "secondary-types": [],
-                                "first-release-date": "1997-05-21",
-                                "artist-credit": [{"name": "Radiohead", "joinphrase": "",
-                                    "artist": {"id": super::testing::RADIOHEAD, "name": "Radiohead"}}],
-                            }]}).to_string());
+                                "first-release-date": "1997-05-21", "artist-credit": radiohead,
+                            })];
+                            if query.contains("Kid+A") {
+                                groups.push(serde_json::json!({
+                                    "id": "2a0981fb-9593-3019-864b-ce934d97a16e", "title": "Kid A",
+                                    "score": 90, "primary-type": "Album", "artist-credit": radiohead,
+                                }));
+                            }
+                            return (StatusCode::OK, serde_json::json!({"release-groups": groups}).to_string());
                         }
                         log.lock().unwrap().push(format!("browse {query}"));
                         let group = |id: &str, title: &str, primary: &str, secondary: &[&str], date: &str| {

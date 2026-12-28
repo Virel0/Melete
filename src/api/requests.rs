@@ -17,6 +17,7 @@ use sqlx::SqlitePool;
 
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_admin, require_user};
+use crate::deezer;
 use crate::fulfil::{self, Sources};
 use crate::musicbrainz;
 use crate::playlist_import::{self, ImportSummary, ImportView};
@@ -46,11 +47,21 @@ struct RequestState {
     sources: Sources,
     /// Wikidata and Commons, for artists' portraits; there only with MusicBrainz on.
     wikimedia: Option<Arc<crate::wikimedia::Client>>,
+    /// Deezer, for finding music while its setting is on ([`RequestState::deezer`]).
+    deezer: Option<Arc<deezer::Client>>,
+}
+
+impl RequestState {
+    /// Deezer, while finding music there is on.
+    async fn deezer(&self) -> sqlx::Result<Option<&deezer::Client>> {
+        let on = crate::settings::deezer_search(&self.pool).await?;
+        Ok(self.deezer.as_deref().filter(|_| on))
+    }
 }
 
 /// Asking for things and following one's own requests, for everyone signed in; approving,
 /// declining and the request settings, for admins only. Without Wikidata and Commons: the
-/// server's are [`routes_with`].
+/// server's are [`routes_finding`].
 #[cfg(test)]
 pub fn routes(
     pool: SqlitePool,
@@ -61,11 +72,24 @@ pub fn routes(
 }
 
 /// [`routes`], with Wikidata and Commons for artists' portraits in searches.
+#[cfg(test)]
 pub fn routes_with(
     pool: SqlitePool,
     musicbrainz: Option<Arc<musicbrainz::Client>>,
     sources: Sources,
     wikimedia: Option<Arc<crate::wikimedia::Client>>,
+) -> Router {
+    routes_finding(pool, musicbrainz, sources, wikimedia, None)
+}
+
+/// [`routes`], with Wikidata and Commons for artists' portraits in searches, and Deezer for
+/// finding music.
+pub fn routes_finding(
+    pool: SqlitePool,
+    musicbrainz: Option<Arc<musicbrainz::Client>>,
+    sources: Sources,
+    wikimedia: Option<Arc<crate::wikimedia::Client>>,
+    deezer: Option<Arc<deezer::Client>>,
 ) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -76,12 +100,14 @@ pub fn routes_with(
         musicbrainz,
         sources,
         wikimedia,
+        deezer,
     };
     let users = Router::new()
         .route("/api/v1/requests", get(list).post(create))
         .route("/api/v1/requests/books", post(create_book))
         .route("/api/v1/requests/events", get(events))
         .route("/api/v1/requests/search", get(search))
+        .route("/api/v1/requests/search/music", get(search_music))
         .route(
             "/api/v1/requests/imports",
             get(imports)

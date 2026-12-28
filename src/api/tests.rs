@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 571);
+        assert_eq!(checked, 572);
     }
 
     /// The response's fields are exactly the schema's.
@@ -3488,6 +3488,47 @@ mod openapi {
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         let body: Value = serde_json::from_slice(&bytes).unwrap();
         assert_shape(&spec(), "RequestCandidate", &body[0]);
+    }
+
+    #[tokio::test]
+    async fn music_search_results_carry_exactly_the_documented_fields() {
+        let pool = crate::db::open_in_memory().await;
+        let user = crate::auth::testing::user(&pool, "alice", false).await;
+        let (_, token) =
+            crate::auth::issue_token(&pool, user.id, crate::auth::TokenKind::Session, "t")
+                .await
+                .unwrap();
+        let (mb, _) = crate::musicbrainz::testing::start(0).await;
+        let (deezer, _) = crate::deezer::testing::start().await;
+        let app = requests::routes_finding(
+            pool.clone(),
+            Some(Arc::new(mb)),
+            crate::fulfil::Sources::default(),
+            None,
+            Some(Arc::new(deezer)),
+        );
+        // MusicBrainz's while Deezer is off, then Deezer's.
+        for (source, value) in [("MusicBrainz", "off"), ("Deezer", "on")] {
+            sqlx::query(
+                "INSERT OR REPLACE INTO settings (name, value, updated_at)
+                 VALUES ('MELETE_DEEZER_SEARCH', ?, 0)",
+            )
+            .bind(value)
+            .execute(&pool)
+            .await
+            .unwrap();
+            let request = Request::get("/api/v1/requests/search/music?kind=song&q=creep")
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let body: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["source"], source);
+            assert_shape(&spec(), "MusicSearch", &body);
+            assert_shape(&spec(), "MusicRequestCandidate", &body["results"][0]);
+        }
     }
 
     #[tokio::test]

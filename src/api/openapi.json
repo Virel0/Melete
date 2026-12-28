@@ -5099,13 +5099,23 @@
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Request"}}}
           },
           "400": {
-            "description": "An unknown kind, a missing or malformed id, fields of another kind, a season for a movie, a song's title or artist empty or too long, or no such title on TMDB or MusicBrainz",
+            "description": "An unknown kind, a missing or malformed id, fields of another kind, a season for a movie, a song's title or artist empty or too long, no such title on TMDB, MusicBrainz or Deezer, or something of Deezer's that can't be told for sure on MusicBrainz",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "409": {
-            "description": "You've asked for it already (and it's waiting, or still on the wanted list), or TMDB or MusicBrainz isn't set up",
+            "description": "You've asked for it already (and it's waiting, or still on the wanted list), or TMDB or MusicBrainz isn't set up, or finding music on Deezer is off",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "502": {
+            "description": "Deezer or MusicBrainz didn't answer about music found on Deezer: nothing was asked for, so ask again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -5203,6 +5213,98 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "409": {"description": "Open Library is off", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "502": {"description": "Open Library failed or couldn't be reached", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/requests/search/music": {
+      "get": {
+        "tags": [
+          "Requests"
+        ],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Find music to ask for, the best known first",
+        "description": "Artists, albums or songs on Deezer while finding music there is on (`MELETE_DEEZER_SEARCH`, off by default), 20 at most in Deezer's own order, which puts the best known first and forgives typos; on MusicBrainz, as `GET /api/v1/requests/search` gives them, when it's off or Deezer doesn't answer. `source` says which answered: show it. A result of Deezer's has a `deezer_id` and none of MusicBrainz's ids: ask for it with `POST /api/v1/requests` and its `kind` and `deezer_id`, nothing else. Being in the library, wanted or asked for already is then told by its title and artist, and it has a picture only when it's an album in a library you may see. Only the words go to api.deezer.com, which sees the server's address, or the proxy's with Deezer switched on under Proxy; Deezer is then never asked directly. MusicBrainz has things Deezer doesn't: `GET /api/v1/requests/search` always searches it. A route of its own, so apps that ask by MusicBrainz's ids never meet a result without one.",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "artist",
+                "album",
+                "song"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "description": "An artist's name, or a title; an album's or song's artist can be typed with it.",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "artist",
+            "in": "query",
+            "required": false,
+            "description": "Narrows an album or song search to an artist.",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What was found, and where",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MusicSearch"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An unknown kind, q empty or too long, or an artist for an artist search",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Finding music on Deezer is off and MusicBrainz isn't set up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Neither Deezer nor MusicBrainz answered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -22996,6 +23098,201 @@
         },
         "additionalProperties": false
       },
+      "MusicSearch": {
+        "type": "object",
+        "required": [
+          "source",
+          "musicbrainz",
+          "results"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "Deezer",
+              "MusicBrainz"
+            ],
+            "description": "Which service answered."
+          },
+          "musicbrainz": {
+            "type": "boolean",
+            "description": "Whether MusicBrainz is on: `GET /api/v1/requests/search` then has what Deezer doesn't."
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MusicRequestCandidate"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "MusicRequestCandidate": {
+        "type": "object",
+        "required": [
+          "kind",
+          "tmdb_id",
+          "mb_artist_id",
+          "mb_release_group_id",
+          "mb_recording_id",
+          "title",
+          "year",
+          "artist",
+          "detail",
+          "overview",
+          "in_library",
+          "wanted",
+          "requested",
+          "poster",
+          "poster_credit",
+          "closeness",
+          "deezer_id"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "artist",
+              "album",
+              "song"
+            ]
+          },
+          "tmdb_id": {
+            "type": "null",
+            "description": "Always null: music isn't on TMDB."
+          },
+          "mb_artist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "As in RequestCandidate; null for one of Deezer's."
+          },
+          "mb_release_group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An album's, to ask for it with; null for one of Deezer's."
+          },
+          "mb_recording_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A song's, to ask for it with; null for one of Deezer's."
+          },
+          "title": {
+            "type": "string",
+            "description": "The title, or an artist's name."
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "An album's, from MusicBrainz; null for one of Deezer's, whose search doesn't say."
+          },
+          "artist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An album's or song's artists, as credited."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What tells it from others of the name: how many follow an artist on Deezer (MusicBrainz's artists' kind and country), an album's type and how many songs it has, the album a song is on and its length."
+          },
+          "overview": {
+            "type": "null",
+            "description": "Always null: only movies and series have one."
+          },
+          "in_library": {
+            "type": "boolean",
+            "description": "Already on disk, in a library you may see: an album, song or artist only in a music library hidden from you is false."
+          },
+          "wanted": {
+            "type": "boolean",
+            "description": "On the wanted list and looked out for (a whole artist only when followed for new releases)."
+          },
+          "requested": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Your request for it still open (asked for or approved): its id."
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An album's cover on this server, when it's in a library you may see. One of MusicBrainz's has the pictures RequestCandidate says."
+          },
+          "poster_credit": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "An artist's portrait's credit, from Wikimedia Commons, which its licence may ask to be shown with it; null without a portrait.",
+            "required": [
+              "author",
+              "licence",
+              "licence_url",
+              "source_url"
+            ],
+            "properties": {
+              "author": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Who made it, as plain text."
+              },
+              "licence": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its licence's short name, such as `CC BY-SA 4.0` or `Public domain`."
+              },
+              "licence_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where the licence is written."
+              },
+              "source_url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The picture's page on Wikimedia Commons."
+              }
+            },
+            "additionalProperties": false
+          },
+          "closeness": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "How close its title and artist are to the words searched, 100 for what was typed whole, as RequestCandidate's. Deezer's results keep Deezer's order whatever it is."
+          },
+          "deezer_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Deezer's id: ask for it with this, and nothing else. Null for one of MusicBrainz's."
+          }
+        },
+        "additionalProperties": false
+      },
       "NewRequest": {
         "type": "object",
         "required": ["kind"],
@@ -23018,6 +23315,14 @@
           "mb_recording_id": {
             "type": ["string", "null"],
             "description": "A song's MusicBrainz recording. A song without one is asked for by title and artist."
+          },
+          "deezer_id": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "description": "For music found on Deezer (`GET /api/v1/requests/search/music`): its id there, and nothing else that names it. The server finds what it is on MusicBrainz first: an artist by their albums, an album by its title, artist and type or its barcode, a song by its recording code, else by title and artist. An artist or album takes a request or two to MusicBrainz, up to 40 seconds while it's busy; one that can't be told for sure is refused (400) and nothing is asked for."
           },
           "title": {
             "type": ["string", "null"],
@@ -27168,12 +27473,12 @@
           "albums": {
             "type": "array",
             "maxItems": 50,
-            "description": "The albums to look for among Soulseek's folders: MusicBrainz's for the same words, or none.",
+            "description": "The albums to look for among Soulseek's folders: those a search found for the same words, or none.",
             "items": {
               "type": "object",
               "required": ["mb_release_group_id", "title", "artist"],
               "properties": {
-                "mb_release_group_id": {"type": "string", "description": "Its release group, as the search gave it."},
+                "mb_release_group_id": {"type": "string", "description": "Its release group, as the search gave it; for an album without one (Deezer's), anything that tells it from the others. It comes back as given."},
                 "title": {"type": "string"},
                 "artist": {"type": "string", "description": "Its credited artists, as the search gave them."}
               },

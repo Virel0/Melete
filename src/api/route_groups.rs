@@ -213,7 +213,7 @@ pub(super) fn wanting_routes(
             tmdb.clone(),
             musicbrainz.clone(),
         ))
-        .merge(requests::routes_with(
+        .merge(requests::routes_finding(
             pool.clone(),
             musicbrainz.clone(),
             crate::fulfil::Sources {
@@ -223,6 +223,7 @@ pub(super) fn wanting_routes(
                 musicbrainz,
             },
             wikimedia,
+            crate::deezer::shared(),
         ))
         .merge(artist_search::routes(
             pool.clone(),

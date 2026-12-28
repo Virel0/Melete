@@ -1428,6 +1428,7 @@ async fn soulseek_marks_musicbrainzs_albums_its_users_share() {
 }
 mod at_once;
 mod books;
+mod deezer;
 mod playlist_imports;
 mod portraits;
 mod search_covers;
