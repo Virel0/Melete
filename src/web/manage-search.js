@@ -53,7 +53,8 @@ export async function searchAndGrab(ctx, ask, said) {
     }
     said.textContent = `Grabbing ${best.title}…`;
     await api(`/releases/${best.id}/grab`, { method: "POST" });
-    said.textContent = `Grabbed ${best.title} (${best.decision.quality}${best.size ? `, ${size(best.size)}` : ""}). Follow it under Activity.`;
+    const about = [best.decision.quality ?? best.decision.format, best.size ? size(best.size) : null].filter(Boolean);
+    said.textContent = `Grabbed ${best.title}${about.length ? ` (${about.join(", ")})` : ""}. Follow it under Activity.`;
     announce(said.textContent);
     return search;
   } catch (err) {
@@ -138,7 +139,7 @@ function releaseRow(ctx, r, names, profileId, stream) {
     "tr",
     { class: r.accepted ? "accepted" : null },
     h("th", { scope: "row" }, h("span", { class: "path" }, r.title), r.source === "soulseek" ? [" ", h("span", { class: "badge" }, "Soulseek")] : null, why, formats),
-    cell("Quality", d.quality ?? "—"),
+    cell("Quality", d.quality ?? d.format ?? "—"),
     cell("Size", r.size ? size(r.size) : "—", "r"),
     cell("Seeders", r.seeders ?? "—", "r"),
     cell("Score", d.score === undefined ? "—" : `${d.score > 0 ? "+" : ""}${d.score}`, "r"),

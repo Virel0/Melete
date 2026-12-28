@@ -68,6 +68,11 @@
 .rows p { margin: var(--space-1) 0 0; }
 .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .row-actions .question { flex-basis: 100%; }
+/* What a row's search found, under it at the row's full width. */
+.rows > li > .row-results { flex-basis: 100%; min-width: 0; grid-column: 1 / -1; }
+.row-results:empty { display: none; }
+/* Books' formats, first to last, side by side while there's room. */
+.format-places { display: flex; flex-wrap: wrap; gap: 0 var(--space-5); }
 .history-kinds { margin-block-end: var(--space-3); }
 .row-actions .check { flex-basis: 100%; margin: 0; }
 .path { overflow-wrap: anywhere; }

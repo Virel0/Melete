@@ -61,6 +61,20 @@ pub fn categories(kind: &str) -> &'static [i64] {
     }
 }
 
+/// What [`categories`] are called: "ebook", "audiobook" or "comics".
+pub fn category_name(kind: &str) -> &'static str {
+    match kind {
+        "book" => "ebook",
+        "audiobook" => "audiobook",
+        _ => "comics",
+    }
+}
+
+/// Whether an indexer's `error` is only that it wasn't asked, having none of the categories.
+pub fn has_no_categories(error: &str) -> bool {
+    error.starts_with("it has no ") && error.ends_with(" categories")
+}
+
 /// The query for one indexer: a plain search in its categories for the kind.
 fn params(indexer: &IndexerRow, wanted: &Wanted) -> Result<Vec<(&'static str, String)>, String> {
     let wanted_categories = categories(&wanted.kind);
@@ -71,11 +85,7 @@ fn params(indexer: &IndexerRow, wanted: &Wanted) -> Result<Vec<(&'static str, St
         .map(i64::to_string)
         .collect();
     if found.is_empty() {
-        let what = match wanted.kind.as_str() {
-            "book" => "ebook",
-            "audiobook" => "audiobook",
-            _ => "comics",
-        };
+        let what = category_name(&wanted.kind);
         return Err(format!("it has no {what} categories"));
     }
     Ok(vec![

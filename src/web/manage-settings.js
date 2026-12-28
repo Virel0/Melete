@@ -12,23 +12,25 @@ const REQUESTS = { movies: "movies", series: "series", anime: "anime", music: "m
 export const toDecideFor = (ctx) => decide({ ...ctx, requestsService: REQUESTS[ctx.service.key] });
 export const whereTheyGoFor = (ctx) => whereTheyGo({ ...ctx, requestsService: REQUESTS[ctx.service.key] });
 
-// The Newznab category ranges each service searches indexers in.
+// The Newznab category range each service searches indexers in; and for books, the audiobooks
+// category, which is among the audio ones.
 const CATEGORIES = {
   movies: [2000, 2999, "movie"],
   series: [5000, 5999, "TV"],
   anime: [5000, 5999, "TV"],
   music: [3000, 3999, "audio"],
+  books: [7000, 7999, "book", 3030],
 };
 
 // Indexers: the shared list, read-only, with what this service asks each for and its last answer.
 export async function indexersFor(ctx) {
   const [all, syncs] = await Promise.all([api("/indexers"), api("/rss/syncs?limit=1")]);
   if (!ctx.current()) return [];
-  const [low, high, what] = CATEGORIES[ctx.service.key];
+  const [low, high, what, also] = CATEGORIES[ctx.service.key];
   const last = new Map((syncs[0]?.indexers ?? []).map((i) => [i.indexer_id, i]));
   const cell = (label, content) => h("td", { "data-label": label }, content);
   const rows = all.map((ix) => {
-    const asked = ix.categories.filter((c) => c >= low && c <= high);
+    const asked = ix.categories.filter((c) => (c >= low && c <= high) || c === also);
     const seen = last.get(ix.id);
     const answer = !ix.enabled
       ? stateLabel("off", "Turned off")
@@ -66,12 +68,12 @@ export async function indexersFor(ctx) {
 export async function downloadingFor(ctx) {
   const all = await api("/settings/services");
   if (!ctx.current()) return [];
-  const keys = ctx.service.key === "music" ? ["downloads", "seedbox", "slskd"] : ["downloads", "seedbox"];
+  const keys = ["music", "books"].includes(ctx.service.key) ? ["downloads", "seedbox", "slskd"] : ["downloads", "seedbox"];
   const shown = keys.map((k) => all.find((s) => s.key === k)).filter(Boolean);
   return [
     group(
       "Downloading",
-      h("p", { class: "note" }, "Shared by every service and set under System. Torrents go to Deluge on the download server and are copied home over SFTP; music can also come through slskd."),
+      h("p", { class: "note" }, "Shared by every service and set under System. Torrents go to Deluge on the download server and are copied home over SFTP; music and books can also come through slskd."),
       h(
         "ul",
         { class: "rows" },
