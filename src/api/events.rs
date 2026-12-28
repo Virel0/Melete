@@ -29,6 +29,9 @@
 //!   answering AI features itself does (`GET /api/v1/ai/device`): the models, the feature being
 //!   turned off, or what the user may see; sent once devices may keep models, and on after it's
 //!   turned off.
+//! - `sign_in`: the devices waiting for the user to let them in, as
+//!   `GET /api/v1/auth/quick-connect/waiting` lists them, for sessions and full API keys; sent
+//!   once there's one, and as `[]` once there are none.
 //!
 //! Only what the way in opens is sent: no `sync` without music, and so on. The
 //! stream ends when its session signs out and after 10 minutes; clients reconnect, and work
@@ -49,16 +52,35 @@ use sqlx::SqlitePool;
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_user};
 use crate::access::Access;
+use crate::quick_connect::QuickConnect;
 use crate::ways_in::{Opens, Part};
 
 /// The event stream, for everyone signed in, with no local AI models.
 #[cfg(test)]
 pub fn routes(pool: SqlitePool) -> Router {
-    routes_with(pool, std::path::PathBuf::from("/path/to/no/models"))
+    routes_with(
+        pool,
+        std::path::PathBuf::from("/path/to/no/models"),
+        Arc::default(),
+    )
 }
 
-/// The event stream, for everyone signed in, the local AI's models being in `models`.
-pub fn routes_with(pool: SqlitePool, models: std::path::PathBuf) -> Router {
+/// What the stream looks at: the database, where the local AI's models are, and the devices
+/// waiting to be signed in.
+#[derive(Clone)]
+struct Watched {
+    pool: SqlitePool,
+    models: Arc<std::path::PathBuf>,
+    quick: Arc<QuickConnect>,
+}
+
+/// The event stream, for everyone signed in, the local AI's models being in `models` and Quick
+/// Connect's codes in `quick`.
+pub fn routes_with(
+    pool: SqlitePool,
+    models: std::path::PathBuf,
+    quick: Arc<QuickConnect>,
+) -> Router {
     let auth = AppState {
         pool: pool.clone(),
         limiter: Arc::default(),
@@ -66,7 +88,11 @@ pub fn routes_with(pool: SqlitePool, models: std::path::PathBuf) -> Router {
     Router::new()
         .route("/api/v1/events", get(events))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
-        .with_state((pool, Arc::new(models)))
+        .with_state(Watched {
+            pool,
+            models: Arc::new(models),
+            quick,
+        })
 }
 
 #[derive(Deserialize)]
@@ -197,8 +223,38 @@ async fn scans(
     })
 }
 
+/// Whether there are `any` now, or have been since the stream opened, which `seen` keeps.
+fn ever(seen: &std::sync::atomic::AtomicBool, any: bool) -> bool {
+    use std::sync::atomic::Ordering;
+    if any {
+        seen.store(true, Ordering::Relaxed);
+    }
+    seen.load(Ordering::Relaxed)
+}
+
+/// The devices waiting for the user, once one has since the stream opened (`waited`), for a
+/// session or a full API key (`full`): their codes are nobody else's to see.
+fn signing_in(
+    quick: &QuickConnect,
+    (user, full): (i64, bool),
+    waited: &std::sync::atomic::AtomicBool,
+) -> anyhow::Result<Option<(&'static str, String)>> {
+    if !full {
+        return Ok(None);
+    }
+    let waiting = quick.waiting_for(user);
+    Ok(match ever(waited, !waiting.is_empty()) {
+        true => Some(("sign_in", serde_json::to_string(&waiting)?)),
+        false => None,
+    })
+}
+
 async fn events(
-    State((pool, models)): State<(SqlitePool, Arc<std::path::PathBuf>)>,
+    State(Watched {
+        pool,
+        models,
+        quick,
+    }): State<Watched>,
     Extension(current): Extension<CurrentUser>,
     opens: Option<Extension<Opens>>,
     Query(query): Query<EventsQuery>,
@@ -219,6 +275,7 @@ async fn events(
     );
     let user = current.user.id;
     let token = current.token_id;
+    let full = current.scope.reaches(crate::auth::Scope::Full);
     let access = current.access.clone();
     // Aoide's sync and what listeners share can't be narrowed to some music libraries.
     let shared_music = music && current.access.sees_all_music(&pool).await?;
@@ -228,6 +285,7 @@ async fn events(
     let watched = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let scanned = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let translated = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let waited = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let opened = crate::db::unix_now();
     let kept_models = Arc::new(std::sync::atomic::AtomicBool::new(false));
     // A watch party's changes are sent at once: a play set a moment ahead must reach every
@@ -242,8 +300,10 @@ async fn events(
         let translated = translated.clone();
         let (kept_models, models) = (kept_models.clone(), models.clone());
         let request_kinds = request_kinds.clone();
+        let (quick, waited) = (quick.clone(), waited.clone());
         async move {
             let mut kinds = Vec::new();
+            kinds.extend(signing_in(&quick, (user, full), &waited)?);
             if shared_music {
                 let cursor = sync_cursor(&pool, user, device.as_deref()).await?;
                 kinds.push(("sync", json!({ "cursor": cursor }).to_string()));
@@ -275,11 +335,7 @@ async fn events(
             }
             if shared_music {
                 let sessions = crate::listen::for_device(&pool, token).await?;
-                use std::sync::atomic::Ordering;
-                if !sessions.is_empty() {
-                    listened.store(true, Ordering::Relaxed);
-                }
-                if listened.load(Ordering::Relaxed) {
+                if ever(&listened, !sessions.is_empty()) {
                     kinds.push(("listening", serde_json::to_string(&sessions)?));
                 }
             }
@@ -292,11 +348,7 @@ async fn events(
             }
             if video {
                 let parties = crate::watch_party::for_device(&pool, token).await?;
-                use std::sync::atomic::Ordering;
-                if !parties.is_empty() {
-                    watched.store(true, Ordering::Relaxed);
-                }
-                if watched.load(Ordering::Relaxed) {
+                if ever(&watched, !parties.is_empty()) {
                     kinds.push(("watch_party", serde_json::to_string(&parties)?));
                 }
             }
@@ -847,5 +899,33 @@ mod tests {
             "sent {:?} after the change",
             asked.elapsed()
         );
+    }
+
+    #[tokio::test]
+    async fn a_device_waiting_for_the_user_is_sent_then_none_and_only_with_a_full_token() {
+        let pool = crate::db::open_in_memory().await;
+        let (alice, token) = user(&pool, "alice").await;
+        let (_, bobs) = user(&pool, "bob").await;
+        let read = crate::auth::Scope::Read;
+        let key = auth::issue_scoped(&pool, alice, TokenKind::ApiKey, "k", read).await;
+        let key = key.unwrap().1;
+        let quick = Arc::new(QuickConnect::default());
+        let app = routes_with(pool.clone(), "/path/to/no/models".into(), quick.clone());
+        let named = |events: &[String]| events.iter().any(|e| kind(e) == "sign_in");
+        let (none, _) = open(&app, &token, "/api/v1/events", None).await;
+        assert!(!named(&none));
+
+        let started = quick.start("Phone", "192.168.1.20", true).unwrap().unwrap();
+        quick.offer(&started.code, alice);
+        for (who, told) in [(&token, true), (&bobs, false), (&key, false)] {
+            let (sent, _) = open(&app, who, "/api/v1/events", None).await;
+            assert_eq!(named(&sent), told);
+        }
+        let (_, mut body) = open(&app, &token, "/api/v1/events", None).await;
+        quick.refuse(&started.code, alice).unwrap();
+        let next = tokio::time::timeout(Duration::from_secs(10), body.frame()).await;
+        let data = next.unwrap().unwrap().unwrap().into_data().unwrap();
+        let said = String::from_utf8(data.to_vec()).unwrap();
+        assert!(said.contains("sign_in") && said.contains("[]"), "{said}");
     }
 }

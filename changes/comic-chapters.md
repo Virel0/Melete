@@ -5,3 +5,4 @@
   listed after a series' volumes. Every comic is read once more at the next scan.
 - A file or release named "Vol.3 Ch.12" is the one chapter, not volume 3.
 - A manga volume whose own details give its first chapter's number is listed by its volume.
+- A chapter you add yourself is placed as one: "Chapter 012", not "Volume 12".

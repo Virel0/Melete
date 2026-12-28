@@ -196,7 +196,7 @@ async fn alike(candidates: Vec<Candidate>) -> Result<Vec<Vec<Candidate>>, Down> 
 }
 
 /// Whether an open file is still the regular file a scan saw.
-fn unchanged(meta: &std::fs::Metadata, size: i64, modified: i64) -> bool {
+pub(super) fn unchanged(meta: &std::fs::Metadata, size: i64, modified: i64) -> bool {
     meta.is_file() && meta.len() as i64 == size && meta.mtime() == modified
 }
 

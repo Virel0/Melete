@@ -81,6 +81,28 @@ impl WaysIn {
             .collect()
     }
 
+    /// Says which ways in reach Melete, warning about ones that look like an untrusted proxy
+    /// and ones a trusted proxy opens the household's parts by.
+    pub fn log(&self) {
+        match &self.ways {
+            Some(ways) => {
+                let names: Vec<&str> = ways.iter().map(|w| w.name.as_str()).collect();
+                tracing::info!(ways = ?names, "only the ways in listed reach Melete");
+                for way in ways {
+                    if let Some(max) = way.max_bitrate {
+                        tracing::info!(
+                            way = way.name,
+                            max,
+                            "video through this way is held to max bits per second"
+                        );
+                    }
+                }
+                self.warn_at_start();
+            }
+            None => tracing::info!("MELETE_WAYS_IN is not set; every address reaches everything"),
+        }
+    }
+
     /// The warnings worth giving at startup about the ways in: one address standing for many
     /// clients, and ways a trusted proxy opens the household's parts by.
     pub fn warn_at_start(&self) {

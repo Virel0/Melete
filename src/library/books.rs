@@ -19,7 +19,7 @@ use super::scan::{FoundFile, Media, ScanReport, unix_seconds};
 use super::{Library, LibraryKind};
 use crate::books::comicinfo::{self, ComicInfo};
 use crate::books::naming::{self, Number};
-use crate::books::{Direction, Role, archive::Archive, contents, epub};
+use crate::books::{Direction, Role, contents, epub, unpacked};
 use crate::search_keys::fold;
 
 pub(crate) mod audio;
@@ -28,6 +28,27 @@ mod save;
 pub(crate) use audio::{AUDIOBOOK_EXTENSIONS, set_ffprobe};
 use comics::{comic_archive, comic_folder};
 use save::store;
+
+/// What a comic archive says about itself, or else its name does, for one that isn't in a library
+/// (yet).
+pub(crate) struct ComicSays {
+    pub(crate) title: String,
+    pub(crate) series: Option<String>,
+    /// Its volume, or its chapter as "c12".
+    pub(crate) number: Option<Number>,
+}
+
+/// Opens the comic archive at `path`, called `name`, as a scan would: every page must be an image it can read.
+pub(crate) fn comic_says(path: &Path, name: &str) -> anyhow::Result<ComicSays> {
+    let mut read = comic_archive(path)?;
+    let named = naming::comic(name, false);
+    let number = comic_number(&mut read, named.number, named.chapter, named.volume);
+    Ok(ComicSays {
+        title: read.title,
+        series: read.series.or(named.series),
+        number,
+    })
+}
 
 /// Ebooks a books library adopts.
 pub(crate) const BOOK_EXTENSIONS: &[&str] = &["epub", "pdf", "mobi", "azw3", "azw"];
@@ -38,6 +59,9 @@ pub(crate) const PAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp", "gif
 /// Which reading of files rows have: raised when the reader learns something, so files read
 /// before are read again.
 const READ_VERSION: i64 = 7;
+/// Why a CBR or CB7 isn't read where nothing unpacks it: looked at again at each scan.
+const NO_UNPACKER: &str =
+    "CBR and CB7 comics are read with bsdtar (libarchive), which isn't installed";
 /// Files read at once; the library usually sits on a network share.
 const READERS: usize = 4;
 /// Bytes of a page read for its size: its header, in every format but a JPEG with a large
@@ -126,8 +150,6 @@ impl Format {
             Self::Mobi | Self::Azw3 => {
                 Some("MOBI and AZW3 books aren't read; converted to EPUB, it would be")
             }
-            Self::Cbr => Some("CBR (RAR) comics aren't read yet; converted to CBZ, it would be"),
-            Self::Cb7 => Some("CB7 (7-Zip) comics aren't read yet; converted to CBZ, it would be"),
             _ => None,
         }
     }
@@ -215,10 +237,11 @@ async fn scan_noting(
     };
     let known: HashMap<String, (i64, i64)> = sqlx::query_as::<_, (String, i64, i64)>(
         "SELECT rel_path, size, modified_at FROM book_editions
-         WHERE library_id = ? AND read_version >= ?",
+         WHERE library_id = ? AND read_version >= ? AND read_error IS NOT ?",
     )
     .bind(library.id)
     .bind(READ_VERSION)
+    .bind(NO_UNPACKER)
     .fetch_all(pool)
     .await?
     .into_iter()
@@ -325,7 +348,7 @@ fn read_all(root: &Path, kind: LibraryKind, stale: Vec<Found>) -> HashMap<String
 }
 
 /// What one edition says, from its file where it can be read, else from its path; None when
-/// reading it failed this once (a PDF whose reader ran out of time).
+/// reading it failed this once (a PDF whose reader ran out of time, no room to unpack a CBR).
 fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Option<Read> {
     let path = root.join(&found.rel_path);
     let mut read = match found.format {
@@ -334,8 +357,19 @@ fn read_one(root: &Path, kind: LibraryKind, found: &Found) -> Option<Read> {
             Ok(epub) => with_chapters(from_epub(epub), &path),
             Err(err) => failed(&err),
         },
-        Format::Cbz => match comic_archive(&path) {
+        Format::Cbr | Format::Cb7 if !unpacked::can_read() => Read {
+            error: Some(NO_UNPACKER.to_owned()),
+            ..Read::default()
+        },
+        Format::Cbz | Format::Cbr | Format::Cb7 => match comic_archive(&path) {
             Ok(read) => read,
+            Err(err) if unpacked::not_now(&err) => {
+                tracing::warn!(
+                    rel_path = found.rel_path,
+                    "couldn't unpack a comic: {err:#}"
+                );
+                return None;
+            }
             Err(err) => failed(&err),
         },
         Format::Images => match comic_folder(&path) {
