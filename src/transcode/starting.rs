@@ -86,7 +86,7 @@ impl Transcoder {
         let hw = match plan.codec {
             VideoCodec::Copy => Hardware::Software,
             _ if on_cpu => Hardware::Software,
-            _ => self.hardware(),
+            _ => self.hardware_for(plan),
         };
         if running.len() >= self.max_running {
             take_quietest_slot(running, |_| true)?;
@@ -98,7 +98,7 @@ impl Transcoder {
         }
         let asked = plan.clone();
         let mut plan = plan.stepped_down(steps).unwrap_or_else(|| plan.clone());
-        plan.gpu_decode &= hw == Hardware::Nvenc;
+        plan.gpu_decode &= hw.on_gpu();
         let run = self.runs.fetch_add(1, Ordering::Relaxed);
         let dir = self.root.join(format!("{run}{RUN_SUFFIX}"));
         let failed = |err: std::io::Error| TranscodeError::Failed(err.to_string());
