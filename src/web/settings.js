@@ -9,6 +9,7 @@ import { SignedOut, announce, api, append, h, loading, number, plural } from "/w
 import { account } from "/web/account.js";
 import { licences } from "/web/licences.js";
 import { diagnostics } from "/web/diagnostics.js";
+import { signInDevice } from "/web/sign-in-device.js";
 import { services } from "/web/services.js";
 import { arrs, indexers, lists, profiles } from "/web/sources.js";
 import { users } from "/web/users.js";
@@ -18,6 +19,7 @@ import { libraryFindings } from "/web/library-findings.js";
 
 const SECTIONS = [
   { key: "account", name: "Your account", admin: false, page: account },
+  { key: "device", name: "Sign in a device", admin: false, page: signInDevice },
   { key: "users", name: "Users", admin: true, page: users },
   { key: "libraries", name: "Libraries", admin: true, page: libraries },
   { key: "services", name: "Outside services", admin: true, page: services },

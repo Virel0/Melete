@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 
 use anyhow::anyhow;
 
+mod offers;
+
 /// How long a code can be approved and, once approved, collected.
 pub const LIFETIME: Duration = Duration::from_secs(5 * 60);
 /// Codes waiting at once, in all, and from one address (an IPv6 /64 counting as one). The last
@@ -46,6 +48,11 @@ struct Pending {
     seen_by: Vec<i64>,
     /// The user who approved it, once someone has.
     approved_by: Option<i64>,
+    /// Who it says is signing in, when it's shown to them without its code being typed
+    /// ([`QuickConnect::offer`]).
+    offered_to: Option<i64>,
+    /// When it asked, in Unix seconds, as [`Waiting`] says it.
+    asked_at: i64,
 }
 
 /// A code just made: what the device shows, and what it asks with.
@@ -120,6 +127,9 @@ pub struct QuickConnect {
     pending: Mutex<HashMap<Vec<u8>, Pending>>,
     /// When each user looked codes up, in the last hour.
     lookups: Mutex<HashMap<i64, VecDeque<Instant>>>,
+    /// The addresses whose devices each user refused, and when: none from there is shown to
+    /// them for an hour.
+    refused: Mutex<HashMap<(i64, String), Instant>>,
 }
 
 impl QuickConnect {
@@ -183,6 +193,8 @@ impl QuickConnect {
                 expires: now + LIFETIME,
                 seen_by: Vec::new(),
                 approved_by: None,
+                offered_to: None,
+                asked_at: crate::db::unix_now(),
             },
         );
         Ok(Ok(Started { code, secret }))
