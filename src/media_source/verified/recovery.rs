@@ -31,6 +31,8 @@ pub(crate) struct Recovered {
 }
 
 pub(crate) trait Recovery: Send + Sync {
+    /// A backup passed verification, or the piece is still unavailable.
+    fn report(&self, _recovered: bool) {}
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>>;
 }
 
@@ -110,6 +112,22 @@ impl Verified {
         gaps: Option<&Gaps>,
         end: u64,
     ) -> io::Result<Recovered> {
+        let result = self.read_available(piece, gaps, end).await;
+        if let Err(error) = &result
+            && error.kind() == ErrorKind::WouldBlock
+            && let Some(recovery) = &self.recovery
+        {
+            recovery.report(false);
+        }
+        result
+    }
+
+    async fn read_available(
+        &self,
+        piece: u64,
+        gaps: Option<&Gaps>,
+        end: u64,
+    ) -> io::Result<Recovered> {
         // Advice only survives a verified recovery and an adjacent read.
         // Fall back to the primary if the supporting ticket has stopped.
         let primary = || async {
@@ -156,6 +174,7 @@ impl Verified {
                 if let Some(data) = recovery.read(pieces.clone()).await
                     && Missing::valid(&pieces, &data.bytes)
                 {
+                    recovery.report(true);
                     return Some(data);
                 }
                 if pieces.len() == 1 {

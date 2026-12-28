@@ -42,6 +42,45 @@ function retryDelay(headers) {
   return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1000)) : 0;
 }
 
+// Missing pieces and transport failures need different advice. Only the
+// server can confirm a backup passed verification. Lose the advice rather
+// than reconnecting or interrupting a working video.
+export function watchPieces(video, path, signal, current) {
+  const label = h("span", { role: "status", class: "note", hidden: true });
+  let source, timer;
+  function clear() {
+    clearTimeout(timer);
+    label.textContent = "";
+    label.hidden = true;
+  }
+  function stop() {
+    source?.close();
+    source = null;
+    clear();
+  }
+  function start() {
+    if (!current()) return;
+    try { source = new EventSource(`/api/v1${path}/health`); }
+    catch { return; }
+    source.onerror = stop;
+    source.onmessage = event => {
+      if (!source || !current()) return;
+      const text = event.data === "waiting" ? "Waiting for a verified piece."
+        : event.data === "recovered" ? "A backup supplied a verified piece." : "";
+      if (!text) return;
+      if (label.textContent !== text) label.textContent = text;
+      label.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(clear, 12000);
+    };
+  }
+  video.addEventListener("play", start, { once: true, signal });
+  video.addEventListener("seeking", clear, { signal });
+  video.addEventListener("ended", stop, { signal });
+  signal.addEventListener("abort", stop, { once: true });
+  return label;
+}
+
 // No progress reports or persisted position. The browser owns the media
 // buffer. Reopen its current source only after a failure or a prolonged stall.
 export function previewBuffer(ctx, video, path, signal, revoke) {
@@ -210,7 +249,8 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
     const delay = Math.max(delays[attempts], minimum);
     scheduled = true;
     stop.hidden = false;
-    show(`Waiting for video at ${clock(position)}. Retry ${attempts + 1} of ${limit} in ${delay} s.`);
+    const reason = disconnected ? "No reply from the server" : "Waiting for video";
+    show(`${reason} at ${clock(position)}. Retry ${attempts + 1} of ${limit} in ${delay} s.`);
     const run = () => {
       if (timer !== id) return;
       clearTimeout(id);

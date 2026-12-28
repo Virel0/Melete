@@ -6,7 +6,7 @@ import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
 import { privateStreams } from "/web/watch-only.js";
-import { conversionQuality, playConverted, previewBuffer } from "/web/preview-buffer.js";
+import { conversionQuality, playConverted, previewBuffer, watchPieces } from "/web/preview-buffer.js";
 import { checking, copyingBar } from "/web/progress.js";
 
 const STATES = {
@@ -435,6 +435,7 @@ export function previewPanel(ctx) {
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
           active.observe = buffer.observeDownload;
           active.observe(active.latest);
+          if (stream) panel.append(watchPieces(video, path, request.signal, current));
           video.src = `/api/v1${path}`;
           panel.append(buffer.readiness, buffer.panel, video);
           video.focus();

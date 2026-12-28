@@ -25,6 +25,8 @@ mod activity;
 use activity::Activity;
 #[cfg(feature = "pieria")]
 mod conversion;
+mod health;
+pub(super) use health::events;
 mod ranges;
 #[cfg(test)]
 mod tests;
@@ -47,6 +49,7 @@ struct Selection {
     fingerprint: [u8; 32],
     verified: bool,
     activity: Activity,
+    health: tokio::sync::watch::Sender<bool>,
 }
 type Session = (Vec<u8>, String);
 
@@ -55,6 +58,7 @@ pub(super) struct Shelf {
     streams: Arc<watch_only::Streams>,
     entries: std::sync::Mutex<HashMap<Session, Selection>>,
     requests: Arc<Semaphore>,
+    observers: Arc<Semaphore>,
 }
 impl Default for Shelf {
     fn default() -> Self {
@@ -62,6 +66,7 @@ impl Default for Shelf {
             streams: Default::default(),
             entries: Default::default(),
             requests: Arc::new(Semaphore::new(4)),
+            observers: Arc::new(Semaphore::new(4)),
         }
     }
 }
@@ -314,6 +319,7 @@ fn selectors(
                 fingerprint: f.fingerprint,
                 verified: f.mapping.is_some(),
                 activity: Activity::new(),
+                health: tokio::sync::watch::Sender::new(false),
             },
         );
         rows.push(json!({"id":key,"title":f.title,"mime":f.mime}));
