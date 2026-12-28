@@ -69,7 +69,7 @@ const PAGES = {
   series: VIDEO_PAGES,
   anime: VIDEO_PAGES,
   music: { ...SERVICE_PAGES, following: musicFollowing, songs: wantedSongs, profiles: musicProfiles, imports },
-  books: { wanted: wantedBooks, comics: wantedComics, decide: toDecideFor, defaults: whereTheyGoFor, activity: queueFor, replaced: replacedFor, "book-formats": bookFormats, indexers: indexersFor, downloading: downloadingFor },
+  books: { wanted: wantedBooks, comics: wantedComics, decide: toDecideFor, defaults: whereTheyGoFor, activity: queueFor, history: historyFor, replaced: replacedFor, "book-formats": bookFormats, indexers: indexersFor, downloading: downloadingFor },
   indexers: {
     list: indexerList,
     add: indexerAdd,
