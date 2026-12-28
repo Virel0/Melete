@@ -54,7 +54,7 @@ pub(crate) async fn import_video(
     let inspect = async {
         let report = source::staged_report(&program, file)
             .await
-            .and_then(|bytes| accept_for(&bytes, Use::Import));
+            .and_then(|(bytes, size)| with_rate(accept_for(&bytes, Use::Import)?, size));
         if let Ok(candidate) = report
             && candidate.info.video.len() == 1
             && fits(&candidate.info)
@@ -143,10 +143,13 @@ fn lossless(s: &pieria_probe::Stream) -> bool {
         }
 }
 
+fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
+    with_rate(accept(bytes)?, size)
+}
+
 /// ffprobe calculates the overall rate using the container duration
 /// rounded to microseconds. Preserve it even for a fractional sample clock.
-fn library(bytes: &[u8], size: u64) -> Result<Probed, Failure> {
-    let mut result = accept(bytes)?;
+fn with_rate(mut result: Probed, size: u64) -> Result<Probed, Failure> {
     let lossless_audio = result.info.video.is_empty()
         && matches!(result.info.audio.as_slice(), [a] if matches!(a.codec.as_str(), "alac" | "flac"));
     let hevc_movie = result.info.container.as_deref()
@@ -326,7 +329,7 @@ fn accept_for(bytes: &[u8], purpose: Use) -> Result<Probed, Failure> {
     let supported = match (raw.container, raw.streams.as_slice()) {
         (Container::Matroska, _) => matroska(&raw),
         (Container::Flac, [a]) => a.codec == Codec::Flac,
-        (Container::Mp4, tracks) if matches!(purpose, Use::Library) && hevc_mp4(tracks) => true,
+        (Container::Mp4, tracks) if hevc_mp4(tracks) => true,
         (Container::Mp4, [s]) => matches!(s.codec, Codec::H264 | Codec::Aac | Codec::Alac),
         (Container::Mp4, [v, a]) => v.codec == Codec::H264 && a.codec == Codec::Aac,
         _ => false,

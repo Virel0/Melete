@@ -290,10 +290,13 @@ async fn real_library_answers_match_without_invoking_the_fallback() {
         .unwrap();
         assert_eq!(actual, expected);
         if name == "movie.mp4" {
-            let bytes = source::staged_report(Path::new(&program), &file)
+            let (bytes, size) = source::staged_report(Path::new(&program), &file)
                 .await
                 .unwrap();
-            assert_eq!(accept_for(&bytes, Use::Import).unwrap(), expected);
+            assert_eq!(
+                with_rate(accept_for(&bytes, Use::Import).unwrap(), size).unwrap(),
+                expected
+            );
         }
     }
 }
@@ -332,7 +335,7 @@ fn hevc_mp4_report() -> Value {
 }
 
 #[test]
-fn hevc_mp4_with_or_without_aac_is_for_libraries_only() {
+fn hevc_mp4_with_or_without_aac_has_the_same_import_checks() {
     let mut raw = hevc_mp4_report();
     for (hdr, transfer, label) in [("pq", 16, "HDR10"), ("hlg", 18, "HLG")] {
         raw["streams"][0]["details"]["hdr"] = json!(hdr);
@@ -342,10 +345,7 @@ fn hevc_mp4_with_or_without_aac_is_for_libraries_only() {
         assert_eq!(info.video[0].hdr.as_deref(), Some(label));
         assert_eq!(info.video[0].pixel_format.as_deref(), Some("yuv420p10le"));
         assert_eq!(info.audio[0].language.as_deref(), Some("eng"));
-        assert_eq!(
-            accept_for(&bytes, Use::Import).unwrap_err(),
-            Failure::Unsupported
-        );
+        assert_eq!(accept_for(&bytes, Use::Import).unwrap().info, info);
     }
     raw["streams"].as_array_mut().unwrap().pop();
     let v = &mut raw["streams"][0]["details"];
@@ -358,10 +358,7 @@ fn hevc_mp4_with_or_without_aac_is_for_libraries_only() {
     let info = accept(&bytes).unwrap().info;
     assert_eq!(info.video[0].pixel_format.as_deref(), Some("yuv420p"));
     assert!(info.audio.is_empty());
-    assert_eq!(
-        accept_for(&bytes, Use::Import).unwrap_err(),
-        Failure::Unsupported
-    );
+    assert_eq!(accept_for(&bytes, Use::Import).unwrap().info, info);
 }
 
 #[test]
@@ -395,10 +392,9 @@ fn hevc_mp4_needs_one_clock_and_unambiguous_tracks() {
     ] {
         let mut changed = raw.clone();
         *changed.pointer_mut(field).unwrap() = value;
-        assert!(
-            accept(&serde_json::to_vec(&changed).unwrap()).is_err(),
-            "{field}"
-        );
+        let data = serde_json::to_vec(&changed).unwrap();
+        assert!(accept(&data).is_err(), "{field}");
+        assert!(accept_for(&data, Use::Import).is_err(), "{field}");
     }
 }
 

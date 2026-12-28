@@ -164,30 +164,37 @@ mod tests {
         {
             return;
         }
+        for codec in ["libx264", "libx265"] {
+            tagged_audio(codec).await;
+        }
+    }
+
+    async fn tagged_audio(codec: &str) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".film.melete-part");
-        let status = std::process::Command::new("ffmpeg")
-            .args([
-                "-v",
-                "error",
-                "-nostdin",
-                "-f",
-                "lavfi",
-                "-i",
-                "testsrc2=s=64x48:r=10:d=20",
-                "-f",
-                "lavfi",
-                "-i",
-                "sine=d=20:r=48000",
-                "-metadata:s:a:0",
-                "language=eng",
-                "-c:v",
-                "libx264",
-                "-c:a",
-                "aac",
-                "-f",
-                "mp4",
-            ])
+        let mut command = std::process::Command::new("ffmpeg");
+        command.args([
+            "-v",
+            "error",
+            "-nostdin",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=s=64x48:r=10:d=20",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=d=20:r=48000",
+            "-metadata:s:a:0",
+            "language=eng",
+            "-c:v",
+            codec,
+        ]);
+        if codec == "libx265" {
+            command.args(["-x265-params", "pools=none:frame-threads=1:log-level=error"]);
+        }
+        let status = command
+            .args(["-c:a", "aac", "-f", "mp4"])
             .arg(&path)
             .status()
             .unwrap();
@@ -205,6 +212,30 @@ mod tests {
         let absent = dir.path().join("no-probe");
         let info = inspect(&absent, &settings, &video, 1).await.unwrap();
         assert_eq!(info.audio[0].language.as_deref(), Some("eng"));
+        let reference = probe::probe(Path::new("ffprobe"), &path).await.unwrap();
+        assert_eq!(info, reference);
+        // A season pack needs both a known episode and a clear duration.
+        settings.expected = Some(Expected::Episodes {
+            season: 1,
+            runtimes: HashMap::from([(1, 20.0), (2, 1500.0)]),
+            release: Episodes::None,
+            numbered: HashMap::new(),
+        });
+        for (name, expected) in [
+            ("Show.S01E01.M4V", true),
+            ("Show.S01E02.mp4", false),
+            ("Show.S01E03.mp4", false),
+            ("Show.S01E01.mkv", false),
+        ] {
+            let part = Video { name, path: &path };
+            let result = inspect(&absent, &settings, &part, 2).await;
+            if expected {
+                assert_eq!(result.unwrap(), reference);
+            } else {
+                assert!(matches!(result, Err(ProbeError::Unavailable(_))));
+            }
+        }
+        settings.expected = Some(film(20.));
         settings.needs = crate::languages::Language::parse("fr");
         assert!(matches!(
             inspect(&absent, &settings, &video, 1).await,
