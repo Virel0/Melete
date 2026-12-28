@@ -288,8 +288,8 @@ new ones found and downloaded.
 2. **Finding and downloading**: requests for books, series and audiobooks from the web UI and
    the app; book categories on indexers; Soulseek; import checks; Open Library and MangaUpdates.
 3. **Open standards**: OPDS 1.2 and 2.0, OPDS-PSE, KOReader's progress sync with per-device keys.
-4. **Pacing and atmosphere by rule**: word counts, reading speed, time left (built), chapter-break
-   art, double pages and webtoons (built), moods set by hand.
+4. **Pacing and atmosphere by rule**: word counts, reading speed, time left, chapter-break art,
+   double pages and webtoons (built), moods set by hand.
 5. **Panels by rule**: the panel cutter and reading order (built: `src/books/panels.rs`, served for
    each page). An app shows a panel by asking for the page at a larger size and showing that part
    of it. The time a panel needs waits for step 8, which reads the words on it.

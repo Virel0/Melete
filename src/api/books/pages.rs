@@ -18,6 +18,7 @@ use tokio::sync::Semaphore;
 use super::super::ApiError;
 use super::super::auth::CurrentUser;
 
+mod art;
 mod cache;
 mod draw;
 mod listen;
@@ -27,6 +28,7 @@ mod progress;
 mod source;
 mod text;
 mod whole;
+pub(super) use art::illustrations;
 use cache::Tally;
 pub(super) use listen::{audio, play, stream};
 pub(super) use pace::pace;
