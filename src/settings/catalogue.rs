@@ -197,6 +197,7 @@ pub const SERVICES: &[Service] = &[
         ],
     },
     musicbrainz::MUSICBRAINZ,
+    musicbrainz::DEEZER_SEARCH,
     musicbrainz::ALBUM_COVERS,
     books::OPEN_LIBRARY,
     books::MANGAUPDATES,

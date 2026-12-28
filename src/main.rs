@@ -40,6 +40,7 @@ mod contents;
 mod cover_colours;
 mod coverart;
 mod db;
+mod deezer;
 mod deluge;
 mod desec;
 mod diagnostics;

@@ -9,13 +9,20 @@ pub(super) async fn create(
     Json(new): Json<NewRequest>,
 ) -> Result<(StatusCode, Json<RequestView>), ApiError> {
     let searches_now = new.choice().searches_now();
-    let mut view = crate::musicbrainz::for_someone(requests::create(
-        &state.pool,
-        state.sources.tmdb.as_deref(),
-        state.musicbrainz.as_deref(),
-        &current.user,
-        new,
-    ))
+    let deezer = state.deezer().await?;
+    let mut view = crate::musicbrainz::for_someone(async {
+        let mb = state.musicbrainz.as_deref();
+        // Something found on Deezer is asked for as what it is on MusicBrainz.
+        let new = match new.deezer_id {
+            Some(_) => match deezer::matching::on_musicbrainz(deezer, mb, new).await {
+                Ok(new) => new,
+                Err(refused) => return Ok(Err(refused)),
+            },
+            None => new,
+        };
+        let tmdb = state.sources.tmdb.as_deref();
+        requests::create(&state.pool, tmdb, mb, &current.user, new).await
+    })
     .await?
     .map_err(refused)?;
     // Approved at once by the requester's standing, or a season of a series wanted already

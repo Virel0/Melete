@@ -10,6 +10,7 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 
 mod answers;
+mod exact;
 mod finding;
 mod links;
 mod moved;
@@ -275,9 +276,19 @@ impl Client {
         entity: &str,
         query: String,
     ) -> Result<T, Error> {
+        self.find_up_to(entity, query, FOUND).await
+    }
+
+    /// A search of one kind of entity, for `most` results.
+    async fn find_up_to<T: serde::de::DeserializeOwned>(
+        &self,
+        entity: &str,
+        query: String,
+        most: &str,
+    ) -> Result<T, Error> {
         let url = reqwest::Url::parse_with_params(
             &format!("{}/{entity}", self.base),
-            &[("query", query.as_str()), ("limit", FOUND), ("fmt", "json")],
+            &[("query", query.as_str()), ("limit", most), ("fmt", "json")],
         )
         .map_err(|err| Error::Failed(err.to_string()))?;
         let body = self.get(url.as_str()).await?;

@@ -67,8 +67,8 @@ pub struct Config {
     /// and none from the Cover Art Archive (`MELETE_COVERS_BY_NAME=on`; off by default, since
     /// each album's artist and title leave the server).
     pub covers_by_name: bool,
-    /// Finding books and manga to request on Open Library and MangaUpdates.
-    pub book_lookups: BookLookups,
+    /// Finding books, manga and music to request on Open Library, MangaUpdates and Deezer.
+    pub lookups: Lookups,
     /// The styled subtitles feed's address (`MELETE_STYLED_SUBTITLES_FEED`; https only, none by
     /// default, so nothing is asked until an admin enters one). Read where it's used, as it can
     /// change while running; kept here for Settings to say whether it's on.
@@ -277,7 +277,7 @@ impl Config {
             musicbrainz,
             listenbrainz,
             covers_by_name: switch(&get, "MELETE_COVERS_BY_NAME")?,
-            book_lookups: book_lookups(&get)?,
+            lookups: lookups(&get)?,
             styled_subtitles_feed: styled_subtitles_feed(&get)?,
             local_ai: switch(&get, "MELETE_LOCAL_AI")?,
             lyrics,
@@ -325,21 +325,24 @@ fn bind(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<SocketAddr> {
 }
 
 /// A setting that is on or off: off when unset or empty, refused when it's anything else.
-/// Where books and manga to request are found. Each is read where it's used, as it can change
+/// Where books, manga and music to request are found. Each is read where it's used, as it can change
 /// while running; kept here for Settings to say whether it's on.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct BookLookups {
+pub struct Lookups {
     /// Open Library (`MELETE_OPEN_LIBRARY=on`; off by default, since the words searched for
     /// leave the server).
     pub open_library: bool,
     /// MangaUpdates (`MELETE_MANGAUPDATES=on`; off by default, for the same reason).
     pub mangaupdates: bool,
+    /// Deezer, for music (`MELETE_DEEZER_SEARCH=on`; off by default, for the same reason).
+    pub deezer: bool,
 }
 
-fn book_lookups(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<BookLookups> {
-    Ok(BookLookups {
+fn lookups(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Lookups> {
+    Ok(Lookups {
         open_library: switch(get, "MELETE_OPEN_LIBRARY")?,
         mangaupdates: switch(get, "MELETE_MANGAUPDATES")?,
+        deezer: switch(get, "MELETE_DEEZER_SEARCH")?,
     })
 }
 

@@ -8,6 +8,7 @@ import { SignedOut, announce, api, h } from "/web/lib.js";
 import { stateLabel } from "/web/page-parts.js";
 import { art } from "/web/cards.js";
 import { posterCredit } from "/web/requests-row.js";
+import { askedBy, asking, resultId } from "/web/music-search.js";
 
 // Forms for results with no id of their own (songs found on Soulseek), told apart by number.
 let unnamed = 0;
@@ -54,9 +55,9 @@ export function candidateRow(page, c) {
 
 // Where it goes, its profile, monitored, searched for now, and a series' seasons.
 export function addForm(page, c) {
-  const id = `add-${c.kind}-${c.tmdb_id ?? c.mb_recording_id ?? c.mb_release_group_id ?? c.mb_artist_id ?? `n${++unnamed}`}`;
+  const id = `add-${c.kind}-${resultId(c) ?? `n${++unnamed}`}`;
   // A song MusicBrainz doesn't know is asked for by its title and artist, as its files name them.
-  const byName = c.kind === "song" && !c.mb_recording_id;
+  const byName = c.kind === "song" && !c.mb_recording_id && !c.deezer_id;
   const named = byName ? [["title", "Song title", c.title], ["artist", "Artist", c.artist ?? ""]].map(([key, words, value]) => {
     const input = h("input", { id: `${id}-${key}`, value, autocomplete: "off", maxlength: 300, required: true });
     return { key, input, box: h("div", { class: "field" }, h("label", { for: input.id }, words), input) };
@@ -98,10 +99,7 @@ export function addForm(page, c) {
       kind: c.kind,
       title: byName ? named[0].input.value.trim() : undefined,
       artist: byName ? named[1].input.value.trim() : undefined,
-      tmdb_id: c.tmdb_id ?? undefined,
-      mb_artist_id: c.kind === "artist" ? c.mb_artist_id : undefined,
-      mb_release_group_id: c.kind === "album" ? c.mb_release_group_id : undefined,
-      mb_recording_id: song && !byName ? c.mb_recording_id : undefined,
+      ...(byName ? {} : askedBy(c)),
       library_id: library?.value ? Number(library.value) : undefined,
       [music ? "music_profile_id" : "profile_id"]: profile.value ? Number(profile.value) : undefined,
       monitored: monitored?.checked,
@@ -109,7 +107,7 @@ export function addForm(page, c) {
       seasons: chosen ?? undefined,
     };
     submit.disabled = true;
-    said.textContent = "Adding…";
+    said.textContent = asking(c, "Adding…");
     try {
       const r = await api("/requests", { method: "POST", body });
       said.replaceChildren(...added(page, { ...c, title: body.title ?? c.title }, r));

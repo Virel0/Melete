@@ -98,7 +98,8 @@ pub enum Service {
     CoverArt,
     /// Wikidata and Wikimedia Commons, for artists' portraits.
     Wikimedia,
-    /// Deezer's search and its image server, for album covers looked up by name.
+    /// Deezer's search and its image server, for finding music to request and for album covers
+    /// looked up by name.
     Deezer,
     /// Apple's iTunes search and its image server, for album covers Deezer doesn't have.
     Itunes,

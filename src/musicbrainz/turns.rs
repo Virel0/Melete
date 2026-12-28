@@ -137,13 +137,18 @@ impl Turns {
     }
 
     pub(super) fn saw_artists(&self, found: &[(i64, FoundArtist)]) {
+        self.saw_named(found.iter().map(|(_, a)| (&a.id, &a.name)));
+    }
+
+    /// Keeps artists named in passing, by id and name.
+    pub(super) fn saw_named<'a>(&self, named: impl Iterator<Item = (&'a String, &'a String)>) {
         let mut artists = held(&self.artists);
-        for (_, artist) in found {
-            let named = Artist {
-                id: artist.id.clone(),
-                name: artist.name.clone(),
+        for (id, name) in named {
+            let artist = Artist {
+                id: id.clone(),
+                name: name.clone(),
             };
-            artists.keep(artist.id.clone(), named);
+            artists.keep(id.clone(), artist);
         }
     }
 

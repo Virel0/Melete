@@ -73,7 +73,7 @@ pub(super) const PROXY: Service = Service {
         field(
             Via::Deezer.setting(),
             "Deezer through the proxy",
-            "Album covers looked up by name, from api.deezer.com and its image server.",
+            "Finding music to request and album covers looked up by name, from api.deezer.com and its image server.",
             ON,
         ),
         field(

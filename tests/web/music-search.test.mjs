@@ -1,0 +1,40 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const source = readFileSync(new URL("../../src/web/music-search.js", import.meta.url), "utf8").replace(/^import .*$/gm, "");
+const fakes = `
+export const asked = [];
+const api = async (path) => (asked.push(path), path.includes("/music?") ? { source: "Deezer", results: [1] } : [2]);
+const h = () => null;`;
+const { asked, askedBy, asking, isMusic, resultId, searchMusic } = await import(`data:text/javascript,${encodeURIComponent(fakes + source)}`);
+
+const deezers = { kind: "album", deezer_id: 7, tmdb_id: null, mb_release_group_id: null, mb_artist_id: null };
+const theirs = { kind: "album", deezer_id: null, mb_release_group_id: "group", mb_artist_id: "artist" };
+
+test("music is searched where the server says, and on MusicBrainz when pressed for", async () => {
+  const params = new URLSearchParams({ kind: "song", q: "a b" });
+  assert.deepEqual(await searchMusic(params), { source: "Deezer", results: [1] });
+  assert.deepEqual(await searchMusic(params, { musicbrainz: true }), { source: "MusicBrainz", results: [2] });
+  assert.deepEqual(asked, ["/requests/search/music?kind=song&q=a+b", "/requests/search?kind=song&q=a+b"]);
+  assert.deepEqual([isMusic("song"), isMusic("movie")], [true, false]);
+});
+
+test("a result is asked for by Deezer's id alone, or its kind's own", () => {
+  assert.deepEqual(askedBy(deezers), { deezer_id: 7 });
+  assert.deepEqual(askedBy(theirs), { mb_release_group_id: "group" });
+  assert.deepEqual(askedBy({ kind: "series", tmdb_id: 3 }), { tmdb_id: 3 });
+});
+
+test("results are told apart whichever service found them", () => {
+  assert.equal(resultId(deezers), "deezer-7");
+  assert.equal(resultId(theirs), "group");
+  assert.equal(resultId({ kind: "artist", mb_artist_id: "artist" }), "artist");
+  assert.equal(resultId({ kind: "song", title: "Heard on Soulseek" }), undefined);
+});
+
+test("only what has to be found on MusicBrainz first says it takes a while", () => {
+  assert.match(asking(deezers, "Asking…"), /Finding it on MusicBrainz first/);
+  assert.equal(asking({ ...deezers, kind: "song" }, "Asking…"), "Asking…");
+  assert.equal(asking(theirs, "Asking…"), "Asking…");
+});

@@ -2,6 +2,9 @@
 // and songs for Music; movies; series), each group best first. A search starts once typing
 // pauses; one in flight is cancelled when the words change, so at most one runs. Arrow keys
 // move through the results' Add buttons and Enter opens one; Escape goes back to the words.
+// Music is found on Deezer while that's on, and on MusicBrainz otherwise, or when Deezer doesn't
+// answer or someone presses for it (music-search.js); what's said below of MusicBrainz's results
+// goes for Deezer's too.
 // While slskd is set up, Music also looks on Soulseek once typing has stopped, one search for
 // songs and albums both; its songs join MusicBrainz's when they come, without holding them up,
 // and MusicBrainz's albums its users share say so. Each list is then ranked by how close each is
@@ -13,6 +16,7 @@
 import { group } from "/web/forms.js";
 import { SignedOut, api, h, number, plural } from "/web/lib.js";
 import { candidateRow } from "/web/manage-add-form.js";
+import { elsewhere, resultId, searchMusic } from "/web/music-search.js";
 
 // What each service searches for: [kind, the group's name].
 const KINDS = {
@@ -35,7 +39,6 @@ const SEEK_FEWEST = 3;
 
 export function findPart(page) {
   const music = page.key === "music";
-  const source = music ? "MusicBrainz" : "TMDB";
   const q = h("input", { id: "add-q", type: "search", autocomplete: "off", spellcheck: "false", maxlength: 200, "aria-describedby": "add-said", "aria-controls": "add-results" });
   const said = h("p", { class: "status find-said", id: "add-said", role: "status" });
   const results = h("div", { class: "add-results", id: "add-results" });
@@ -45,8 +48,9 @@ export function findPart(page) {
     h("div", { class: "find-words" }, h("label", { for: "add-q" }, music ? "Artist, album or song" : "Title"), q),
   );
   // Whether slskd is set up, asked once: Soulseek is searched only then.
-  const slskd = music ? api("/settings/services").then((all) => all.some((s) => s.key === "slskd" && s.on), () => false) : Promise.resolve(false);
-  const v = { page, music, source, q, said, results, running: null, timer: null, words: "", shown: null, slskd, seek: null, seeking: false, seekTimer: null, rows: new WeakMap() };
+  const services = music ? api("/settings/services").catch(() => []) : Promise.resolve([]);
+  const slskd = services.then((all) => all.some((s) => s.key === "slskd" && s.on));
+  const v = { page, music, source: music ? "MusicBrainz" : "TMDB", musicbrainz: null, q, said, results, running: null, timer: null, words: "", shown: null, slskd, seek: null, seeking: false, seekTimer: null, rows: new WeakMap() };
   idle(v);
   q.addEventListener("input", () => {
     clearTimeout(v.timer);
@@ -77,9 +81,15 @@ export function findPart(page) {
     }
   });
   results.addEventListener("keydown", (event) => move(v, event));
+  const goes = h("span", {}, v.source);
+  services.then((all) => {
+    if (!all.some((s) => s.key === "deezer_search" && s.on)) return;
+    v.source = "Deezer";
+    goes.textContent = "Deezer (and to MusicBrainz when Deezer doesn't answer)";
+  });
   return group(
     "Add new",
-    h("p", { class: "note" }, `Results appear as you type. Only the words you search for go to ${source}${music ? ", and to Soulseek once you stop typing when slskd is set up: its songs join MusicBrainz's when they come, albums its users share say so, and each list is ranked by how close each is to the words" : ""}${music ? "; covers of music not here come from the Cover Art Archive, and artists' portraits from Wikimedia Commons, only when those are on under Outside services" : "; posters of titles not here come from TMDB only when that is on under Outside services"}. Adding one puts it on the wanted list at once, as an approved request.`),
+    h("p", { class: "note" }, "Results appear as you type. Only the words you search for go to ", goes, `${music ? ", and to Soulseek once you stop typing when slskd is set up: its songs join the others when they come, albums its users share say so, and each list is ranked by how close each is to the words" : ""}${music ? "; covers of music not here come from the Cover Art Archive, and artists' portraits from Wikimedia Commons, only when those are on under Outside services" : "; posters of titles not here come from TMDB only when that is on under Outside services"}. Adding one puts it on the wanted list at once, as an approved request.`),
     search,
     said,
     results,
@@ -121,11 +131,18 @@ async function find(v, { again = false } = {}) {
   v.said.textContent = `Searching ${v.source} for “${words}”…`;
   v.results.setAttribute("aria-busy", "true");
   const kinds = KINDS[v.page.key];
+  // Someone who pressed for MusicBrainz's results gets them for those words only.
+  const musicbrainz = v.musicbrainz === words;
+  if (musicbrainz) v.said.textContent = `Searching MusicBrainz for “${words}”…`;
+  const { signal } = running;
   const asking = Promise.allSettled(
-    kinds.map(([kind]) => api(`/requests/search?${new URLSearchParams({ kind, q: words })}`, { signal: running.signal })),
+    kinds.map(([kind]) => {
+      const params = new URLSearchParams({ kind, q: words });
+      return v.music ? searchMusic(params, { musicbrainz, signal }) : api(`/requests/search?${params}`, { signal }).then((results) => ({ source: v.source, results }));
+    }),
   );
-  // Soulseek's search for the same words looks for MusicBrainz's albums among its folders.
-  v.asking = { words, albums: asking.then((all) => all[kinds.findIndex(([kind]) => kind === "album")]?.value ?? []) };
+  // Soulseek's search for the same words looks for the albums found among its folders.
+  v.asking = { words, albums: asking.then((all) => all[kinds.findIndex(([kind]) => kind === "album")]?.value?.results ?? []) };
   const answers = await asking;
   // With Soulseek searched too, each song says where it's from.
   const sourced = await v.slskd;
@@ -135,8 +152,8 @@ async function find(v, { again = false } = {}) {
   const failed = answers.find((a) => a.status === "rejected")?.reason;
   if (failed instanceof SignedOut) return v.page.ctx.signedOut();
   const groups = kinds.map(([kind, name], i) => {
-    const found = answers[i].status === "fulfilled" ? answers[i].value : null;
-    return { kind, name, found: (kind === "song" || kind === "album") && sourced && found ? found.map((c) => ({ ...c, source: "MusicBrainz" })) : found };
+    const { source, results: found } = answers[i].status === "fulfilled" ? answers[i].value : { source: null, results: null };
+    return { kind, name, source, found: (kind === "song" || kind === "album") && sourced && found ? found.map((c) => ({ ...c, source })) : found };
   });
   v.shown = { words, groups, failed };
   show(v);
@@ -157,7 +174,7 @@ async function seek(v) {
   if (v.shown?.words === words) show(v);
   try {
     const found = v.asking?.words === words ? await v.asking.albums : [];
-    const albums = found.filter((c) => c.mb_release_group_id && c.artist).map((c) => ({ mb_release_group_id: c.mb_release_group_id, title: c.title, artist: c.artist }));
+    const albums = found.filter((c) => c.artist).map((c) => ({ mb_release_group_id: String(resultId(c)), title: c.title, artist: c.artist }));
     const heard = await api("/requests/soulseek/candidates", { method: "POST", body: { q: words, albums } });
     asked.songs = heard.songs.map((c) => ({ ...c, source: "Soulseek" }));
     asked.albums = new Map(heard.albums.map((a) => [a.mb_release_group_id, a.detail]));
@@ -226,19 +243,28 @@ function draw(v, words, groups, partly, asked) {
         { class: "find-group", "aria-label": g.name },
         groups.length > 1 ? h("h3", {}, `${g.name} (${g.found.length})`) : null,
         g.kind === "song" && fromSoulseek ? h("p", { class: "note" }, "Ranked by how close each is to the words. Soulseek's are named as their files are; adding one wants it as a song by its title and artist, fetched from Soulseek.") : null,
-        g.kind === "album" && shares.size ? h("p", { class: "note" }, "Ranked by how close each is to the words. Soulseek's users are counted for an album only when a whole folder is named as it; adding one wants it from MusicBrainz as before.") : null,
-        h("ul", { class: "rows" }, g.found.map((c) => rowOf(v, c, g.kind === "album" ? shares.get(c.mb_release_group_id) : undefined))),
+        g.kind === "album" && shares.size ? h("p", { class: "note" }, "Ranked by how close each is to the words. Soulseek's users are counted for an album only when a whole folder is named as it; adding one wants it as before.") : null,
+        h("ul", { class: "rows" }, g.found.map((c) => rowOf(v, c, g.kind === "album" ? shares.get(String(resultId(c))) : undefined))),
       ),
     );
+  const from = [...new Set(groups.map((g) => g.source).filter(Boolean))];
+  const instead = from.includes("Deezer") ? [elsewhere(() => onMusicBrainz(v))] : [];
   if (!total) {
-    v.said.textContent = `${v.source} found nothing for “${words}”.${partly}${status}`;
-    v.results.replaceChildren(h("p", { class: "note" }, "Try another spelling, or fewer words."));
+    v.said.textContent = `${from.join(" and ") || v.source} found nothing for “${words}”.${partly}${status}`;
+    v.results.replaceChildren(h("p", { class: "note" }, "Try another spelling, or fewer words."), ...instead);
     return;
   }
   const some = [fromSoulseek ? `${number.format(fromSoulseek)} of them on Soulseek` : "", shares.size ? `${plural(shares.size, "album", "albums")} shared there` : ""].filter(Boolean).map((s) => `, ${s}`).join("");
   v.said.textContent = `${plural(total, "result", "results")} for “${words}”${some}. Arrow down to go through them.${partly}${status}`;
-  v.results.replaceChildren(...parts);
+  v.results.replaceChildren(...parts, ...instead);
   if (focused !== document.activeElement && v.results.contains(focused)) focused.focus({ preventScroll: true });
+}
+
+// The words in the box looked for on MusicBrainz, though Deezer is on.
+function onMusicBrainz(v) {
+  v.musicbrainz = v.q.value.trim();
+  v.q.focus();
+  find(v, { again: true });
 }
 
 // A result's row, made once; an album's says who shares it on Soulseek once that's known.
