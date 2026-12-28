@@ -9,22 +9,41 @@ use axum::response::{IntoResponse, Response};
 
 use super::super::super::ApiError;
 use super::cache::{forget_older, note_cached};
-use super::source::{drawable, read_pdf_page, read_source};
+use super::source::{read_pdf_page, read_source};
 use super::{Edition, Pages, not_found};
+use crate::books::shown::drawable;
 
 /// The longest side a JPEG can have (65,535, less a margin ffmpeg's encoder wants).
 const JPEG_MOST_SIDE: u32 = 65_500;
 
+/// `file` of `edition` as [`jpeg`] draws it, as a response.
+pub(super) async fn drawn(
+    state: &Pages,
+    edition: &Edition,
+    file: &str,
+    most: (u32, u32),
+    name: impl Future<Output = Result<Option<String>, ApiError>>,
+) -> Result<Response, ApiError> {
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/jpeg"),
+            (header::CACHE_CONTROL, "private, max-age=86400"),
+        ],
+        jpeg(state, edition, file, most, name).await?,
+    )
+        .into_response())
+}
+
 /// `file` of `edition` as a JPEG within `most_width` by `most_height` (`u32::MAX` for no
 /// limit): from the cache, else drawn from the image `name` gives (asked for only when it isn't
 /// cached; None is a 404).
-pub(super) async fn drawn(
+pub(super) async fn jpeg(
     state: &Pages,
     edition: &Edition,
     file: &str,
     (most_width, most_height): (u32, u32),
     name: impl Future<Output = Result<Option<String>, ApiError>>,
-) -> Result<Response, ApiError> {
+) -> Result<Vec<u8>, ApiError> {
     let stamp = format!("{}-{}", edition.size, edition.modified_at);
     let side = |n: u32| {
         if n == u32::MAX {
@@ -43,8 +62,8 @@ pub(super) async fn drawn(
     } else {
         stamped.join(format!("{file}.broken"))
     };
-    let jpeg = match tokio::fs::read(&cached).await {
-        Ok(bytes) => bytes,
+    match tokio::fs::read(&cached).await {
+        Ok(bytes) => Ok(bytes),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             if tokio::fs::try_exists(&broken).await.unwrap_or(false) {
                 return Err(not_found());
@@ -84,18 +103,10 @@ pub(super) async fn drawn(
                 tracing::warn!(error = format!("{err:#}"), "could not cache a book's image");
             }
             note_cached(state, jpeg.len() as u64);
-            jpeg
+            Ok(jpeg)
         }
-        Err(err) => return Err(err.into()),
-    };
-    Ok((
-        [
-            (header::CONTENT_TYPE, "image/jpeg"),
-            (header::CACHE_CONTROL, "private, max-age=86400"),
-        ],
-        jpeg,
-    )
-        .into_response())
+        Err(err) => Err(err.into()),
+    }
 }
 
 /// The size an image of `width` by `height` is drawn at to fit within `most_width` by

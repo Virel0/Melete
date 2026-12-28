@@ -38,6 +38,7 @@ import { collectionPage, collectionsPage, personPage } from "/web/people.js";
 import { wantedPage } from "/web/wanted-page.js";
 import { retrier } from "/web/party-intent.js";
 import { booksPage } from "/web/books.js";
+import { bookMoods } from "/web/book-moods.js";
 import { bookAddPage } from "/web/book-adding.js";
 import { bookReader } from "/web/book-reader.js";
 
@@ -294,7 +295,10 @@ async function render() {
       });
     }
     if (kind === "books" && /^\d+$/.test(id) && !under) {
-      return bookReader(id, { current: () => gen === generation, onLeave: (fn) => leaving.push(fn) });
+      return bookReader(id, { admin: me.is_admin, current: () => gen === generation, onLeave: (fn) => leaving.push(fn) });
+    }
+    if (kind === "books" && /^\d+$/.test(id) && under === "moods") {
+      return bookMoods(id, { admin: me.is_admin, current: () => gen === generation, signedOut: () => signIn("Your session ended. Sign in again.") });
     }
     if (kind === "people" && /^\d+$/.test(id)) return personPage(id, gen);
     if (kind === "collections" && !id) return collectionsPage(gen);

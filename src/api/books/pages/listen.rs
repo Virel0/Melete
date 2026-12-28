@@ -49,7 +49,7 @@ fn content_type(file: &str) -> &'static str {
 }
 
 /// A part's file name: `audio/a000.m4b` for the first, with its own file's extension.
-fn part_file(number: usize, file: &str) -> String {
+pub(super) fn part_file(number: usize, file: &str) -> String {
     let extension = file
         .rsplit_once('.')
         .map_or(String::new(), |(_, e)| e.to_ascii_lowercase());

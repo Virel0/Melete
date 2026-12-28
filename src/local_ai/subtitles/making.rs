@@ -56,6 +56,24 @@ pub trait Listener: Send + Sync + 'static {
     fn cues(&self, joined: &Joined, language: usize) -> anyhow::Result<Vec<Cue>>;
 }
 
+impl<L: Listener> Listener for Arc<L> {
+    fn speech(&self, samples: &[f32]) -> anyhow::Result<Vec<f32>> {
+        (**self).speech(samples)
+    }
+
+    fn languages(&self) -> Vec<&'static str> {
+        (**self).languages()
+    }
+
+    fn language(&self, samples: &[f32]) -> anyhow::Result<usize> {
+        (**self).language(samples)
+    }
+
+    fn cues(&self, joined: &Joined, language: usize) -> anyhow::Result<Vec<Cue>> {
+        (**self).cues(joined, language)
+    }
+}
+
 /// What came of a video, as kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {

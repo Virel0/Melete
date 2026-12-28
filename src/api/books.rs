@@ -81,6 +81,24 @@ fn routes_limited(
             get(pages::image),
         )
         .route(
+            "/api/v1/books/editions/{id}/panels/{file}",
+            get(pages::panels),
+        )
+        .route("/api/v1/books/editions/{id}/pace", get(pages::pace))
+        .route("/api/v1/books/editions/{id}/moods", get(pages::moods))
+        .route(
+            "/api/v1/books/editions/{id}/read-along",
+            get(pages::read_along),
+        )
+        .route(
+            "/api/v1/books/editions/{id}/read-along/{audiobook}/{file}",
+            get(pages::read_along_chapter),
+        )
+        .route(
+            "/api/v1/books/editions/{id}/illustrations",
+            get(pages::illustrations),
+        )
+        .route(
             "/api/v1/books/editions/{id}/audio/{file}",
             get(pages::audio),
         )
@@ -302,5 +320,6 @@ fn entry(row: Row) -> Result<LibraryEntry, ApiError> {
 
 mod opds;
 mod pages;
+pub(super) use pages::put_moods;
 #[cfg(test)]
 mod tests;

@@ -18,15 +18,26 @@ use tokio::sync::Semaphore;
 use super::super::ApiError;
 use super::super::auth::CurrentUser;
 
+mod aloud;
+mod art;
 mod cache;
 mod draw;
 mod listen;
+mod moods;
+mod pace;
+mod panels;
 mod progress;
 mod source;
 mod text;
 mod whole;
+pub(super) use aloud::{chapter as read_along_chapter, recordings as read_along};
+pub(super) use art::illustrations;
 use cache::Tally;
 pub(super) use listen::{audio, play, stream};
+pub(super) use moods::one as moods;
+pub(in crate::api) use moods::put as put_moods;
+pub(super) use pace::pace;
+pub(super) use panels::panels;
 pub(super) use progress::{list as progress_list, one as progress, put as put_progress};
 pub(super) use text::{chapter, image};
 #[cfg(test)]
@@ -86,7 +97,35 @@ struct Edition {
     language: Option<String>,
     reading_direction: Option<String>,
     category: Option<String>,
+    /// What it's about, as its file says: a JSON array.
+    subjects: String,
     cover: Option<String>,
+}
+
+impl Edition {
+    /// Which way its pages read: as its file says, else right to left in a manga library.
+    fn direction(&self) -> &'static str {
+        match (self.reading_direction.as_deref(), self.category.as_deref()) {
+            (Some("rtl"), _) | (None, Some("manga")) => "rtl",
+            _ => "ltr",
+        }
+    }
+
+    /// Whether it's a webtoon, read by scrolling down it: its file says so, or its pages are
+    /// strips, most of them at least twice as tall as wide.
+    fn scrolled(&self, pages: &[PageLink]) -> bool {
+        let subjects: Vec<String> = serde_json::from_str(&self.subjects).unwrap_or_default();
+        let says = subjects.iter().any(|subject| {
+            let plain: String = subject.chars().filter(|c| c.is_alphanumeric()).collect();
+            let plain = plain.to_lowercase();
+            ["webtoon", "webtoons", "longstrip"].contains(&plain.as_str())
+        });
+        let strips = pages
+            .iter()
+            .filter(|page| page.height >= page.width.saturating_mul(2))
+            .count();
+        says || strips * 2 > pages.len()
+    }
 }
 
 /// The edition `id` when it's a readable comic or book the person may see.
@@ -108,7 +147,7 @@ async fn edition_seen_with(
         "SELECT e.id, l.path AS root, e.rel_path, e.format, e.size, e.modified_at, e.title,
              s.name AS series, w.series_number,
              iif(w.chapter, NULL, w.series_order) AS series_order, e.published, e.language,
-             e.reading_direction, l.category, e.cover
+             e.reading_direction, l.category, e.subjects, e.cover
          FROM book_editions e
          JOIN libraries l ON l.id = e.library_id
          JOIN book_works w ON w.id = e.work_id
@@ -154,6 +193,9 @@ struct Metadata {
     language: Option<String>,
     /// `rtl` or `ltr`: the file's own, else `rtl` in a manga library, else `ltr`.
     reading_progression: &'static str,
+    /// `scrolled` for a webtoon; not there for a comic read a page at a time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    layout: Option<&'static str>,
     number_of_pages: usize,
     /// Whether its pages can be fetched: always, once listed.
     prepared: bool,
@@ -222,6 +264,14 @@ fn page_file(number: usize) -> String {
     format!("p{number:03}.jpg")
 }
 
+/// The page number `file` gives, when it's exactly as [`page_file`] writes it: `p001.jpg`, not
+/// `p0001.jpg`, so each page is cached once.
+fn page_number(file: &str) -> Option<usize> {
+    let digits = file.strip_prefix('p')?.strip_suffix(".jpg")?;
+    let number = digits.parse().ok()?;
+    (file == page_file(number)).then_some(number)
+}
+
 /// `GET /api/v1/books/editions/{id}/manifest.json`: a comic's Divina manifest, or a book's
 /// (see [`text::manifest`]).
 pub(super) async fn manifest(
@@ -277,13 +327,8 @@ pub(super) async fn manifest(
     if reading_order.is_empty() {
         return Err(not_found());
     }
-    let direction = match (
-        edition.reading_direction.as_deref(),
-        edition.category.as_deref(),
-    ) {
-        (Some("rtl"), _) | (None, Some("manga")) => "rtl",
-        _ => "ltr",
-    };
+    let direction = edition.direction();
+    let layout = edition.scrolled(&reading_order).then_some("scrolled");
     let position = edition
         .series_order
         .filter(|n| n.fract() == 0.0 && n.abs() < 1e12)
@@ -304,6 +349,7 @@ pub(super) async fn manifest(
                 .and_then(|y| y.parse().ok()),
             language: edition.language,
             reading_progression: direction,
+            layout,
             number_of_pages: reading_order.len(),
             prepared: true,
         },
@@ -382,17 +428,7 @@ async fn page(
     if edition.format == "epub" {
         return Ok(None);
     }
-    // Only the page's own name: `p001.jpg`, not `p0001.jpg`, so each page is cached once.
-    let Some(number) = file
-        .strip_prefix('p')
-        .and_then(|f| f.strip_suffix(".jpg"))
-        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
-        .and_then(|n| n.parse::<usize>().ok())
-        .filter(|&n| file == page_file(n))
-    else {
-        return Ok(None);
-    };
-    let Ok(number) = i64::try_from(number) else {
+    let Some(number) = page_number(file).and_then(|n| i64::try_from(n).ok()) else {
         return Ok(None);
     };
     let row: Option<(i64, String, Option<i64>, Option<i64>)> = sqlx::query_as(

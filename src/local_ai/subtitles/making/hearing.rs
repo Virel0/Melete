@@ -40,7 +40,7 @@ where
     };
     let codes = listener.languages();
     let tagged = super::super::tagged_language(track.language.as_deref(), &codes);
-    let mut child = match decoder(ffmpeg, &video.path, track.index) {
+    let mut child = match decoder(ffmpeg, &video.path, &format!("0:{}", track.index)) {
         Ok(child) => child,
         Err(err) => return Heard::Failed(format!("ffmpeg didn't start: {err}")),
     };
@@ -80,6 +80,15 @@ where
     }
 }
 
+/// The samples of raw 16-bit audio.
+pub fn samples(bytes: &[u8]) -> impl Iterator<Item = f32> + '_ {
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.0)
+}
+
 /// What's been heard so far of one video: the audio not yet read, the lines found, and the
 /// language once it's known.
 struct Hearing {
@@ -104,13 +113,7 @@ impl Hearing {
 
     /// Adds raw 16-bit audio to what's waiting.
     fn take(&mut self, bytes: &[u8]) {
-        self.waiting.extend(
-            bytes
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.0),
-        );
+        self.waiting.extend(samples(bytes));
     }
 
     /// Reads what's waiting, keeping back speech that runs on past it unless the audio has
@@ -188,22 +191,19 @@ pub fn listen<L: Listener + ?Sized>(
     Ok((listener.cues(&joined, language)?, used, Some(language)))
 }
 
-/// ffmpeg decoding the audio track at `index` of `video` to 16 kHz mono, as 16-bit samples.
-fn decoder(ffmpeg: &Path, video: &Path, index: i64) -> std::io::Result<tokio::process::Child> {
+/// ffmpeg decoding the audio track `track` (as its `-map` names it) of `file` to 16 kHz mono, as
+/// 16-bit samples.
+///
+/// # Errors
+///
+/// When it can't be started.
+pub fn decoder(ffmpeg: &Path, file: &Path, track: &str) -> std::io::Result<tokio::process::Child> {
     let mut input = std::ffi::OsString::from("file:");
-    input.push(video);
+    input.push(file);
     crate::transcode::background(ffmpeg)
         .args(["-nostdin", "-hide_banner", "-loglevel", "error", "-i"])
         .arg(input)
-        .args([
-            "-map",
-            &format!("0:{index}"),
-            "-vn",
-            "-sn",
-            "-dn",
-            "-ac",
-            "1",
-        ])
+        .args(["-map", track, "-vn", "-sn", "-dn", "-ac", "1"])
         .args(["-ar", &RATE.to_string(), "-f", "s16le", "pipe:1"])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -213,7 +213,14 @@ fn decoder(ffmpeg: &Path, video: &Path, index: i64) -> std::io::Result<tokio::pr
 }
 
 /// Reads into `buffer` until it's full or the stream ends: how much was read.
-async fn fill<R: AsyncRead + Unpin>(stream: &mut R, buffer: &mut [u8]) -> std::io::Result<usize> {
+///
+/// # Errors
+///
+/// When the stream can't be read.
+pub async fn fill<R: AsyncRead + Unpin>(
+    stream: &mut R,
+    buffer: &mut [u8],
+) -> std::io::Result<usize> {
     let mut filled = 0;
     while filled < buffer.len() {
         let Some(rest) = buffer.get_mut(filled..) else {
@@ -228,7 +235,7 @@ async fn fill<R: AsyncRead + Unpin>(stream: &mut R, buffer: &mut [u8]) -> std::i
 }
 
 /// The start of what ffmpeg said on its error stream.
-async fn read_all<R: AsyncRead + Unpin>(mut stream: R) -> String {
+pub async fn read_all<R: AsyncRead + Unpin>(mut stream: R) -> String {
     let mut said = String::new();
     let _ = stream.read_to_string(&mut said).await;
     let said = said.trim();

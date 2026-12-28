@@ -3,7 +3,7 @@
 //! tokenizer its text is read back with. And the background task that runs them.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use burn::tensor::Device;
@@ -93,6 +93,27 @@ impl SpeechModel {
     }
 }
 
+/// The speech model loaded last, for as long as something uses it.
+static LOADED: Mutex<Option<(&'static str, Weak<SpeechModel>)>> = Mutex::new(None);
+
+/// The model `speech` from `folder`: the one that's loaded already when it's that one, so
+/// subtitles and audiobooks hold it once and share its cores.
+fn shared(folder: &Path, speech: &Model, threads: usize) -> Result<Arc<SpeechModel>, LoadError> {
+    // Held while it loads: whoever else asks waits for it rather than loading it again.
+    let mut loaded = LOADED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((id, model)) = &*loaded
+        && *id == speech.id
+        && let Some(model) = model.upgrade()
+    {
+        return Ok(model);
+    }
+    let config = SpeechModel::config(speech);
+    let model = SpeechModel::load(folder, speech, &config, &VOICE_ACTIVITY, threads)?;
+    let model = Arc::new(model);
+    *loaded = Some((speech.id, Arc::downgrade(&model)));
+    Ok(model)
+}
+
 impl Listener for SpeechModel {
     fn speech(&self, samples: &[f32]) -> anyhow::Result<Vec<f32>> {
         Ok(self
@@ -147,16 +168,7 @@ pub async fn run(
         &crate::jobs::MACHINE_SUBTITLES,
         || async {
             let folder = folder.clone();
-            let load = move |model: Model, threads| {
-                let config = SpeechModel::config(&model);
-                Ok(SpeechModel::load(
-                    &folder,
-                    &model,
-                    &config,
-                    &VOICE_ACTIVITY,
-                    threads,
-                )?)
-            };
+            let load = move |model: Model, threads| Ok(shared(&folder, &model, threads)?);
             let busy = || transcoder.busy();
             match make_all(&pool, &subtitles, &ffmpeg, load, busy).await {
                 Ok(0) => {}
@@ -164,6 +176,37 @@ pub async fn run(
                 Err(err) => tracing::warn!(
                     error = format!("{err:#}"),
                     "making subtitles for videos that had none stopped"
+                ),
+            }
+        },
+    )
+    .await;
+}
+
+/// Hears audiobooks whose ebook is in the library too and matches the two, with the local AI and
+/// that on, every half hour and when asked from Tasks, reading the models from `folder` and the
+/// audio with `ffmpeg`; it waits while `transcoder` is busy.
+pub async fn run_read_along(
+    pool: SqlitePool,
+    folder: PathBuf,
+    ffmpeg: PathBuf,
+    transcoder: Arc<Transcoder>,
+) {
+    crate::jobs::repeat_task_after(
+        "read-along",
+        HOLD,
+        EVERY,
+        &crate::jobs::READ_ALONG,
+        || async {
+            let folder = folder.clone();
+            let load = move |model: Model, threads| Ok(shared(&folder, &model, threads)?);
+            let busy = || transcoder.busy();
+            match crate::books::read_along::make_all(&pool, &ffmpeg, load, busy).await {
+                Ok(0) => {}
+                Ok(made) => tracing::info!(made, "matched ebooks to their audiobooks"),
+                Err(err) => tracing::warn!(
+                    error = format!("{err:#}"),
+                    "matching ebooks to their audiobooks stopped"
                 ),
             }
         },

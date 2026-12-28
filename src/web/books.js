@@ -64,7 +64,7 @@ function heading(allowed) {
     h(
       "div",
       { class: "row-actions" },
-      h("a", { class: "button quiet", href: "#/requests/ask" }, "Ask for a book"),
+      h("a", { class: "button quiet", href: "#/requests/ask?kind=book" }, "Ask for a book"),
       allowed ? h("a", { class: "button quiet", href: "#/books/add" }, "Add a file") : null,
     ),
   );

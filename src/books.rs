@@ -11,7 +11,14 @@ pub mod comicinfo;
 pub mod contents;
 pub mod epub;
 pub mod naming;
+pub mod panels;
 pub mod pdf;
+#[cfg_attr(
+    not(feature = "local-ai"),
+    allow(dead_code, reason = "audiobooks are heard only by the local AI")
+)]
+pub mod read_along;
+pub mod shown;
 pub mod unpacked;
 pub mod uploads;
 pub mod xml;
