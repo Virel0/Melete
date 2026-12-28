@@ -114,21 +114,25 @@ impl Schedule {
             .windows(2)
             .all(|pair| (pair[1] - pair[0]).abs_diff(period) <= 1)
             && self.end_ns - self.starts_ns.last()? <= period + 1;
-        if !uniform && !self.film_clock(lead, period) {
+        if !uniform
+            && !self.fractional_clock(lead, period, 15015)
+            && !self.fractional_clock(lead, period, 6006)
+        {
             return None;
         }
         Some(())
     }
 
-    // An odd number of 24000/1001 fps pictures can change the interval
+    // An odd group length at 24000/1001 or 60000/1001 fps can change the interval
     // by one tick. Check every point against the same original phase.
-    fn film_clock(&self, lead: i64, period: i64) -> bool {
+    fn fractional_clock(&self, lead: i64, period: i64, quarters: i64) -> bool {
         // The caller bounds period to 12 s, lead to one audio frame and
         // the schedule to 32768 entries.
-        let frames = (period * 24000 + 1001 * SECOND / 2) / (1001 * SECOND);
+        let frame = quarters * SECOND;
+        let frames = (period * 360000 + frame / 2) / frame;
         let origin = (lead * 9 + 99999) / 100000;
         let stamp = |i: i64| {
-            let ticks = (i * frames * 15015 + 2) / 4;
+            let ticks = (i * frames * quarters + 2) / 4;
             (origin + ticks) * 100000 / 9
         };
         self.starts_ns
@@ -309,5 +313,32 @@ mod tests {
         let mut over = sample();
         over.end_ns += 1;
         assert!(over.boundaries(duration, SECOND).is_none());
+    }
+
+    #[test]
+    fn half_tick_schedules_check_every_boundary_for_both_video_codecs() {
+        // 119 pictures at 60000/1001 fps. Round the absolute distance
+        // from the first picture only once, even across a distant seek.
+        let at = |i: i64| (1920 + (i * 119 * 3003 + 1) / 2) * 100000 / 9;
+        let sample = || Schedule {
+            schema: 1,
+            starts_ns: (0..2048).map(at).collect(),
+            end_ns: at(2048),
+        };
+        let duration = (at(2048) - at(0)) as f64 / 1e9;
+        assert_eq!(sample().groups(duration).unwrap()[1701], at(1701));
+        assert_eq!(
+            sample().boundaries(duration, SECOND).unwrap()[1701],
+            at(1701)
+        );
+        for offset in [1, -1, 11111, -11111] {
+            let mut changed = sample();
+            changed.starts_ns[1701] += offset;
+            assert!(changed.groups(duration).is_none());
+        }
+        let mut over = sample();
+        over.end_ns += 1;
+        assert!(over.groups(duration).is_none());
+        assert!(sample().groups(duration + 0.01).is_none());
     }
 }

@@ -7,6 +7,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 pub(crate) mod hls;
 pub(crate) mod library_text;
+mod staged;
 
 // A long MP4's index is read several times over, and a fragmented one takes about three
 // requests a fragment, so a film can need far more than its headers. The deadline bounds a probe
@@ -89,12 +90,14 @@ pub(crate) async fn exchange_part(
 
 /// Unlike a vetted library link, a temporary part must itself be a
 /// regular file. Keep its descriptor for the entire probe.
-pub(super) async fn staged_report(program: &Path, path: &Path) -> Result<Vec<u8>, Failure> {
+pub(super) async fn staged_report(program: &Path, path: &Path) -> Result<(Vec<u8>, u64), Failure> {
     let task = async {
         let file = media_source::local(path).await.map_err(|_| Failure::Read)?;
         let mut command = Command::new(program);
         command.arg("probe-source");
-        invoke(command, file.as_ref(), MAX_REPORT).await
+        let bytes = invoke(command, file.as_ref(), MAX_REPORT).await?;
+        staged::check(file.as_ref()).await?;
+        Ok((bytes, file.size()))
     };
     tokio::time::timeout(Duration::from_secs(5), task)
         .await
