@@ -21,7 +21,9 @@ see the opaque selector and request timing. Keep the response private
 and uncached. Do not write a viewing history.
 
 There are four observer slots, separate from playback, with one per
-selection. Nothing contacts the seedbox or keeps an idle stream alive
+selection. Recheck the login locally every 15 seconds while quiet so a
+revoked login releases its slot even if no further piece arrives.
+Nothing contacts the seedbox or keeps an idle stream alive
 for an observer. Close it when the viewer leaves or ends the preview.
 
 Date: 2026-12-28

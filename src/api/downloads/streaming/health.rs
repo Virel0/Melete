@@ -27,13 +27,13 @@ impl Observer {
 
     async fn next(mut self) -> Option<(Result<Event, Infallible>, Self)> {
         // Collapse adjacent pieces to one recent outcome. Wake occasionally
-        // to release an idle observer after ticket expiry or router changes.
+        // to release a quiet observer after logout or ticket expiry.
         loop {
             match tokio::time::timeout(Duration::from_secs(15), self.changes.changed()).await {
                 Ok(Ok(())) => break,
                 Ok(Err(_)) => return None,
                 Err(_) if !self.active() => return None,
-                Err(_) => {}
+                Err(_) => self.login.check().await.ok()?,
             }
         }
         tokio::time::sleep(Duration::from_millis(500)).await;

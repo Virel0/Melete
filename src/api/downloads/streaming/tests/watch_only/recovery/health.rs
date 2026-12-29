@@ -71,6 +71,15 @@ async fn health_is_bound_to_one_login_and_not_a_media_read() {
 
 #[tokio::test]
 async fn health_drops_a_queued_outcome_when_the_login_is_revoked() {
+    revoked_observer(true).await;
+}
+
+#[tokio::test]
+async fn a_quiet_observer_closes_after_revocation_without_needing_another_read() {
+    revoked_observer(false).await;
+}
+
+async fn revoked_observer(queued: bool) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Completed");
     std::fs::create_dir(&root).unwrap();
@@ -88,14 +97,30 @@ async fn health_drops_a_queued_outcome_when_the_login_is_revoked() {
         files["items"][0]["id"].as_str().unwrap()
     );
     let health = format!("{watch}/health");
-    let mut body = call(&app, &health, &admin, None).await.into_body();
-    assert_eq!(
-        call(&app, &watch, &admin, Some("bytes=0-0")).await.status(),
-        503
-    );
+    let response = call(&app, &health, &admin, None).await;
+    assert_eq!(response.status(), 200);
+    let mut body = response.into_body();
+    if queued {
+        assert_eq!(
+            call(&app, &watch, &admin, Some("bytes=0-0")).await.status(),
+            503
+        );
+    }
     sqlx::query("DELETE FROM tokens")
         .execute(&pool)
         .await
         .unwrap();
-    assert!(frame(&mut body).await.is_none());
+    if queued {
+        assert!(frame(&mut body).await.is_none());
+        return;
+    }
+    // The keepalive comment can race the first idle check. No label may follow it.
+    tokio::time::timeout(Duration::from_secs(22), async {
+        while let Some(packet) = body.frame().await {
+            let data = packet.unwrap().into_data().unwrap();
+            assert!(data.starts_with(b":"));
+        }
+    })
+    .await
+    .expect("the idle check should release the observer");
 }
