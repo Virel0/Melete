@@ -28,6 +28,69 @@ fn place(
 }
 
 #[tokio::test]
+async fn a_verified_selection_can_wait_for_the_file_before_its_first_write() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _, _) = setup(dir.path(), &pool).await;
+    let hash = release(&pool, false).await;
+    let donor = publish(&pool, 9, "backup.mp4", false).await;
+    let admin = login(&pool, "alice", true).await;
+    let ticket = json_response(request(&app, "POST", START, &admin).await).await;
+    let target = place(&root, &fake, &hash, "clip.mp4");
+    std::fs::remove_file(&target).unwrap();
+    let progress = |fraction: f64| {
+        fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["file_progress"] = json!([fraction]);
+    };
+    progress(0.);
+    let path = format!("{LIST}/{}", ticket["id"].as_str().unwrap());
+    let files = json_response(call(&app, &path, &admin, None).await).await;
+    let watch = format!(
+        "/api/v1/watch/{}",
+        files["items"][0]["id"].as_str().unwrap()
+    );
+    let read = || call(&app, &watch, &admin, Some("bytes=1-2"));
+    let waiting = read().await;
+    assert_eq!(waiting.status(), 503);
+    assert_eq!(waiting.headers()[header::RETRY_AFTER], "2");
+    assert!(bytes(waiting).await.is_empty());
+
+    let help =
+        json_response(request(&app, "POST", "/api/v1/releases/9/stream", &admin).await).await;
+    let backup = place(&root, &fake, &donor, "backup.mp4");
+    let r = read().await;
+    assert_eq!(r.status(), 206);
+    assert_eq!(bytes(r).await, b"xa");
+    assert!(!target.exists());
+
+    // A file that already had data cannot be treated as awaiting its first write.
+    progress(0.5);
+    assert_eq!(read().await.status(), 502);
+    progress(0.);
+    // A link is a hard failure even if another stream has matching bytes.
+    std::os::unix::fs::symlink(&backup, &target).unwrap();
+    assert_eq!(read().await.status(), 502);
+    std::fs::remove_file(&target).unwrap();
+    let close = format!("{LIST}/{}", help["id"].as_str().unwrap());
+    assert_eq!(request(&app, "DELETE", &close, &admin).await.status(), 204);
+    assert_eq!(read().await.status(), 503);
+    std::fs::write(&target, b"example").unwrap();
+    assert_eq!(bytes(read().await).await, b"xa");
+
+    // Once Deluge reports completion, a vanished file is a storage error.
+    {
+        let mut state = fake.lock().unwrap();
+        let row = state.torrents.get_mut(&hash).unwrap();
+        row["state"] = json!("Seeding");
+        row["is_finished"] = json!(true);
+        row["file_progress"] = json!([1.0]);
+    }
+    std::fs::remove_file(&target).unwrap();
+    assert_eq!(read().await.status(), 502);
+}
+
+#[tokio::test]
 async fn recovery_requires_another_open_verified_stream_in_this_login() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Completed");

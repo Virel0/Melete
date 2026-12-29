@@ -14661,7 +14661,7 @@
           "409": {"description": "Previews disabled."},
           "416": {"description": "Range missing from this file or invalid."},
           "502": {"description": "Source or conversion unavailable."},
-          "503": {"description": "No free preview slot or data temporarily unavailable."}
+          "503": {"description": "No free preview slot or data temporarily unavailable. Direct playback can retry a missing piece, including when a verified active file has yet to be created."}
         }
       }
     },

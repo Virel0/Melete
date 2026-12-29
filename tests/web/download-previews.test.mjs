@@ -210,9 +210,9 @@ test("errors stay generic and an expired login closes the preview", async () => 
 });
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function playing(reply) {
+async function playing(reply, source) {
   const p = page(reply);
-  const opened = p.open(row);
+  const opened = source === "stream" ? p.openStream(row) : p.open(source ? { ...row, state: source } : row);
   p.calls[0].resolve({ items: [item] });
   await opened;
   p.panel.children.at(-1).children[0].onclick();
@@ -264,6 +264,43 @@ test("a startup failure asks for one byte with bounded backoff and a manual retr
   video.fail(3);
   assert.equal(timers.size, 0);
   assert.equal(retry.hidden, false);
+});
+
+test("a readable first byte can precede the rest of the opening pieces", async () => {
+  for (const source of ["stream", "downloading"]) {
+    const p = await playing((_, opts) => new Response(null, { status: opts.method === "HEAD" ? 200 : 206 }), source);
+    await p.video.play();
+    for (const ms of [2000, 4000, 8000]) {
+      p.video.fail(4);
+      await p.fireAfter(ms);
+    }
+    assert.deepEqual(p.checks.map(([, opts]) => opts.method), ["GET", "HEAD", "HEAD"]);
+    assert.equal(p.checks[0][1].headers.Range, "bytes=0-0");
+    assert.equal(p.events.filter(e => e === "load").length, 3);
+    p.video.fail(4);
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.retry.hidden, false);
+  }
+});
+
+test("an opening retry respects revocation, dismissal and completed files", async () => {
+  for (const action of ["revoked", "closed", "completed"]) {
+    const p = await playing((_, opts) => new Response(null, { status: opts.method === "HEAD" ? 401 : 206 }),
+      action === "completed" ? "completed" : "stream");
+    if (p.video.paused) await p.video.play();
+    p.video.fail(4);
+    await p.fireAfter(2000);
+    p.video.fail(4);
+    if (action === "closed") p.leave();
+    if (action === "revoked") {
+      await p.fireAfter(4000);
+      assert.ok(p.events.includes("signedOut"));
+    } else {
+      assert.equal(p.checks.length, 1);
+    }
+    if (action === "completed") assert.equal(p.retry.hidden, false);
+    assert.equal(p.timers.size, 0);
+  }
 });
 
 test("a long outage resumes the seek using authenticated headers only", async () => {
