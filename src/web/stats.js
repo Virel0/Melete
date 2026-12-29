@@ -279,6 +279,7 @@ function read({ said }, leave) {
 }
 
 function heard({ said, music, from }) {
+  const age = said.listening_age;
   // Someone's first listens would call every artist they know new.
   const listened = from !== null && said.since && new Date(`${said.since}T00:00:00`) < new Date(from * 1000);
   const { decided, finished } = music.finish;
@@ -310,6 +311,7 @@ function heard({ said, music, from }) {
       listened && said.new_artists ? fact("New artists", said.new_artists, "first played in this time") : null,
       decided >= 3 ? fact("Played to the end", `${share(finished, decided)}%`) : null,
       busiest(said),
+      age && fact("Listening age", age.age, `from playing ${age.from_year} to ${age.to_year} most`),
     ],
     titles: titleList("Artists you played most", music.top_artists.map(({ artist: a, plays: n }) => artist(a, null, plays(n)))),
     breakdowns: [

@@ -52,6 +52,7 @@
 .replay-parts li > :last-child { min-width: calc(14 * var(--u)); text-align: end; font-variant-numeric: tabular-nums; }
 
 .replay-list { list-style: none; margin: 0; padding: 0; width: min(100%, calc(120 * var(--u))); font-size: max(0.875rem, calc(4.4 * var(--u))); font-weight: 600; }
+.replay-card.beside > .replay-list { flex: none; width: calc(76 * var(--u)); }
 .replay-list li { display: grid; grid-template-columns: calc(7.5 * var(--u)) minmax(0, 1fr) fit-content(40%); gap: calc(3 * var(--u)); align-items: center; padding-block: calc(0.8 * var(--u)); }
 .replay-list .art { border-radius: calc(1 * var(--u)); }
 .replay-list .drawn-art { align-items: center; justify-content: center; padding: 0; }
@@ -91,6 +92,7 @@
 @container (orientation: portrait) {
   .replay-card { padding: calc(13 * var(--u)) calc(8 * var(--u)) calc(10 * var(--u)); }
   .replay-card.beside { flex-direction: column; align-items: stretch; justify-content: flex-end; gap: calc(7 * var(--u)); }
+  .replay-card.beside > .replay-list { width: auto; }
   .replay-card.beside > .replay-dial { align-self: center; width: calc(84 * var(--u)); }
   .replay-card.art > .art { width: calc(52 * var(--u)); }
   .replay-parts { flex: none; }

@@ -230,10 +230,9 @@ pub(super) async fn check(
     }
     let automatic = input.server == "auto" && input.local_status;
     let server = if automatic {
-        daemon::find(device).await.ok_or_else(|| ApiError::new(
-            StatusCode::CONFLICT,
-            "Could not find one running Tailscale address for this device's IP version. Check the local CLI setup or enter the server IP manually.",
-        ))?
+        daemon::find(device)
+            .await
+            .map_err(|message| ApiError::new(StatusCode::CONFLICT, message))?
     } else {
         input
             .server

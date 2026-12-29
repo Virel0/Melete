@@ -712,7 +712,7 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "409": {
-            "description": "The server cannot check this connection",
+            "description": "The server cannot check this connection or select a local server IP. A failed lookup gives a fixed hint without addresses or daemon output.",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -20811,13 +20811,13 @@
       "YearReplay": {
         "type": "object",
         "description": "One year as a story of cards. Every date, month and hour is on the clock asked with. Minutes are whole, rounded down.",
-        "required": ["year", "story", "over", "years", "cards", "total", "guess", "top", "top_five", "music", "months", "hours", "surprise", "last_year", "ranked", "summary"],
+        "required": ["year", "story", "over", "years", "cards", "total", "guess", "top", "top_five", "music", "listening_age", "months", "hours", "surprise", "last_year", "ranked", "summary"],
         "properties": {
           "year": {"type": "integer"},
           "story": {"type": "string", "enum": ["everything", "watching", "reading", "listening"]},
           "over": {"type": "boolean", "description": "Whether the year has ended on your clock. Before that, its figures are the year so far."},
           "years": {"type": "array", "description": "Every year with anything in it for this story, oldest first.", "items": {"type": "integer"}},
-          "cards": {"type": "array", "description": "The cards to show, in order. Empty with less than an hour in the year. Any other card is null.", "items": {"type": "string", "enum": ["total", "guess", "top", "top_five", "music", "months", "hours", "surprise", "last_year", "ranked", "summary"]}},
+          "cards": {"type": "array", "description": "The cards to show, in order. Empty with less than an hour in the year. Any other card is null.", "items": {"type": "string", "enum": ["total", "guess", "top", "top_five", "music", "listening_age", "months", "hours", "surprise", "last_year", "ranked", "summary"]}},
           "total": {
             "type": ["object", "null"],
             "description": "Always first.",
@@ -20875,6 +20875,7 @@
             },
             "additionalProperties": false
           },
+          "listening_age": {"description": "Of the music played in the year; null with too little to go by.", "oneOf": [{"$ref": "#/components/schemas/ListeningAge"}, {"type": "null"}]},
           "months": {
             "type": ["object", "null"],
             "required": ["minutes", "fullest"],
@@ -21081,10 +21082,32 @@
         },
         "additionalProperties": false
       },
+      "ListeningAge": {
+        "type": "object",
+        "description": "A bit of fun: how old someone would be who was 18 when the music played most came out. It's taken from the five years in a row with the most plays, each song counting for ten at most. A song's year is when its album first came out (as MusicBrainz has it, else as tagged); compilations don't count. It needs twenty plays, and five songs from those years.",
+        "required": ["age", "from_year", "to_year", "top_songs"],
+        "properties": {
+          "age": {"type": "integer", "description": "From having been 18 in the middle of those years, so 20 at least."},
+          "from_year": {"type": "integer", "description": "The first of the five years."},
+          "to_year": {"type": "integer", "description": "The last of them."},
+          "top_songs": {
+            "type": "array",
+            "description": "The songs of those years played most, three at most, without any you may no longer see.",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "required": ["plays", "track"],
+              "properties": {"plays": {"type": "integer"}, "track": {"$ref": "#/components/schemas/MusicTrack"}},
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "ListeningStats": {
         "type": "object",
         "description": "Minutes are whole, rounded down. Every date and hour is on the clock asked with.",
-        "required": ["minutes", "plays", "since", "days", "months", "week", "busiest_day", "genres", "new_artists", "top_new_artists"],
+        "required": ["minutes", "plays", "since", "days", "months", "week", "busiest_day", "genres", "new_artists", "top_new_artists", "listening_age"],
         "properties": {
           "minutes": {"type": "integer"},
           "plays": {"type": "integer"},
@@ -21120,7 +21143,8 @@
               },
               "additionalProperties": false
             }
-          }
+          },
+          "listening_age": {"description": "Of the music played in the period, as of its last year, or this one while it's going; null with too little to go by.", "oneOf": [{"$ref": "#/components/schemas/ListeningAge"}, {"type": "null"}]}
         },
         "additionalProperties": false
       },

@@ -27,17 +27,28 @@ struct Status {
     _peers: Option<EmptyPeers>,
 }
 
-fn classify(status: Status, server: IpAddr) -> Option<&'static str> {
-    let addresses = status.addresses.unwrap_or_default();
+// Treat unknown daemon states as unavailable. Only these fixed labels can
+// reach the manual check or choose a message for automatic discovery.
+fn state(status: &Status) -> &'static str {
     match status.backend.as_str() {
-        "Running" if addresses.is_empty() => Some("running_unassigned"),
-        "Running" if addresses.contains(&server) => Some("running_match"),
-        "Running" => Some("running_mismatch"),
-        "Starting" => Some("starting"),
-        "NeedsLogin" => Some("sign_in"),
-        "NeedsMachineAuth" => Some("approval"),
-        "Stopped" => Some("stopped"),
-        _ => None,
+        "Running" if status.addresses.as_ref().is_none_or(Vec::is_empty) => "running_unassigned",
+        "Running" => "running",
+        "Starting" => "starting",
+        "NeedsLogin" => "sign_in",
+        "NeedsMachineAuth" => "approval",
+        "Stopped" => "stopped",
+        _ => "unavailable",
+    }
+}
+
+fn classify(status: Status, server: IpAddr) -> Option<&'static str> {
+    match state(&status) {
+        "running" if status.addresses.unwrap_or_default().contains(&server) => {
+            Some("running_match")
+        }
+        "running" => Some("running_mismatch"),
+        "unavailable" => None,
+        label => Some(label),
     }
 }
 
@@ -101,12 +112,38 @@ fn select(status: Status, device: IpAddr) -> Option<IpAddr> {
     (family.next().is_none() && super::device_ip(server) && server != device).then_some(server)
 }
 
-pub(super) async fn find(device: IpAddr) -> Option<IpAddr> {
+fn address(status: Result<Status, &'static str>, device: IpAddr) -> Result<IpAddr, &'static str> {
+    let label = match status {
+        Ok(status) if state(&status) == "running" => {
+            return select(status, device).ok_or(
+                "Could not find one eligible server address for this device’s IP version. Check the device IP or enter the server IP manually.",
+            );
+        }
+        Ok(status) => state(&status),
+        Err(label) => label,
+    };
+    Err(match label {
+        "disabled" => {
+            "Local checks are off. Set MELETE_TAILSCALE_CLI to the absolute program path and restart Melete, or enter the server IP with the local check off."
+        }
+        "busy" => "Another local check is running. Try again shortly.",
+        "running_unassigned" => {
+            "Tailscale is running without an assigned IP. Check the server’s Tailscale settings."
+        }
+        "stopped" => "Tailscale is stopped. Start it on the server and check again.",
+        "starting" => "Tailscale is starting. Check again shortly.",
+        "sign_in" => "Sign in to Tailscale on the server and check again.",
+        "approval" => "Ask your tailnet administrator to approve this server.",
+        _ => {
+            "Local status is unavailable. Check the program, permissions and Tailscale daemon on the server."
+        }
+    })
+}
+
+pub(super) async fn find(device: IpAddr) -> Result<IpAddr, &'static str> {
     let program = std::env::var_os("MELETE_TAILSCALE_CLI");
-    let status = read(program.as_deref().map(Path::new), Duration::from_secs(2))
-        .await
-        .ok()?;
-    select(status, device)
+    let status = read(program.as_deref().map(Path::new), Duration::from_secs(2)).await;
+    address(status, device)
 }
 
 /// Read the administrator-configured executable only for a requested check.
@@ -157,6 +194,53 @@ mod tests {
             &["100.100.100.100"],
         ] {
             assert_eq!(run("Running", invalid, client), None);
+        }
+    }
+
+    #[test]
+    fn failed_discovery_explains_the_next_step_without_returning_local_data() {
+        let device = "100.84.7.2".parse().unwrap();
+        let run = |backend: &str, addresses: &[&str]| {
+            let data = serde_json::json!({
+                "BackendState":backend, "TailscaleIPs":addresses,
+                "Self":{"HostName":"private"}, "AuthURL":"private"
+            });
+            address(Ok(serde_json::from_value(data).unwrap()), device)
+        };
+        let server = "100.84.7.1";
+        assert_eq!(run("Running", &[server]), Ok(server.parse().unwrap()));
+        for (backend, hint) in [
+            ("Starting", "starting"),
+            ("Stopped", "stopped"),
+            ("NeedsLogin", "Sign in"),
+            ("NeedsMachineAuth", "approve"),
+            ("private", "unavailable"),
+        ] {
+            let message = run(backend, &[server]).unwrap_err();
+            assert!(message.contains(hint));
+            assert!(!message.contains("private") && !message.contains(server));
+        }
+        assert!(
+            run("Running", &[])
+                .unwrap_err()
+                .contains("without an assigned IP")
+        );
+        for ips in [
+            &[server, "100.84.7.3"][..],
+            &["100.84.7.2"],
+            &["fd7a:115c:a1e0::1"],
+        ] {
+            let message = run("Running", ips).unwrap_err();
+            assert!(message.contains("manually"));
+            assert!(ips.iter().all(|ip| !message.contains(ip)));
+        }
+        for (label, hint) in [
+            ("busy", "shortly"),
+            ("disabled", "MELETE_TAILSCALE_CLI"),
+            ("private", "unavailable"),
+        ] {
+            let message = address(Err(label), device).unwrap_err();
+            assert!(message.contains(hint) && !message.contains("private"));
         }
     }
 

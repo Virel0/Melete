@@ -20,7 +20,7 @@ use crate::stats::{Clock, Times, day_name};
 
 mod cards;
 
-use cards::Year;
+use cards::{Played, Year};
 
 /// Songs and artists on the music card.
 const MOST_PLAYED: i64 = 5;
@@ -193,15 +193,16 @@ async fn replay(
         pasts.push((*pastime, past));
     }
     let years: BTreeSet<i64> = pasts.iter().flat_map(|(_, p)| &p.years).copied().collect();
-    let (songs, artists) = if asked.story.pastimes().contains(&Pastime::Music) {
-        let me = current.user.id;
-        let span = (from, to);
-        music_replay::most_played(&state.pool, &current.access, me, span, MOST_PLAYED).await?
-    } else {
-        Default::default()
-    };
+    let mut played = Played::default();
+    if asked.story.pastimes().contains(&Pastime::Music) {
+        let (pool, access, me) = (&state.pool, &current.access, current.user.id);
+        (played.songs, played.artists) =
+            music_replay::most_played(pool, access, me, (from, to), MOST_PLAYED).await?;
+        let span = (Some(from), Some(to));
+        played.age = listening_stats::listening_age(pool, access, me, span, asked.year).await?;
+    }
     let year = Year::load(&state, &current, &clock, (from, before), pasts).await?;
-    let mut story = year.cards(asked.year, songs, artists);
+    let mut story = year.cards(asked.year, played);
     story.insert("year".into(), json!(asked.year));
     story.insert("story".into(), json!(asked.story));
     story.insert("over".into(), json!(over));
