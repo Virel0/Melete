@@ -3,7 +3,7 @@
 use super::text::book;
 use super::*;
 
-async fn send(
+pub(super) async fn send(
     app: &axum::Router,
     token: &str,
     method: &str,

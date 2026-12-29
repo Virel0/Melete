@@ -5,9 +5,9 @@
 //! file it placed, and only when the better one was downloaded for the same wanted book or
 //! comic, is in the same library as the same work, in the same language, there as it was
 //! scanned, and can be read. Neither may be one an admin had brought home unchecked: what such a
-//! file is can't be told. One someone is partway through, and one put back from the trash
-//! before, are left. As any
-//! replaced file, it can be put back for 30 days. Where people were in it is carried over, as
+//! file is can't be told. One someone is partway through or has highlights or bookmarks in, and
+//! one put back from the trash before, are left. As any replaced file, it can be put back for 30
+//! days. Where people were in it is carried over, as
 //! far as the two can be compared.
 
 use super::collected::READING_MS;
@@ -162,6 +162,8 @@ async fn pairs(pool: &SqlitePool) -> sqlx::Result<Vec<Pair>> {
                AND t.rel_path = o.rel_path AND t.restored_at IS NOT NULL)
            AND NOT EXISTS (SELECT 1 FROM book_progress g WHERE g.edition_id = o.id
                AND g.total_progression < ?1 AND g.updated_at > ?2)
+           AND NOT EXISTS (SELECT 1 FROM book_marks m WHERE m.edition_id = o.id
+               AND m.deleted_at IS NULL)
            AND NOT EXISTS (SELECT 1 FROM reading_history h WHERE h.edition_id = o.id
                AND h.progression < ?1 AND h.last_at > ?2
                AND NOT EXISTS (SELECT 1 FROM reading_history later

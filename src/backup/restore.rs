@@ -150,7 +150,9 @@ pub async fn restore(
     let checked = async {
         std::fs::copy(&from, &staged)
             .with_context(|| format!("copying {} beside the database", from.display()))?;
-        check_restorable(&staged, migrator).await
+        let found = check_restorable(&staged, migrator).await?;
+        begin_orders_again(&staged).await?;
+        anyhow::Ok(found)
     }
     .await;
     let (version, behind) = match checked {
@@ -220,6 +222,31 @@ async fn check_restorable(staged: &Path, migrator: &Migrator) -> anyhow::Result<
         .context("making the copy one file")?;
     conn.close().await?;
     Ok(found)
+}
+
+/// Gives each person's order of changes to their marks a new beginning in the copy at `staged`:
+/// their devices' cursors count changes the copy never had, so they're to start over.
+async fn begin_orders_again(staged: &Path) -> anyhow::Result<()> {
+    let mut conn: SqliteConnection = SqliteConnectOptions::new()
+        .filename(staged)
+        .connect()
+        .await
+        .context("opening the copy")?;
+    // A copy from before marks were kept has none.
+    let kept: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'book_mark_orders')",
+    )
+    .fetch_one(&mut conn)
+    .await?;
+    if kept {
+        sqlx::query("UPDATE book_mark_orders SET began_at = ?")
+            .bind(crate::db::now_ms())
+            .execute(&mut conn)
+            .await
+            .context("starting the marks' cursors over")?;
+    }
+    conn.close().await?;
+    Ok(())
 }
 
 /// The copy's newest migration and whether it's behind `migrator`, refusing one Melete didn't

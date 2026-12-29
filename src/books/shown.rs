@@ -9,7 +9,7 @@ use super::epub::MOST_XML;
 use crate::library::books::{MOST_PAGE_BYTES, MOST_PIXELS};
 
 /// Most blocks a chapter is served with: past it, the rest is cut.
-const MOST_BLOCKS: usize = 20_000;
+pub const MOST_BLOCKS: usize = 20_000;
 /// Most bytes of text a chapter is served with: past it, the rest is cut.
 const MOST_TEXT: usize = 8 << 20;
 /// Bytes of an image read for its size, before reading it whole.

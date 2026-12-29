@@ -79,7 +79,7 @@ function upgrading(on) {
   const box = h("input", { type: "checkbox", id: "upgrade-books", checked: on, "aria-describedby": "upgrade-books-about" });
   const part = { box: h("div", { class: "check" }, box, h("label", { for: box.id }, "Replace downloads with better copies")), input: box, clear() {} };
   return [
-    h("p", { class: "note", id: "upgrade-books-about" }, "Looks for a book in a format ranked above the one it came in, and for coloured copies of manga volumes taken in black and white. Once the better copy can be read, the old one goes to the library's trash for 30 days, where you can put it back. Only files Melete downloaded are replaced, never one somebody is partway through. Audiobooks aren't upgraded."),
+    h("p", { class: "note", id: "upgrade-books-about" }, "Looks for a book in a format ranked above the one it came in, and for coloured copies of manga volumes taken in black and white. Once the better copy can be read, the old one goes to the library's trash for 30 days, where you can put it back. Only files Melete downloaded are replaced, never one somebody is partway through or has highlights or bookmarks in. Audiobooks aren't upgraded."),
     form([part], "Save upgrades", async () => {
       await api("/requests/settings/book-upgrades", { method: "PUT", body: { on: box.checked } });
       return box.checked ? "Saved. Better copies are looked for from now on." : "Saved. Nothing more is replaced.";

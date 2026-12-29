@@ -86,6 +86,9 @@ which would rewrite it as HTML.
   within it, the progress through the whole book, and a few words of the text around it), with
   the device and time. A Locator survives a change of font size, which a page number doesn't,
   and other reading apps use the same model.
+- **Highlights and bookmarks**: each person's own, per edition: a chapter's block and the
+  characters in it with the words themselves, so a highlight can be found again if the file
+  changes, or a comic's page.
 - **Reading speed**: from progress over time, per person, in words per minute for text and
   seconds per page for comics. It feeds "12 minutes left in this chapter".
 
@@ -104,6 +107,8 @@ Melete's own API (`/api/v1`), described in `openapi.json` like the rest:
 - **Audio** through the existing audio streaming and conversion, with chapters.
 - **Progress** read and written per edition. The newest write wins, and a reader opening a book
   is told when another device is further on, so the app can offer to jump there.
+- **Highlights and bookmarks** sent as they're made and fetched since a cursor, over every book
+  at once, deletions included. The newest change to each wins (`/books/marks`).
 - **Offline**: a whole edition, or the next few chapters, downloaded with its prepared data, as
   films are today.
 
