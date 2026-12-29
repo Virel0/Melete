@@ -205,3 +205,134 @@ async fn it_answers_as_documented() {
         assert_eq!(fields(value), fields(documented));
     }
 }
+
+/// Sets when songs came out as tagged, and plays each five times.
+async fn plays_of(pool: &SqlitePool, me: i64, songs: &[(i64, i64)]) {
+    for &(id, year) in songs {
+        sqlx::query(
+            "INSERT INTO music_tracks (id, library_id, rel_path, size, modified_at,
+                 first_seen_generation, seen_generation, album_id, tagged, title, artist, year,
+                 duration_seconds)
+             VALUES (?1, 1, 'n/' || ?1, 1, 1, 1, 1, 1, 1, 'Song ' || ?1, 'Mira', ?2, 200)",
+        )
+        .bind(id)
+        .bind(year)
+        .execute(pool)
+        .await
+        .unwrap();
+        for play in 0..5 {
+            hear(pool, me, id, SATURDAY + id * 1000 + play, true).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_listening_age_is_of_the_years_played_most() {
+    let (pool, app, me, token) = someone().await;
+    let songs = [(11, 1967), (12, 1968), (13, 1969), (14, 1970), (15, 1971)];
+    plays_of(&pool, me, &songs).await;
+    hear(&pool, me, 13, SATURDAY, true).await;
+    let year = |y: i64| crate::stats::Clock::parse(0, None).unwrap().new_year(y) / 1000;
+    let in_2027 = format!("from={}&to={}", year(2027), year(2028));
+    let (_, said) = ask(&app, &token, &in_2027).await;
+    let age = &said["listening_age"];
+    // Not over yet when this runs before 2028, and then it's as of the year it runs in.
+    let now = crate::stats::Clock::parse(0, None).unwrap();
+    let as_of = now.year(crate::db::unix_now() * 1000).min(2027);
+    assert_eq!(age["age"], as_of - 1969 + 18);
+    assert_eq!(
+        (&age["from_year"], &age["to_year"]),
+        (&json!(1967), &json!(1971))
+    );
+    let named = age["top_songs"].as_array().unwrap().iter();
+    assert_eq!(
+        named
+            .map(|s| (s["track"]["title"].as_str().unwrap(), &s["plays"]))
+            .collect::<Vec<_>>(),
+        [
+            ("Song 13", &json!(6)),
+            ("Song 15", &json!(5)),
+            ("Song 14", &json!(5))
+        ]
+    );
+    let spec: Value = serde_json::from_str(include_str!("../openapi.json")).unwrap();
+    let documented = &spec["components"]["schemas"]["ListeningAge"]["properties"];
+    assert_eq!(
+        age.as_object().unwrap().keys().collect::<Vec<_>>(),
+        documented
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect::<Vec<_>>()
+    );
+    // Someone else's plays, and a time without any, have none.
+    let bob = auth::testing::user(&pool, "bob", true).await.id;
+    let bobs = auth::issue_token(&pool, bob, TokenKind::Session, "t").await;
+    let (_, none) = ask(&app, &bobs.unwrap().1, &in_2027).await;
+    assert_eq!(none["listening_age"], Value::Null);
+    let (_, before) = ask(&app, &token, &format!("to={}", year(2027))).await;
+    assert_eq!(before["listening_age"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_reissue_counts_from_when_it_first_came_out_and_a_compilation_not_at_all() {
+    let (pool, app, me, token) = someone().await;
+    plays_of(
+        &pool,
+        me,
+        &[(11, 2015), (12, 2015), (13, 2015), (14, 2015), (15, 2015)],
+    )
+    .await;
+    let from = |said: &Value| said["listening_age"]["from_year"].clone();
+    assert_eq!(from(&ask(&app, &token, "").await.1), 2013);
+    sqlx::raw_sql(
+        r#"INSERT INTO mb_releases (id, release_group_id, title, date, first_release_date,
+               artist_credit, fetched_at) VALUES ('r', 'g', 'Album', '2015', '1977-02-04', '[]', 1);
+           UPDATE music_albums SET match_release_id = 'r' WHERE id = 1;"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(from(&ask(&app, &token, "").await.1), 1975);
+    // Known only as undated: as tagged.
+    for (set, year) in [
+        ("first_release_date = NULL", json!(2013)),
+        ("first_release_date = ''", json!(2013)),
+        ("secondary_types = '[\"Live\"]'", json!(2013)),
+        ("secondary_types = '[\"Compilation\"]'", Value::Null),
+    ] {
+        sqlx::query(sqlx::AssertSqlSafe(format!("UPDATE mb_releases SET {set}")))
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(from(&ask(&app, &token, "").await.1), year, "{set}");
+    }
+}
+
+#[tokio::test]
+async fn songs_you_cant_see_count_toward_the_age_but_arent_named() {
+    let (pool, app, me, token) = someone().await;
+    plays_of(
+        &pool,
+        me,
+        &[(11, 1990), (12, 1990), (13, 1990), (14, 1990), (15, 1990)],
+    )
+    .await;
+    sqlx::query("UPDATE music_tracks SET library_id = 2 WHERE id > 11")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let only_music = crate::access::Restriction {
+        libraries: Some(vec![1]),
+        max_age: None,
+    };
+    crate::access::set_restriction(&pool, me, Some(&only_music))
+        .await
+        .unwrap();
+    let (_, said) = ask(&app, &token, "").await;
+    let named = said["listening_age"]["top_songs"].as_array().unwrap();
+    assert_eq!(named.len(), 1, "{named:?}");
+    assert_eq!(named[0]["track"]["title"], "Song 11");
+}
