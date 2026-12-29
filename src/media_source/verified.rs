@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 mod metainfo;
 mod recovery;
-pub(crate) use recovery::{Gaps, Missing, Recovered, Recovery};
+pub(crate) use recovery::{ALTERNATE, Gaps, Missing, Recovered, Recovery};
 
 const LIFETIME: Duration = Duration::from_secs(6 * 3600);
 

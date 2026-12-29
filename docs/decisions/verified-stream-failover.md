@@ -16,6 +16,8 @@ Recheck the primary, the backup and the local search before accepting the
 result. Never skip the primary digest or the normal checks when opening
 a response. Limit each preferred attempt to three seconds and up to four
 pieces within the current read. A corrupt batch falls back as a unit.
+A copy that took three seconds or longer to repair a gap isn't preferred:
+it would miss the limit again and delay every piece it's needed for.
 This can add work if the original is already catching up. The seedbox can
 observe which open file is read and the playback position. The player gets
 no new identifiers. No search, submission, removal or import is triggered.

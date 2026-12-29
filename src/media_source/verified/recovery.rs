@@ -11,6 +11,9 @@ pub(crate) struct Missing {
     expected: [u8; 20],
 }
 
+/// How long a finished copy preferred over the primary has for one batch of pieces.
+pub(crate) const ALTERNATE: Duration = Duration::from_secs(3);
+
 /// Scheduling advice tied to the previous verified piece of one response.
 pub(crate) struct Gaps {
     pub(crate) at: Instant,
@@ -161,9 +164,7 @@ impl Verified {
         }
         let batch = &pieces[..count];
         let read = recovery.alternate(batch)?;
-        let data = tokio::time::timeout(Duration::from_secs(3), read)
-            .await
-            .ok()??;
+        let data = tokio::time::timeout(ALTERNATE, read).await.ok()??;
         Missing::valid(batch, &data.bytes).then_some(data)
     }
 
