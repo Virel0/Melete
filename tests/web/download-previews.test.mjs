@@ -974,3 +974,55 @@ test("a failed reopen, a pending seek or a reset clock cannot discard the recove
     assert.equal(video.currentTime, time === 42 ? 12 : 18);
   }
 });
+
+test("conversion failures explain the choice without using a server message", async () => {
+  for (const code of [422, 504, 502]) {
+    let error, options;
+    class Hls {
+      static Events = { ERROR: "error" };
+      static DefaultConfig = { manifestLoadPolicy: { default: { errorRetry: { maxNumRetry: 1 } } } };
+      constructor(config) { options = config; }
+      static isSupported() { return true; }
+      on(_, fn) { error = fn; }
+      loadSource() {}
+      attachMedia() {}
+      destroy() {}
+    }
+    const p = await converting(true, Hls);
+    const { shouldRetry } = options.manifestLoadPolicy.default.errorRetry;
+    assert.equal(shouldRetry(null, 0, false, { code: 504 }, true), false);
+    assert.equal(shouldRetry(null, 0, false, { code: 502 }, true), true);
+    assert.equal(shouldRetry(null, 1, false, { code: 502 }, false), false);
+    assert.equal(Hls.DefaultConfig.manifestLoadPolicy.default.errorRetry.shouldRetry, undefined);
+    error(null, { fatal: true, response: { code, text: "private detail" } });
+    assert.equal(p.closed.textContent.includes("does not support"), code === 422);
+    assert.equal(p.closed.textContent.includes("timed out"), code === 504);
+    assert.doesNotMatch(p.closed.textContent, /private detail|grab|clip/);
+    assert.equal(p.checks.length, 0);
+    assert.equal(p.events.includes("play"), false);
+    await p.closed.children[0].onclick();
+    const video = p.panel.children.at(-1);
+    assert.equal(video.src, "/api/v1/watch/" + item.id);
+    assert.equal(video.paused, true);
+    p.leave();
+  }
+});
+
+test("one segment that times out is retried, an unsupported one ends the conversion", async () => {
+  let error;
+  class Hls {
+    static Events = { ERROR: "error" };
+    static isSupported() { return true; }
+    on(_, fn) { error = fn; }
+    loadSource() {}
+    attachMedia() {}
+    destroy() {}
+  }
+  const p = await converting(true, Hls);
+  for (const code of [504, 502]) error(null, { fatal: false, response: { code } });
+  assert.equal(p.closed.textContent, "");
+  assert.equal(p.panel.children.at(-1), p.video);
+  error(null, { fatal: false, response: { code: 422 } });
+  assert.match(p.closed.textContent, /does not support/);
+  p.leave();
+});

@@ -96,11 +96,9 @@ impl Request {
         })?;
         let reader = Reader { file, login };
         let job = async {
-            let clip = timeout(Duration::from_secs(10), self.inspect(&reader))
-                .await
-                .ok()
-                .flatten()
-                .ok_or_else(unavailable)?;
+            let report = timeout(Duration::from_secs(10), self.inspect(&reader)).await;
+            login.check().await?;
+            let clip = self.clip(report.map_err(timed_out)?)?;
             match self.part {
                 None => Ok(reply("application/vnd.apple.mpegurl", clip.playlist())),
                 Some(n) if n < clip.count() => {
@@ -122,11 +120,11 @@ impl Request {
         tokio::select! {
             biased;
             result = revoke => result,
-            result = timeout(Duration::from_secs(45), job) => result.map_err(|_| unavailable())?,
+            result = timeout(Duration::from_secs(45), job) => result.map_err(timed_out)?,
         }
     }
 
-    async fn inspect(&self, reader: &Reader<'_>) -> Option<Clip> {
+    async fn inspect(&self, reader: &Reader<'_>) -> Option<Report> {
         let mut child = command(&self.helper).arg("probe-source").spawn().ok()?;
         let data = exchange(
             reader,
@@ -139,12 +137,24 @@ impl Request {
         if !child.wait().await.ok()?.success() {
             return None;
         }
-        Clip::supported(
-            serde_json::from_slice(&data).ok()?,
-            self.quality,
-            self.batch_reads,
-        )
+        serde_json::from_slice(&data).ok()
     }
+
+    fn clip(&self, report: Option<Report>) -> Result<Clip, ApiError> {
+        let report = report
+            .filter(|r| r.schema == pieria_probe::SCHEMA)
+            .ok_or_else(unavailable)?;
+        Clip::supported(report, self.quality, self.batch_reads).ok_or_else(|| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "preview conversion does not support this file",
+            )
+        })
+    }
+}
+
+fn timed_out(_: tokio::time::error::Elapsed) -> ApiError {
+    ApiError::new(StatusCode::GATEWAY_TIMEOUT, "preview conversion timed out")
 }
 
 fn command(helper: &std::path::Path) -> Command {
@@ -215,8 +225,7 @@ struct Clip {
 impl Clip {
     fn supported(r: Report, quality: Quality, batch_reads: bool) -> Option<Self> {
         let movie = r.duration_ns?;
-        if r.schema != pieria_probe::SCHEMA
-            || r.container != Container::Mp4
+        if r.container != Container::Mp4
             || r.start_ns != Some(0)
             || !(SECOND..=14400 * SECOND).contains(&movie)
         {
