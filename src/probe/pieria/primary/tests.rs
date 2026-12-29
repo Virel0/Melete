@@ -492,3 +492,14 @@ async fn library_language_comes_from_the_probed_file_even_after_replacement() {
         .await
         .unwrap();
 }
+
+#[test]
+fn program_streams_have_a_comparison_name_but_still_need_the_reference() {
+    let mut raw = hevc_mp4_report();
+    raw["container"] = json!("mpegps");
+    let bytes = serde_json::to_vec(&raw).unwrap();
+    let report: Report = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(adapter::container_name(report.container), "mpeg");
+    assert!(accept(&bytes).is_err());
+    assert!(accept_for(&bytes, Use::Import).is_err());
+}

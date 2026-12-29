@@ -387,14 +387,34 @@ function adaptiveLoader(DefaultLoader, video, source, ceiling, signal) {
   };
 }
 
-export async function playConverted({ video, source, autoHeight, revoke, paused, signal, current, stop, closed }) {
+export async function playConverted({
+  video, source, autoHeight, revoke, paused, signal: session, current: active, releasePlayer, stop, closed, original,
+}) {
+  // A failed conversion ends all HLS work. The selection stays live only
+  // while the same preview is open and the download is still available.
+  const conversion = new AbortController();
+  const { signal } = conversion;
+  session.addEventListener("abort", () => conversion.abort(), { once: true });
+  const current = () => !signal.aborted && active();
   const failed = () => {
     if (!current()) return;
-    stop();
-    closed.textContent = "Could not convert this preview. Reopen it to try the original video.";
+    const focused = document.activeElement === video;
+    conversion.abort();
+    releasePlayer();
+    closed.textContent = "Could not convert this preview. The original video starts from the beginning. ";
     announce(closed.textContent);
+    let pending = true;
+    const choose = action => () => {
+      if (!pending || !active()) return;
+      pending = false;
+      closed.replaceChildren();
+      return action();
+    };
+    const retry = h("button", { type: "button", class: "quiet", onclick: choose(original) }, "Try original video");
+    closed.append(retry, " ", h("button", { type: "button", class: "quiet", onclick: choose(stop) }, "Dismiss"));
+    if (focused) retry.focus();
   };
-  video.addEventListener("error", failed, { once: true });
+  video.addEventListener("error", failed, { once: true, signal });
   try {
     const native = video.canPlayType("application/vnd.apple.mpegurl");
     // Some browsers support both. Only an explicit Auto selection takes
@@ -415,14 +435,15 @@ export async function playConverted({ video, source, autoHeight, revoke, paused,
       const player = new Hls(options);
       signal.addEventListener("abort", () => player.destroy(), { once: true });
       player.on(Hls.Events.ERROR, (_, data) => {
+        if (!current()) return;
         const code = data.response?.code;
-        if ([401, 403, 404, 410].includes(code)) return revoke(code);
+        if ([401, 403, 404, 409, 410].includes(code)) return revoke(code);
         if (data.fatal) failed();
       });
-      if (paused) video.addEventListener("play", () => player.startLoad(), { once: true });
+      if (paused) video.addEventListener("play", () => player.startLoad(), { once: true, signal });
       player.loadSource(source);
-      player.attachMedia(video);
+      if (current()) player.attachMedia(video);
     }
-    if (!paused) video.play().catch(() => {});
+    if (current() && !paused) video.play().catch(() => {});
   } catch { failed(); }
 }
