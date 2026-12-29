@@ -14,7 +14,8 @@ fn read_len(size: u64, offset: u64, length: usize) -> io::Result<usize> {
 
 struct Remote {
     size: u64,
-    reader: Mutex<Cursor>,
+    // An active torrent may list the file before its first write.
+    reader: Option<Mutex<Cursor>>,
 }
 
 struct Cursor {
@@ -36,7 +37,8 @@ pub(crate) async fn remote(
     mapping: Option<(Arc<verified::Mapping>, usize)>,
     recovery: Option<Box<dyn verified::Recovery>>,
 ) -> io::Result<Shared> {
-    let source = open(connection.clone(), path, folder, size, mapping.is_some()).await?;
+    let selected = mapping.as_ref().map(|(set, index)| (set.as_ref(), *index));
+    let source = open(connection.clone(), path, folder, size, selected).await?;
     match mapping {
         Some((set, index)) => verified::verify(
             source,
@@ -68,7 +70,7 @@ impl Neighbors {
             &path,
             self.set.root.len(),
             size,
-            true,
+            Some((&self.set, index)),
         )
         .await
     }
@@ -79,7 +81,7 @@ async fn open(
     path: &str,
     folder: usize,
     size: u64,
-    growing: bool,
+    selected: Option<(&verified::Mapping, usize)>,
 ) -> io::Result<Shared> {
     let parts = path.strip_prefix('/').ok_or(ErrorKind::InvalidInput)?;
     if parts
@@ -88,18 +90,36 @@ async fn open(
     {
         return Err(ErrorKind::InvalidInput.into());
     }
+    use russh_sftp::{client::error::Error, protocol::StatusCode};
+
+    let growing = selected.is_some();
+    let awaiting = selected.is_some_and(|(set, index)| set.awaiting.get(index) == Some(&true));
+
     let sftp = &connection.sftp;
-    for (slash, _) in path.match_indices('/').filter(|&(at, _)| at > folder) {
-        let dir = sftp.symlink_metadata(&path[..slash]).await?;
-        if !dir.file_type().is_dir() {
+    let valid = |length: Option<u64>| length.is_some_and(|n| n == size || (growing && n < size));
+    for end in path
+        .match_indices('/')
+        .map(|(at, _)| at)
+        .filter(|&at| at > folder)
+        .chain([path.len()])
+    {
+        let attrs = match sftp.symlink_metadata(&path[..end]).await {
+            Ok(attrs) => attrs,
+            // Keep the ordinary piece verification and backup path. Only another
+            // authorized request may look up this name again.
+            Err(Error::Status(s)) if awaiting && s.status_code == StatusCode::NoSuchFile => {
+                return Ok(Arc::new(Remote { size, reader: None }));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let safe = if end == path.len() {
+            attrs.file_type().is_file() && valid(attrs.size)
+        } else {
+            attrs.file_type().is_dir()
+        };
+        if !safe {
             return Err(ErrorKind::InvalidData.into());
         }
-    }
-    // Only a source that verifies each piece may expose a growing file.
-    let valid = |length: Option<u64>| length.is_some_and(|n| n == size || (growing && n < size));
-    let before = sftp.symlink_metadata(path).await?;
-    if !before.file_type().is_file() || !valid(before.size) {
-        return Err(ErrorKind::InvalidData.into());
     }
     let file = sftp.open(path).await?;
     let opened = file.metadata().await?;
@@ -108,11 +128,11 @@ async fn open(
     }
     Ok(Arc::new(Remote {
         size,
-        reader: Mutex::new(Cursor {
+        reader: Some(Mutex::new(Cursor {
             file,
             next: Some(0),
             _connection: connection,
-        }),
+        })),
     }))
 }
 
@@ -131,7 +151,8 @@ impl MediaSource for Remote {
             if count == 0 {
                 return Ok(Vec::new());
             }
-            let mut cursor = self.reader.lock().await;
+            let reader = self.reader.as_ref().ok_or(ErrorKind::WouldBlock)?;
+            let mut cursor = reader.lock().await;
             // Keep SFTP's read-ahead for adjacent blocks. Cancellation or a short read leaves
             // the cursor unknown, forcing the next caller to seek from an absolute position.
             if cursor.next.take() != Some(offset) {

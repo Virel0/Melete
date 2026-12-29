@@ -45,6 +45,11 @@ impl WatchStatus {
         self.state == "Downloading" && self.active(index) && self.file_progress[index] < 1.
     }
 
+    /// A listed file may be absent before its first piece arrives.
+    pub(crate) fn awaiting_first_piece(&self, index: usize) -> bool {
+        self.active(index) && self.file_progress[index] == 0.
+    }
+
     pub(crate) fn active(&self, index: usize) -> bool {
         !self.is_finished
             && matches!(self.state.as_str(), "Downloading" | "Paused" | "Queued")

@@ -150,6 +150,9 @@ fn map_files(
         }
     }
     Ok(Arc::new(Mapping {
+        awaiting: (0..paths.len())
+            .map(|i| status.awaiting_first_piece(i))
+            .collect(),
         manifest,
         root: root.to_owned(),
         paths,

@@ -79,6 +79,8 @@ impl Manifest {
 
 /// Bound to one freshly checked Deluge response. Paths never enter the recent tables.
 pub(crate) struct Mapping {
+    /// Indexed like paths. Never infer an absent file from an active sibling.
+    pub(crate) awaiting: Vec<bool>,
     pub(crate) manifest: Arc<Manifest>,
     pub(crate) root: String,
     pub(crate) paths: Vec<Option<String>>,
