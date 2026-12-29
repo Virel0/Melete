@@ -5,6 +5,7 @@ use crate::media_source::verified::{ALTERNATE, Missing, Recovered, Recovery};
 use crate::seedbox::Connection;
 use futures_util::future::BoxFuture;
 use std::sync::Weak;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // A selector may remember one opaque ticket across seeks. Never hold a
 // lease, file handle, torrent or piece map while the player is idle.
@@ -30,6 +31,7 @@ impl Backup {
 }
 
 struct Support {
+    retried: AtomicBool,
     shelf: Weak<Shelf>,
     pipeline: Weak<Pipeline>,
     pool: SqlitePool,
@@ -50,6 +52,7 @@ pub(in crate::api::downloads::streaming) fn support(
         return None;
     }
     Some(Box::new(Support {
+        retried: AtomicBool::new(false),
         shelf: Arc::downgrade(&state.watch),
         pipeline: Arc::downgrade(state.pipeline.as_ref()?),
         pool: state.pool.clone(),
@@ -86,6 +89,40 @@ impl Recovery for Support {
         Some(Box::pin(
             async move { self.route(pieces, Some(&key)).await },
         ))
+    }
+
+    fn recheck(&self) -> BoxFuture<'_, Option<()>> {
+        Box::pin(async move {
+            // One extra status check per direct response, even when a later
+            // block hits another gap. Dropping the body cancels the wait.
+            if !self.schedulable || self.retried.swap(true, Ordering::Relaxed) {
+                return None;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            let Origin::Stream(id) = &self.target.origin else {
+                return None;
+            };
+            let p = self.pipeline.upgrade()?;
+            let state = DownloadState {
+                watch: self.shelf.upgrade()?,
+                pipeline: Some(p.clone()),
+                pool: self.pool.clone(),
+                slskd: None,
+            };
+            let mut login = self.login.unbound();
+            login.check().await.ok()?;
+            let (hash, files) = lookup(&state, &p, &mut login, id).await.ok()?;
+            if hash != self.target.hash
+                || !files.iter().any(|f| {
+                    f.schedulable
+                        && f.index == self.target.index
+                        && f.fingerprint == self.target.fingerprint
+                })
+            {
+                return None;
+            }
+            login.check().await.ok()
+        })
     }
 }
 

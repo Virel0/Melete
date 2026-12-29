@@ -41,6 +41,11 @@ pub(crate) trait Recovery: Send + Sync {
     fn alternate<'a>(&'a self, _pieces: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
         None
     }
+
+    /// Allow one more primary read only after fresh authorization.
+    fn recheck(&self) -> BoxFuture<'_, Option<()>> {
+        Box::pin(async { None })
+    }
 }
 
 impl Missing {
@@ -141,6 +146,7 @@ impl Verified {
         piece: u64,
         gaps: Option<&Gaps>,
         end: u64,
+        continuing: bool,
     ) -> io::Result<Recovered> {
         let result = self.read_available(piece, gaps, end).await;
         if let Err(error) = &result
@@ -148,6 +154,20 @@ impl Verified {
             && let Some(recovery) = &self.recovery
         {
             recovery.report(false);
+            // A late write can save this response. Never reopen a neighbor,
+            // retry a donor or repeat the deadline hint. The block's original
+            // deadline also covers the wait, authorization and fresh digest.
+            if continuing
+                && Missing::whole(&self.manifest, self.index, piece)
+                    .is_some_and(|p| p.length <= 1024 * 1024)
+                && let Ok(Some(read)) = tokio::time::timeout(Duration::from_secs(3), async {
+                    recovery.recheck().await?;
+                    Some(self.piece(piece).await)
+                })
+                .await
+            {
+                return read.map(|bytes| Recovered { bytes, gaps: None });
+            }
         }
         result
     }
@@ -330,6 +350,64 @@ mod tests {
         assert!(piece.shifted(&donor, 0));
         donor.piece_len = 8 * 1024 * 1024;
         assert!(!piece.shifted(&donor, 0));
+    }
+
+    struct NoRetry(u64, ErrorKind);
+
+    impl MediaSource for NoRetry {
+        fn size(&self) -> u64 {
+            2 * self.0
+        }
+
+        fn read_at(&self, offset: u64, len: usize) -> BoxFuture<'_, io::Result<Vec<u8>>> {
+            Box::pin(async move {
+                if offset < self.0 {
+                    Ok(vec![7; len])
+                } else {
+                    Err(self.1.into())
+                }
+            })
+        }
+    }
+
+    impl Recovery for NoRetry {
+        fn read(&self, _: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
+            Box::pin(async { None })
+        }
+
+        fn recheck(&self) -> BoxFuture<'_, Option<()>> {
+            panic!("unexpected retry")
+        }
+    }
+
+    #[tokio::test]
+    async fn never_retry_opening_private_oversized_or_hard_failures() {
+        use ErrorKind::{PermissionDenied, WouldBlock};
+        for (len, private, opening, error) in [
+            (16384, false, true, WouldBlock),
+            (16384, true, false, WouldBlock),
+            (2 * 1024 * 1024, false, false, WouldBlock),
+            (16384, false, false, PermissionDenied),
+        ] {
+            let mut m = manifest();
+            m.private = private;
+            m.piece_len = len;
+            m.size = 2 * len;
+            m.files[0].size = m.size;
+            m.hashes = Sha1::digest(vec![7; len as usize]).repeat(2).into();
+            let reader = verify(
+                Arc::new(NoRetry(len, error)),
+                Arc::new(m),
+                0,
+                None,
+                Some(Box::new(NoRetry(len, error))),
+            )
+            .unwrap();
+            if !opening {
+                assert_eq!(reader.read_at(0, 1).await.unwrap(), [7]);
+            }
+            assert_eq!(reader.read_at(len, 1).await.unwrap_err().kind(), error);
+        }
     }
 
     struct Untrusted;
