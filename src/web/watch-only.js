@@ -166,3 +166,26 @@ export function privateStreams(ctx, preview) {
   load();
   return { panel, show };
 }
+
+// Deluge can accept a torrent before its file list is ready. Only an
+// authorized, empty listing earns another lookup. Never repeat the start.
+export async function waitForVideos(id, signal, current, status) {
+  if (!ticket(id)) return null;
+  for (const delay of [2000, 4000, 8000]) {
+    if (!current()) return null;
+    status.textContent = "Waiting for Deluge to list a video…";
+    await new Promise(resolve => {
+      const done = () => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", done);
+        resolve();
+      };
+      const timer = setTimeout(done, delay);
+      signal.addEventListener("abort", done, { once: true });
+    });
+    if (!current()) return null;
+    const data = await api(`/streams/${id}`, { signal });
+    if (!Array.isArray(data.items) || data.items.length) return data;
+  }
+  return null;
+}

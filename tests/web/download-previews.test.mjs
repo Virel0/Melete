@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 // Drive the actual page and playback controller with an isolated clock and network.
-const source = ["preview-readiness", "preview-buffer", "wanted-downloads"].map(name =>
+const source = ["watch-only", "preview-readiness", "preview-buffer", "wanted-downloads"].map(name =>
   readFileSync(new URL(`../../src/web/${name}.js`, import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace(/^export /gm, "")).join("\n");
 class SignedOut extends Error {}
@@ -109,6 +109,70 @@ test("watch-only files open paused and survive managed Queue refreshes until rev
   p.calls[1].resolve({ items: [item] });
   await pending;
   assert.equal(p.panel.hidden, true);
+});
+
+test("an empty stream retries just the file list and leaves video choice to the viewer", async () => {
+  const p = page();
+  const session = { id: "e".repeat(32) };
+  const opened = p.openStream(session);
+  p.calls[0].resolve({ items: [] });
+  await tick();
+  assert.match(p.panel.children[1].textContent, /Deluge/);
+  await p.fireAfter(2000);
+  p.calls[1].resolve({ items: [] });
+  await tick();
+  await p.fireAfter(4000);
+  p.calls[2].resolve({ items: [item] });
+  await opened;
+  assert.equal(p.panel.children.at(-1).children[0].children[0], item.title);
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.calls.length, 3);
+  for (const call of p.calls) {
+    assert.equal(call.path, "/streams/" + session.id);
+    assert.equal(call.method, undefined);
+  }
+  assert.deepEqual(p.events, []);
+});
+
+test("listing a new stream has a fixed budget and never repeats a denied request", async () => {
+  for (const denied of [true, false]) {
+    const p = page();
+    const opened = p.openStream({ id: "e".repeat(32) });
+    p.calls[0].resolve({ items: [] });
+    await tick();
+    for (const delay of [2000, 4000, 8000]) {
+      await p.fireAfter(delay);
+      if (denied) {
+        p.calls.at(-1).reject(Object.assign(new Error("private"), { status: 403 }));
+        break;
+      }
+      p.calls.at(-1).resolve({ items: [] });
+      await tick();
+    }
+    await opened;
+    assert.equal(p.calls.length, denied ? 2 : 4);
+    assert.equal(p.timers.size, 0);
+    assert.doesNotMatch(p.panel.children[1].textContent, /private/);
+    assert.equal(p.panel.children.at(-1).children.length, 0);
+  }
+});
+
+test("closing a waiting stream cancels the timer or the in-flight list", async () => {
+  for (const inFlight of [true, false]) {
+    const p = page();
+    const opened = p.openStream({ id: "e".repeat(32) });
+    p.calls[0].resolve({ items: [] });
+    await tick();
+    assert.equal(p.timers.size, 1);
+    if (inFlight) await p.fireAfter(2000);
+    p.leave();
+    assert.ok(p.calls.at(-1).signal.aborted);
+    if (inFlight) p.calls.at(-1).resolve({ items: [item] });
+    await opened;
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.panel.hidden, true);
+    assert.equal(p.panel.children.length, 0);
+  }
 });
 
 test("another choice, closing and navigating away cancel pending lookups", async () => {
