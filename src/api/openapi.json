@@ -5874,7 +5874,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Whether books and comics are upgraded",
-        "description": "Off until turned on. While on, RSS syncs and searches for what's missing also look for a better copy of what Melete downloaded: a wanted ebook in a format ranked above the one here, and in colour a manga volume wanted in colour that was taken in black and white. Audiobooks aren't upgraded. The better copy lands beside the old one, which goes to its library's trash, where it can be put back for 30 days, once the new one is scanned and can be read. Only a file Melete downloaded is moved, unchanged since, that nobody is partway through and that wasn't put back from the trash before, and only when the new copy is about as long and in the same language. Nothing brought home with Import anyway is replaced or replaces anything. A book or volume that came any other way is never upgraded or moved.",
+        "description": "Off until turned on. While on, RSS syncs and searches for what's missing also look for a better copy of what Melete downloaded: a wanted ebook in a format ranked above the one here, and in colour a manga volume wanted in colour that was taken in black and white. Audiobooks aren't upgraded. The better copy lands beside the old one, which goes to its library's trash, where it can be put back for 30 days, once the new one is scanned and can be read. Only a file Melete downloaded is moved, unchanged since, that nobody is partway through or has highlights or bookmarks in and that wasn't put back from the trash before, and only when the new copy is about as long and in the same language. Nothing brought home with Import anyway is replaced or replaces anything. A book or volume that came any other way is never upgraded or moved.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12872,7 +12872,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Want a comic's chapters, or not",
-        "description": "Chapters from `from` on are looked for beside its volumes, by searches and RSS syncs, and go in the series' folder as `Chapter 012.cbz`. Any volume is taken before chapters, and a chapter inside what a volume here holds isn't wanted. With `trash_collected`, a chapter goes to its library's trash once a volume in the same library holds it: only a file Melete downloaded for the series, unchanged since, that nobody is partway through, and only when the volume's own page names show the chapter with about as many pages. It can be put back for 30 days.",
+        "description": "Chapters from `from` on are looked for beside its volumes, by searches and RSS syncs, and go in the series' folder as `Chapter 012.cbz`. Any volume is taken before chapters, and a chapter inside what a volume here holds isn't wanted. With `trash_collected`, a chapter goes to its library's trash once a volume in the same library holds it: only a file Melete downloaded for the series, unchanged since, that nobody is partway through or has bookmarks in, and only when the volume's own page names show the chapter with about as many pages. It can be put back for 30 days.",
         "parameters": [
           {
             "name": "id",

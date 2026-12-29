@@ -2,8 +2,8 @@
 //! turned that on for. Only a chapter Melete downloaded for the series is moved, only while it's
 //! still the very file it placed, and only when a volume in the same library, there as it was
 //! scanned, has the chapter by its own pages' names, with at least three quarters as many pages
-//! of it (a preview of the next chapter doesn't count). A chapter someone is partway through, and
-//! one put back from the trash before, are left. As any replaced file, it can be put back for 30
+//! of it (a preview of the next chapter doesn't count). A chapter someone is partway through or
+//! has bookmarks in, and one put back from the trash before, are left. As any replaced file, it can be put back for 30
 //! days.
 
 use super::wrong_volumes::{Stamp, Successor, set_aside_one};
@@ -46,6 +46,8 @@ pub async fn trash_collected(pool: &SqlitePool) -> anyhow::Result<usize> {
                AND t.rel_path = e.rel_path AND t.restored_at IS NOT NULL)
            AND NOT EXISTS (SELECT 1 FROM book_progress g WHERE g.edition_id = e.id
                AND g.total_progression < 0.98 AND g.updated_at > ?)
+           AND NOT EXISTS (SELECT 1 FROM book_marks m WHERE m.edition_id = e.id
+               AND m.deleted_at IS NULL)
          ORDER BY w.key, k.series_order, p.download_id DESC",
     )
     .bind(unix_now().saturating_mul(1000) - READING_MS)
