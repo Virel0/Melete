@@ -1,16 +1,7 @@
 import { HLS_MODULE, mse } from "/web/player-choice.js";
 import { announce, clock, h } from "/web/lib.js";
 import { previewPace, refillPlan, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
-
-// Retry-After can be a delay in seconds or an HTTP date. A longer wait
-// than we can honor automatically must leave the decision to the viewer.
-function retryDelay(headers) {
-  const value = headers?.get("Retry-After")?.trim();
-  if (!value) return 0;
-  if (/^\d+$/.test(value)) return Number(value);
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1000)) : 0;
-}
+import { checkPreview } from "/web/preview-index.js";
 
 // Missing pieces and transport failures need different advice. Only the
 // server can confirm a backup passed verification. Lose the advice rather
@@ -53,7 +44,7 @@ export function watchPieces(video, path, signal, current) {
 
 // No progress reports or persisted position. The browser owns the media
 // buffer. Reopen its current source only after a failure or a prolonged stall.
-export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
+export function previewBuffer(ctx, video, path, signal, revoke, downloading, mime) {
   const ahead = h("span", { class: "note" });
   const notice = h("span", { role: "status" });
   const stop = h("button", { type: "button", class: "quiet", hidden: true }, "Stop retries");
@@ -178,54 +169,49 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     wanted = true;
     resume();
   }
-  // Even a browser "source unsupported" error can mean the first block
-  // was unavailable. Ask for just its first byte in that case. For later
-  // stalls use HEAD to recheck the viewer's access without a media read.
-  async function check(firstByte) {
+  // Only inspect an active MP4 before metadata arrives. Once a likely
+  // index is pending, keep the same URL and check just that range.
+  async function check(firstByte, tail) {
     if (!current() || !wanted) return;
     attempts++;
     show(`Checking video at ${clock(position)}…`);
     const job = checking = new AbortController();
     const timeout = setTimeout(() => job.abort(), 15000);
     job.signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
-    let status = 0, minimum = 0;
+    const inspect = downloading && mime === "video/mp4" && !played && !position &&
+      !video.readyState && !video.seeking && (attempts === 1 || firstByte);
+    let result = { status: 0, tail };
     try {
-      const response = await fetch(`/api/v1${path}`, {
-        method: firstByte ? "GET" : "HEAD",
-        headers: firstByte ? { Range: "bytes=0-0" } : {},
-        credentials: "same-origin", mode: "same-origin", redirect: "error",
-        cache: "no-store", signal: job.signal,
-      });
-      status = response.status;
-      minimum = retryDelay(response.headers);
-      response.body?.cancel().catch(() => {});
+      result = await checkPreview(path, job.signal, firstByte, inspect, tail);
     } catch { /* A timeout or offline connection costs one attempt. */ }
     finally { clearTimeout(timeout); }
     if (checking !== job || !current() || !wanted) return;
     checking = null;
     scheduled = false;
+    const { status, minimum } = result;
     if ([401, 403, 404, 409, 410].includes(status)) return revoke(status);
     if (status === 200 || status === 206) return reload();
     if (status && ![408, 429, 502, 503, 504].includes(status)) return halt("This preview is unavailable.");
-    schedule(firstByte, minimum, !status);
+    schedule(firstByte, minimum, !status, result.tail);
   }
-  function schedule(firstByte = false, minimum = 0, disconnected = false) {
+  function schedule(firstByte = false, minimum = 0, disconnected = false, tail) {
     if (!current() || !wanted || scheduled) return;
     cancel();
     // A failed startup might be an unsupported format. Only extend the
-    // retry window after actual forward progress on this source.
-    const limit = played ? delays.length : 3;
+    // retry window after progress or an explicit pending MP4 range.
+    const limit = played || tail ? delays.length : 3;
     if (attempts >= limit || minimum > 60) return halt("Playback is still waiting for data. Try again later.");
     const delay = Math.max(delays[attempts], minimum);
     scheduled = true;
     stop.hidden = false;
-    const reason = disconnected ? "No reply from the server" : "Waiting for video";
+    const reason = disconnected ? "No reply from the server"
+      : tail ? "Waiting for MP4 metadata" : "Waiting for video";
     show(`${reason} at ${clock(position)}. Retry ${attempts + 1} of ${limit} in ${delay} s.`);
     const run = () => {
       if (timer !== id) return;
       clearTimeout(id);
       timer = reconnect = null;
-      check(firstByte);
+      check(firstByte, tail);
     };
     const id = timer = setTimeout(run, delay * 1000);
     // A browser's online event says nothing about the server. It can
