@@ -34,12 +34,36 @@ pub(crate) struct Recovered {
 }
 
 pub(crate) trait Recovery: Send + Sync {
+    /// Optional scheduling advice based only on the verified opening block.
+    fn opening(&self, _prefix: &[u8], _size: u64) -> Option<BoxFuture<'_, ()>> {
+        None
+    }
+
     /// A backup passed verification, or the piece is still unavailable.
     fn report(&self, _recovered: bool) {}
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>>;
 
     fn alternate<'a>(&'a self, _pieces: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
         None
+    }
+}
+
+impl Manifest {
+    /// Anchor a forward deadline window inside the selected file. When the
+    /// suffix shares a final piece, the last whole piece can cover its edge.
+    pub(crate) fn suffix_window(&self, index: usize, offset: u64) -> Option<u64> {
+        let file = self.files.get(index)?;
+        if offset >= file.size {
+            return None;
+        }
+        let piece = (file.offset + offset) / self.piece_len;
+        let end = ((piece + 1) * self.piece_len).min(self.size);
+        let anchor = if end > file.offset + file.size {
+            piece.checked_sub(1)?
+        } else {
+            piece
+        };
+        Missing::whole(self, index, anchor)?.deadline_piece(self, index)
     }
 }
 
