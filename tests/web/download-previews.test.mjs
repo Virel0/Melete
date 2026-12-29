@@ -1007,3 +1007,22 @@ test("conversion failures explain the choice without using a server message", as
     p.leave();
   }
 });
+
+test("one segment that times out is retried, an unsupported one ends the conversion", async () => {
+  let error;
+  class Hls {
+    static Events = { ERROR: "error" };
+    static isSupported() { return true; }
+    on(_, fn) { error = fn; }
+    loadSource() {}
+    attachMedia() {}
+    destroy() {}
+  }
+  const p = await converting(true, Hls);
+  for (const code of [504, 502]) error(null, { fatal: false, response: { code } });
+  assert.equal(p.closed.textContent, "");
+  assert.equal(p.panel.children.at(-1), p.video);
+  error(null, { fatal: false, response: { code: 422 } });
+  assert.match(p.closed.textContent, /does not support/);
+  p.leave();
+});

@@ -476,7 +476,9 @@ export async function playConverted({
         if (!current()) return;
         const code = data.response?.code;
         if ([401, 403, 404, 409, 410].includes(code)) return revoke(code);
-        if (code === 422 || code === 504 || data.fatal) failed(code);
+        // hls.js retries a segment that timed out. An unsupported file
+        // stays unsupported.
+        if (code === 422 || data.fatal) failed(code);
       });
       if (paused) video.addEventListener("play", () => player.startLoad(), { once: true, signal });
       player.loadSource(source);
