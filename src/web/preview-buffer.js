@@ -418,12 +418,14 @@ export async function playConverted({
   const { signal } = conversion;
   session.addEventListener("abort", () => conversion.abort(), { once: true });
   const current = () => !signal.aborted && active();
-  const failed = () => {
+  const failed = code => {
     if (!current()) return;
     const focused = document.activeElement === video;
     conversion.abort();
     releasePlayer();
-    closed.textContent = "Could not convert this preview. The original video starts from the beginning. ";
+    const reason = code === 422 ? "H.264 preview conversion does not support this file."
+      : code === 504 ? "H.264 preview conversion timed out." : "Could not convert this preview.";
+    closed.textContent = reason + " The original video starts from the beginning. ";
     announce(closed.textContent);
     let pending = true;
     const choose = action => () => {
@@ -448,6 +450,14 @@ export async function playConverted({
       video.src = source;
     } else {
       const options = { enableWorker: false, autoStartLoad: !paused };
+      // A timed-out playlist has already spent its probe budget. Avoid
+      // asking the server to read the same metadata all over again.
+      const manifest = Hls.DefaultConfig?.manifestLoadPolicy?.default;
+      if (manifest?.errorRetry) {
+        const shouldRetry = (_config, _count, _timeout, response, retry) => response?.code !== 504 && retry;
+        const errorRetry = { ...manifest.errorRetry, shouldRetry };
+        options.manifestLoadPolicy = { default: { ...manifest, errorRetry } };
+      }
       if (autoHeight) {
         options.fLoader = adaptiveLoader(Hls.DefaultConfig.loader, video, source, autoHeight, signal);
         options.maxBufferLength = 16;
@@ -460,7 +470,7 @@ export async function playConverted({
         if (!current()) return;
         const code = data.response?.code;
         if ([401, 403, 404, 409, 410].includes(code)) return revoke(code);
-        if (data.fatal) failed();
+        if (code === 422 || code === 504 || data.fatal) failed(code);
       });
       if (paused) video.addEventListener("play", () => player.startLoad(), { once: true, signal });
       player.loadSource(source);

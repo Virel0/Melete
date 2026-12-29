@@ -14645,7 +14645,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Play a selected download video over pinned SFTP",
-        "description": "Use the same uncapped admin login that selected the file. Watch-only selectors always require their live ticket and piece verification. HEAD returns the headers for direct playback. Deluge file choice, status and mapping are checked again. An in-progress selection requires every piece to pass verification before its bytes are served, even after completion. A shared piece may need data from up to 16 other files selected in the same torrent. Only bytes of the requested file are served. A missing or mismatched first piece returns 503 with Retry-After. A later gap interrupts the body. Each request occupies one of four slots. The response stops on a failed read or loss of access. When hls is offered, a GET without Range may request conversion of a compatible SDR MP4 with convert=main. Use the relative segment links with the same login. Conversion is limited to one request at a time, may be unavailable for the selected tracks, and returns 502 if a source read or conversion fails.",
+        "description": "Use the same uncapped admin login that selected the file. Watch-only selectors always require their live ticket and piece verification. HEAD returns the headers for direct playback. Deluge file choice, status and mapping are checked again. An in-progress selection requires every piece to pass verification before its bytes are served, even after completion. A shared piece may need data from up to 16 other files selected in the same torrent. Only bytes of the requested file are served. A missing or mismatched first piece returns 503 with Retry-After. A later gap interrupts the body. Each request occupies one of four slots. The response stops on a failed read or loss of access. When hls is offered, a GET without Range may request conversion of a compatible SDR MP4 with convert=main. Use the relative segment links with the same login. Conversion is limited to one request at a time. A successful probe that identifies an unsupported file returns 422. The original video remains a separate choice.",
         "parameters": [
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
           {"name": "convert", "in": "query", "required": false, "description": "Optional H.264 preview playlist or one numbered MPEG-TS segment.", "schema": {"type": "string", "pattern": "^(main|0|[1-9][0-9]{0,3})$"}},
@@ -14660,8 +14660,10 @@
           "404": {"description": "Selection missing, expired or changed."},
           "409": {"description": "Previews disabled."},
           "416": {"description": "Range missing from this file or invalid."},
-          "502": {"description": "Source or conversion unavailable."},
-          "503": {"description": "No free preview slot or data temporarily unavailable. Direct playback can retry a missing piece, including when a verified active file has yet to be created."}
+          "422": {"description": "Preview conversion does not support this file. Direct playback is unchanged."},
+          "502": {"description": "A source read, probe or conversion failed."},
+          "503": {"description": "No free preview slot or data temporarily unavailable. Direct playback can retry a missing piece, including when a verified active file has yet to be created."},
+          "504": {"description": "The preview probe or conversion timed out."}
         }
       }
     },
