@@ -273,6 +273,7 @@ mod tests {
     use tokio::sync::Semaphore;
 
     mod adaptive;
+    mod large;
 
     struct Sample {
         size: u64,
