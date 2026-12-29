@@ -245,6 +245,113 @@ test("only the continuous reserve counts, and the viewer can stay paused after a
   }
 });
 
+async function repeatStall() {
+  const p = await playing(undefined, "stream");
+  const { video } = p;
+  await video.play();
+  let edge = 8;
+  video.buffered = { length: 2, start: i => i ? 30 : 0, end: i => i ? 60 : edge };
+  function stall(at) {
+    video.advance(at - 3);
+    video.advance(at);
+    video.readyState = 2;
+    video.fire("waiting");
+    assert.equal(video.paused, true);
+  }
+  function grow(to) {
+    edge = to;
+    video.fire("progress");
+  }
+  stall(8);
+  p.elapsed(6000);
+  grow(11);
+  await p.fireAfter(6000);
+  assert.equal(video.paused, false);
+  stall(11);
+  return { ...p, grow };
+}
+
+test("only recent playable growth extends a repeat refill, for at most twelve seconds", async () => {
+  const { video, grow, elapsed, fireAfter, checks, timers } = await repeatStall();
+  elapsed(5500);
+  grow(13);
+  elapsed(500);
+  await fireAfter(6000);
+  assert.equal(video.paused, true);
+  for (const [interval, edge] of [[1500, 13.5], [2000, 14], [2000, 15]]) {
+    elapsed(interval);
+    grow(edge);
+    await fireAfter(interval);
+    assert.equal(video.paused, true);
+  }
+  elapsed(500);
+  await fireAfter(500);
+  assert.equal(video.paused, false);
+  assert.equal(video.preload, "none");
+  assert.equal(checks.length, 0);
+  assert.deepEqual([...timers.values()].map(t => t.ms), [32000]);
+});
+
+test("two fast advances can resume a repeat refill with three seconds at the chosen speed", async () => {
+  for (const speed of [1, 2]) {
+    const { video, elapsed, grow, checks } = await repeatStall();
+    video.playbackRate = speed;
+    video.fire("ratechange");
+    elapsed(1000);
+    grow(11 + 2 * speed);
+    elapsed(500);
+    grow(11 + 3 * speed);
+    assert.equal(video.paused, true);
+    elapsed(500);
+    grow(11 + 4 * speed);
+    assert.equal(video.paused, false);
+    assert.equal(checks.length, 0);
+  }
+});
+
+test("a later buffered range or stale progress cannot prolong a repeat refill", async () => {
+  const { video, elapsed, fireAfter, grow } = await repeatStall();
+  grow(13);
+  elapsed(6000);
+  video.fire("progress");
+  await fireAfter(6000);
+  assert.equal(video.paused, false);
+});
+
+test("growth that stops releases the player after two seconds without restarting the stall timer", async () => {
+  const { video, elapsed, fireAfter, grow, timers } = await repeatStall();
+  const watchdog = [...timers.values()].find(t => t.ms === 32000);
+  assert.ok(watchdog);
+  elapsed(6000);
+  grow(13);
+  await fireAfter(6000);
+  assert.equal(video.paused, true);
+  elapsed(2000);
+  grow(13.1);
+  await fireAfter(2000);
+  assert.equal(video.paused, false);
+  assert.deepEqual([...timers.values()], [watchdog]);
+});
+
+test("a longer refill yields to a full buffer, a seek, Play, Stay paused or closing", async () => {
+  for (const action of ["full", "seek", "play", "stay", "close"]) {
+    const { video, elapsed, grow, stay, leave, fireAfter, timers, checks } = await repeatStall();
+    elapsed(6000);
+    grow(14);
+    await fireAfter(6000);
+    assert.equal(video.paused, true);
+    if (action === "play") await video.play();
+    if (action === "seek") video.fire("seeking");
+    if (action === "stay") stay.fire("click");
+    if (action === "close") leave();
+    grow(21);
+    assert.equal(video.paused, action === "stay" || action === "close");
+    assert.equal(video.preload, "none");
+    assert.equal([...timers.values()].some(t => t.ms === 2000), false);
+    assert.equal(checks.length, 0);
+  }
+});
+
 test("a startup failure asks for one byte with bounded backoff and a manual retry", async () => {
   const { video, checks, timers, fireAfter, retry, notice } = await playing(() => new Response("private path", { status: 503 }));
   video.fail(4);
