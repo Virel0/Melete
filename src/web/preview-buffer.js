@@ -44,7 +44,7 @@ function retryDelay(headers) {
 
 // No progress reports or persisted position. The browser owns the media
 // buffer. Reopen its current source only after a failure or a prolonged stall.
-export function previewBuffer(ctx, video, path, signal, revoke) {
+export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
   const ahead = h("span", { class: "note" });
   const notice = h("span", { role: "status" });
   const stop = h("button", { type: "button", class: "quiet", hidden: true }, "Stop retries");
@@ -325,6 +325,9 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
     // new metadata arrives, even for a source that was already playing.
     if (video.error.code === 2 || (video.error.code === 4 && restore && played)) return schedule();
     if (video.error.code === 4 && !position && attempts === 0) return schedule(true);
+    // Deluge may have the first byte but still lack a later opening piece.
+    // Recheck access with HEAD within the same startup budget.
+    if (video.error.code === 4 && downloading && restore && !played && !position) return schedule();
     halt("The browser could not play this video. Check the format or try again later.");
   });
   stop.addEventListener("click", () => halt("Automatic retries stopped."), { signal });
