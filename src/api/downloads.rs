@@ -76,12 +76,29 @@ pub fn routes(
         .route("/api/v1/trash/{id}", delete(delete_trashed))
         .route("/api/v1/trash/{id}/restore", post(restore))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
+        // Wrap the admin check too, including requests refused before a handler runs.
+        .route_layer(middleware::map_response(private_response))
         .with_state(DownloadState {
             watch: Arc::default(),
             pool,
             pipeline,
             slskd,
         })
+}
+
+async fn private_response(mut reply: axum::response::Response) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+
+    let headers = reply.headers_mut();
+    // Range replies already set no-store. Cover listings and errors without reading the body.
+    headers
+        .entry(header::CACHE_CONTROL)
+        .or_insert(HeaderValue::from_static("private, no-store"));
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    );
+    reply
 }
 
 async fn grab(

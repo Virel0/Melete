@@ -54,6 +54,14 @@ impl Missing {
         })
     }
 
+    /// Use the torrent offset, including files before the one being played.
+    pub(crate) fn deadline_piece(&self, manifest: &Manifest, index: usize) -> Option<u64> {
+        if manifest.piece_len > 8 * 1024 * 1024 || !self.matches(manifest, index) {
+            return None;
+        }
+        Some((manifest.files[index].offset + self.offset) / manifest.piece_len)
+    }
+
     pub(crate) fn matches(&self, manifest: &Manifest, index: usize) -> bool {
         let Some(file) = manifest.files.get(index) else {
             return false;
@@ -62,9 +70,8 @@ impl Missing {
         Self::whole(manifest, index, piece) == Some(*self)
     }
 
-    // A differently aligned span has no comparable digest until both
-    // surrounding donor pieces have been verified. Keep those two full
-    // pieces inside this video, even though only part of each is served.
+    // A different piece grid has no comparable digest. The caller must
+    // confirm the public search and verify both layers before serving.
     pub(crate) fn shifted(&self, manifest: &Manifest, index: usize) -> bool {
         let Some(file) = manifest.files.get(index) else {
             return false;
@@ -73,10 +80,26 @@ impl Missing {
         if manifest.private
             || file.padding
             || file.size != self.size
-            || manifest.piece_len != len
             || len > 4 * 1024 * 1024
-            || self.length as u64 != len
+            || manifest.piece_len > 4 * 1024 * 1024
         {
+            return false;
+        }
+        if manifest.piece_len != len {
+            // Limit the work even when a tiny seek needs several complete
+            // donor pieces. No neighbor or padding may enter this span.
+            let width = manifest.piece_len;
+            let start = file.offset + self.offset;
+            let end = start + self.length as u64;
+            let first = start / width;
+            let after = end.div_ceil(width);
+            let count = after - first;
+            return count <= 4
+                && count * width <= 8 * 1024 * 1024
+                && first * width >= file.offset
+                && (after * width).min(manifest.size) <= file.offset + file.size;
+        }
+        if self.length as u64 != len {
             return false;
         }
         let skip = (file.offset + self.offset) % len;
@@ -234,6 +257,38 @@ mod tests {
         assert!(missing.matches(&m, 0));
         m.files[0].padding = true;
         assert!(!missing.matches(&m, 0));
+    }
+
+    #[test]
+    fn different_piece_grids_bound_work_and_stay_inside_the_video() {
+        const UNIT: u64 = 16384;
+        let mut donor = manifest();
+        let large = 16 * UNIT;
+        donor.size = large;
+        donor.files[0].size = large;
+        let mut piece = Missing::whole(&manifest(), 0, 0).unwrap();
+        piece.size = large;
+        piece.length = (4 * UNIT) as usize;
+        piece.piece_len = 4 * UNIT;
+        assert!(piece.shifted(&donor, 0));
+        donor.private = true;
+        assert!(!piece.shifted(&donor, 0));
+        donor.private = false;
+        donor.files[0].offset = 1;
+        donor.size += 1;
+        assert!(!piece.shifted(&donor, 0));
+        piece.offset = UNIT;
+        assert!(!piece.shifted(&donor, 0));
+        piece.length = (2 * UNIT) as usize;
+        piece.piece_len = 2 * UNIT;
+        assert!(piece.shifted(&donor, 0));
+        piece.offset = large - 2 * UNIT;
+        donor.size += UNIT;
+        assert!(!piece.shifted(&donor, 0));
+        donor.size -= UNIT;
+        assert!(piece.shifted(&donor, 0));
+        donor.piece_len = 8 * 1024 * 1024;
+        assert!(!piece.shifted(&donor, 0));
     }
 
     struct Untrusted;

@@ -10,6 +10,7 @@ pub(super) fn container_name(c: Container) -> &'static str {
         Container::Matroska | Container::WebM => "matroska,webm",
         Container::QuickTime | Container::Mp4 => "mov,mp4,m4a,3gp,3g2,mj2",
         Container::MpegTs => "mpegts",
+        Container::MpegPs => "mpeg",
         Container::Ogg => "ogg",
         Container::Avi => "avi",
         Container::Flac => "flac",

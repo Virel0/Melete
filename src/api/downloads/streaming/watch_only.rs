@@ -13,6 +13,7 @@ struct Ticket {
     until: Instant,
     used: Instant,
     closed: bool,
+    hint: Option<(String, Instant)>,
     wake: Arc<Notify>,
     timer: tokio::task::AbortHandle,
 }
@@ -155,6 +156,7 @@ impl Streams {
                 until,
                 used: Instant::now(),
                 closed: false,
+                hint: None,
                 wake,
                 timer,
             },

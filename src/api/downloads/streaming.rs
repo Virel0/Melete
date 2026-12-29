@@ -119,6 +119,7 @@ struct Video {
     mapping: Option<Arc<Mapping>>,
     title: String,
     mime: &'static str,
+    schedulable: bool,
     mapped: String,
     /// How much of `mapped` is the folder Deluge saves the download in.
     folder: usize,
@@ -225,6 +226,7 @@ fn videos(
             mapping: mapping.clone(),
             title: title.to_owned(),
             mime,
+            schedulable: watch_folder.is_some() && status.schedulable(file.index),
             mapped: format!("{root}/{}", file.path),
             folder: root.len(),
             size: file.size,
@@ -362,6 +364,7 @@ pub(super) async fn play(
     #[cfg(feature = "pieria")]
     let conversion = conversion::Request::parse(&request, &selection)?;
     let (method, headers) = (request.method(), request.headers());
+    let direct = method == axum::http::Method::GET && request.uri().query().is_none();
     // Only a live choice from this login can start key exchange. Recheck
     // Deluge concurrently. Do not send credentials until both checks pass.
     let open = async {
@@ -411,7 +414,13 @@ pub(super) async fn play(
             video.folder,
             video.size,
             video.mapping.map(|m| (m, video.index)),
-            watch_only::support(&state, &login, selection.clone(), connection.clone()),
+            watch_only::support(
+                &state,
+                &login,
+                selection.clone(),
+                connection.clone(),
+                video.schedulable && direct,
+            ),
         )
         .await
         .map_err(|_| unavailable())?;
