@@ -11,6 +11,9 @@ pub(crate) struct Missing {
     expected: [u8; 20],
 }
 
+/// How long a finished copy preferred over the primary has for one batch of pieces.
+pub(crate) const ALTERNATE: Duration = Duration::from_secs(3);
+
 /// Scheduling advice tied to the previous verified piece of one response.
 pub(crate) struct Gaps {
     pub(crate) at: Instant,
@@ -32,6 +35,10 @@ pub(crate) struct Recovered {
 
 pub(crate) trait Recovery: Send + Sync {
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>>;
+
+    fn alternate<'a>(&'a self, _pieces: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
+        None
+    }
 }
 
 impl Missing {
@@ -140,6 +147,9 @@ impl Verified {
                 .await
                 .map(|bytes| Recovered { bytes, gaps: None })
         };
+        if let Some(data) = self.alternate(piece, end).await {
+            return Ok(data);
+        }
         if gaps.is_some_and(|g| g.missing(piece)) {
             if let Some(data) = self.rescue(piece, gaps, end).await {
                 return Ok(data);
@@ -152,6 +162,33 @@ impl Verified {
             }
             other => other,
         }
+    }
+
+    // A completed exact copy may serve the rest of a stream, including
+    // seeks. Never read ahead of this block or trust the alternate's bytes.
+    async fn alternate(&self, piece: u64, end: u64) -> Option<Recovered> {
+        let recovery = self.recovery.as_ref()?;
+        let m = &self.manifest;
+        let first = Missing::whole(m, self.index, piece)?;
+        let mut pieces = [first; 4];
+        let mut count = 1;
+        for i in piece + 1..piece + 4 {
+            if i >= end / m.piece_len {
+                break;
+            }
+            let Some(next) = Missing::whole(m, self.index, i) else {
+                break;
+            };
+            if next.length != first.length {
+                break;
+            }
+            pieces[count] = next;
+            count += 1;
+        }
+        let batch = &pieces[..count];
+        let read = recovery.alternate(batch)?;
+        let data = tokio::time::timeout(ALTERNATE, read).await.ok()??;
+        Missing::valid(batch, &data.bytes).then_some(data)
     }
 
     async fn rescue(&self, piece: u64, gaps: Option<&Gaps>, end: u64) -> Option<Recovered> {
