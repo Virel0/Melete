@@ -5874,7 +5874,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Whether books and comics are upgraded",
-        "description": "Off until turned on. While on, RSS syncs and searches for what's missing also look for a better copy of what Melete downloaded: a wanted ebook in a format ranked above the one here, and in colour a manga volume wanted in colour that was taken in black and white. Audiobooks aren't upgraded. The better copy lands beside the old one, which goes to its library's trash, where it can be put back for 30 days, once the new one is scanned and can be read. Only a file Melete downloaded is moved, unchanged since, that nobody is partway through and that wasn't put back from the trash before, and only when the new copy is about as long and in the same language. Nothing brought home with Import anyway is replaced or replaces anything. A book or volume that came any other way is never upgraded or moved.",
+        "description": "Off until turned on. While on, RSS syncs and searches for what's missing also look for a better copy of what Melete downloaded: a wanted ebook in a format ranked above the one here, and in colour a manga volume wanted in colour that was taken in black and white. Audiobooks aren't upgraded. The better copy lands beside the old one, which goes to its library's trash, where it can be put back for 30 days, once the new one is scanned and can be read. Only a file Melete downloaded is moved, unchanged since, that nobody is partway through or has highlights or bookmarks in and that wasn't put back from the trash before, and only when the new copy is about as long and in the same language. Nothing brought home with Import anyway is replaced or replaces anything. A book or volume that came any other way is never upgraded or moved.",
         "responses": {
           "200": {
             "description": "OK",
@@ -12872,7 +12872,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Want a comic's chapters, or not",
-        "description": "Chapters from `from` on are looked for beside its volumes, by searches and RSS syncs, and go in the series' folder as `Chapter 012.cbz`. Any volume is taken before chapters, and a chapter inside what a volume here holds isn't wanted. With `trash_collected`, a chapter goes to its library's trash once a volume in the same library holds it: only a file Melete downloaded for the series, unchanged since, that nobody is partway through, and only when the volume's own page names show the chapter with about as many pages. It can be put back for 30 days.",
+        "description": "Chapters from `from` on are looked for beside its volumes, by searches and RSS syncs, and go in the series' folder as `Chapter 012.cbz`. Any volume is taken before chapters, and a chapter inside what a volume here holds isn't wanted. With `trash_collected`, a chapter goes to its library's trash once a volume in the same library holds it: only a file Melete downloaded for the series, unchanged since, that nobody is partway through or has bookmarks in, and only when the volume's own page names show the chapter with about as many pages. It can be put back for 30 days.",
         "parameters": [
           {
             "name": "id",
@@ -18140,6 +18140,44 @@
           "400": {"description": "A progression outside 0 to 1, a negative time, text too long, or an `href` the edition doesn't have", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "404": {"description": "No such edition you may see", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
+    "/api/v1/books/marks": {
+      "get": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Your highlights and bookmarks that changed",
+        "description": "Everything of yours that changed since `since`, in every book and comic at once and in the order the server took it, deletions included: a highlight, a bookmark or, with `deleted` true, the id of one that's gone. Leave `since` out the first time to get every mark you have; after that send the `cursor` of the last answer. While `more` is true, ask again at once with the new `cursor`. Keep a cursor only once the marks that came with it are kept: asking again with an older one gives the same changes again, which does no harm. The cursor is the server's own count of your changes, not a time; its text means nothing to an app.\n\n**What an app does with an answer.** Each mark is whole and takes the place of the app's own with that id, unless the app holds a change to it, not sent yet, with a later `updated`. A change the app sent itself comes back too.\n\n**Deletions** are kept for 180 days from when the server got them (the newest 20,000 of them). A device whose cursor is older than one already forgotten is answered 410 with `reason` `cursor_too_old`. It then asks again without `since`, through to `more` false, before it sends anything: a mark it had from the server, or sent and was answered `saved`, that isn't in the answers was deleted, or is in a book you can't see now, and it drops it, with any change to it not sent yet; every other mark (never sent, or answered `not_found` or `full`) it keeps, and sends. `cursor_unknown` means the server doesn't know the cursor (it was restored from a backup): the app asks again without `since`, drops nothing, and sends every mark it has.\n\n**Books you can't see now** (an account's limits, a library that's away, a file that's gone) have their marks left out, but for deletions, which hold none of their words. Once the book is back, its marks are given as changes again, so a cursor misses nothing. A mark goes for good, with no deletion told, when its edition is taken out of Melete.\n\nMarks are yours alone: no one else is given them, admins included. Read from Melete's own database; nothing leaves the server.",
+        "parameters": [
+          {"name": "since", "in": "query", "required": false, "description": "The `cursor` of the last answer; left out for every mark.", "schema": {"type": "string"}},
+          {"name": "limit", "in": "query", "required": false, "description": "At most this many marks in the answer.", "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 200}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMarkChanges"}}}},
+          "400": {"description": "A `since` no answer gave, or a limit outside 1 to 500", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "410": {"description": "The cursor can't be carried on from: start again without `since`, as `reason` says", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMarkCursorGone"}}}}
+        }
+      },
+      "post": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Keep highlights and bookmarks",
+        "description": "Sends marks made, changed or deleted on a device: at most 100 at once, in a body of at most 1 MiB (on a 413, send fewer), in any books. Each is sent whole, and each is answered on its own, in the order sent, so one that's refused doesn't hold up the others. **Ask first, then send**: a device that has been offline gets the changes (the GET, through to `more` false) before it sends its own, since a mark deleted so long ago that the server forgot it would come back if it sent an old change to it.\n\n**Ids** are UUIDs the device makes, in either case; answers give them in lower case. The same mark sent twice is kept once, is `saved` both times and isn't a change the second time, so a device that got no answer sends again.\n\n**The newest change wins**, mark by mark, by `updated`. A change older than the one kept isn't kept: its `status` is `older` and `mark` is what's kept, for the app to take. Of two made in the same millisecond a deletion wins, else the one that came first. This holds for deletions too: an edit made before the deletion loses to it whenever it comes, and one made after it, by a device that hadn't heard, brings the mark back. A time more than a minute ahead of the server's clock is taken as now, and `mark.updated` says so, for the app to take; sending that change again still changes nothing. When it changes a mark, an app gives it a later `updated` than the one it has (the time now, or that one plus 1 if its clock is behind).\n\n**To delete** send `id`, `edition`, `updated` and `deleted` true. A mark the server has can be deleted even while its book is out of sight. The mark's words and note are erased, and its id is kept for the other devices (see the GET).\n\n**A bookmark** is a place: `href`, with `start` in a book. **A highlight**, in a book only, also has `end`, `text` and `colour`, and may have a `note`. In a comic, or a PDF, there are only bookmarks, with an `href` (`p012.jpg`) and nothing more. Audiobooks have none.\n\n**What an offset counts.** `block` is the block's place in the chapter's `blocks` (GET /api/v1/books/editions/{id}/chapters/{file}), from 0, with images and breaks counted. `offset` is a number of Unicode scalar values (code points) from the start of that block's `x`, exactly as it's served: the italic marks U+0001 and U+0002 count as one each. It isn't bytes, UTF-16 units or letters as people see them: in Swift it's an offset in `x.unicodeScalars`, in Rust in `x.chars()`. An emoji of one code point is 1, and an e followed by a combining accent is 2; nothing is normalised. `start` is the highlight's first character and `end` the one after its last, as read-along's are; `end` may be in a later block. Lengths are counted the same way.\n\n**The words** make a highlight findable when the book's file changes: `text` is what's between `start` and `end`, without the italic marks, the blocks' texts joined by a line feed; of a highlight longer than 4,000 characters, its first 4,000. `before` and `after` are up to 200 characters on either side in the same blocks, without the italic marks. `text` is never empty, so a range over an image alone can't be highlighted. The server doesn't open the book to compare: it checks that the chapter or page is there, that the range is in order and could be in a chapter, and that `text` isn't longer than a range in one block. An app that finds other words there looks for `text` between `before` and `after`, and may send the mark again with its new place.\n\n**Limits**: 2,000 marks in an edition and 20,000 in all, deleted ones not counted.",
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMarkBatch"}}}
+        },
+        "responses": {
+          "200": {"description": "What became of each mark, in the order sent; refused ones too", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookMarkResults"}}}},
+          "400": {"description": "More than 100 marks", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "413": {"description": "Over 1 MiB", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
           "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
           "422": {"$ref": "#/components/responses/Unprocessable"}
         }
@@ -30657,6 +30695,104 @@
           "text": {"type": ["string", "null"]},
           "updated": {"type": "integer"},
           "device": {"type": ["string", "null"]}
+        },
+        "additionalProperties": false
+      },
+      "BookMarkPoint": {
+        "type": "object",
+        "description": "A place in a chapter.",
+        "required": ["block", "offset"],
+        "properties": {
+          "block": {"type": "integer", "minimum": 0, "maximum": 19999, "description": "The block's place in the chapter's `blocks`, from 0."},
+          "offset": {"type": "integer", "minimum": 0, "maximum": 8388608, "description": "Unicode scalar values from the start of the block's `x` as served, U+0001 and U+0002 counted; 0 in a block without text."}
+        },
+        "additionalProperties": false
+      },
+      "BookMark": {
+        "type": "object",
+        "description": "A bookmark or highlight as it's kept. What it doesn't have is null.",
+        "required": ["id", "edition", "updated", "deleted", "kind", "href", "start", "end", "text", "before", "after", "colour", "note"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid", "description": "The mark's id, made on the device, in lower case."},
+          "edition": {"type": "string", "description": "The edition's id, as text, as the library lists it."},
+          "updated": {"type": "integer", "minimum": 0, "description": "When it was changed or deleted, in Unix milliseconds, by the device's clock."},
+          "deleted": {"type": "boolean", "description": "Whether it's deleted: everything below is then null."},
+          "kind": {"type": ["string", "null"], "enum": ["bookmark", "highlight", null]},
+          "href": {"type": ["string", "null"], "description": "The chapter (`chapters/c003.json`) or page (`p012.jpg`), as the manifest names it."},
+          "start": {"anyOf": [{"$ref": "#/components/schemas/BookMarkPoint"}, {"type": "null"}], "description": "In a book, where the bookmark is or the highlight's first character; null on a page."},
+          "end": {"anyOf": [{"$ref": "#/components/schemas/BookMarkPoint"}, {"type": "null"}], "description": "The character after a highlight's last; null for a bookmark."},
+          "text": {"type": ["string", "null"], "maxLength": 4000, "description": "The words highlighted, or a few at a book's bookmark, without the italic marks."},
+          "before": {"type": ["string", "null"], "maxLength": 200, "description": "The words just before, in a book."},
+          "after": {"type": ["string", "null"], "maxLength": 200, "description": "The words just after, in a book."},
+          "colour": {"type": ["string", "null"], "enum": ["yellow", "green", "blue", "pink", "purple", null], "description": "A highlight's colour; null for a bookmark."},
+          "note": {"type": ["string", "null"], "maxLength": 4000, "description": "What the person wrote about a highlight; null for none, and for a bookmark."}
+        },
+        "additionalProperties": false
+      },
+      "BookMarkUpdate": {
+        "type": "object",
+        "description": "A bookmark or highlight to keep, whole, or to delete. From `kind` down, what it doesn't have may be null or left out. One that isn't deleted needs `kind` and `href`, in a book `start`, and for a highlight `end`, `text` and `colour`.",
+        "required": ["id", "edition", "updated"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid", "description": "The mark's id, made on the device; in either case."},
+          "edition": {"type": "string", "description": "The edition's id, as text, as the library lists it. A mark stays in the edition it was made in."},
+          "updated": {"type": "integer", "minimum": 0, "description": "When it was changed or deleted, in Unix milliseconds, by the device's clock."},
+          "deleted": {"type": "boolean", "description": "Whether it's deleted; false when left out. A deletion needs nothing below."},
+          "kind": {"type": ["string", "null"], "enum": ["bookmark", "highlight", null]},
+          "href": {"type": ["string", "null"], "description": "The chapter (`chapters/c003.json`) or page (`p012.jpg`), as the manifest names it."},
+          "start": {"anyOf": [{"$ref": "#/components/schemas/BookMarkPoint"}, {"type": "null"}], "description": "In a book, where the bookmark is or the highlight's first character; null on a page."},
+          "end": {"anyOf": [{"$ref": "#/components/schemas/BookMarkPoint"}, {"type": "null"}], "description": "The character after a highlight's last; null for a bookmark."},
+          "text": {"type": ["string", "null"], "maxLength": 4000, "description": "The words highlighted, or a few at a book's bookmark, without the italic marks."},
+          "before": {"type": ["string", "null"], "maxLength": 200, "description": "The words just before, in a book."},
+          "after": {"type": ["string", "null"], "maxLength": 200, "description": "The words just after, in a book."},
+          "colour": {"type": ["string", "null"], "enum": ["yellow", "green", "blue", "pink", "purple", null], "description": "A highlight's colour; null for a bookmark."},
+          "note": {"type": ["string", "null"], "maxLength": 4000, "description": "What the person wrote about a highlight; null for none, and for a bookmark."}
+        }
+      },
+      "BookMarkBatch": {
+        "type": "object",
+        "required": ["marks"],
+        "properties": {
+          "marks": {"type": "array", "maxItems": 100, "items": {"$ref": "#/components/schemas/BookMarkUpdate"}}
+        }
+      },
+      "BookMarkResult": {
+        "type": "object",
+        "description": "What became of a mark sent.",
+        "required": ["id", "status", "mark", "error"],
+        "properties": {
+          "id": {"type": ["string", "null"], "description": "The mark's id, in lower case; null when it isn't a UUID."},
+          "status": {"type": "string", "enum": ["saved", "older", "invalid", "not_found", "full"], "description": "`saved`: it's the one kept, now or since it was sent before. `older`: a newer change is kept; take `mark`. `invalid`: it can't be kept as it is, so don't send it again unchanged. `not_found`: no such book or comic you may see now; keep the mark and try again later, since a library can be away. `full`: there's no room (2,000 marks in the edition or 20,000 in all); it can be sent again once others are deleted."},
+          "mark": {"anyOf": [{"$ref": "#/components/schemas/BookMark"}, {"type": "null"}], "description": "The mark as it's kept now, when `saved` or `older`."},
+          "error": {"type": ["string", "null"], "description": "Why it wasn't kept, for a person to read, when `invalid`, `not_found` or `full`."}
+        },
+        "additionalProperties": false
+      },
+      "BookMarkResults": {
+        "type": "object",
+        "required": ["results"],
+        "properties": {
+          "results": {"type": "array", "description": "One for each mark sent, in the same order.", "items": {"$ref": "#/components/schemas/BookMarkResult"}}
+        },
+        "additionalProperties": false
+      },
+      "BookMarkChanges": {
+        "type": "object",
+        "required": ["marks", "cursor", "more"],
+        "properties": {
+          "marks": {"type": "array", "items": {"$ref": "#/components/schemas/BookMark"}},
+          "cursor": {"type": "string", "description": "What to send as `since` next time."},
+          "more": {"type": "boolean", "description": "Whether there are more changes already: ask again with `cursor`."}
+        },
+        "additionalProperties": false
+      },
+      "BookMarkCursorGone": {
+        "type": "object",
+        "description": "Why a cursor can't be carried on from.",
+        "required": ["error", "reason"],
+        "properties": {
+          "error": {"type": "string"},
+          "reason": {"type": "string", "enum": ["cursor_too_old", "cursor_unknown"], "description": "`cursor_too_old`: deletions since then are forgotten, so start again and drop what isn't there. `cursor_unknown`: the server has no such cursor, so start again and send every mark."}
         },
         "additionalProperties": false
       }

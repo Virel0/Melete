@@ -250,6 +250,24 @@ async fn a_book_being_read_or_put_back_before_stays() {
 }
 
 #[tokio::test]
+async fn a_book_someone_has_marks_in_stays_until_theyre_deleted() {
+    let f = fixture().await;
+    let reader = crate::auth::testing::user(&f.pool, "alice", false).await.id;
+    f.run(&format!(
+        "INSERT INTO book_marks (user_id, id, edition_id, kind, href, updated_at, seq)
+         VALUES ({reader}, '00000000-0000-4000-8000-000000000001', 1, 'bookmark', 'p080.jpg', 1, 1),
+             ({reader}, '00000000-0000-4000-8000-000000000002', 11, 'bookmark', 'p003.jpg', 1, 2)"
+    ))
+    .await;
+    assert_eq!(trash_bettered(&f.pool).await.unwrap(), 0);
+    assert_eq!(f.here(), ALL);
+    f.run("UPDATE book_marks SET kind = NULL, href = NULL, deleted_at = 2 WHERE edition_id = 1")
+        .await;
+    assert_eq!(trash_bettered(&f.pool).await.unwrap(), 1);
+    assert_eq!(f.here(), [EPUB, PLAIN, COLOURED]);
+}
+
+#[tokio::test]
 async fn a_book_being_read_in_koreader_stays_until_its_finished() {
     let f = fixture().await;
     let reader = crate::auth::testing::user(&f.pool, "alice", false).await.id;

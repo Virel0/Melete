@@ -252,3 +252,19 @@ async fn a_chapter_being_read_or_put_back_before_stays() {
         ]
     );
 }
+
+#[tokio::test]
+async fn a_chapter_someone_has_bookmarks_in_stays() {
+    let f = fixture().await;
+    let reader = crate::auth::testing::user(&f.pool, "alice", false).await.id;
+    f.run(&format!(
+        "INSERT INTO book_marks (user_id, id, edition_id, kind, href, updated_at, seq)
+         VALUES ({reader}, '00000000-0000-4000-8000-000000000001', 9, 'bookmark', 'p003.jpg', 1, 1)"
+    ))
+    .await;
+    assert_eq!(trash_collected(&f.pool).await.unwrap(), 2);
+    assert_eq!(
+        f.here(),
+        ["Chapter 009.cbz", "Chapter 012.cbz", "Volume 02.cbz"]
+    );
+}

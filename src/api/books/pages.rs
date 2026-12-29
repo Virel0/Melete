@@ -23,6 +23,7 @@ mod art;
 mod cache;
 mod draw;
 mod listen;
+mod marks;
 mod moods;
 mod pace;
 mod panels;
@@ -34,6 +35,9 @@ pub(super) use aloud::{chapter as read_along_chapter, recordings as read_along};
 pub(super) use art::illustrations;
 use cache::Tally;
 pub(super) use listen::{audio, play, stream};
+#[cfg(test)]
+pub(super) use marks::{KEPT_DELETED_MS, MOST_DELETED, MOST_IN_EDITION, MOST_MARKS};
+pub(super) use marks::{MOST_BYTES as MOST_MARK_BYTES, changes as marks, send as send_marks};
 pub(super) use moods::one as moods;
 pub(in crate::api) use moods::put as put_moods;
 pub(super) use pace::pace;

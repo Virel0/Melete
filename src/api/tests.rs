@@ -365,7 +365,7 @@ mod openapi {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 576);
+        assert_eq!(checked, 578);
     }
 
     /// The response's fields are exactly the schema's.
@@ -782,6 +782,65 @@ mod openapi {
         assert_shape(&spec, "BookLocator", &one);
         let list = get("/api/v1/books/progress".into()).await;
         assert_shape(&spec, "BookPlace", &list[0]);
+    }
+
+    #[tokio::test]
+    async fn book_marks_carry_exactly_the_documented_fields() {
+        let (pool, app, _artwork) = full_server().await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'books', 'books', '/b');
+             INSERT INTO book_works (id, key, title) VALUES (1, 'w', 'Some Book');
+             INSERT INTO book_editions (id, library_id, rel_path, format, size, modified_at,
+                 first_seen_generation, seen_generation, read_version, work_id, title)
+                 VALUES (1, 1, 'b.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Some Book');
+             INSERT INTO book_chapters (edition_id, number, title, parts, words, images)
+                 VALUES (1, 0, 'One', '[\"a.xhtml\"]', 3, 0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let user = crate::auth::testing::user(&pool, "u", false).await;
+        let (_, token) =
+            crate::auth::issue_token(&pool, user.id, crate::auth::TokenKind::Session, "t")
+                .await
+                .unwrap();
+        let ask = async |method: &str, uri: &str, body: String| {
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let response = app.clone().oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            let value = serde_json::from_slice::<Value>(&bytes);
+            (status, value.unwrap_or(Value::Null))
+        };
+        let marks = "/api/v1/books/marks";
+        let sent = json!({"marks": [{
+            "id": "3f2504e0-4f89-41d3-9a0c-0305e82c3301", "edition": "1", "updated": 1,
+            "kind": "highlight", "href": "chapters/c000.json",
+            "start": {"block": 0, "offset": 0}, "end": {"block": 0, "offset": 5},
+            "text": "words", "colour": "green"
+        }]});
+        let spec = spec();
+        let (status, results) = ask("POST", marks, sent.to_string()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_shape(&spec, "BookMarkResults", &results);
+        assert_shape(&spec, "BookMarkResult", &results["results"][0]);
+        assert_eq!(results["results"][0]["status"], "saved");
+        let (_, changes) = ask("GET", marks, String::new()).await;
+        assert_shape(&spec, "BookMarkChanges", &changes);
+        assert_shape(&spec, "BookMark", &changes["marks"][0]);
+        assert_shape(&spec, "BookMarkPoint", &changes["marks"][0]["start"]);
+        let (status, gone) = ask("GET", &format!("{marks}?since=1.9.0"), String::new()).await;
+        assert_eq!(status, StatusCode::GONE);
+        assert_shape(&spec, "BookMarkCursorGone", &gone);
+        let (status, large) = ask("POST", marks, "[".repeat((1 << 20) + 1)).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_shape(&spec, "Error", &large);
     }
 
     #[tokio::test]
@@ -3870,6 +3929,7 @@ mod openapi {
                 "CollectionTitleInput",
                 "WatchPartyInviteInput",
                 "BookLocatorUpdate",
+                "BookMarkUpdate",
             ];
             if optional_fields.contains(&name.as_str()) {
                 continue; // Inputs with optional fields.
