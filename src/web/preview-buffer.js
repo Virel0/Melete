@@ -226,12 +226,20 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     }
   }
   globalThis.addEventListener?.("online", () => reconnect?.(), { signal });
+  let lastProgress = -Infinity;
   function waiting() {
     if (!wanted || scheduled || timer != null || !current()) return;
     stop.hidden = attempts === 0;
     show(video.seeking ? `Buffering at ${clock(position)}…` : "Buffering…");
-    // Allow a slow server read before attempting to reconnect.
-    timer = setTimeout(() => schedule(), 32000);
+    // A retry throws away a partial MP4 header even when bytes are still arriving.
+    const deadline = performance.now() + 96000;
+    function expired() {
+      const now = performance.now();
+      if (!played && !position && !video.seeking && !video.readyState &&
+          now < deadline && now - lastProgress < 4000) timer = setTimeout(expired, 4000);
+      else schedule();
+    }
+    timer = setTimeout(expired, 32000);
   }
   function moving() {
     if (!wanted || video.paused || video.seeking || video.error || restore) return;
@@ -258,7 +266,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     waiting();
   });
   on("playing", moving);
-  on("progress", meter);
+  on("progress", () => { lastProgress = performance.now(); meter(); });
   on("canplay", meter);
   on("waiting", starved);
   on("stalled", () => { if (video.readyState < 3) waiting(); });
