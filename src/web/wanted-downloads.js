@@ -5,7 +5,7 @@
 import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
-import { privateStreams } from "/web/watch-only.js";
+import { privateStreams, waitForVideos } from "/web/watch-only.js";
 import { conversionQuality, playConverted, previewBuffer, watchPieces } from "/web/preview-buffer.js";
 import { checking, copyingBar } from "/web/progress.js";
 
@@ -363,11 +363,9 @@ export function previewPanel(ctx) {
   // Says why a preview closed on its own. Outside the panel, which closes with it.
   const closed = h("p", { class: "note", role: "status" });
   let active;
-  function stop() {
-    if (!active) return;
-    active.request.abort();
+  function releasePlayer() {
     const video = active.video;
-    active = null;
+    active.video = null;
     if (video) {
       video.pause();
       video.removeAttribute("src");
@@ -375,6 +373,13 @@ export function previewPanel(ctx) {
     }
     panel.replaceChildren();
     panel.hidden = true;
+  }
+  function stop() {
+    if (!active) return;
+    active.request.abort();
+    releasePlayer();
+    closed.replaceChildren();
+    active = null;
   }
   async function open(row, stream = false) {
     stop();
@@ -390,10 +395,15 @@ export function previewPanel(ctx) {
     panel.hidden = false;
     panel.focus();
     try {
-      const result = stream
+      let result = stream
         ? await api(`/streams/${row.id}`, { signal: request.signal })
         : await api(`/downloads/${row.id}/preview`, { method: "POST", signal: request.signal });
       if (!current()) return;
+      if (stream && Array.isArray(result.items) && !result.items.length) {
+        result = await waitForVideos(row.id, request.signal, current, status);
+        if (!current()) return;
+        if (!result) { status.textContent = "No video listed yet. Try Choose video again later."; return; }
+      }
       const files = result.items.filter((file) => /^grab\.[0-9a-f]{32}$/.test(file.id));
       if (!files.length) throw new Error();
       const downloading = stream || row.state === "downloading";
@@ -411,6 +421,7 @@ export function previewPanel(ctx) {
       for (const file of files) {
         const play = async (convert = false) => {
           if (!current() || active.video) return;
+          panel.hidden = false;
           panel.replaceChildren(close, status, choices);
           choices.replaceChildren();
           status.textContent = file.title;
@@ -429,7 +440,8 @@ export function previewPanel(ctx) {
             video.focus();
             return playConverted({
               video, source: `/api/v1${path}?convert=main${quality.suffix()}`,
-              autoHeight: quality.autoHeight?.(), revoke, paused: paused.checked, signal: request.signal, current, stop, closed,
+              autoHeight: quality.autoHeight?.(), revoke, paused: paused.checked, signal: request.signal, current,
+              releasePlayer, stop, closed, original: () => play(),
             });
           }
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke);

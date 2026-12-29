@@ -4,14 +4,14 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 // Drive the actual page and playback controller with an isolated clock and network.
-const source = ["preview-readiness", "preview-buffer", "wanted-downloads"].map(name =>
+const source = ["watch-only", "preview-readiness", "preview-buffer", "wanted-downloads"].map(name =>
   readFileSync(new URL(`../../src/web/${name}.js`, import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace(/^export /gm, "")).join("\n");
 class SignedOut extends Error {}
 const row = { id: 22, preview: true };
 const item = { id: "grab." + "b".repeat(32), title: "a <clip>.mp4" };
 
-function page(reply = () => new Response(null)) {
+function page(reply = () => new Response(null), Hls) {
   const calls = [];
   const events = [];
   function h(tag, props, ...children) {
@@ -21,7 +21,7 @@ function page(reply = () => new Response(null)) {
       append(...nodes) { this.children.push(...nodes); },
       fire(name) { this.dispatchEvent(new Event(name)); },
       focus() {},
-      canPlayType() { return "maybe"; },
+      canPlayType() { return Hls ? "" : "maybe"; },
       async play() { this.paused = false; events.push("play"); this.fire("play"); },
       pause() { this.paused = true; events.push("pause"); this.fire("pause"); },
       removeAttribute(key) { delete this[key]; },
@@ -36,8 +36,9 @@ function page(reply = () => new Response(null)) {
   let leave;
   const timers = new Map(), network = new EventTarget(), checks = [];
   let next = 0, now = 0;
-  const render = runInNewContext(source + "\npreviewPanel", {
-    api, SignedOut, h, AbortController, clock: String, mse: null,
+  const controller = Hls ? source.replace("import(HLS_MODULE)", "moduleStub") : source;
+  const render = runInNewContext(controller + "\npreviewPanel", {
+    api, SignedOut, h, AbortController, clock: String, mse: null, moduleStub: Promise.resolve({ default: Hls }),
     document: { activeElement: null }, performance: { now: () => now },
     addEventListener: network.addEventListener.bind(network),
     announce(text) { events.push(text); },
@@ -108,6 +109,70 @@ test("watch-only files open paused and survive managed Queue refreshes until rev
   p.calls[1].resolve({ items: [item] });
   await pending;
   assert.equal(p.panel.hidden, true);
+});
+
+test("an empty stream retries just the file list and leaves video choice to the viewer", async () => {
+  const p = page();
+  const session = { id: "e".repeat(32) };
+  const opened = p.openStream(session);
+  p.calls[0].resolve({ items: [] });
+  await tick();
+  assert.match(p.panel.children[1].textContent, /Deluge/);
+  await p.fireAfter(2000);
+  p.calls[1].resolve({ items: [] });
+  await tick();
+  await p.fireAfter(4000);
+  p.calls[2].resolve({ items: [item] });
+  await opened;
+  assert.equal(p.panel.children.at(-1).children[0].children[0], item.title);
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.calls.length, 3);
+  for (const call of p.calls) {
+    assert.equal(call.path, "/streams/" + session.id);
+    assert.equal(call.method, undefined);
+  }
+  assert.deepEqual(p.events, []);
+});
+
+test("listing a new stream has a fixed budget and never repeats a denied request", async () => {
+  for (const denied of [true, false]) {
+    const p = page();
+    const opened = p.openStream({ id: "e".repeat(32) });
+    p.calls[0].resolve({ items: [] });
+    await tick();
+    for (const delay of [2000, 4000, 8000]) {
+      await p.fireAfter(delay);
+      if (denied) {
+        p.calls.at(-1).reject(Object.assign(new Error("private"), { status: 403 }));
+        break;
+      }
+      p.calls.at(-1).resolve({ items: [] });
+      await tick();
+    }
+    await opened;
+    assert.equal(p.calls.length, denied ? 2 : 4);
+    assert.equal(p.timers.size, 0);
+    assert.doesNotMatch(p.panel.children[1].textContent, /private/);
+    assert.equal(p.panel.children.at(-1).children.length, 0);
+  }
+});
+
+test("closing a waiting stream cancels the timer or the in-flight list", async () => {
+  for (const inFlight of [true, false]) {
+    const p = page();
+    const opened = p.openStream({ id: "e".repeat(32) });
+    p.calls[0].resolve({ items: [] });
+    await tick();
+    assert.equal(p.timers.size, 1);
+    if (inFlight) await p.fireAfter(2000);
+    p.leave();
+    assert.ok(p.calls.at(-1).signal.aborted);
+    if (inFlight) p.calls.at(-1).resolve({ items: [item] });
+    await opened;
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.panel.hidden, true);
+    assert.equal(p.panel.children.length, 0);
+  }
 });
 
 test("another choice, closing and navigating away cancel pending lookups", async () => {
@@ -694,5 +759,92 @@ test("only offered HD preview choices are requested and a new session starts at 
     assert.deepEqual(p.events, []);
     await p.panel.children.at(-1).children[1].onclick();
     assert.equal(p.panel.children.at(-1).src, "/api/v1/watch/" + item.id + "?convert=main" + suffix);
+  }
+});
+
+async function converting(stream = false, Hls) {
+  const p = page(undefined, Hls);
+  const opened = stream ? p.openStream(row) : p.open(row);
+  const other = { ...item, id: "grab." + "c".repeat(32) };
+  p.calls[0].resolve({ hls: true, items: [other, { ...item, mime: "video/mp4" }] });
+  await opened;
+  await p.panel.children.at(-1).children.at(-1).onclick();
+  return { ...p, video: p.panel.children.at(-1) };
+}
+
+test("only an explicit choice opens the selected original with the same pause setting", async () => {
+  for (const stream of [false, true]) {
+    const p = await converting(stream);
+    p.video.fail(4);
+    const original = p.closed.children[0], dismiss = p.closed.children.at(-1);
+    assert.equal(original.children[0], "Try original video");
+    assert.equal(p.video.src, undefined);
+    assert.equal(p.events.filter(event => event === "play").length, stream ? 0 : 1);
+    assert.equal(p.checks.length, 0);
+    assert.equal(p.timers.size, 0);
+    assert.doesNotMatch(p.closed.textContent, /grab|clip/);
+    await original.onclick();
+    await original.onclick();
+    dismiss.onclick();
+    assert.equal(p.panel.hidden, false);
+    const video = p.panel.children.at(-1);
+    assert.notEqual(video, p.video);
+    assert.equal(video.src, "/api/v1/watch/" + item.id);
+    assert.equal(video.paused, stream);
+    assert.equal(p.calls.length, 1);
+    assert.equal(p.events.filter(event => event === "play").length, stream ? 0 : 2);
+    p.video.fail();
+    assert.equal(p.panel.hidden, false);
+    p.leave();
+    assert.equal(video.src, undefined);
+  }
+});
+
+test("a failed conversion loses its original action on dismissal, revocation or navigation", async () => {
+  for (const close of [p => p.leave(), p => p.endStream(row.id), p => p.refreshStreams([]),
+    p => p.closed.children.at(-1).onclick(), p => p.open(row)]) {
+    const p = await converting(true);
+    p.video.fail();
+    const original = p.closed.children[0];
+    close(p);
+    assert.equal(p.calls[0].signal.aborted, true);
+    assert.equal(p.closed.children.length, 0);
+    await original.onclick();
+    assert.equal(p.events.includes("play"), false);
+    assert.notEqual(p.panel.children.at(-1)?.tag, "video");
+  }
+  const p = await converting();
+  p.video.fail();
+  p.refresh([{ ...row, preview: false }]);
+  assert.equal(p.closed.children.length, 0);
+  assert.match(p.closed.textContent, /no longer available/);
+});
+
+test("HLS access failures close the session and late converter events cannot stop the original", async () => {
+  for (const code of [401, 403, 404, 409, 410, 502]) {
+    let error, destroyed = 0;
+    class Hls {
+      static Events = { ERROR: "error" };
+      static isSupported() { return true; }
+      on(_, fn) { error = fn; }
+      loadSource() {}
+      attachMedia() {}
+      destroy() { destroyed++; }
+    }
+    const p = await converting(false, Hls);
+    error(null, { fatal: true, response: { code } });
+    assert.equal(destroyed, 1);
+    if (code === 502) {
+      await p.closed.children[0].onclick();
+      error(null, { fatal: true, response: { code: 401 } });
+      assert.equal(p.panel.children.at(-1).src, "/api/v1/watch/" + item.id);
+      assert.equal(p.events.includes("signedOut"), false);
+    } else {
+      assert.equal(p.closed.children.length, 0);
+      assert.ok(p.calls[0].signal.aborted);
+      assert.equal(p.events.includes("signedOut"), code === 401);
+    }
+    p.leave();
+    assert.equal(destroyed, 1);
   }
 });

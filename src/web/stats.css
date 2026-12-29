@@ -59,6 +59,9 @@
 }
 .stats-columns button:hover { background: var(--surface); }
 .stats-value { height: 1.5rem; color: var(--text); white-space: nowrap; visibility: hidden; }
+/* In narrow columns it's wider than its own: the outermost ones' keep to the page. */
+.stats-columns > :first-child:has(~ :nth-child(8)) > .stats-value { justify-self: start; }
+.stats-columns > :nth-child(n + 8):last-child > .stats-value { justify-self: end; }
 .stats-columns :is(.busiest, [aria-pressed="true"], :hover) > .stats-value { visibility: visible; }
 /* The busiest one's time steps aside for the chosen one's, which may be next to it. */
 .stats-columns:has([aria-pressed="true"]) .busiest:not([aria-pressed="true"], :hover) > .stats-value { visibility: hidden; }

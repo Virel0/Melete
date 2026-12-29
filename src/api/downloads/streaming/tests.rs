@@ -4,6 +4,7 @@ use axum::body::Body;
 use http_body_util::BodyExt;
 use tower::ServiceExt;
 
+mod privacy;
 mod stalls;
 
 const POST: &str = "/api/v1/downloads/1/preview";
@@ -160,10 +161,14 @@ async fn the_session_and_selected_download_are_checked_again_on_every_seek() {
         json!({"hls":false,"items":[{"id":id,"title":"clip.mp4","mime":"video/mp4"}]})
     );
     let path = format!("/api/v1/watch/{id}");
-    assert_eq!(call(&app, &path, &other, None).await.status(), 404);
+    let denied = call(&app, &path, &other, None).await;
+    assert_eq!(denied.status(), 404);
+    assert_eq!(denied.headers()[header::CACHE_CONTROL], "private, no-store");
     assert!(server.passwords.lock().unwrap().is_empty());
     let r = call(&app, &path, &admin, Some("bytes=3-5")).await;
     assert_eq!(r.status(), 206);
+    assert_eq!(r.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(r.headers()[header::REFERRER_POLICY], "no-referrer");
     assert_eq!(bytes(r).await, b"mpl");
     for (field, value) in [
         ("save_path", json!("/downloads2")),
