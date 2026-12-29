@@ -10,6 +10,8 @@ pub struct Download {
     pub id: i64,
     /// The list offers to check for eligible videos on this row for this connection.
     pub preview: bool,
+    /// Local listening suggestions on an imported video in the admin list.
+    pub audio_cue: Option<String>,
     /// "torrent", or "soulseek" for a Soulseek user's album folder fetched by slskd.
     pub source: String,
     /// A torrent's hash; None for a Soulseek download.
@@ -107,6 +109,7 @@ impl From<DownloadRow> for Download {
         Download {
             id: r.id,
             preview: false,
+            audio_cue: None,
             source: r.source,
             infohash: r.infohash,
             title: r.title,
