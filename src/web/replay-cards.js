@@ -154,6 +154,21 @@ const cards = {
       ],
     };
   },
+  listening_age: ({ year, listening_age: { age, from_year: from, to_year: to, top_songs: songs } }) => ({
+    name: "Your listening age",
+    wide: "beside",
+    picture: songs[0]?.track,
+    nodes: [
+      h(
+        "div",
+        {},
+        words("Your listening age is"),
+        big(String(age)),
+        words(`You played music from ${from} to ${to} the most. Someone who was 18 in the middle of that is ${age} in ${year}.`),
+      ),
+      songs.length ? list(songs.map(({ track, plays }) => [track, track.title, plural(plays, "play", "plays")])) : null,
+    ],
+  }),
   months: ({ year, months, top_five: five, top }) => {
     const most = Math.max(...months.minutes, 1);
     const month = (i) => monthName(new Date(year, i, 1));

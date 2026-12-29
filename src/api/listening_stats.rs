@@ -23,6 +23,10 @@ use crate::access::Access;
 use crate::rankings::Kind;
 use crate::stats::{Clock, Named, Times, day_name};
 
+mod age;
+
+pub(super) use age::listening_age;
+
 /// The route, for everyone signed in.
 pub fn routes(pool: SqlitePool) -> Router {
     let auth = AppState {
@@ -221,6 +225,15 @@ async fn listening(
     new.retain(|(id, _)| shown.contains_key(id));
     new.sort_by_key(|(id, n)| (std::cmp::Reverse(n.plays), n.first_at, *id));
     new.truncate(period.limit);
+    // The age is as of the period's own year, or this one while it's going.
+    let now = crate::db::unix_now() * 1000;
+    let year = period.clock.year(
+        period
+            .to
+            .map_or(now, |to| to.saturating_sub(1).clamp(0, now)),
+    );
+    let span = (period.from, period.to);
+    let age = listening_age(&pool, &current.access, me, span, year).await?;
     Ok(Json(json!({
         "minutes": added.times.minutes(),
         "plays": added.plays,
@@ -236,6 +249,7 @@ async fn listening(
             "plays": n.plays,
             "first_played": date(n.first_at),
         }))).collect::<Vec<_>>(),
+        "listening_age": age,
     })))
 }
 
