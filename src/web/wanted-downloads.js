@@ -447,7 +447,7 @@ export function previewPanel(ctx) {
               releasePlayer, stop, closed, original: () => play(),
             });
           }
-          const buffer = previewBuffer(ctx, video, path, request.signal, revoke);
+          const buffer = previewBuffer(ctx, video, path, request.signal, revoke, downloading);
           active.observe = buffer.observeDownload;
           active.observe(active.latest);
           video.src = `/api/v1${path}`;
