@@ -25,7 +25,7 @@ for job in "$jobs"/queue/*.json; do
             ;;
         *)
             ffmpeg -nostdin -loglevel error -y -f lavfi -i testsrc2=s=64x36:r=24:d=1 \
-                -pix_fmt yuv420p -movflags +faststart -f mp4 "$jobs/done/$id.mp4"
+                -c:v libx264 -pix_fmt yuv420p -movflags +faststart -f mp4 "$jobs/done/$id.mp4"
             printf '{"id": "%s", "ok": true, "file": "%s.mp4", "height": 2160, "duration": 1.0, "converted": true}' \
                 "$id" "$id" >"$answer.tmp"
             ;;
