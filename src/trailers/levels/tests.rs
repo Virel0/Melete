@@ -42,6 +42,7 @@ fn clip(path: &Path, volume: Option<&str>) {
         ffmpeg.args(["-af", &format!("volume={volume}"), "-c:a", "aac"]);
     }
     let made = ffmpeg
+        .args(["-c:v", "libx264"])
         .args(["-pix_fmt", "yuv420p", "-shortest", "-f", "mp4"])
         .arg(path)
         .status()

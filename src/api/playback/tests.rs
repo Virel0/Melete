@@ -903,6 +903,8 @@ async fn extras_play_like_files_but_keep_no_progress() {
             "lavfi",
             "-i",
             "testsrc=d=1:s=64x48",
+            "-c:v",
+            "libx264",
         ])
         .arg(&clip)
         .status()
@@ -978,6 +980,8 @@ async fn a_downloaded_trailer_plays_like_an_extra_while_its_title_is_seen() {
             "lavfi",
             "-i",
             "testsrc=d=1:s=64x48",
+            "-c:v",
+            "libx264",
         ])
         .args(["-pix_fmt", "yuv420p", "-f", "mp4"])
         .arg(&clip)
