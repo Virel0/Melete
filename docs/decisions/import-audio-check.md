@@ -1,31 +1,23 @@
-Decision: A Linux server built with the pieria feature can opt into
-a short audio check by setting MELETE_PIERIA_AUDIO_CHECK to the absolute
-path of a trusted local Pieria executable supporting audio-check.
-Unset it and restart to disable checks. By default no process runs.
+Decision: On Linux with the pieria feature, opt into listening cues by
+setting MELETE_PIERIA_AUDIO_CHECK to the absolute path of a trusted
+local Pieria executable supporting audio-check. After normal verification
+accepts one newly staged main video with nothing set aside, sample its
+first audio stream. Start at zero, add a late sample for runtimes of
+60 seconds or more and a middle sample from 90 seconds. The late window
+starts at 90 percent of runtime or 30 seconds before the end, whichever
+comes first. Up to three 30-second windows share one slot, one open file
+and a five-second deadline. A failed check stops sampling and cannot
+reject the import. Each reply is limited to 128 KiB.
 
-After normal verification accepts a single newly staged, non-extra
-video with no files set aside, sample the first audio stream from
-presentation time zero for up to 30 seconds. A series pack, already
-placed video or busy slot is skipped. There is one slot and a five
-second timeout. A missing helper, unavailable /proc, unsupported codec,
-bad exit, timeout or report over 128 KiB cannot change the decision.
-
-The server opens the part as a regular file without following a final
-symlink. The child receives it on standard input and reopens that
-descriptor through /proc/self/fd/0. No download name or credentials
-are passed in arguments or environment. The helper has access to the
-whole open file. The sample window limits analysis, not file access.
-
-Why: A listener may want to check a sudden jump, brief mute, repeated
-sound or an apparent timeline issue. A loud recording can also be
-intentional. At info level record only the earliest cue kind and time
-in milliseconds when present and the decoder's partial damage count.
-No cue and no reported damage produces no entry. The log omits titles,
-paths, sample data, raw reports and request context. It does not grade
-a release. Quiet introductions, timestamps starting after the window,
-later glitches and other audio tracks can escape this check.
-
-Check: Use generated media and a trusted helper with MELETE_TEST_PIERIA.
-Run the transfer::verify::audio:: tests with --include-ignored.
+Why: A quiet introduction can hide a glitch elsewhere. Show admins on
+Downloads one listening suggestion per sample, preferring a timing or
+sound change over a loud peak. Edits and peaks can be intentional and
+decoder damage may include pre-roll. These short samples can miss faults.
+Only fixed labels and validated times enter the suggestion. Nothing goes
+into request progress, logs, the database or the download server. Keep
+at most 32 recent entries in local memory per server configuration.
+Cues stop showing after 24 hours. Unset the variable and restart to
+disable checks and clear the entries. The helper gets no filename or
+credentials but can read the entire regular file through /proc/self/fd/0.
 
 Date: 2026-12-28

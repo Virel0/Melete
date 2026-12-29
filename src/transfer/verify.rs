@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 #[cfg(all(feature = "pieria", target_os = "linux"))]
-mod audio;
+pub(super) mod audio;
 mod inspection;
 
 use super::*;
@@ -454,13 +454,7 @@ pub(super) async fn check_staged(
             };
             match aside.iter().find(|(name, _)| in_place(name)) {
                 Some((_, why)) => Err(held(why.clone())),
-                None => {
-                    #[cfg(all(feature = "pieria", target_os = "linux"))]
-                    if aside.is_empty() {
-                        audio::observe(staged).await;
-                    }
-                    Ok(aside)
-                }
+                None => Ok(aside),
             }
         }
         checked => checked,

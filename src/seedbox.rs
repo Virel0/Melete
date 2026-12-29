@@ -16,6 +16,8 @@ use crate::admin_health::{Finding, Level};
 use crate::config;
 
 pub(crate) mod folders;
+#[cfg(all(feature = "pieria", target_os = "linux"))]
+mod listening;
 mod tidy;
 
 /// Key exchanges that stay private even against a quantum computer later: traffic recorded
@@ -217,6 +219,9 @@ pub async fn host_key(host: &str, port: u16) -> Result<String, Error> {
 /// The download server as configured: its address, pinned host key, sign-in and folders. It
 /// reads, and deletes only leftovers in Melete's own folder there ([`Connection::remove_unchanged`]).
 pub struct Seedbox {
+    /// Local observations shared by this server's import worker and admin list.
+    #[cfg(all(feature = "pieria", target_os = "linux"))]
+    pub(crate) listening: listening::Cues,
     settings: config::Seedbox,
 }
 
@@ -268,7 +273,11 @@ pub struct PathCheck {
 impl Seedbox {
     /// The seedbox with these settings; nothing connects until [`connect`](Self::connect).
     pub fn new(settings: config::Seedbox) -> Self {
-        Self { settings }
+        Self {
+            #[cfg(all(feature = "pieria", target_os = "linux"))]
+            listening: Default::default(),
+            settings,
+        }
     }
 
     /// Connects, checks the host key against the pinned one before anything is sent, signs in

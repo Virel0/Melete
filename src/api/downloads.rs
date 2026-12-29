@@ -311,6 +311,10 @@ async fn list(
         .filter(|_| limit.is_none_or(|Extension(l)| l.0.is_none()))
         .map(|p| &p.deluge);
     let mut rows = downloads::list(&state.pool).await?;
+    #[cfg(all(feature = "pieria", target_os = "linux"))]
+    if let Some(seed) = state.pipeline.as_ref().and_then(|p| p.seedbox.as_ref()) {
+        seed.listening.attach(&mut rows);
+    }
     for download in &mut rows {
         let (Some(client), Some(hash)) = (client, download.infohash.as_deref()) else {
             continue;
@@ -880,6 +884,64 @@ mod tests {
         // Once handed back, it isn't failed any more.
         let (status, _) = send(&app, "POST", &retry(1), &token).await;
         assert_eq!(status, StatusCode::CONFLICT);
+    }
+
+    #[cfg(all(feature = "pieria", target_os = "linux"))]
+    #[tokio::test]
+    async fn listening_cues_are_only_on_the_admin_list_for_the_matching_import() {
+        let pool = db::open_in_memory().await;
+        let token = admin(&pool).await;
+        let viewer = auth::testing::user(&pool, "viewer", false).await;
+        let other = auth::issue_token(&pool, viewer.id, TokenKind::Session, "t")
+            .await
+            .unwrap()
+            .1;
+        sqlx::query(
+            "INSERT INTO downloads (id, infohash, title, decision, state, added_at, updated_at)
+             VALUES (1,lower(hex(randomblob(20))), 'A','{}','imported',8,9),
+                    (2,lower(hex(randomblob(20))), 'B','{}','failed',8,9),
+                    (3,lower(hex(randomblob(20))), 'C','{}','imported',9,9)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (url, _fake) = testing::start().await;
+        let seedbox = crate::seedbox::Seedbox::new(crate::config::Seedbox {
+            host: "127.0.0.1".into(),
+            port: 22,
+            user: "test".into(),
+            password: Secret::for_tests("pw"),
+            host_key: "unused".into(),
+            deluge_dir: "/Completed".into(),
+            sftp_dir: "/Completed".into(),
+        });
+        for id in 1..=3 {
+            seedbox.listening.record(id, 8, Some("sample cue".into()));
+        }
+        let pipeline = Arc::new(Pipeline {
+            deluge: deluge::Client::new(&url, Secret::for_tests("pw")).unwrap(),
+            fetcher: downloads::Fetcher::new().unwrap(),
+            seedbox: Some(seedbox),
+        });
+        let app = routes(pool.clone(), Some(pipeline), None);
+        let (status, denied) = send(&app, "GET", "/api/v1/downloads", &other).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(!denied.to_string().contains("sample cue"));
+        let (status, listed) = send(&app, "GET", "/api/v1/downloads", &token).await;
+        assert_eq!(status, StatusCode::OK);
+        let rows = listed.as_array().unwrap();
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            if row["id"] == 1 {
+                assert_eq!(row["audio_cue"], "sample cue");
+            } else {
+                assert_eq!(row.get("audio_cue"), Some(&Value::Null));
+            }
+        }
+        let ordinary = serde_json::to_value(downloads::list(&pool).await.unwrap()).unwrap();
+        for row in ordinary.as_array().unwrap() {
+            assert_eq!(row.get("audio_cue"), Some(&Value::Null));
+        }
     }
 
     #[tokio::test]
