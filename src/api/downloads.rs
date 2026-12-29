@@ -60,6 +60,7 @@ pub fn routes(
         )
         .route("/api/v1/downloads/{id}/preview", post(streaming::prepare))
         .route("/api/v1/watch/{id}", get(streaming::play))
+        .route("/api/v1/watch/{id}/health", get(streaming::events))
         .route("/api/v1/downloads/{id}", delete(remove))
         .route("/api/v1/downloads/{id}/retry", post(retry))
         .route(

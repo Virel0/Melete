@@ -34,6 +34,8 @@ pub(crate) struct Recovered {
 }
 
 pub(crate) trait Recovery: Send + Sync {
+    /// A backup passed verification, or the piece is still unavailable.
+    fn report(&self, _recovered: bool) {}
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>>;
 
     fn alternate<'a>(&'a self, _pieces: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
@@ -140,6 +142,22 @@ impl Verified {
         gaps: Option<&Gaps>,
         end: u64,
     ) -> io::Result<Recovered> {
+        let result = self.read_available(piece, gaps, end).await;
+        if let Err(error) = &result
+            && error.kind() == ErrorKind::WouldBlock
+            && let Some(recovery) = &self.recovery
+        {
+            recovery.report(false);
+        }
+        result
+    }
+
+    async fn read_available(
+        &self,
+        piece: u64,
+        gaps: Option<&Gaps>,
+        end: u64,
+    ) -> io::Result<Recovered> {
         // Advice only survives a verified recovery and an adjacent read.
         // Fall back to the primary if the supporting ticket has stopped.
         let primary = || async {
@@ -188,7 +206,11 @@ impl Verified {
         let batch = &pieces[..count];
         let read = recovery.alternate(batch)?;
         let data = tokio::time::timeout(ALTERNATE, read).await.ok()??;
-        Missing::valid(batch, &data.bytes).then_some(data)
+        if !Missing::valid(batch, &data.bytes) {
+            return None;
+        }
+        recovery.report(true);
+        Some(data)
     }
 
     async fn rescue(&self, piece: u64, gaps: Option<&Gaps>, end: u64) -> Option<Recovered> {
@@ -216,6 +238,7 @@ impl Verified {
                 if let Some(data) = recovery.read(pieces.clone()).await
                     && Missing::valid(&pieces, &data.bytes)
                 {
+                    recovery.report(true);
                     return Some(data);
                 }
                 if pieces.len() == 1 {
@@ -339,6 +362,42 @@ mod tests {
         );
         std::fs::write(file.path(), b"example").unwrap();
         assert_eq!(reader.read_at(0, 1).await.unwrap(), b"e");
+    }
+
+    /// A finished copy that goes first, noting what's reported.
+    struct First(&'static [u8], Arc<std::sync::Mutex<Vec<bool>>>);
+    impl Recovery for First {
+        fn report(&self, recovered: bool) {
+            self.1.lock().unwrap().push(recovered);
+        }
+
+        fn read(&self, _: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
+            Box::pin(async { None })
+        }
+
+        fn alternate<'a>(&'a self, _: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
+            let bytes = self.0.to_vec();
+            Some(Box::pin(async { Some(Recovered { bytes, gaps: None }) }))
+        }
+    }
+
+    #[tokio::test]
+    async fn a_piece_from_the_copy_tried_first_is_reported_once_its_verified() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(file.path(), b"example").unwrap();
+        for (copy, reported) in [(&b"example"[..], vec![true]), (b"examplX", vec![])] {
+            let seen = Arc::default();
+            let reader = verify(
+                crate::media_source::local(file.path()).await.unwrap(),
+                Arc::new(manifest()),
+                0,
+                None,
+                Some(Box::new(First(copy, Arc::clone(&seen)))),
+            )
+            .unwrap();
+            assert_eq!(reader.read_at(0, 1).await.unwrap(), b"e");
+            assert_eq!(*seen.lock().unwrap(), reported);
+        }
     }
 }
 

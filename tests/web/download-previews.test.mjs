@@ -305,7 +305,7 @@ test("an opening retry respects revocation, dismissal and completed files", asyn
 
 test("a long outage resumes the seek using authenticated headers only", async () => {
   let ready = false;
-  const { video, timers, checks, fireAfter, online, events } = await playing(() => {
+  const { video, timers, checks, fireAfter, online, events, notice } = await playing(() => {
     if (!ready) throw new Error("offline");
     return new Response(null);
   });
@@ -314,6 +314,7 @@ test("a long outage resumes the seek using authenticated headers only", async ()
   video.fire("seeking");
   video.fail();
   for (const ms of [2000, 4000, 8000]) await fireAfter(ms);
+  assert.match(notice.textContent, /No reply from the server.*Retry 4 of 6/);
   online();
   await tick();
   online();

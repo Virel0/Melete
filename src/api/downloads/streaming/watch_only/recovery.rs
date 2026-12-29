@@ -61,6 +61,11 @@ pub(in crate::api::downloads::streaming) fn support(
 }
 
 impl Recovery for Support {
+    fn report(&self, recovered: bool) {
+        // Drop the observation when nobody is listening.
+        let _ = self.target.health.send(recovered);
+    }
+
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
         Box::pin(async move {
             let found = self.find(&pieces).await;

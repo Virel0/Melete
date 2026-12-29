@@ -12,6 +12,36 @@ export function secondsAhead(video) {
   return 0;
 }
 
+// Compare new playable media with media consumed, so a bitrate change
+// affects the next refill without sending a playhead or estimating file size.
+export function refillPlan() {
+  let sample, extra = 0, stalls = 0;
+  function clear() {
+    sample = null;
+    extra = stalls = 0;
+  }
+  function observe(time, ahead, played, speed) {
+    if (!Number.isFinite(speed) || speed <= 0) return clear();
+    if (played >= 20 * speed) stalls = 0;
+    if (sample) {
+      const consumed = time - sample.time;
+      if (consumed < 2 * speed) return;
+      const ratio = (time + ahead - sample.edge) / consumed;
+      extra = ratio <= 0.5 ? 2 : ratio < 0.9 ? 1 : 0;
+    }
+    sample = { time, edge: time + ahead };
+  }
+  function target() {
+    if (!sample) return 0;
+    const seconds = Math.min(9, 3 + 2 * stalls + extra);
+    stalls = Math.min(3, stalls + 1);
+    sample = null;
+    extra = 0;
+    return seconds;
+  }
+  return { observe, target, clear };
+}
+
 // A paused viewer can explicitly check readiness. Native playback and
 // our normal refill/retry logic always have precedence over this advice.
 export function watchReadiness(video, signal, current, wanted) {

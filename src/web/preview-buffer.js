@@ -1,36 +1,6 @@
 import { HLS_MODULE, mse } from "/web/player-choice.js";
 import { announce, clock, h } from "/web/lib.js";
-import { previewPace, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
-
-// Compare new playable media with media consumed, so a bitrate change
-// affects the next refill without sending a playhead or estimating file size.
-function refillPlan() {
-  let sample, extra = 0, stalls = 0;
-  function clear() {
-    sample = null;
-    extra = stalls = 0;
-  }
-  function observe(time, ahead, played, speed) {
-    if (!Number.isFinite(speed) || speed <= 0) return clear();
-    if (played >= 20 * speed) stalls = 0;
-    if (sample) {
-      const consumed = time - sample.time;
-      if (consumed < 2 * speed) return;
-      const ratio = (time + ahead - sample.edge) / consumed;
-      extra = ratio <= 0.5 ? 2 : ratio < 0.9 ? 1 : 0;
-    }
-    sample = { time, edge: time + ahead };
-  }
-  function target() {
-    if (!sample) return 0;
-    const seconds = Math.min(9, 3 + 2 * stalls + extra);
-    stalls = Math.min(3, stalls + 1);
-    sample = null;
-    extra = 0;
-    return seconds;
-  }
-  return { observe, target, clear };
-}
+import { previewPace, refillPlan, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
 
 // Retry-After can be a delay in seconds or an HTTP date. A longer wait
 // than we can honor automatically must leave the decision to the viewer.
@@ -40,6 +10,45 @@ function retryDelay(headers) {
   if (/^\d+$/.test(value)) return Number(value);
   const date = Date.parse(value);
   return Number.isFinite(date) ? Math.max(0, Math.ceil((date - Date.now()) / 1000)) : 0;
+}
+
+// Missing pieces and transport failures need different advice. Only the
+// server can confirm a backup passed verification. Lose the advice rather
+// than reconnecting or interrupting a working video.
+export function watchPieces(video, path, signal, current) {
+  const label = h("span", { role: "status", class: "note", hidden: true });
+  let source, timer;
+  function clear() {
+    clearTimeout(timer);
+    label.textContent = "";
+    label.hidden = true;
+  }
+  function stop() {
+    source?.close();
+    source = null;
+    clear();
+  }
+  function start() {
+    if (!current()) return;
+    try { source = new EventSource(`/api/v1${path}/health`); }
+    catch { return; }
+    source.onerror = stop;
+    source.onmessage = event => {
+      if (!source || !current()) return;
+      const text = event.data === "waiting" ? "Waiting for a verified piece."
+        : event.data === "recovered" ? "A backup supplied a verified piece." : "";
+      if (!text) return;
+      if (label.textContent !== text) label.textContent = text;
+      label.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(clear, 12000);
+    };
+  }
+  video.addEventListener("play", start, { once: true, signal });
+  video.addEventListener("seeking", clear, { signal });
+  video.addEventListener("ended", stop, { signal });
+  signal.addEventListener("abort", stop, { once: true });
+  return label;
 }
 
 // No progress reports or persisted position. The browser owns the media
@@ -210,7 +219,8 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     const delay = Math.max(delays[attempts], minimum);
     scheduled = true;
     stop.hidden = false;
-    show(`Waiting for video at ${clock(position)}. Retry ${attempts + 1} of ${limit} in ${delay} s.`);
+    const reason = disconnected ? "No reply from the server" : "Waiting for video";
+    show(`${reason} at ${clock(position)}. Retry ${attempts + 1} of ${limit} in ${delay} s.`);
     const run = () => {
       if (timer !== id) return;
       clearTimeout(id);
@@ -231,7 +241,8 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     if (!wanted || scheduled || timer != null || !current()) return;
     stop.hidden = attempts === 0;
     show(video.seeking ? `Buffering at ${clock(position)}…` : "Buffering…");
-    // A retry throws away a partial MP4 header even when bytes are still arriving.
+    // Reloading before a large MP4 header arrives discards all of its bytes.
+    // Only extend the initial wait while the browser still reports data.
     const deadline = performance.now() + 96000;
     function expired() {
       const now = performance.now();

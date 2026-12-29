@@ -40,6 +40,15 @@ pub(super) struct Streams {
 }
 
 impl Streams {
+    // Health observers are not readers. They must never postpone cleanup.
+    pub(super) fn live(&self, key: &Session) -> bool {
+        self.tickets
+            .lock()
+            .expect("stream tickets")
+            .get(key)
+            .is_some_and(|t| !t.closed && t.until > Instant::now())
+    }
+
     pub(super) fn get(&self, key: &Session) -> Result<Arc<downloads::Stream>, ApiError> {
         self.tickets
             .lock()

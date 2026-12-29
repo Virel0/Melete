@@ -14620,6 +14620,25 @@
         }
       }
     },
+    "/api/v1/watch/{id}/health": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Follow missing or recovered pieces for one watch-only video",
+        "description": "Server-Sent Events for the original uncapped admin login. Data is waiting if a piece could not be verified or recovered if a backup passed verification. No initial event, history, playhead or source details. Nearby outcomes can coalesce. This advisory connection never starts playback or extends access. Close it with the player.",
+        "parameters": [
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+        ],
+        "responses": {
+          "200": {"description": "Private server-sent updates for this selection.", "content": {"text/event-stream": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "No live watch-only selector for this login."},
+          "503": {"description": "An observer already follows this selection or all four observer slots are busy."}
+        }
+      }
+    },
     "/api/v1/watch/{id}": {
       "get": {
         "tags": ["Admin"],
