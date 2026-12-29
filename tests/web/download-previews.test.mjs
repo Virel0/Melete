@@ -847,3 +847,57 @@ test("HLS access failures close the session and late converter events cannot sto
     assert.equal(destroyed, 1);
   }
 });
+
+test("a large opening header keeps arriving past the first retry deadline", async () => {
+  const p = await playing();
+  p.elapsed(31000);
+  p.video.fire("progress");
+  p.elapsed(1000);
+  await p.fireAfter(32000);
+  p.elapsed(3000);
+  p.video.fire("progress");
+  p.elapsed(1000);
+  await p.fireAfter(4000);
+  p.video.readyState = 4;
+  p.video.fire("playing");
+  assert.equal(p.timers.size, 0);
+  assert.deepEqual(p.events, ["play"]);
+  assert.equal(p.checks.length, 0);
+});
+
+test("metadata progress cannot renew startup forever or delay recovery after playback", async () => {
+  for (const condition of ["limit", "silent", "loaded", "played", "seeking", "pause", "close"]) {
+    const p = await playing();
+    if (condition === "played") {
+      p.video.advance(2);
+      p.video.readyState = 0;
+      p.video.fire("stalled");
+    }
+    if (condition === "loaded") p.video.readyState = 1;
+    if (condition === "seeking") p.video.seeking = true;
+    p.elapsed(31000);
+    p.video.fire("progress");
+    p.elapsed(1000);
+    await p.fireAfter(32000);
+    if (["pause", "close"].includes(condition)) {
+      if (condition === "pause") p.video.pause();
+      else p.leave();
+      assert.equal(p.timers.size, 0);
+      assert.equal(p.checks.length, 0);
+      continue;
+    }
+    if (condition === "silent") {
+      p.elapsed(4000);
+      await p.fireAfter(4000);
+    }
+    if (condition === "limit") {
+      for (let i = 0; i < 16; ++i) {
+        p.elapsed(4000);
+        p.video.fire("progress");
+        await p.fireAfter(4000);
+      }
+    }
+    await p.fireAfter(2000);
+    assert.equal(p.checks.length, 1, condition);
+  }
+});
