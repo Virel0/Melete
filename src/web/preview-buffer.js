@@ -231,8 +231,7 @@ export function previewBuffer(ctx, video, path, signal, revoke) {
     if (!wanted || scheduled || timer != null || !current()) return;
     stop.hidden = attempts === 0;
     show(video.seeking ? `Buffering at ${clock(position)}…` : "Buffering…");
-    // Reloading before a large MP4 header arrives discards all of its bytes.
-    // Only extend the initial wait while the browser still reports data.
+    // A retry throws away a partial MP4 header even when bytes are still arriving.
     const deadline = performance.now() + 96000;
     function expired() {
       const now = performance.now();
