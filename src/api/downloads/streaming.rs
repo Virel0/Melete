@@ -43,6 +43,7 @@ enum Origin {
 
 #[derive(Clone)]
 struct Selection {
+    backup: watch_only::Backup,
     origin: Origin,
     hash: String,
     index: usize,
@@ -116,6 +117,7 @@ fn permit(
 }
 
 struct Video {
+    complete: bool,
     mapping: Option<Arc<Mapping>>,
     title: String,
     mime: &'static str,
@@ -223,6 +225,7 @@ fn videos(
             _ => continue,
         };
         choices.push(Video {
+            complete: status.complete(file.index),
             mapping: mapping.clone(),
             title: title.to_owned(),
             mime,
@@ -315,6 +318,7 @@ fn selectors(
         entries.insert(
             login.key(&key),
             Selection {
+                backup: Default::default(),
                 origin: origin.clone(),
                 hash: hash.clone(),
                 index: f.index,

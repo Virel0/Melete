@@ -12,7 +12,7 @@ use tokio::time::Instant;
 
 mod metainfo;
 mod recovery;
-pub(crate) use recovery::{Gaps, Missing, Recovered, Recovery};
+pub(crate) use recovery::{ALTERNATE, Gaps, Missing, Recovered, Recovery};
 
 const LIFETIME: Duration = Duration::from_secs(6 * 3600);
 
@@ -68,6 +68,20 @@ impl Manifest {
             .max()
             .unwrap_or(0);
         (largest, self.size)
+    }
+
+    /// Compare the complete piece tables of two public, single-file videos.
+    /// No part of either file may depend on bytes in another file.
+    pub(crate) fn same_video(&self, other: &Self) -> bool {
+        !self.private
+            && !other.private
+            && self.count() == 1
+            && other.count() == 1
+            && self.selectable(0)
+            && other.selectable(0)
+            && self.size == other.size
+            && self.piece_len == other.piece_len
+            && self.hashes == other.hashes
     }
 
     pub(crate) fn selectable(&self, index: usize) -> bool {

@@ -1,10 +1,33 @@
 //! Only a second live watch ticket from this exact login can supply a piece.
 //! Hold both leases across SFTP so cleanup cannot remove either source.
 use super::*;
-use crate::media_source::verified::{Missing, Recovered, Recovery};
+use crate::media_source::verified::{ALTERNATE, Missing, Recovered, Recovery};
 use crate::seedbox::Connection;
 use futures_util::future::BoxFuture;
 use std::sync::Weak;
+
+// A selector may remember one opaque ticket across seeks. Never hold a
+// lease, file handle, torrent or piece map while the player is idle.
+#[derive(Clone, Default)]
+pub(in crate::api::downloads::streaming) struct Backup(
+    Arc<std::sync::Mutex<Option<(Instant, String)>>>,
+);
+
+impl Backup {
+    fn take(&self) -> Option<String> {
+        let (at, id) = self.0.lock().expect("preview backup").take()?;
+        (at.elapsed() < Duration::from_secs(30)).then_some(id)
+    }
+
+    /// Remembers a copy that gave its last pieces in `took`. One too slow for the time it would
+    /// have is left for repairs, or each missing piece would wait for it in vain first.
+    fn prefer(&self, key: String, took: Duration) {
+        if took >= ALTERNATE {
+            return;
+        }
+        *self.0.lock().expect("preview backup") = Some((Instant::now(), key));
+    }
+}
 
 struct Support {
     shelf: Weak<Shelf>,
@@ -54,6 +77,15 @@ impl Recovery for Support {
             }
             found
         })
+    }
+
+    fn alternate<'a>(&'a self, pieces: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
+        // Consume the preference first. A timeout, cancellation or failed
+        // check restores primary-first reads without another timer.
+        let key = self.target.backup.take()?;
+        Some(Box::pin(
+            async move { self.route(pieces, Some(&key)).await },
+        ))
     }
 }
 
@@ -115,6 +147,11 @@ impl Support {
     }
 
     async fn find(&self, pieces: &[Missing]) -> Option<Recovered> {
+        self.route(pieces, None).await
+    }
+
+    async fn route(&self, pieces: &[Missing], preferred: Option<&str>) -> Option<Recovered> {
+        let began = Instant::now();
         let shelf = self.shelf.upgrade()?;
         let p = self.pipeline.upgrade()?;
         let Origin::Stream(id) = &self.target.origin else {
@@ -128,8 +165,9 @@ impl Support {
             .lock()
             .expect("stream tickets")
             .iter()
-            .filter(|((owner, _), t)| {
-                self.login.owns(owner)
+            .filter(|((owner, key), t)| {
+                preferred.is_none_or(|want| want == key.as_str())
+                    && self.login.owns(owner)
                     && !t.closed
                     && t.until > Instant::now()
                     && t.stream.hash != self.target.hash
@@ -159,24 +197,34 @@ impl Support {
         let mut primary = self.login.unbound();
         primary.check().await.ok()?;
         let View { hash, files, gaps } = view(&state, &p, &mut primary, id, true).await.ok()?;
-        if hash != self.target.hash
-            || !files
-                .iter()
-                .any(|v| v.index == self.target.index && v.fingerprint == self.target.fingerprint)
-        {
+        let video = files
+            .iter()
+            .find(|v| v.index == self.target.index && v.fingerprint == self.target.fingerprint)?;
+        if hash != self.target.hash || (preferred.is_some() && video.complete) {
             return None;
         }
         for (shifted, _, id, other) in candidates {
-            if shifted && !target.same_public_search(&other, &self.pool).await {
+            let switching = preferred.is_some();
+            if (shifted || switching) && !target.same_public_search(&other, &self.pool).await {
                 continue;
             }
             primary.check().await.ok()?;
-            if let Some(bytes) = self.try_ticket(&state, &p, &id, pieces, shifted).await {
-                if shifted && !target.same_public_search(&other, &self.pool).await {
+            if let Some((bytes, complete)) = self.try_ticket(&state, &p, &id, pieces, shifted).await
+            {
+                // A single matching piece is sufficient for repair only.
+                // Promotion needs the entire file and the same public search.
+                let exact =
+                    !video.complete && complete && target.manifest.same_video(&other.manifest);
+                let linked =
+                    (shifted || exact) && target.same_public_search(&other, &self.pool).await;
+                if ((shifted || switching) && !linked) || (switching && !exact) {
                     continue;
                 }
                 primary.check().await.ok()?;
                 if state.watch.streams.get(&self.login.key(&id)).is_ok() {
+                    if exact && linked {
+                        self.target.backup.prefer(id, began.elapsed());
+                    }
                     return Some(Recovered { bytes, gaps });
                 }
             }
@@ -191,7 +239,7 @@ impl Support {
         id: &str,
         pieces: &[Missing],
         shifted: bool,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<(Vec<u8>, bool)> {
         let mut donor = self.login.unbound();
         let (hash, files) = lookup(state, p, &mut donor, id).await.ok()?;
         if hash == self.target.hash {
@@ -237,9 +285,24 @@ impl Support {
             donor.check().await.ok()?;
             if let Some(bytes) = Missing::read_all(pieces, &source).await {
                 donor.check().await.ok()?;
-                return Some(bytes);
+                return Some((bytes, video.complete));
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_too_slow_to_go_first_is_kept_for_repairs() {
+        let backup = Backup::default();
+        backup.prefer("slow".into(), ALTERNATE);
+        assert!(backup.take().is_none());
+        backup.prefer("quick".into(), ALTERNATE / 2);
+        assert_eq!(backup.take().as_deref(), Some("quick"));
+        assert!(backup.take().is_none());
     }
 }
