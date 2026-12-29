@@ -940,6 +940,41 @@ test("metadata progress cannot renew startup forever or delay recovery after pla
   }
 });
 
+test("a dropped connection resumes at the last frame time between updates", async () => {
+  for (const kind of ["stream", "downloading", "completed"]) {
+    const { video, fireAfter, checks } = await playing(undefined, kind);
+    if (video.paused) await video.play();
+    video.advance(5.36);
+    video.currentTime = 5.6;
+    video.fail();
+    await fireAfter(2000);
+    video.fire("loadedmetadata");
+    assert.equal(video.currentTime, 5.6);
+    assert.deepEqual(checks.map(([, options]) => options.method), ["HEAD"]);
+  }
+});
+
+test("a failed reopen, a pending seek or a reset clock cannot discard the recovery point", async () => {
+  for (const time of [0, NaN, Infinity, 42]) {
+    const { video, fireAfter } = await playing();
+    video.advance(18);
+    if (time === 42) {
+      video.currentTime = 12;
+      video.seeking = true;
+      video.fire("seeking");
+    }
+    video.currentTime = time;
+    video.fail();
+    await fireAfter(2000);
+    video.seeking = false;
+    video.currentTime = 55;
+    video.fail();
+    await fireAfter(4000);
+    video.fire("loadedmetadata");
+    assert.equal(video.currentTime, time === 42 ? 12 : 18);
+  }
+});
+
 test("conversion failures explain the choice without using a server message", async () => {
   for (const code of [422, 504, 502]) {
     let error, options;

@@ -340,6 +340,12 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
       if (retry.hidden) halt("This preview could not load. Retry when the video is available.");
       return;
     }
+    // A connection can drop between timeupdate events. Use the final
+    // playhead reading without replacing a seek or a pending restore.
+    if (video.error.code === 2 && played && !restore && !video.seeking &&
+        Number.isFinite(video.currentTime) && video.currentTime > position) {
+      position = video.currentTime;
+    }
     // A failed reopen can surface as "source unsupported" before the
     // new metadata arrives, even for a source that was already playing.
     if (video.error.code === 2 || (video.error.code === 4 && restore && played)) return schedule();
