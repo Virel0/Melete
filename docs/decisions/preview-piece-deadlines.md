@@ -8,7 +8,8 @@ another scheduler manages the same deadlines.
 
 Why: Sequential downloads can take a long time to reach a distant seek.
 Only a whole piece inside the selected file can trigger a request, after
-normal verification and recovery have failed. No hints for managed
+normal verification and recovery have failed. For the additional MP4
+startup case see preview-mp4-suffix.md. No hints for managed
 imports, private manifests, completed files, paused streams, conversion,
 or HEAD requests. Recheck the same admin login, ticket, download, folder
 and file before sending a hint. A failed read still fails. The next

@@ -292,6 +292,13 @@ impl MediaSource for Verified {
                     *bytes = bytes.split_off(bytes.len() - size);
                 }
             }
+            drop(last);
+            if offset == 0
+                && let Some(recovery) = &self.recovery
+                && let Some(hint) = recovery.opening(&out, self.size())
+            {
+                hint.await;
+            }
             Ok(out)
         })
     }
@@ -300,6 +307,35 @@ impl MediaSource for Verified {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suffix_window_needs_a_whole_public_piece_within_the_selection() {
+        let len = 16384;
+        let mut manifest = Manifest {
+            private: false,
+            name: [0; 32],
+            files: vec![Part {
+                offset: len + 8,
+                size: 3 * len,
+                padding: false,
+                path: None,
+            }],
+            size: 5 * len,
+            piece_len: len,
+            hashes: vec![0; 5 * 20].into(),
+        };
+        // Both ends are shared. A window beginning at piece three
+        // includes the last edge without starting outside the selection.
+        assert_eq!(manifest.suffix_window(0, 3 * len - 1), Some(3));
+        assert_eq!(manifest.suffix_window(0, len), Some(2));
+        assert_eq!(manifest.suffix_window(0, 3 * len), None);
+        assert_eq!(manifest.suffix_window(0, 0), None);
+        manifest.private = true;
+        assert_eq!(manifest.suffix_window(0, 3 * len - 1), None);
+        manifest.private = false;
+        manifest.files[0].size = len;
+        assert_eq!(manifest.suffix_window(0, len - 1), None);
+    }
 
     #[test]
     fn accept_only_unambiguous_bounded_metainfo_and_the_exact_swarm() {

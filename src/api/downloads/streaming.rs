@@ -427,6 +427,7 @@ pub(super) async fn play(
                 selection.clone(),
                 connection.clone(),
                 video.schedulable && direct,
+                mime,
             ),
         )
         .await

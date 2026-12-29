@@ -6,6 +6,13 @@ use crate::seedbox::Connection;
 use futures_util::future::BoxFuture;
 use std::sync::Weak;
 
+mod metadata;
+
+enum Hint<'a> {
+    Stall(&'a Missing),
+    Suffix(u64),
+}
+
 // A selector may remember one opaque ticket across seeks. Never hold a
 // lease, file handle, torrent or piece map while the player is idle.
 #[derive(Clone, Default)]
@@ -37,6 +44,7 @@ struct Support {
     target: Selection,
     connection: Arc<Connection>,
     schedulable: bool,
+    predict_index: bool,
 }
 
 pub(in crate::api::downloads::streaming) fn support(
@@ -45,22 +53,35 @@ pub(in crate::api::downloads::streaming) fn support(
     target: Selection,
     connection: Arc<Connection>,
     schedulable: bool,
+    mime: &'static str,
 ) -> Option<Box<dyn Recovery>> {
     if !matches!(target.origin, Origin::Stream(_)) {
         return None;
     }
+    let pipeline = state.pipeline.as_ref()?;
     Some(Box::new(Support {
         shelf: Arc::downgrade(&state.watch),
-        pipeline: Arc::downgrade(state.pipeline.as_ref()?),
+        pipeline: Arc::downgrade(pipeline),
         pool: state.pool.clone(),
         login: login.unbound(),
         target,
         connection,
         schedulable,
+        predict_index: mime == "video/mp4" && pipeline.deluge.playhead,
     }))
 }
 
 impl Recovery for Support {
+    fn opening(&self, prefix: &[u8], size: u64) -> Option<BoxFuture<'_, ()>> {
+        if !self.schedulable || !self.predict_index {
+            return None;
+        }
+        let at = metadata::suffix(prefix, size)?;
+        Some(Box::pin(async move {
+            let _ = tokio::time::timeout(Duration::from_secs(1), self.hint(Hint::Suffix(at))).await;
+        }))
+    }
+
     fn report(&self, recovered: bool) {
         // Drop the observation when nobody is listening.
         let _ = self.target.health.send(recovered);
@@ -73,7 +94,8 @@ impl Recovery for Support {
                 && self.schedulable
                 && let [piece] = pieces.as_slice()
             {
-                let _ = tokio::time::timeout(Duration::from_secs(1), self.hint(piece)).await;
+                let _ = tokio::time::timeout(Duration::from_secs(1), self.hint(Hint::Stall(piece)))
+                    .await;
             }
             found
         })
@@ -90,7 +112,7 @@ impl Recovery for Support {
 }
 
 impl Support {
-    async fn hint(&self, missing: &Missing) -> Option<()> {
+    async fn hint(&self, hint: Hint<'_>) -> Option<()> {
         let p = self.pipeline.upgrade()?;
         if !p.deluge.playhead {
             return None;
@@ -102,7 +124,11 @@ impl Support {
         let key = self.login.key(id);
         let target = shelf.streams.get(&key).ok()?;
         let index = self.target.index;
-        let piece = missing.deadline_piece(&target.manifest, index)?;
+        // An opening prediction must not replace a live deadline from a seek.
+        let (piece, interval) = match hint {
+            Hint::Stall(missing) => (missing.deadline_piece(&target.manifest, index)?, 2),
+            Hint::Suffix(at) => (target.manifest.suffix_window(index, at)?, 8),
+        };
         // A random owner belongs to the ticket, never the browser selector.
         // Rate limit retries and concurrent requests even if the plugin is absent.
         let owner = {
@@ -112,7 +138,7 @@ impl Support {
                 return None;
             }
             let owner = match &t.hint {
-                Some((_, at)) if at.elapsed() < Duration::from_secs(2) => return None,
+                Some((_, at)) if at.elapsed() < Duration::from_secs(interval) => return None,
                 Some((owner, _)) => owner.clone(),
                 None => {
                     let mut random = [0; 16];
