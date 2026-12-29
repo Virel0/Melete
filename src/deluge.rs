@@ -81,6 +81,8 @@ fn short(message: &str) -> &str {
 pub struct Client {
     /// Only the configured download client can opt into preview requests.
     pub(crate) previews: bool,
+    /// Explicit operator consent to send short-lived piece hints.
+    pub(crate) playhead: bool,
     pub(crate) recent: std::sync::Arc<crate::media_source::verified::Recent>,
     http: crate::proxy::Http,
     url: String,
@@ -124,6 +126,7 @@ impl Client {
             password,
             session: Mutex::new(None),
             previews: false,
+            playhead: false,
             recent: Default::default(),
             label_ready: Mutex::new(None),
             reconnected: std::sync::atomic::AtomicBool::new(false),
@@ -514,6 +517,7 @@ pub mod testing {
         pub connected: bool,
         /// Methods called, in order.
         pub calls: Vec<String>,
+        pub hints: Vec<Value>,
         /// Names the next added torrent by this hash instead of its SHA-1, as libtorrent 2
         /// does for hybrid and v2 torrents.
         pub name_next: Option<String>,
@@ -784,6 +788,14 @@ pub mod testing {
                             "Failure: <class 'deluge.error.InvalidTorrentError'>: torrent_id {hash} not in session."
                         ),
                     )
+                }
+            }
+            "meleteplayhead.seek_v1" => {
+                fake.hints.push(params);
+                if fake.plugins.iter().any(|p| p == "MeletePlayhead") {
+                    reply(json!(true))
+                } else {
+                    error(2, "Unknown method")
                 }
             }
             "core.get_torrents_status" => {

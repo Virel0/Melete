@@ -40,6 +40,11 @@ impl WatchStatus {
             .collect()
     }
 
+    /// Only schedule an incomplete file already being downloaded.
+    pub(crate) fn schedulable(&self, index: usize) -> bool {
+        self.state == "Downloading" && self.active(index) && self.file_progress[index] < 1.
+    }
+
     pub(crate) fn active(&self, index: usize) -> bool {
         !self.is_finished
             && matches!(self.state.as_str(), "Downloading" | "Paused" | "Queued")
@@ -67,7 +72,40 @@ impl Client {
     pub(crate) fn configured(settings: &crate::config::Downloads) -> anyhow::Result<Self> {
         let mut client = Self::new(&settings.deluge_url, settings.deluge_password.clone())?;
         client.previews = settings.download_previews && settings.seedbox.is_some();
+        client.playhead =
+            client.previews && std::env::var("MELETE_DELUGE_PLAYHEAD").as_deref() == Ok("1");
         Ok(client)
+    }
+
+    /// Never retry a deadline or reconnect the daemon for an optional plugin.
+    pub(crate) async fn hint(
+        &self,
+        stream: &crate::downloads::Stream,
+        index: usize,
+        piece: u64,
+        owner: &str,
+    ) {
+        use sha2::{Digest, Sha256};
+        if !self.playhead || !self.previews || stream.manifest.private || index >= 4096 {
+            return;
+        }
+        let Ok(session) = self.session.try_lock() else {
+            return;
+        };
+        let Some(cookie) = session.as_deref() else {
+            return;
+        };
+        let folder: String = Sha256::digest(stream.folder.trim_end_matches('/').as_bytes())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let _ = self
+            .raw(
+                Some(cookie),
+                "meleteplayhead.seek_v1",
+                json!([stream.hash, folder, index, piece, owner]),
+            )
+            .await;
     }
 
     /// Only issue per-torrent options, without changing labels or global defaults.
