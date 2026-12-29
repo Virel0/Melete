@@ -436,6 +436,87 @@ test("opening paused waits for a click, counts only continuous video and leaves 
   assert.equal(checks.length, 0);
 });
 
+test("a paused startup check reports the playable reserve when the browser suspends loading", async () => {
+  for (const action of ["build", "check"]) {
+    const p = await prepared();
+    p.video.playbackRate = 2;
+    p[action].fire("click");
+    p.video.networkState = 1;
+    p.buffer(14.4);
+    p.elapsed(2999);
+    await p.fireAfter(1000);
+    assert.equal(p.stop.hidden, false);
+    p.elapsed(1);
+    await p.fireAfter(1000);
+    assert.match(p.message.textContent, /browser paused loading.*7 s buffered at this speed/i);
+    assert.doesNotMatch(p.message.textContent, /ready/i);
+    assert.equal(p.stop.hidden, true);
+    assert.equal(p.video.preload, "none");
+    assert.equal(p.video.paused, true);
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.checks.length, 0);
+    assert.deepEqual(p.events, []);
+  }
+});
+
+test("loading, a changing reserve or unplayable video reset the idle interval", async () => {
+  const p = await prepared();
+  p.build.fire("click");
+  p.video.networkState = 1;
+  p.buffer(7);
+  for (const [network, seconds, ready] of [[1, 8, 3], [2, 8, 3], [1, 8, 3], [1, 8, 2],
+    [1, 8, 3], [1, 0, 3], [1, 4, 3]]) {
+    p.elapsed(4000);
+    p.video.networkState = network;
+    p.buffer(seconds, ready);
+    assert.equal(p.stop.hidden, false);
+  }
+  p.elapsed(3000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /browser paused loading.*4 s buffered/i);
+  p.build.fire("click");
+  assert.equal(p.video.preload, "auto");
+  p.elapsed(3500);
+  p.buffer(24);
+  assert.match(p.message.textContent, /Startup buffer ready/);
+});
+
+test("a suspended top-up does not start playback or renew the extension", async () => {
+  const p = await prepared();
+  p.build.fire("click");
+  p.buffer(25);
+  assert.equal(p.build.textContent, "Buffer to 90 s");
+  p.video.networkState = 1;
+  p.build.fire("click");
+  p.elapsed(3000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /browser paused loading.*25 s buffered/i);
+  assert.equal(p.build.textContent, "Build startup buffer");
+  assert.equal(p.video.preload, "none");
+  assert.equal(p.timers.size, 0);
+  assert.deepEqual(p.events, []);
+});
+
+test("a slow request gets the full check and a suspended retry keeps the raised target", async () => {
+  const p = await prepared();
+  p.video.networkState = 2;
+  p.build.fire("click");
+  p.buffer(6);
+  p.elapsed(24000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /6 of 45/);
+  p.video.networkState = 1;
+  p.buffer(9);
+  p.elapsed(3000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /browser paused loading.*9 s buffered/i);
+  assert.equal(p.build.textContent, "Buffer to 45 s");
+  assert.equal(p.timers.size, 0);
+  p.buffer(8);
+  assert.equal(p.build.textContent, "Build startup buffer");
+  assert.equal(p.video.preload, "none");
+});
+
 test("a stalled check times out and takes a fresh click to try for the raised target", async () => {
   const { video, build, timers, events, elapsed, fireAfter, message, buffer, checks } = await prepared();
   build.fire("click");
