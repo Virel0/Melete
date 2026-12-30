@@ -211,7 +211,14 @@ struct Verified {
     index: usize,
     neighbors: Option<super::remote::Neighbors>,
     recovery: Option<Box<dyn Recovery>>,
-    last: tokio::sync::Mutex<Option<(u64, Recovered)>>,
+    last: tokio::sync::Mutex<ReadState>,
+}
+
+#[derive(Default)]
+struct ReadState {
+    piece: Option<(u64, Recovered)>,
+    // Only completed reads on this reader count toward a larger retry.
+    served: std::ops::Range<u64>,
 }
 
 async fn append(
@@ -295,30 +302,27 @@ impl MediaSource for Verified {
             let mut last = self.last.lock().await;
             // Direct playback opens a fresh reader for every HTTP range.
             // Keep first-block failures immediate even if it spans many pieces.
-            let continuing = last.is_some();
+            let start = if last.piece.is_some() && last.served.end == offset {
+                last.served.start
+            } else {
+                offset
+            };
+            let served = last.piece.as_ref().map(|_| offset - start);
             while out.len() < count {
                 let base = self.manifest.files[self.index].offset;
                 let at = base + offset + out.len() as u64;
                 let index = at / self.manifest.piece_len;
-                if last.as_ref().is_none_or(|(i, _)| *i != index) {
-                    let gaps =
-                        last.take().and_then(
-                            |(prev, data)| {
-                                if prev + 1 == index { data.gaps } else { None }
-                            },
-                        );
-                    *last = Some((
+                if last.piece.as_ref().is_none_or(|(i, _)| *i != index) {
+                    let gaps = last.piece.take().and_then(|(prev, data)| {
+                        if prev + 1 == index { data.gaps } else { None }
+                    });
+                    last.piece = Some((
                         index,
-                        self.available(
-                            index,
-                            gaps.as_ref(),
-                            base + offset + count as u64,
-                            continuing,
-                        )
-                        .await?,
+                        self.available(index, gaps.as_ref(), base + offset + count as u64, served)
+                            .await?,
                     ));
                 }
-                let (cached, data) = last.as_mut().expect("verified piece");
+                let (cached, data) = last.piece.as_mut().expect("verified piece");
                 let bytes = &mut data.bytes;
                 let from = (at - base.max(index * self.manifest.piece_len)) as usize;
                 let take = (count - out.len()).min(bytes.len() - from);
@@ -329,6 +333,9 @@ impl MediaSource for Verified {
                 if bytes.len() > size {
                     *cached += (bytes.len() / size - 1) as u64;
                     *bytes = bytes.split_off(bytes.len() - size);
+                }
+                if out.len() == count {
+                    last.served = start..offset + count as u64;
                 }
             }
             Ok(out)

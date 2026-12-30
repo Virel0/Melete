@@ -1,6 +1,6 @@
 use super::*;
 
-fn single(data: &[u8], name: &str, width: usize) -> Vec<u8> {
+pub(super) fn single(data: &[u8], name: &str, width: usize) -> Vec<u8> {
     let mut torrent = format!(
         "d4:infod6:lengthi{}e4:name{}:{name}12:piece lengthi{width}e6:pieces{}:",
         data.len(),

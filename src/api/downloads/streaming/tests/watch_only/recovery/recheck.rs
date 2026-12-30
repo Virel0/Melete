@@ -47,19 +47,55 @@ async fn dropping_the_body_cancels_the_recheck() {
     exercise(DuringGap::Cancelled).await;
 }
 
+#[tokio::test]
+async fn two_mib_pieces_resume_once_after_verified_playback() {
+    exercise_width(DuringGap::Arrives, 2 * 1024 * 1024).await;
+    exercise_width(DuringGap::Sparse, 2 * 1024 * 1024).await;
+}
+
+#[tokio::test]
+async fn a_large_retry_fails_on_a_bad_last_byte_or_slow_reread() {
+    exercise_width(DuringGap::Corrupt, 2 * 1024 * 1024).await;
+    exercise_width(DuringGap::Stalled, 2 * 1024 * 1024).await;
+}
+
+#[tokio::test]
+async fn a_large_retry_respects_revocation_and_cancellation() {
+    exercise_width(DuringGap::Revoked, 2 * 1024 * 1024).await;
+    exercise_width(DuringGap::Cancelled, 2 * 1024 * 1024).await;
+}
+
 async fn exercise(action: DuringGap) {
+    exercise_width(action, PIECE).await;
+}
+
+async fn first_block(body: &mut Body, data: &[u8]) {
+    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
+    assert!(first.as_ref() == &data[..MAX_READ]);
+    let mut consumed = MAX_READ;
+    while consumed < data.len() {
+        let next = body.frame().await.unwrap().unwrap().into_data().unwrap();
+        assert_eq!(next.as_ref(), &data[consumed..consumed + next.len()]);
+        consumed += next.len();
+    }
+    assert_eq!(consumed, data.len());
+}
+
+async fn exercise_width(action: DuringGap, width: usize) {
+    let span = width.max(MAX_READ);
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Completed");
     std::fs::create_dir(&root).unwrap();
     let pool = db::open_in_memory().await;
     let (app, fake, server, _, _) = setup(dir.path(), &pool).await;
     let admin = login(&pool, "alice", true).await;
-    let data: Vec<_> = (0..MAX_READ * 3).map(|i| (i % 251) as u8).collect();
-    let hash = publish_bytes(&pool, 7, "clip.mp4", false, &data).await;
+    let data: Vec<_> = (0..span * 3).map(|i| (i % 251) as u8).collect();
+    let torrent = grids::single(&data, "clip.mp4", width);
+    let hash = publish_torrent(&pool, 7, torrent, false).await;
     let ticket = json_response(request(&app, "POST", START, &admin).await).await;
     let path = format!("{LIST}/{}", ticket["id"].as_str().unwrap());
     let file = place(&root, &fake, &hash, "clip.mp4");
-    let mut initial = data[..MAX_READ].to_vec();
+    let mut initial = data[..span].to_vec();
     if action == DuringGap::Sparse {
         initial.resize(data.len(), 0);
     }
@@ -78,8 +114,7 @@ async fn exercise(action: DuringGap) {
     assert_eq!(response.status(), 206);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     let mut body = response.into_body();
-    let first = body.frame().await.unwrap().unwrap().into_data().unwrap();
-    assert!(first.as_ref() == &data[..MAX_READ]);
+    first_block(&mut body, &data[..span]).await;
     let checks = || {
         fake.lock()
             .unwrap()
@@ -105,7 +140,7 @@ async fn exercise(action: DuringGap) {
         return;
     }
     // Let the second block arrive but leave another hole in the third.
-    let mut available = data[..MAX_READ * 2].to_vec();
+    let mut available = data[..span * 2].to_vec();
     match action {
         DuringGap::Paused => {
             fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["state"] = json!("Paused")
@@ -130,18 +165,18 @@ async fn exercise(action: DuringGap) {
                 .delay_next_ms
                 .store(3000, std::sync::atomic::Ordering::Relaxed);
         }
-        DuringGap::Corrupt => available[MAX_READ + PIECE - 1] ^= 1,
+        DuringGap::Corrupt => available[span + width - 1] ^= 1,
         _ => {}
     }
     std::fs::write(&file, available).unwrap();
     let chunk = next.await.unwrap();
     let failure = if matches!(action, DuringGap::Arrives | DuringGap::Sparse) {
         let mut received = chunk.unwrap().into_data().unwrap().to_vec();
-        while received.len() < MAX_READ {
+        while received.len() < span {
             let frame = body.frame().await.unwrap().unwrap().into_data().unwrap();
             received.extend_from_slice(&frame);
         }
-        assert!(received == data[MAX_READ..MAX_READ * 2]);
+        assert!(received == data[span..span * 2]);
         body.frame().await.unwrap().unwrap_err()
     } else {
         chunk.unwrap_err()

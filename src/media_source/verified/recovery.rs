@@ -146,7 +146,7 @@ impl Verified {
         piece: u64,
         gaps: Option<&Gaps>,
         end: u64,
-        continuing: bool,
+        served: Option<u64>,
     ) -> io::Result<Recovered> {
         let result = self.read_available(piece, gaps, end).await;
         if let Err(error) = &result
@@ -157,9 +157,11 @@ impl Verified {
             // A late write can save this response. Never reopen a neighbor,
             // retry a donor or repeat the deadline hint. The block's original
             // deadline also covers the wait, authorization and fresh digest.
-            if continuing
-                && Missing::whole(&self.manifest, self.index, piece)
-                    .is_some_and(|p| p.length <= 1024 * 1024)
+            // A large reread must cost no more than the contiguous bytes
+            // already delivered. Keep the small allowance for short ranges.
+            if let Some(delivered) = served
+                && let Some(missing) = Missing::whole(&self.manifest, self.index, piece)
+                && missing.length as u64 <= delivered.clamp(1024 * 1024, 8 * 1024 * 1024)
                 && let Ok(Some(read)) = tokio::time::timeout(Duration::from_secs(3), async {
                     recovery.recheck().await?;
                     Some(self.piece(piece).await)
@@ -484,3 +486,6 @@ mod paused;
 
 #[cfg(test)]
 mod sustained;
+
+#[cfg(test)]
+mod large;
