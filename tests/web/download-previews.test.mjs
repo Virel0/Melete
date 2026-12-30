@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
 // Drive the actual page and playback controller with an isolated clock and network.
-const source = ["watch-only", "preview-readiness", "preview-buffer", "wanted-downloads"].map(name =>
+const source = ["watch-only", "preview-readiness", "preview-index", "preview-buffer", "wanted-downloads"].map(name =>
   readFileSync(new URL(`../../src/web/${name}.js`, import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "").replace(/^export /gm, "")).join("\n");
 class SignedOut extends Error {}
@@ -210,10 +210,10 @@ test("errors stay generic and an expired login closes the preview", async () => 
 });
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
-async function playing(reply, source) {
+async function playing(reply, source, mime) {
   const p = page(reply);
   const opened = source === "stream" ? p.openStream(row) : p.open(source ? { ...row, state: source } : row);
-  p.calls[0].resolve({ items: [item] });
+  p.calls[0].resolve({ items: [{ ...item, mime }] });
   await opened;
   p.panel.children.at(-1).children[0].onclick();
   const video = p.panel.children.at(-1);
@@ -408,6 +408,165 @@ test("an opening retry respects revocation, dismissal and completed files", asyn
     if (action === "completed") assert.equal(p.retry.hidden, false);
     assert.equal(p.timers.size, 0);
   }
+});
+
+function opening({ end = 4096, size = end + 512, type = "mdat", headers } = {}) {
+  const prefix = Buffer.alloc(256);
+  prefix.writeUInt32BE(16);
+  prefix.write("ftypisom", 4);
+  prefix.writeUInt32BE(8, 16);
+  prefix.write("free", 20);
+  prefix.write(type, 28);
+  if (end > 0xffffffff) {
+    prefix.writeUInt32BE(1, 24);
+    prefix.writeBigUInt64BE(BigInt(end) - 24n, 32);
+  } else prefix.writeUInt32BE(end - 24, 24);
+  return new Response(prefix, { status: 206, headers: {
+    "Content-Type": "video/mp4", "Content-Length": "256", "Content-Range": `bytes 0-255/${size}`, ...headers,
+  } });
+}
+
+function pendingIndex() {
+  return new Response(null, { status: 503, headers: { "Retry-After": "2" } });
+}
+
+test("an MP4 waiting on its index checks just that box before the next reload", async () => {
+  for (const source of ["stream", "downloading"]) {
+    const end = 80 * 1024 ** 3;
+    let calls = 0;
+    const p = await playing(() => {
+      if (++calls === 1) return opening({ end });
+      return calls === 5 ? new Response(null, { status: 206 }) : pendingIndex();
+    }, source, "video/mp4");
+    await p.video.play();
+    p.video.fail(source === "stream" ? 4 : 2);
+    for (const delay of [2000, 4000, 8000]) {
+      await p.fireAfter(delay);
+      assert.equal(p.events.includes("load"), false);
+      assert.match(p.notice.textContent, /Waiting for MP4 metadata/);
+    }
+    await p.fireAfter(16000);
+    assert.equal(p.events.filter(event => event === "load").length, 1);
+    assert.equal(p.checks.length, 5);
+    for (const [i, [url, opts]] of p.checks.entries()) {
+      assert.equal(url, "/api/v1/watch/" + item.id);
+      assert.equal(opts.method, "GET");
+      assert.equal(opts.headers.Range, i ? `bytes=${end}-${end + 7}` : "bytes=0-255");
+      assert.equal(opts.cache, "no-store");
+      assert.equal(opts.credentials, "same-origin");
+      assert.equal(opts.mode, "same-origin");
+      assert.equal(opts.redirect, "error");
+    }
+  }
+});
+
+test("a tail probe cannot follow a refusal or restart a closed preview", async () => {
+  for (const action of [401, 403, 404, "close", "stop", "seek"]) {
+    let finish;
+    const p = await playing((_, opts) => opts.headers.Range === "bytes=0-255" ? opening()
+      : new Promise(resolve => { finish = resolve; }), "downloading", "video/mp4");
+    await p.video.play();
+    p.video.fail(4);
+    await p.fireAfter(2000);
+    assert.equal(p.checks.length, 2);
+    if (typeof action === "number") finish(new Response("private", { status: action }));
+    else {
+      if (action === "stop") p.stop.fire("click");
+      if (action === "close") p.leave();
+      if (action === "seek") p.video.fire("seeking");
+      assert.equal(p.checks[1][1].signal.aborted, true);
+      finish(new Response(null, { status: 206 }));
+    }
+    await tick();
+    if (typeof action === "number") {
+      assert.equal(p.panel.hidden, true);
+      assert.equal(p.events.includes("signedOut"), action === 401);
+    }
+    assert.doesNotMatch(p.notice.textContent, /private/);
+    assert.equal(p.events.at(-1) === "play", false);
+    if (action !== "seek") assert.equal(p.timers.size, 0);
+  }
+});
+
+test("only a pending index extends startup checks and the extension is bounded", async () => {
+  for (const reason of ["pending", "busy", "backoff"]) {
+    const p = await playing((_, opts) => opts.headers.Range === "bytes=0-255" ? opening()
+      : reason === "pending" ? pendingIndex()
+      : new Response(null, { status: 503, headers: { "Retry-After": reason === "busy" ? "3" : "61" } }),
+    "downloading", "video/mp4");
+    await p.video.play();
+    p.video.fail(4);
+    const timers = reason === "pending" ? [2000, 4000, 8000, 16000, 30000, 45000]
+      : reason === "busy" ? [2000, 4000, 8000] : [2000];
+    for (const delay of timers) await p.fireAfter(delay);
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.retry.hidden, false);
+    assert.equal(p.events.includes("load"), false);
+    if (reason === "pending") {
+      assert.equal(p.checks.length, 7);
+      assert.ok(p.checks.slice(1).every(([, opts]) => opts.headers.Range === "bytes=4096-4103"));
+    }
+  }
+});
+
+test("skip MP4 predictions for unknown layouts, untrusted headers and completed previews", async () => {
+  for (const opts of [{ type: "moov" }, { type: "moof" }, { end: 26 }, { size: 4000 },
+    { size: 4103 }, { size: 8192 }, { size: 1e9 }, { size: 1e16 },
+    { headers: { "Content-Range": "bytes 1-256/4224" } }, { headers: { "Content-Length": "257" } },
+    { headers: { "Content-Type": "text/plain" } }, { headers: { "Content-Encoding": "gzip" } }]) {
+    const p = await playing(() => opening(opts), "downloading", "video/mp4");
+    await p.video.play();
+    p.video.fail(4);
+    await p.fireAfter(2000);
+    assert.equal(p.checks.length, 1);
+    assert.equal(p.events.includes("load"), true);
+  }
+  for (const [state, mime] of [["completed", "video/mp4"], ["downloading", "video/webm"]]) {
+    const p = await playing(() => opening(), state, mime);
+    await p.video.play();
+    p.video.fail(4);
+    await p.fireAfter(2000);
+    assert.equal(p.checks.length, 1);
+    assert.equal(p.checks[0][1].headers.Range, "bytes=0-0");
+  }
+});
+
+test("a stopped MP4 opening check cannot request the predicted offset", async () => {
+  let resolve;
+  const p = await playing(() => new Promise(done => { resolve = done; }), "stream", "video/mp4");
+  await p.video.play();
+  p.video.fail(4);
+  await p.fireAfter(2000);
+  assert.equal(p.checks[0][1].headers.Range, "bytes=0-255");
+  p.stop.fire("click");
+  resolve(opening());
+  await tick();
+  assert.equal(p.checks.length, 1);
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.events.includes("load"), false);
+});
+
+test("a slow MP4 prefix uses the regular startup budget and skips inspection after playback", async () => {
+  let first = true;
+  const p = await playing(() => {
+    if (!first) return opening();
+    first = false;
+    return pendingIndex();
+  }, "downloading", "video/mp4");
+  await p.video.play();
+  p.video.fail(4);
+  await p.fireAfter(2000);
+  assert.equal(p.checks.length, 1);
+  assert.match(p.notice.textContent, /Retry 2 of 3/);
+  await p.fireAfter(4000);
+  assert.equal(p.checks.length, 3);
+  p.video.advance(1);
+  p.video.fire("loadedmetadata");
+  p.video.advance(5);
+  p.video.advance(20);
+  p.video.fail(2);
+  await p.fireAfter(2000);
+  assert.equal(p.checks.at(-1)[1].method, "HEAD");
 });
 
 test("a long outage resumes the seek using authenticated headers only", async () => {
