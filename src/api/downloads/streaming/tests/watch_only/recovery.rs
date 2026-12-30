@@ -1,6 +1,7 @@
 mod adjacent;
 mod gap;
 mod health;
+mod viewers;
 use super::*;
 
 fn place(
