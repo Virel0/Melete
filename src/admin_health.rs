@@ -45,7 +45,7 @@ pub struct Finding {
     /// How much it matters.
     pub level: Level,
     /// Stable, for apps to act on: no_indexers, indexers_all_off, indexers_off,
-    /// indexer_failed, requests_waiting, downloads_failed, downloads_held, follow_failed,
+    /// indexer_failed, indexer_limited, indexer_closed, requests_waiting, downloads_failed, downloads_held, follow_failed,
     /// files_missing, files_unparsed, library_findings, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
     /// disk_nearly_full, tmdb_off, tmdb_refused, tmdb_failing, titles_unmatched,
     /// runtime_checks_failed, requests_no_profile, movies_high_frame_rate,

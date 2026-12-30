@@ -1,6 +1,6 @@
 //! Torrent indexers: imported from Prowlarr, each reached through Prowlarr's own
 //! Torznab feed for it, with Prowlarr's API key, or Melete's own: The Pirate Bay, Nyaa
-//! and AnimeTosho, reached directly. A key is stored sealed (searches need it) and never leaves
+//! and Uindex, reached directly. A key is stored sealed (searches need it) and never leaves
 //! this module except to `torznab`.
 
 use serde::Serialize;
@@ -11,8 +11,10 @@ use crate::db::unix_now;
 use crate::import::RefusedToEmpty;
 use crate::{secrets, torznab};
 
+mod presets;
 mod seeding;
 
+pub use presets::*;
 pub use seeding::*;
 
 /// What an import from Prowlarr did.
@@ -305,110 +307,6 @@ pub async fn test(
     }
     .await;
     Ok(Some(result))
-}
-
-/// A public tracker Melete reaches without Prowlarr.
-pub struct Preset {
-    /// The name the API adds it by ("thepiratebay", "nyaa"…).
-    pub key: &'static str,
-    /// The name it's shown and added with.
-    pub name: &'static str,
-    kind: &'static str,
-    url: &'static str,
-    categories: &'static [i64],
-    movie_params: &'static [&'static str],
-    tv_params: &'static [&'static str],
-}
-
-/// The public trackers Melete can add by itself.
-pub const PRESETS: [Preset; 4] = [
-    Preset {
-        key: "thepiratebay",
-        name: "The Pirate Bay",
-        kind: "apibay",
-        url: "https://apibay.org",
-        categories: &[
-            2000, 2040, 2045, 3000, 3030, 3040, 5000, 5040, 5045, 7020, 7030,
-        ],
-        // It finds a film by its IMDb id; shows and albums only by name.
-        movie_params: &["q", "imdbid"],
-        tv_params: &["q"],
-    },
-    Preset {
-        key: "nyaa",
-        name: "Nyaa",
-        kind: "nyaa",
-        url: "https://nyaa.si",
-        categories: &[2000, 5070, 7030],
-        movie_params: &[],
-        tv_params: &["q"],
-    },
-    Preset {
-        key: "animetosho",
-        name: "AnimeTosho",
-        kind: "torznab",
-        // Its Torznab feed, which needs no key (feed.animetosho.org no longer exists). Since
-        // 2026 AnimeTosho answers it with a "Feed disabled" page, said as the indexer's failure.
-        url: "https://animetosho.org/feed/api",
-        categories: &[2020, 5070],
-        // Its feed takes plain searches only.
-        movie_params: &[],
-        tv_params: &["q"],
-    },
-    Preset {
-        key: "uindex",
-        name: "Uindex",
-        kind: "uindex",
-        url: "https://uindex.org",
-        categories: &[2000, 5000, 5070],
-        // Plain text searches ("Show S01E05") through FlareSolverr.
-        movie_params: &[],
-        tv_params: &[],
-    },
-];
-
-/// Why a preset wasn't added.
-#[derive(Debug, PartialEq, Eq)]
-pub enum NotAdded {
-    /// No preset has that key.
-    Unknown,
-    /// It's behind Cloudflare's check and no FlareSolverr is set.
-    NeedsFlareSolverr,
-    /// It's there already: its id.
-    Already(i64),
-}
-
-/// Adds one of [`PRESETS`], turned on; returns its id.
-pub async fn add_preset(pool: &SqlitePool, key: &str) -> anyhow::Result<Result<i64, NotAdded>> {
-    let Some(preset) = PRESETS.iter().find(|p| p.key == key) else {
-        return Ok(Err(NotAdded::Unknown));
-    };
-    if preset.kind == "uindex" && !torznab::has_flaresolverr() {
-        return Ok(Err(NotAdded::NeedsFlareSolverr));
-    }
-    let existing: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM indexers WHERE source = 'melete' AND url = ?")
-            .bind(preset.url)
-            .fetch_optional(pool)
-            .await?;
-    if let Some(id) = existing {
-        return Ok(Err(NotAdded::Already(id)));
-    }
-    let id = sqlx::query_scalar(
-        "INSERT INTO indexers (name, url, api_key, enabled, categories, movie_search_params,
-             tv_search_params, source, kind, added_at)
-         VALUES (?, ?, '', 1, ?, ?, ?, 'melete', ?, ?) RETURNING id",
-    )
-    .bind(preset.name)
-    .bind(preset.url)
-    .bind(serde_json::to_string(preset.categories)?)
-    .bind(serde_json::to_string(preset.movie_params)?)
-    .bind(serde_json::to_string(preset.tv_params)?)
-    .bind(preset.kind)
-    .bind(unix_now())
-    .fetch_one(pool)
-    .await?;
-    Ok(Ok(id))
 }
 
 /// Why an indexer added by hand wasn't added.

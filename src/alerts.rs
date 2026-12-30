@@ -1,7 +1,8 @@
 //! Telling admins what needs them, by webhook or email as set up under Outside services: for
-//! now, a library that stops responding and when it answers again, and the VPN going down and
-//! coming back. Each is off until set, and only the alert itself leaves the server: the
-//! library's name, or that it's the VPN, and what happened.
+//! now, a library that stops responding and when it answers again, the VPN going down and coming
+//! back, and an indexer that keeps failing and when it answers again. Each is off until set, and
+//! only the alert itself leaves the server: the library's or the indexer's name, or that it's the
+//! VPN, and what happened.
 //!
 //! Settings are read when an alert is sent, so what's saved in the web UI applies at once.
 
@@ -70,6 +71,42 @@ impl Alert {
             },
         }
     }
+}
+
+impl Alert {
+    /// What's said when indexers have failed in every RSS sync for hours, and when they answer
+    /// again: their names only, since why one failed is on Melete's own pages.
+    pub fn indexers(changes: &crate::rss::Changes) -> Vec<Alert> {
+        let mut alerts = Vec::new();
+        if let Some(names) = listed(&changes.failing) {
+            let one = changes.failing.len() == 1;
+            alerts.push(Alert {
+                title: format!("{names} {} answering", if one { "isn't" } else { "aren't" }),
+                message: format!(
+                    "{names} {} failed in every RSS sync for 3 hours, so new releases there are missed. Manage → Indexers says why.",
+                    if one { "has" } else { "have" }
+                ),
+            });
+        }
+        if let Some(names) = listed(&changes.back) {
+            let one = changes.back.len() == 1;
+            alerts.push(Alert {
+                title: format!("{names} {} again", if one { "answers" } else { "answer" }),
+                message: format!("{names} answered the latest RSS sync."),
+            });
+        }
+        alerts
+    }
+}
+
+/// "A", "A and B" or "A, B and C"; nothing for none.
+fn listed(names: &[String]) -> Option<String> {
+    let (last, before) = names.split_last()?;
+    Some(if before.is_empty() {
+        last.clone()
+    } else {
+        format!("{} and {last}", before.join(", "))
+    })
 }
 
 /// Sends `alert` each way set up; answers how each went, by way ("webhook", "email").

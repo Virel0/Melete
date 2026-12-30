@@ -37,6 +37,7 @@ mod asking;
 mod books;
 mod deciding;
 mod episodes;
+mod failing;
 mod grabbing;
 mod matching;
 mod packs;
@@ -45,6 +46,7 @@ mod view;
 use asking::*;
 use books::*;
 use deciding::*;
+pub(crate) use failing::Changes;
 pub use grabbing::*;
 use matching::*;
 pub(crate) use packs::{Part, missing_episodes, numbers, others_of, whole_series};
@@ -127,6 +129,7 @@ pub async fn sync(
     let now = unix_now();
     let summary: Vec<&IndexerOutcome> = outcomes.iter().map(|(o, _)| o).collect();
     let sync_id = start_record(pool, now, &summary, fresh.len()).await?;
+    failing::tell(pool).await;
     let stored = decide_titles(
         pool,
         tmdb,

@@ -8,7 +8,7 @@ const LIMITED_SYNCS: usize = 3;
 
 /// Indexers still searched that failed in the latest RSS sync. One that said it's at its limit
 /// (429: it's left alone a while, then asked again) is a note, and a problem only when it said so
-/// in each of the last [`LIMITED_SYNCS`].
+/// in each of the last [`LIMITED_SYNCS`]. One whose tracker has closed is a note too.
 pub(super) async fn failed_in_latest_sync(
     pool: &SqlitePool,
     on: &[i64],
@@ -37,9 +37,24 @@ pub(super) async fn failed_in_latest_sync(
         sync.iter()
             .any(|a| a.indexer_id == id && a.error.as_deref().is_some_and(says_limit))
     };
+    let closed = crate::indexers::from_closed(pool).await?;
     // Only ones still searched: one turned off or removed since needs nothing more.
     for a in asked.into_iter().filter(|a| on.contains(&a.indexer_id)) {
         let Some(error) = a.error else { continue };
+        if closed.contains(&a.indexer_id) {
+            found.add(
+                "indexers",
+                Level::Note,
+                "indexer_closed",
+                format!(
+                    "{} has closed, so nothing will be found there again. You can remove it.",
+                    a.name
+                ),
+                1,
+                Some(a.indexer_id),
+            );
+            continue;
+        }
         if says_limit(&error) {
             let every_time = earlier.len() + 1 == LIMITED_SYNCS
                 && earlier.iter().all(|sync| limited(sync, a.indexer_id));

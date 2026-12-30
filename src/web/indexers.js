@@ -13,8 +13,8 @@ import { serviceSection } from "/web/services.js";
 
 const HERE = "#/admin/indexers/list";
 
-// How each is reached, in words: Prowlarr's feeds, a Torznab feed added by hand (or
-// AnimeTosho's), and the presets Melete reaches itself.
+// How each is reached, in words: Prowlarr's feeds, a Torznab feed added by hand,
+// and the presets Melete reaches itself.
 function kindOf(ix) {
   if (ix.source === "prowlarr") return "From Prowlarr";
   return { torznab: "Torznab", apibay: "Preset (JSON API)", nyaa: "Preset (RSS feed)", uindex: "Preset (needs FlareSolverr)" }[ix.kind] ?? ix.kind;

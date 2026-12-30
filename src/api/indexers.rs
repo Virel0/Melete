@@ -187,7 +187,7 @@ async fn test(
     }
 }
 
-/// Adds a public tracker Melete reaches itself: thepiratebay, nyaa or animetosho.
+/// Adds a public tracker Melete reaches itself: thepiratebay, nyaa or uindex.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewTorznab {
@@ -235,12 +235,18 @@ async fn add_preset(
     State(pool): State<SqlitePool>,
     Path(key): Path<String>,
 ) -> Result<(StatusCode, Json<Indexer>), ApiError> {
+    if let Some(name) = indexers::closed(&key) {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            format!("{name} has closed, so there's nothing to add"),
+        ));
+    }
     let id = match indexers::add_preset(&pool, &key).await? {
         Ok(id) => id,
         Err(NotAdded::Unknown) => {
             return Err(ApiError::new(
                 StatusCode::NOT_FOUND,
-                "no such tracker; Melete knows thepiratebay, nyaa, animetosho and uindex",
+                "no such tracker; Melete knows thepiratebay, nyaa and uindex",
             ));
         }
         Err(NotAdded::NeedsFlareSolverr) => {
@@ -530,6 +536,15 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        let closed = "/api/v1/indexers/presets/animetosho";
+        let (status, body) = send(&f, "POST", closed, &f.admin, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(
+            body["error"]
+                .as_str()
+                .unwrap()
+                .contains("AnimeTosho has closed")
+        );
         let (status, _) = send(
             &f,
             "POST",
