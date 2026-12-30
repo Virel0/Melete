@@ -7,6 +7,515 @@ are in the decisions table of [`docs/DESIGN.md`](docs/DESIGN.md).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-30
+
+### Added
+
+- Manage, System, "Approved at once" shows everyone in one table, with the kinds of request
+  that skip approval for them: movies, series, anime, music, books, audiobooks, comics and
+  manga, each on or off, or everything.
+- A request that should have been approved at once but wasn't says why, with a link to the
+  setting that settles it. Before, it waited without a word, for example when there were two
+  comics libraries and none was chosen for manga.
+- An artist or album found on Deezer can be asked for while MusicBrainz is busy. Melete keeps
+  looking it up in the background for up to three days, then makes the request. Your requests
+  lists what's still being looked up, and why when it had to give up; anything there can be
+  taken back.
+- On compatible browsers, choose Auto for a converted download preview to adjust H.264
+  quality to the time each segment takes to prepare and arrive.
+- Books, audiobooks and comics have a history (Manage, Books, History), as films, series and
+  music do: searched, grabbed, imported, failed, blocklisted, set aside and taken off. What was
+  searched for and downloaded before is filled in as far as it's still kept.
+- Highlights and bookmarks in books, and bookmarks in comics, for reader apps to keep in step
+  between a person's devices, offline changes and deletions included. They're the person's own: no
+  one else sees them, admins included. A book or chapter someone has them in isn't moved to the
+  trash when a better copy or a volume replaces it.
+- `GET` and `POST /api/v1/books/marks`.
+- Moods in the web reader, for admins: choose what each chapter of a book or comic feels like
+  (calm, warm, joyful, sad, tense, dark, eerie or grand) and how strongly, for reader apps to set
+  their light and sound by.
+- A book can bring its own: `Dune.epub.moods.json` beside `Dune.epub` is read, never written.
+- `GET /api/v1/books/editions/{id}/moods` and `PUT /api/v1/manage/books/editions/{id}/moods`.
+- Requests for books, audiobooks and comics show how they're getting on, as films and music do:
+  looking, downloading, copying home and in the library. While one is looked for, it says how
+  the last search went, such as nothing found, nothing that fits, or no indexer with comics
+  categories. A series says how many volumes are here (`GET /api/v1/progress/books/{id}` and
+  `/progress/comics/{id}`, and `progress` on the requests).
+- Search, and Search and choose, for each wanted book and comic.
+- More pages for Books in Manage: its queue, replaced files, what each indexer is asked for,
+  how downloads arrive, and Formats, where the formats taken are put in order.
+- `wanted_book_id` and `wanted_comic_id` on a download, and `books` for clearing failed ones.
+- **Better copies of books and manga.** Turn on "Replace downloads with better copies" in
+  Manage, Books, Formats, and Melete keeps looking for a book in a format you rank higher (an
+  EPUB for a PDF), and for coloured copies of manga volumes it had to take in black and white.
+  The old file goes to the trash for 30 days. Only files Melete downloaded are replaced. It's
+  off until you turn it on.
+- Add a book or comic file of your own: Books, "Add a file". Choose EPUB, PDF, CBZ, CBR or
+  CB7 files; each is opened and says what it is, for you to put right, and then goes into the
+  library you choose, named as downloads are. A file that's there is never replaced. Admins may always; anyone else
+  once an admin ticks them on the same page.
+- The Books page names comics by their series, and a long author name no longer hides the title.
+- Books is in the menu as soon as there's a books or comics library, even an empty one, with
+  "Ask for a book" beside "Add a file".
+- For apps: `/books/uploads` to send a file, see what it says it is, and add it.
+- A Library page for Books in Manage: every book, audiobook and comic series, with its files,
+  search, sorting and filters. "Can't be opened" lists the files left off the shelf and why, such
+  as copy protection or a format Melete doesn't read.
+- `GET /api/v1/manage/books`, for admins.
+- **CBR and CB7 comics** (RAR and 7-Zip) are read like CBZ: their pages, ComicInfo and covers, in the reader apps, over OPDS and with KOReader's sync. Those already in your libraries are read at the next scan. The files themselves aren't changed.
+- `GET /api/v1/books/editions/{id}/illustrations`: a book's own pictures and where each one
+  falls, so a reader app can show one across the whole screen between two chapters. Page
+  ornaments are left out.
+- **What's inside a download is checked before it's imported.** One that comes with a program, a shortcut or a script, or whose film, music, book or picture is really something else, is held: nothing of it reaches the library, Manage says why, and an admin chooses **Import anyway** or **Block it**. Subtitles or a cover that aren't what they say are left out, and the rest comes home.
+- Every film and episode is opened before it's imported, also when TMDB doesn't know how long it runs. One that can't be read, or has no picture, isn't imported, and another is looked for. When an admin has said a title's running time is right after all, a video that can't be read still comes in.
+- Admins can check for shared Deluge destinations while finding download folders. The optional check explains when watch-only files will need manual cleanup without enabling deletion.
+- Administrators can opt in to previewing completed Deluge videos over SFTP through
+  the downloads API. Playback supports seeking and needs no local import.
+- Music found on Deezer can show its cover or the artist's picture. Off until an admin turns on
+  "Show Deezer's covers and artists' pictures" beside the search. The server fetches each once
+  and keeps it for 30 days; browsers and apps never ask Deezer.
+- Music to ask for can be found on Deezer: quicker than MusicBrainz, forgiving of typos, and the
+  best known first. Off until an admin turns on Music search on Deezer under Outside services;
+  only the words typed, and Deezer's id for what's asked for, leave the server. MusicBrainz is
+  still searched when Deezer doesn't answer, or when someone presses for it.
+- "Deezer through the proxy" covers this search too, so Deezer can be kept from seeing the
+  server's address.
+- Admins can split a provider's SFTP address into Host and Port before testing a download server. Melete rejects sign-in links in these fields and the Deluge Web address.
+- **Stream without importing** on eligible Downloads rows lets an administrator
+  choose and watch a completed video in the browser. Scheduled imports still run.
+- Pieria can copy compatible video while converting 96 kHz stereo or
+  5.1 TrueHD and DTS-HD Master Audio to 48 kHz AAC, including the usual
+  stereo mix from 5.1.
+- Your viewing and reading history one entry at a time, newest first, and deleting a single
+  one, for apps so far (`GET` and `DELETE` under `/api/v1/me/history/viewings` and
+  `/api/v1/me/history/sittings`). Each person sees only their own.
+- Your account lists your viewing and reading history one entry at a time, newest first, and
+  lets you delete any of them on its own.
+- In Linux builds with Pieria, admins can opt into listening suggestions
+  on Downloads. Melete samples up to three short sections of an imported
+  video. Findings cannot reject an import.
+- Alerts by webhook or email also say when an indexer has failed in every RSS sync for 3 hours,
+  and when it answers again. Only the indexer's name goes in the alert.
+- **Converts video on Intel and AMD graphics chips.** Most laptops and small computers have one built in. Add `compose.vaapi.yaml` and Melete tries the chip when it starts, then converts on it, with the processor taking over whatever the chip can't do. On a small Intel computer a 4K HDR film went from 0.6 to 1.5 times playing speed, and a 1080p one from 3.6 to over 8. Not yet tried on real AMD hardware.
+- Keeping a title out of your own stats: a movie, a series, a book or a whole book series
+  (`/api/v1/me/history/left-out`, for apps so far). Your history of it is still kept, so
+  letting it back in brings it all back.
+- **Files that don't look right**, under Manage, System, Libraries: what nothing in your libraries uses, noted at each whole scan. Programs and shortcuts, half files and archives, empty folders, the same file kept twice, kinds of files Melete doesn't know, videos that can't be opened, and files that aren't what their name says. Each can be dismissed for good, and files you pick can be moved to their library's trash, which keeps them for 30 days. Melete never touches them by itself. **Full check**, below the list, reads every file from start to end to find damaged and cut-short ones: you start it, it uses the disks half the time at most, waits while someone watches, and carries on after a restart.
+- A listening age in the yearly Replay and on the Music stats page: how old someone would be who
+  was 18 when the music you play most came out, with the years and the songs behind it. It's
+  worked out on the server from your own plays, and needs no birthday.
+- Figures for a music stats page beyond Replay's: time by day, month and hour, genres, and
+  the artists first played in a period (`GET /api/v1/me/stats/listening`). Each person can
+  ask only about themselves.
+- With a compatible Pieria helper, long M2TS library copies can seek
+  across regular 24000/1001 fps movies whose keyframes land between
+  whole ticks of the transport clock.
+- Play supported 60000/1001 fps M2TS videos with an odd number of
+  pictures per group when Pieria supplies a verified schedule.
+- Explicit HEVC M2TS copies can retain mono, stereo, 3.0, 4.0, 5.0 or
+  5.1 AAC with a compatible Pieria helper. The player must accept the
+  original channel count.
+- With a compatible Pieria helper, explicit library copies can play
+  eligible HEVC M2TS movies as fragmented MP4 with stereo AAC, including
+  BT.709 SDR, HDR10 and HLG.
+- Manage, Books has "Add new", as the other services do: look for a book, audiobook, comic or
+  manga series, or add a file you already have.
+- The optional Pieria probe can keep two Matroska audio tracks, including their
+  languages, titles and default flags. Uncertain tracks still go through ffprobe.
+- The optional Pieria library probe can read more Matroska files, including HEVC Main
+  and Main 10, selected 5.1 and 7.1 audio and up to two SubRip or ASS subtitle tracks.
+- The optional Pieria library probe can keep up to sixteen Matroska subtitle
+  tracks, including translations stored before or between audio tracks.
+- With Pieria subtitles enabled, Melete can use the movie's timing when converting plain MP4 subtitles to WebVTT. Older helpers and unsupported edits fall back to FFmpeg.
+- **Stream without importing** now appears on eligible downloads in
+  progress. The player opens paused by default so you can check the
+  buffer before pressing Play.
+- Your account shows how much of your viewing and reading history is
+  kept, and lets you stop keeping it or delete the last hour, day,
+  30 days or all of it. Melete shows it to nobody else, admins
+  included.
+- Panel by panel, in the web reader: a comic's panels one after the other, each as large as the
+  screen allows, in the order the comic reads (right to left for manga). A page whose panels
+  can't be told apart is shown whole.
+- `GET /api/v1/books/editions/{id}/panels/{file}`: where a comic page's panels are, in reading
+  order, for the apps to do the same.
+- Audiobook scans and import checks can use a local Pieria CLI with
+  `book-source` for selected AAC and FLAC files. In a pieria build, set
+  `MELETE_PIERIA_BOOKS` to its absolute path to opt in.
+- Players that request fragmented H.264 with 7.1 AAC can now use
+  Pieria for eligible MP4 library files with indexed video and
+  supported lossless audio.
+- Players can set `avc_fmp4` on a library HLS copy request to accept
+  fragmented H.264 with 7.1 AAC from Pieria. Compatible TrueHD and
+  DTS-HD Master Audio conversions keep distinct side and rear speakers.
+- Builds with the pieria feature can compare library probes with a trusted
+  local Pieria CLI. Set `MELETE_PIERIA_COMPARE` to its absolute path to
+  compare new scans. The stored results still come from ffprobe.
+- Library playback can use Pieria to find segment boundaries for copied video
+  in selected MP4 and M4V files. Set `MELETE_PIERIA_COPY_INDEX` in a build
+  with the `pieria` feature to opt in. Other files still use ffprobe.
+- When a player asks for stereo, Pieria can now mix a compatible three-front
+  or side-quad DTS-HD Master Audio track while copying the video.
+- The optional Pieria library probe recognizes HEVC MP4 files with a
+  single picture and optional mono or stereo AAC, including HDR10 and HLG.
+- Keep distinct side and rear speakers on a requested 7.1 AAC conversion
+  when copying HEVC library video from compatible TrueHD and DTS-HD
+  Master Audio tracks through Pieria.
+- The optional Pieria import check can verify HEVC MP4 movies and
+  episodes. Staged H.264 and HEVC files with extended language tags
+  use ffprobe to check the required language.
+- Movie and episode imports can try Pieria for straightforward MP4 runtime checks. Enable it separately from library probes. Uncertain matches still use ffprobe.
+- Operators can compare Pieria's keyframe choices with the boundaries used for playback, without changing any segments.
+- The optional Pieria library route can now serve stereo or 5.1 AAC
+  from DTS-HD Master Audio alongside copied H.264 or HEVC video.
+- The optional Pieria library remuxer can now serve copied HEVC in fragmented MP4,
+  including HDR10 and HLG, with copied AAC, AC-3, E-AC-3 or no audio.
+- For a requested Dolby Vision library copy, Pieria can rebuild missing
+  MP4 video headers from the first sync sample. Melete checks the
+  resulting map and first fragment before issuing the playback link.
+- Builds with the pieria feature can use a local Pieria CLI for simple
+  H.264 and AAC-LC MP4 files in the video libraries. Set
+  `MELETE_PIERIA_PROBE` to its absolute path to opt in. Other files,
+  and music, still use ffprobe.
+- With the Pieria feature, admins can try on-demand HLS segments for copied H.264 library video with AAC or no audio. Set MELETE_PIERIA_REMUX to the absolute path of a local Pieria program.
+- With the Pieria feature, admins can try embedded WebVTT extraction by setting MELETE_PIERIA_SUBTITLES to a local Pieria program. Unsupported tracks still use FFmpeg.
+- The optional Pieria library route can now keep all six speakers when
+  converting 5.1 TrueHD to 5.1 AAC alongside copied H.264 or HEVC video.
+- The optional Pieria library route can now convert a stereo TrueHD
+  soundtrack to stereo AAC when the existing plan calls for that
+  conversion and keeps the video unchanged.
+- With MELETE_PIERIA_REMUX enabled, players that request Dolby Vision
+  can receive compatible Profile 5 and 8 library copies through Pieria.
+- The optional Pieria library probe can read mono and stereo Apple Lossless in M4A or MP4, and high-rate FLAC through 192 kHz. Match the file bit rate to ffprobe's rounded duration.
+- Native library playback can seek through longer M2TS files with
+  regular H.264 groups and stereo AAC when the configured Pieria helper
+  supports bounded transport windows.
+- With native library remuxing enabled, eligible M2TS clips up to
+  12 MiB can play as H.264 and stereo AAC without a local conversion.
+- The optional Pieria library probe now handles selected H.264 Matroska files with
+  one AAC-LC, AC-3 or FLAC track, including short differences in track lengths.
+- Players that explicitly request both layers of a single-track Dolby
+  Vision Profile 7 library video can receive them through Pieria.
+  Existing players keep the HDR10 base picture.
+- With Pieria enabled, players that need stereo can play compatible 5.1 or
+  7.1 TrueHD and DTS-HD Master Audio tracks with copied video. Melete
+  keeps its normal dialogue, surround and bass levels.
+- Operators trying Pieria can see local totals for probe and playback decisions, including failed segments and requests that skipped the helper. The totals contain no file or viewer details.
+- Players can request a Profile 8.1 stream from single-track Dolby
+  Vision Profile 7, or the HDR10 or HLG base picture of a compatible
+  Profile 7 or 8 library video, through Pieria.
+- You can open a completed download preview paused, check whether video
+  is arriving fast enough or prepare a longer startup buffer before Play.
+  These optional checks can load video and never start playback.
+- Servers with a compatible Pieria helper can request larger reads for private
+  MP4 previews of completed downloads with copied audio. This is off by default.
+- Admins can try converting a remote MP4 preview to H.264 with Pieria. Enable the separate helper setting to offer this alongside direct playback.
+- Administrators can add `melete::preview=debug` to their server log
+  filter to distinguish failures opening and reading direct download
+  previews. The diagnostic contains only a fixed stage name.
+- Administrators with MeletePlayhead installed on Deluge can set
+  MELETE_DELUGE_PLAYHEAD=1 to prioritize missing pieces after a seek
+  in a public watch-only stream. Off by default.
+- Admins can offer 720p or 1080p H.264 download previews. Choose the quality when opening the preview. Direct playback stays unchanged.
+- Linux servers can opt into VA-API for Pieria's private preview conversions.
+  A clean refusal before output can retry once on the CPU within the same limits.
+- Ranking what you've finished, from each of your stats pages: say how a title was, then which
+  of two you liked more until its place is found. Your list shows with the scores and tiers its
+  order gives. It's always optional, any answer can be undone, and only you see it.
+- Ranking what you've watched, read and heard: say how you felt about a title, answer a few
+  "which did you like more?" questions, and it takes its place among your anime, films,
+  shows, books or albums, with a score and a tier. For apps so far
+  (`/api/v1/me/rankings`); each person sees only their own.
+- An ebook and its audiobook as one: with the local AI on, "Ebooks and audiobooks as one"
+  (Settings, Local AI) listens to each audiobook that has its ebook in the library, once, in the
+  background, and works out when each sentence is read. Reader apps can then switch between
+  reading and listening at the same sentence, and highlight the words as they're spoken. Off by
+  default; nothing leaves the server, and neither file is changed.
+- For apps: `GET /api/v1/books/editions/{id}/read-along` says which recordings can be followed, and
+  `GET /api/v1/books/editions/{id}/read-along/{audiobook}/{file}` when each sentence of a chapter is read.
+- Melete now keeps when, how long and how far each person read a book or
+  comic or listened to an audiobook, for the stats and yearly recap to
+  come. It stays on the server, belongs to the person who read, and goes
+  with their account. Nothing shows it yet.
+- How long a book, manga or comic has left, at your own reading speed, in the web reader: for
+  the chapter and the whole book. It shows once you've read for about ten minutes.
+- `GET /api/v1/books/editions/{id}/pace`: your speed and the time left, for the apps.
+- Figures for a stats page of what you've read and listened to: books, manga, comics and
+  audiobooks, over any period, with time, sittings, works finished, authors and genres
+  (`GET /api/v1/me/stats/reading`). Each person can ask only about themselves.
+- A missing video piece can play from another public torrent you started
+  with Stream without importing in the same login. Melete checks both
+  torrents and verifies the complete piece before serving any of it.
+- Your Replay: the year as a story of cards over the artwork of what you watched, read and
+  heard most, with your total, a guess, your favourites, your music, your fullest month and
+  hour, one day that stood out and the year before. It opens on 1 December each year, counts up
+  to the end of it, and stays to look back at. Home says when it's ready, and it's linked from
+  each of your stats pages. Only you see yours.
+- A picture of any card of your Replay, upright or square, to save or share. Your own device
+  makes it: nothing is uploaded, there's no link, and your name is only on it if you type it.
+- Admins can find download folders over pinned SFTP and review separate active and completed folder mappings before saving. The check reads Deluge's folder settings without listing torrents or files.
+- Watch-only playback can recover an interior video piece from an
+  already open public release even when an extra file shifts its piece
+  boundaries. Both releases must still belong to the same public search.
+- "Sign in a device" has a page of its own, in the account menu, instead of a form near the
+  bottom of Your account.
+- A device that gives your username when it asks for a code, from home or through your own
+  device on Melete's tunnel, is shown at the top of whichever page you have open. Compare the
+  code and let it in or turn it away, without typing anything. Turning one away silences its
+  address for an hour.
+- For apps: `username` when starting Quick Connect, the devices waiting for you at
+  `/auth/quick-connect/waiting`, a `sign_in` event in the live stream, and
+  `/auth/quick-connect/refuse`.
+- Your stats, in the account menu: a page each for movies, shows, anime, books and music, for
+  this month, this year, last year or all time. Each opens with the time it came to and your
+  favourites, then figures, time by day or month, genres and the like, and the hours of the
+  week, and keeps itself up to date while it's open. Only you see yours.
+- A title can be left out of your stats there, and let back in.
+- A book can be left out by the edition that was read, as the reading figures name it
+  (`PUT /api/v1/me/history/left-out/edition/{id}`); for a manga or comic in a series, the whole
+  series is.
+- Admins can preview Melete's direct access rules for a single Tailscale device without changing network settings. An optional local check compares the server address without requesting peers.
+- What each person has finished and not ranked yet, for apps to offer
+  (`GET /api/v1/me/rankings/unranked`).
+- Administrators who enable download previews can use the API to play
+  verified pieces of a recent single-file v1 torrent while it downloads.
+  A missing piece may interrupt playback.
+- Administrators who enable download previews can play a verified
+  video from a recent multi-file v1 torrent in progress. A shared
+  piece may need bytes from other selected files in that torrent.
+- Check for leaks, on the VPN's card under Outside services: whether what goes through the VPN
+  comes out at your own address, over IPv4 or IPv6, and who looks names up for it. It asks ipify
+  and Mullvad's DNS check, only when you press it, and says first what they see. From then on the
+  VPN's regular check also says at once when the tunnel comes out at your own address, which is
+  only kept in memory (`POST /api/v1/vpn/leak-check`).
+- Melete checks the VPN every 3 minutes and tells admins when it goes down or comes back, under
+  System and by the alerts already set up. Coming out in another country, and losing its
+  forwarded port, are notes there. Only Gluetun beside Melete is asked, and an alert never
+  holds the VPN's address. One you stop from Melete stays quiet. `GET /api/v1/vpn/checked`
+  answers the latest check.
+- Get a comic's or manga's newest chapters before a volume has them: Manage, Books, Wanted comics,
+  "Chapters", series by series. Say from which chapter on, and searches and RSS syncs look for them
+  beside its volumes. A volume is always taken before chapters, and a chapter that a volume here
+  already holds isn't fetched.
+- Clear chapters away once their volume is here (off unless ticked for the series): a chapter
+  Melete downloaded goes to its library's trash for 30 days, only when the volume's own pages show
+  that chapter and nobody is partway through it.
+- On a Deluge server without the playhead plugin, administrators can set
+  MELETE_DELUGE_EDGE_START=1 to give both ends of a new public watch-only
+  download a head start. Off by default.
+- Stream without importing can show when playback needs a verified
+  piece or a backup supplies one. Retries distinguish a missing server
+  reply from waiting for video.
+- Melete now keeps the date, the time really played and the audio
+  language of each viewing, for the stats and yearly recap to come. It
+  stays on the server, belongs to the person who watched, and goes with
+  their account. Nothing shows it yet.
+- An admin can request automatic removal when starting a watch-only
+  torrent. Once the ticket closes or sits idle for 30 minutes, Melete can
+  ask Deluge to remove that whole torrent and its files if ownership is
+  clear and seeding requirements are met. Checks end after six hours.
+- Administrators can choose **Stream without importing** on accepted
+  video torrent results and play or end their streams under **Activity →
+  Queue**. Deluge can keep the whole torrent and continue seeding.
+  Where available, viewers can opt into remote deletion for one stream
+  and see whether Melete accepted that request.
+- With download previews enabled, uncapped admins can start an accepted
+  video torrent through the API and play verified ranges without an import.
+  Closing a ticket ends playback access. Deluge keeps the torrent and
+  files by default.
+- Video search results can flag likely backups for a stream opened in this
+  login. You decide whether to start a second torrent. Melete checks each
+  replacement piece before serving it.
+- Figures for stats pages of what you've watched, for the apps and the web pages to come:
+  anime, films and shows, over any period, with time by day, month and hour, top titles,
+  genres, studios and people (`GET /api/v1/me/stats/watching`). Each person can ask only
+  about themselves.
+- Webtoons are read by scrolling down them in the web reader, as one strip. A comic is taken for
+  one when its file is tagged Webtoon or Long Strip, or most of its pages are at least twice as
+  tall as wide.
+- `layout: "scrolled"` in such a comic's manifest, for the apps.
+- The figures and the order of the cards for a yearly Replay, for the apps and the web pages to
+  come: total time, a guess, the top titles, music, months, hours, a surprise, the year before
+  and your own ranking (`GET /api/v1/me/replay`). One story each for what you've watched, read
+  and listened to, and one with everything. Each person can ask only about themselves.
+
+### Changed
+
+- Watch-only streams and download previews try smaller chunks after a slow
+  read so a player can receive the next bytes sooner on a constrained link.
+- Consecutive missing pieces in a paused video can share a single check
+  and supporting file handle inside the current playback block.
+- Previews of completed seedbox downloads can start and seek sooner on slow
+  connections. Large requests deliver the first 64 KiB before filling a larger block.
+- **Small computers convert fewer videos on their processor at once.** When **Conversions at once** is empty, Melete still runs up to four, but converts at most half as many on the processor as the computer has cores, so two people's films keep playing instead of four stopping and starting. Copying a film's picture isn't counted, and a number you chose stays as it is. Manage, System, Status now says what the computer has and how many it converts.
+- AnimeTosho is no longer offered as a tracker to add, since it has closed. One added before
+  stays, and Indexers says it can be removed.
+- Searching for music to ask for finds a song or album when its artist is typed with it, such as
+  "orbiter noah kahan", and puts what was typed whole first.
+- "Ask for something" has books, audiobooks, comics and manga in the same list as movies, series
+  and music, instead of a second form at the foot of the page. "Ask for a book" on the Books page
+  opens it with books chosen.
+- When a paused watch-only video has missing pieces, Melete can keep
+  reading adjacent gaps from another verified stream in the same login
+  without repeatedly trying the incomplete copy first.
+- Eligible H.264 library copies with 7.1 AAC can play across open
+  groups of pictures. Pieria now chooses independently decodable
+  starts for the fragmented MP4 playlist.
+- Pieria probe and keyframe comparisons now share a positional reader.
+  It rejects incomplete or oversized replies before sending any data from that range.
+- A Pieria build can compare MPEG program stream reports with ffprobe.
+  Library scans and import checks still use ffprobe for those files.
+- After repeated stalls, a download preview checks how quickly playable
+  video arrived before resuming early. When pieces arrive in bursts,
+  playback can wait a little longer to avoid another interruption.
+- Download previews warn when a fast browser buffer may outrun a slow
+  torrent. An explicit startup check can aim for 45 seconds of video
+  while the download falls behind.
+- Seedbox previews start SSH key exchange while Melete checks the
+  selected video with Deluge. Signing in still requires a matching
+  selection and a current login.
+- If a preview conversion fails, you can try the original video without
+  reopening the preview or finding the same file again.
+- Completed download previews show how much video is buffered, pause briefly
+  to refill after a stall and try to recover from a broken connection at
+  the same position. You can stop retries or stay paused.
+- After repeated stalls, a download preview can spend up to twelve seconds
+  refilling while more video arrives. It can resume sooner if delivery
+  speeds up.
+- Completed seedbox previews adjust HTTP block sizes to the measured
+  connection speed. Queued SFTP reads can wait through longer interruptions
+  after the opening block has arrived.
+- Melete reserves folder names formed by `melete-watch-` and 32 hex
+  digits for streaming. Ordinary grabs, imports and leftover cleanup
+  skip these folders even when previews are off.
+- An automatic grab whose best release is being streamed takes the next
+  best release instead of stopping.
+- Send small SSH requests promptly to reduce delays when starting or
+  seeking in a seedbox preview.
+- Completed seedbox previews can start sooner on slow links. Melete now
+  requests an initial 64 KiB over SFTP for ranges larger than 256 KiB.
+- Watch-only playback can recover consecutive pieces through one pinned
+  seedbox connection. Each piece still requires an active supporting
+  stream and a new file check.
+- Admins can leave the server IP blank during a local Tailscale check to
+  find the address matching the playback device's IP version.
+- Admins can preview a direct Tailscale connection from the playback
+  device without typing its address. Shared connections get guidance
+  for checking a device manually.
+- The Tailscale preview now explains what to check when it cannot find
+  a server IP, including when the server needs sign-in or approval.
+- Eligible stereo and 5.1 TrueHD tracks at 192 kHz can use Pieria for 48 kHz AAC
+  with a video copy, including the normal 5.1 stereo mix.
+- Another open public stream of the same video can now fill a playback
+  gap even when the torrents split the file into different piece sizes.
+- After an open backup fills a gap, playback can keep using the completed
+  copy across seeks if the whole video matches. No new download starts.
+- **Background work gets out of the way of a film that's being converted.** Seek-bar previews, looking for intros and credits, offline copies, trailers' sound, compressing and the on-device AI's listening now run at the lowest priority, so on a small computer they no longer slow down what someone is watching.
+- When an open stream has no video listed yet, the Queue waits briefly for
+  Deluge and checks again. Choosing a video remains up to the viewer.
+
+### Fixed
+
+- The account page no longer scrolls sideways on a phone: the hidden field behind **Choose a
+  picture** was as wide as a visible one.
+- AV1 offline copies and conversions on processors without AVX, such as many small PCs' Celerons:
+  the encoder crashed there. They're made with its plain code, more slowly.
+- A stalled or dead torrent for a book or comic is replaced by another release, as a film's is.
+- Books' downloads show under their own title in the list of what's on the move, and a failed
+  one stops counting once another brought the book.
+- A comic's chapter is no longer taken for the volume of the same number: chapter 12 and volume 12
+  are two entries, and having the chapter doesn't stop the volume being looked for. Chapters are
+  listed after a series' volumes. Every comic is read once more at the next scan.
+- A file or release named "Vol.3 Ch.12" is the one chapter, not volume 3.
+- A manga volume whose own details give its first chapter's number is listed by its volume.
+- A chapter you add yourself is placed as one: "Chapter 012", not "Volume 12".
+- The Music, Movies, Shows and other stats pages no longer slide sideways on a phone when the
+  fullest month is January or December.
+- Searching for music, and asking for what was found, no longer fails as soon as MusicBrainz is
+  busy: it's tried for up to half a minute, goes ahead of background matching, and a search made
+  before gets its last answer when MusicBrainz is slow.
+- An artist search no longer waits more than three seconds for artists' portraits.
+- A library whose folder is new and empty can be used. Melete takes an empty folder for a share
+  that isn't mounted, so every download into one waited with no end. The Libraries page now has
+  "Start using it" beside such a folder, for a library that never had files, and the warning
+  says so (`GET /api/v1/libraries/to-start`, `POST /api/v1/libraries/{name}/start`).
+- A tall page in the web reader is fitted to the window instead of losing its foot.
+- When Pieria is enabled for library scans, Melete now uses ffprobe
+  for MP4 files with extended language tags so a conflicting tag
+  cannot change the audio language shown for a track.
+- A long download preview stays available for seeking while the server
+  sends video. The file choice still expires after 30 minutes idle.
+- Download previews can distinguish a file that H.264 conversion does
+  not support from a timeout. You can still try the original video.
+- When Deluge lists a video before creating the file, verified playback can wait for
+  the first piece or use a matching piece from a backup already open in the same login.
+- When an MP4 download starts playing before its index arrives, the web
+  player can wait for the missing range and retry automatically. This
+  also works with Deluge servers that do not allow custom plugins.
+- H.264 previews can play MP4 files whose last AAC packet or rounded
+  movie duration extends just past the video. Mono and stereo AAC-LC
+  at 32 kHz can also play without converting the audio.
+- Download preview checks can report how much video has buffered sooner
+  when the browser stops loading a paused high-bitrate video.
+- A download preview could repeat a fraction of a second when playback
+  resumed after a dropped connection.
+- Keep retrying within the existing startup limit when the first byte of a video
+  is available but a later opening piece is still downloading.
+- A book or comic share that has just dropped out no longer makes its library look emptied. A
+  file someone adds, a download, or a song from YouTube waits instead of going into the empty
+  folder underneath, even when the share goes between two files of one download, and nothing is
+  marked as gone. This also covers a library that was started as new while its share wasn't
+  mounted.
+- **Collected chapters go to the trash** leaves chapters alone when a volume numbers its own
+  chapters from 1 again or has no number, as that volume may not be the one that holds them.
+- On a small processor, a paused video keeps its place when someone else's conversion couldn't
+  have started anyway.
+- Streaming a download carries on when other films are grabbed meanwhile, when an admin saves
+  another service's settings, and when Deluge moves the finished torrent. A stream started with
+  cleanup is still cleaned up after such a save.
+- `MELETE_DELUGE_EDGE_START`, `MELETE_DELUGE_PLAYHEAD` and `MELETE_DOWNLOAD_PREVIEWS` set in
+  `.env` reach Melete.
+- The log no longer says "making seek-bar previews stopped before the end" at each start when
+  they are turned off.
+- A large video header can now finish loading on a slow connection before the player
+  retries the preview from the beginning.
+- The web player can switch a transport copy to H.264 after the
+  same video part fails three times, before retries drain the buffer.
+- The signed-in browser player can resume a refused MPEG-TS video
+  copy as H.264. With hls.js this also covers a later fragment that
+  the server cannot safely copy.
+- Releases that give a title twice, such as "Title | Other title - S01E05", are found, in searches
+  and in RSS syncs, when both are names of the title. TMDB is asked what the title is also called.
+  One with a name that isn't known as the title's is still refused, and says so.
+  So is one of season 1 when a name could be a later season's.
+- Releases whose indexer escapes their names twice ("Tom &amp;amp; Jerry") are matched to their
+  title.
+- Streaming a download can recover from a longer run of missing pieces.
+  After playback advances, the web player can use up to two retries
+  previously spent waiting for data. You can still stop retries at any time.
+- While streaming an active public download, the web player can wait for
+  missing pieces near a failed read before reopening the same video.
+  This works with hosted Deluge without a plugin.
+- A watch-only stream can keep playing through up to three consecutive
+  late pieces in the same response. Melete waits up to three seconds in
+  all and verifies each piece before sending any of its bytes. A larger
+  piece up to 8 MiB can qualify after at least that much continuous video.
+- When the same missing piece keeps interrupting a streamed download,
+  the web player can wait several minutes for it to arrive before
+  asking for a manual retry. Stop retries remains available.
+- Melete declines remote deletion at stream start if another torrent
+  already shares the destination or a parent folder. The video remains
+  available and ending access frees the stream slot immediately.
+- After an interruption, watching ten seconds across several short seeks
+  restores the shorter initial retry delay for a watch-only stream.
+  Skipping ahead does not count as watching.
+
+### Security
+
+- Melete asks browsers and proxies to keep download lists and refused playback requests out
+  of their caches. Download responses also ask browsers to omit the referring URL.
+- Changing a download server's host, port, account or SSH key now requires re-entering the SFTP password before testing or saving. A password set in `.env` is never sent to a different server.
+
 ## [0.16.1] - 2026-12-21
 
 ### Fixed
@@ -2553,7 +3062,8 @@ Compare links. After the first release, the pattern is:
 and for the first release:
 [0.1.0]: https://github.com/Virel0/Melete/releases/tag/v0.1.0
 -->
-[Unreleased]: https://github.com/Virel0/Melete/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/Virel0/Melete/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/Virel0/Melete/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/Virel0/Melete/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/Virel0/Melete/compare/v0.15.0...v0.16.0
 [0.15.0]: https://github.com/Virel0/Melete/compare/v0.14.0...v0.15.0
