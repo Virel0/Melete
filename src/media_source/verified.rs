@@ -262,6 +262,9 @@ impl MediaSource for Verified {
             let count = self.size().saturating_sub(offset).min(length as u64) as usize;
             let mut out = Vec::with_capacity(count);
             let mut last = self.last.lock().await;
+            // Direct playback opens a fresh reader for every HTTP range.
+            // Keep first-block failures immediate even if it spans many pieces.
+            let continuing = last.is_some();
             while out.len() < count {
                 let base = self.manifest.files[self.index].offset;
                 let at = base + offset + out.len() as u64;
@@ -275,8 +278,13 @@ impl MediaSource for Verified {
                         );
                     *last = Some((
                         index,
-                        self.available(index, gaps.as_ref(), base + offset + count as u64)
-                            .await?,
+                        self.available(
+                            index,
+                            gaps.as_ref(),
+                            base + offset + count as u64,
+                            continuing,
+                        )
+                        .await?,
                     ));
                 }
                 let (cached, data) = last.as_mut().expect("verified piece");
