@@ -3,10 +3,15 @@
 
 use super::*;
 
-/// Makes `dir` and any folders above it that are missing, recording each one before it's made
+/// Makes `dir`, in the library at `root`, and any folders above it that are missing, recording each one before it's made
 /// (`downloads.created_dirs`), so taking the download away again removes only folders it made,
 /// across retries and restarts.
-pub(crate) async fn make_dirs(pool: &SqlitePool, id: i64, dir: &Path) -> Result<(), Stop> {
+pub(crate) async fn make_dirs(
+    pool: &SqlitePool,
+    id: i64,
+    root: &Path,
+    dir: &Path,
+) -> Result<(), Stop> {
     let probe = dir.to_path_buf();
     let missing: Vec<PathBuf> = blocking_in(dir, move || {
         Ok(probe
@@ -27,8 +32,8 @@ pub(crate) async fn make_dirs(pool: &SqlitePool, id: i64, dir: &Path) -> Result<
         .await
         .map_err(|err| Stop::Retry(format!("the database: {err}")))?;
     }
-    let at = dir.to_path_buf();
-    blocking_in(dir, move || create_dirs(&at)).await
+    let (library, at) = (root.to_path_buf(), dir.to_path_buf());
+    blocking_in(dir, move || create_dirs_in(&library, &at)).await
 }
 
 /// Deletes the download's part files ([`delete_partials`]) and then the folders its copy made,

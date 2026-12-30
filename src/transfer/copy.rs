@@ -30,26 +30,12 @@ pub(super) async fn copy_all(
     check: Option<&verify::Check>,
     anyway: bool,
 ) -> Result<contents::Left, Halted> {
-    // An unmounted share looks like an empty folder; writing there would fill the host's disk.
-    let root = plan.root.clone();
-    let mounted = blocking_in(&plan.root, move || {
-        Ok(std::fs::read_dir(&root)
-            .map(|mut d| d.next().is_some())
-            .unwrap_or(false))
-    })
-    .await?;
-    if !mounted {
-        return Err(Stop::Retry(format!(
-            "the library folder {} is missing or empty; is the share mounted?",
-            plan.root.display()
-        ))
-        .into());
-    }
+    mounted(&plan.root).await?;
     let connection = seedbox
         .connect()
         .await
         .map_err(|err| Stop::Retry(err.to_string()))?;
-    make_dirs(pool, id, &plan.dir).await?;
+    make_dirs(pool, id, &plan.root, &plan.dir).await?;
     let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
     let (placed, _added): (String, i64) =
         sqlx::query_as("SELECT placed, added_at FROM downloads WHERE id = ?")
@@ -103,7 +89,7 @@ pub(super) async fn copy_files(
             "" => plan.dir.clone(),
             folder => {
                 let dir = plan.dir.join(folder);
-                make_dirs(pool, id, &dir).await?;
+                make_dirs(pool, id, &plan.root, &dir).await?;
                 dir
             }
         };
@@ -194,6 +180,27 @@ pub(crate) async fn blocking<T: Send + 'static>(
         .map_err(|err| Stop::Retry(format!("a file-system task failed: {err}")))?
 }
 
+/// Refuses a copy into the library at `root` while its folder is missing or looks unmounted:
+/// writing there would fill the host's disk, and make the folder look like a library.
+pub(crate) async fn mounted(root: &Path) -> Result<(), Stop> {
+    let at = root.to_path_buf();
+    let unmounted = blocking_in(root, move || {
+        Ok(health::looks_unmounted(&at).unwrap_or(true))
+    })
+    .await?;
+    match unmounted {
+        true => Err(gone(root)),
+        false => Ok(()),
+    }
+}
+
+fn gone(root: &Path) -> Stop {
+    Stop::Retry(format!(
+        "the library folder {} is missing or empty; is the share mounted?",
+        root.display()
+    ))
+}
+
 /// [`blocking`] for file work in the library `path` is in: refused at once while that library
 /// isn't responding, and given up on after the library check's time limit, which counts it as
 /// not responding. Either way the copy waits for it.
@@ -226,6 +233,16 @@ async fn in_time<T>(
             })
         }
     }
+}
+
+/// [`create_dirs`] for `dir` in the library at `root`, looking first, as [`mounted`] does: a
+/// share can go between two files, and making the folder again under it would let the next one
+/// in. It reads the disk.
+pub(crate) fn create_dirs_in(root: &Path, dir: &Path) -> Result<(), Stop> {
+    if health::looks_unmounted(root).unwrap_or(true) {
+        return Err(gone(root));
+    }
+    create_dirs(dir)
 }
 
 /// Creates the destination and any folders above it that don't exist, as u=rwx,g=rwx,o=rx

@@ -54,6 +54,8 @@ struct Known {
     libraries: HashMap<PathBuf, (i64, String)>,
     /// The ones not responding, by folder.
     down: HashMap<PathBuf, Down>,
+    /// The folders of those that have had files.
+    had_files: HashSet<PathBuf>,
 }
 
 static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
@@ -161,13 +163,33 @@ pub async fn unless_down<T>(root: &Path, work: impl Future<Output = T>) -> anyho
 
 /// Reads the folder: answered when it has something in it.
 fn read(root: &Path) -> Result<(), String> {
-    let mut entries =
-        std::fs::read_dir(root).map_err(|err| format!("its folder can't be read: {err}"))?;
-    match entries.next() {
-        Some(Ok(_)) => Ok(()),
-        Some(Err(err)) => Err(format!("its folder can't be read: {err}")),
-        None => Err(EMPTY.into()),
+    match looks_unmounted(root) {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(EMPTY.into()),
+        Err(err) => Err(format!("its folder can't be read: {err}")),
     }
+}
+
+/// Whether the library's folder at `root` looks like an unmounted share's: empty, or holding
+/// only the file a new library was started with ([`super::new_empty::MARKER`]) though the
+/// library has had files since. That file is then in the folder the share is mounted over.
+/// Nothing is written into such a folder. It reads the disk.
+pub fn looks_unmounted(root: &Path) -> std::io::Result<bool> {
+    let mut marked = false;
+    for entry in std::fs::read_dir(root)? {
+        if entry?.file_name() != super::new_empty::MARKER {
+            return Ok(false);
+        }
+        marked = true;
+    }
+    Ok(!marked || known().had_files.contains(root))
+}
+
+/// Notes which libraries have had files, for [`looks_unmounted`].
+async fn note_files(pool: &SqlitePool) -> sqlx::Result<()> {
+    let had = super::new_empty::had_files(pool).await?;
+    known().had_files = had.into_iter().map(PathBuf::from).collect();
+    Ok(())
 }
 
 /// Reads `root` with `read` on a thread of its own, giving up after `limit`. A read from before
@@ -303,6 +325,7 @@ async fn check_with(
     limit: Duration,
     read: fn(&Path) -> Result<(), String>,
 ) -> sqlx::Result<Vec<Change>> {
+    note_files(pool).await?;
     let reads = futures_util::future::join_all(
         libraries
             .iter()
@@ -346,6 +369,7 @@ async fn record(pool: &SqlitePool, id: i64, root: &Path) -> sqlx::Result<()> {
 
 /// Reads one library's folder now rather than at the next check, and records whether it answers.
 pub async fn check_one(pool: &SqlitePool, id: i64, name: &str, root: &Path) -> sqlx::Result<()> {
+    note_files(pool).await?;
     let read = answers(root, LIMIT, read).await;
     note_named((id, name), root, read, unix_now());
     record(pool, id, root).await

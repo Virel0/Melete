@@ -49,7 +49,7 @@ pub(super) fn walk_from(
     folder: Option<&str>,
     folders: &AtomicUsize,
 ) -> anyhow::Result<Walked> {
-    if fs::read_dir(root)?.next().is_none() {
+    if super::health::looks_unmounted(root)? {
         bail!("the folder is empty; is the share mounted?");
     }
     let canonical_root = fs::canonicalize(root)?;

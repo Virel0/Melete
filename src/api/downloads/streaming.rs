@@ -58,7 +58,8 @@ struct Selection {
 }
 type Session = (Vec<u8>, String);
 
-/// The router owns this state. Replacing the download settings drops all selectors.
+/// Outlasts the router being set up afresh for another service ([`super::Watch`]). Replacing
+/// the download settings drops all selectors.
 pub(super) struct Shelf {
     streams: Arc<watch_only::Streams>,
     entries: std::sync::Mutex<HashMap<Session, Selection>>,
@@ -241,7 +242,15 @@ fn videos(
             folder: root.len(),
             size: file.size,
             index: file.index,
-            fingerprint: Sha256::digest(format!("{saved}\0{}\0{}", file.path, file.size)).into(),
+            // Checked pieces protect a verified file wherever it is, so Deluge may move the
+            // finished torrent. Without them its folder is part of what was chosen.
+            fingerprint: Sha256::digest(format!(
+                "{}\0{}\0{}",
+                if mapping.is_some() { "" } else { saved },
+                file.path,
+                file.size
+            ))
+            .into(),
         });
     }
     choices.sort_by_key(|v| v.index);

@@ -63,9 +63,10 @@ pub async fn add(
         ))));
     }
     let (user, library) = (user.id, details.library_id);
+    let had_files = crate::library::new_empty::had_anything(pool, library).await?;
     // Finished even if whoever asked goes away meanwhile.
     tokio::task::spawn_blocking(move || {
-        put(&claim, &to)?;
+        put(&claim, &to, had_files)?;
         claim.added = true;
         let format = claim.seen.format;
         tracing::info!(user, library, format, "added a book file");
@@ -244,7 +245,14 @@ async fn among_comics(
 
 /// Copies the file at `from` to its place, whole or not at all; the folders made for it go too
 /// when it can't be.
-fn put(claim: &Claim, to: &Destination) -> Result<(), Refused> {
+fn put(claim: &Claim, to: &Destination, had_files: bool) -> Result<(), Refused> {
+    // The regular check may not have seen a share go yet, and a file put in the folder under it
+    // would make that look like the library. A library that never had files is left to it.
+    if had_files && crate::library::health::looks_unmounted(&to.root).unwrap_or(true) {
+        return Err(Refused::Conflict(
+            "that library's folder is missing or empty; its share may not be mounted".into(),
+        ));
+    }
     let target = to.dir.join(&to.name);
     let there = || Refused::Conflict("a file by that name is in the library already".into());
     if target.symlink_metadata().is_ok() {

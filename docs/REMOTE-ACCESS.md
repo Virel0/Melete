@@ -193,7 +193,8 @@ MELETE_TRUSTED_PROXIES=10.20.0.1
   - **music**: the music library, playing it, and everything the Aoide apps sync.
   - **requests**: asking for things, following them, importing playlists.
   - **admin**: settings, Wanted, downloads, users, approving requests.
-  - Signing in, your own account and the household's web page go through every way that opens
+  - Signing in, your own account (with your own history, stats, rankings and Replay, whatever
+    they're of) and the household's web page go through every way that opens
     any of `video`, `music`, `requests` or `admin`. A way that opens only `party`, for watch
     party guests who never sign in, serves the guests' page and only the files it loads, and
     answers everything else with a bare 404: nothing to sign in to, and nothing of the

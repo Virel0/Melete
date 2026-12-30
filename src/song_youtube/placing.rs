@@ -19,6 +19,15 @@ pub(super) async fn import(
     let Some((root, dir)) = destination else {
         return Err("it has no music library, so there's nowhere to put it".into());
     };
+    if let Some(down) = crate::library::health::down_at(&root) {
+        return Err(crate::transfer::waiting(&down));
+    }
+    // A library that never had files may be empty; the check above speaks for it.
+    let had_files = crate::library::new_empty::had_files(pool)
+        .await
+        .map_err(|err| format!("the database: {err}"))?
+        .iter()
+        .any(|had| Path::new(had) == root);
     let extension = file
         .extension()
         .and_then(|e| e.to_str())
@@ -29,10 +38,15 @@ pub(super) async fn import(
     if stem.is_empty() {
         return Err("its title has nothing a file name can hold".into());
     }
-    let (from, into) = (file.to_path_buf(), dir.clone());
-    let target = crate::transfer::blocking(move || place(&from, &into, &stem, &extension))
-        .await
-        .map_err(why)??;
+    let (from, library, into) = (file.to_path_buf(), root.clone(), dir.clone());
+    let placing = move || {
+        match had_files {
+            true => crate::transfer::create_dirs_in(&library, &into)?,
+            false => crate::transfer::create_dirs(&into)?,
+        }
+        place(&from, &into, &stem, &extension)
+    };
+    let target = crate::transfer::blocking(placing).await.map_err(why)??;
     // Tagged under an id of its own, apart from downloads': the song's, negated.
     let note = crate::album_fix::fix_song(pool, fixes, -song.id, song.id, &target).await?;
     if let Err(err) = crate::library::ask_scan_of(pool, &dir).await {
@@ -54,7 +68,6 @@ fn place(
     stem: &str,
     extension: &str,
 ) -> Result<Result<PathBuf, String>, Stop> {
-    crate::transfer::create_dirs(dir)?;
     for n in 1..10 {
         let name = if n == 1 {
             format!("{stem}.{extension}")

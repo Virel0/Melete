@@ -127,3 +127,17 @@ async fn a_volume_without_comicinfo_fits_by_its_name_and_joins_the_series_folder
     assert_eq!(state, "imported", "{message:?}");
     assert_eq!(tree(&existing), ["Volume 04.cbr", "v01.cbz"]);
 }
+
+#[tokio::test]
+async fn nothing_is_copied_into_an_empty_comics_folder() {
+    let r = rig().await;
+    let files = r.seed(&[("Scans/Berserk - Volume 04.cbr", data(80, 2))]);
+    let id = r.comic_download(&files, r#"["4"]"#).await;
+    let comics = r.local.path().join("comics");
+    std::fs::remove_file(comics.join(".keep")).unwrap();
+    transfer(&r.pool, &r.seedbox, None, id).await.unwrap();
+    let (state, message, ..) = r.state(id).await;
+    assert_eq!(state, "completed");
+    assert!(message.unwrap().contains("is the share mounted"));
+    assert_eq!(std::fs::read_dir(&comics).unwrap().count(), 0);
+}

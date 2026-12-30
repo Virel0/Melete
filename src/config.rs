@@ -154,7 +154,7 @@ pub struct Config {
 }
 
 /// A value kept out of `Debug` output, so logging the config cannot leak it.
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Secret(String);
 
 impl Secret {

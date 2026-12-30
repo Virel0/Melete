@@ -268,3 +268,42 @@ async fn a_chapter_someone_has_bookmarks_in_stays() {
         ["Chapter 009.cbz", "Chapter 012.cbz", "Volume 02.cbz"]
     );
 }
+
+#[tokio::test]
+async fn volumes_that_number_their_chapters_from_the_start_again_take_none() {
+    // The second volume's chapters by its own numbering, 1 to 3.
+    let f = fixture().await;
+    f.run("DELETE FROM book_pages; UPDATE book_works SET series_order = 1 WHERE key = 'berserkc9'")
+        .await;
+    for chapter in 1..=3 {
+        pages(&f, 2, chapter, 18).await;
+    }
+    assert_eq!(trash_collected(&f.pool).await.unwrap(), 0);
+    assert_eq!(f.here(), ALL);
+
+    // Beside another volume that starts at the same chapter, neither can be told.
+    let f = fixture().await;
+    f.run(
+        "INSERT INTO book_works (id, key, title, series_id, series_number, series_order)
+             VALUES (3, 'berserk3', 'Berserk 3', 1, '3', 3)",
+    )
+    .await;
+    scanned(&f, 3, 3, "Berserk/Volume 03.cbz").await;
+    pages(&f, 3, 9, 18).await;
+    assert_eq!(trash_collected(&f.pool).await.unwrap(), 0);
+
+    // One that carries on from the volume before is as good as ever.
+    f.run("DELETE FROM book_pages WHERE edition_id = 3").await;
+    pages(&f, 3, 12, 18).await;
+    assert_eq!(trash_collected(&f.pool).await.unwrap(), 4);
+}
+
+#[tokio::test]
+async fn a_volume_without_a_number_takes_none() {
+    // Which chapters "9" and on are its own can't be told from where it stands.
+    let f = fixture().await;
+    f.run("UPDATE book_works SET series_number = NULL, series_order = NULL WHERE id = 2")
+        .await;
+    assert_eq!(trash_collected(&f.pool).await.unwrap(), 0);
+    assert_eq!(f.here(), ALL);
+}

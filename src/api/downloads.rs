@@ -30,12 +30,69 @@ struct DownloadState {
     slskd: Option<Arc<crate::slskd::Client>>,
 }
 
-/// The download routes, for admins only. Without `pipeline` (downloads off) or `slskd` (no
-/// Soulseek), the routes that need them refuse.
+/// What's being previewed or streamed, and the piece tables it's checked with, kept while the
+/// API is set up afresh for another service's settings. New download settings start it over.
+#[derive(Clone, Default)]
+pub struct Watch(Arc<std::sync::Mutex<Option<Watched>>>);
+
+struct Watched {
+    settings: crate::config::Downloads,
+    recent: Arc<crate::media_source::verified::Recent>,
+    shelf: Arc<streaming::Shelf>,
+}
+
+impl Watch {
+    /// Gives a client made with `settings` the piece tables of the one before it, when its
+    /// settings were the same.
+    pub(crate) fn carry_on(
+        &self,
+        settings: &crate::config::Downloads,
+        client: &mut crate::deluge::Client,
+    ) {
+        let mut kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match kept.as_ref().filter(|k| k.settings == *settings) {
+            Some(same) => client.recent = same.recent.clone(),
+            None => {
+                *kept = Some(Watched {
+                    settings: settings.clone(),
+                    recent: client.recent.clone(),
+                    shelf: Arc::default(),
+                });
+            }
+        }
+    }
+
+    /// Forgets it all: downloads were turned off.
+    pub(crate) fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// The selections that go with `pipeline`: those kept, or none yet.
+    fn shelf(&self, pipeline: Option<&Arc<Pipeline>>) -> Arc<streaming::Shelf> {
+        let kept = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        kept.as_ref()
+            .filter(|k| pipeline.is_some_and(|p| Arc::ptr_eq(&p.deluge.recent, &k.recent)))
+            .map_or_else(Arc::default, |k| k.shelf.clone())
+    }
+}
+
+/// [`routes_with`], keeping nothing from an API built before.
+#[cfg(test)]
 pub fn routes(
     pool: SqlitePool,
     pipeline: Option<Arc<Pipeline>>,
     slskd: Option<Arc<crate::slskd::Client>>,
+) -> Router {
+    routes_with(pool, pipeline, slskd, &Watch::default())
+}
+
+/// The download routes, for admins only. Without `pipeline` (downloads off) or `slskd` (no
+/// Soulseek), the routes that need them refuse.
+pub fn routes_with(
+    pool: SqlitePool,
+    pipeline: Option<Arc<Pipeline>>,
+    slskd: Option<Arc<crate::slskd::Client>>,
+    watch: &Watch,
 ) -> Router {
     let auth = AppState {
         pool: pool.clone(),
@@ -79,7 +136,7 @@ pub fn routes(
         // Wrap the admin check too, including requests refused before a handler runs.
         .route_layer(middleware::map_response(private_response))
         .with_state(DownloadState {
-            watch: Arc::default(),
+            watch: watch.shelf(pipeline.as_ref()),
             pool,
             pipeline,
             slskd,

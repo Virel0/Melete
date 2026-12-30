@@ -415,3 +415,28 @@ async fn someone_adds_files_only_once_an_admin_lets_them() {
     );
     assert_eq!(r.waiting(), 0);
 }
+
+#[tokio::test]
+async fn nothing_is_added_to_a_library_whose_share_just_went() {
+    let r = rig().await;
+    let books = r.dir.path().join("books");
+    sqlx::raw_sql(
+        "INSERT INTO book_works (id, key, title) VALUES (1, 'emma', 'Emma');
+         INSERT INTO book_editions (library_id, rel_path, format, size, modified_at,
+             first_seen_generation, seen_generation, read_version, work_id, title)
+             VALUES (1, 'Emma.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Emma');",
+    )
+    .execute(&r.pool)
+    .await
+    .unwrap();
+    let details = json!({ "library_id": 1, "title": "Harbour", "author": "Ann" });
+    let (status, said) = r.add("Harbour.epub", dune(), details).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{said}");
+    assert!(
+        said["error"]
+            .as_str()
+            .unwrap()
+            .contains("may not be mounted")
+    );
+    assert_eq!(std::fs::read_dir(&books).unwrap().count(), 0);
+}

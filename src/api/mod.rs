@@ -192,6 +192,8 @@ pub struct Kept {
     pub tunnel: Arc<crate::tunnel::Slot>,
     /// Book and comic files people sent, waiting to be added to a library.
     pub book_uploads: Arc<crate::books::uploads::Uploads>,
+    /// Downloads being previewed or streamed.
+    pub watch: downloads::Watch,
 }
 
 /// Every route the server answers, keeping nothing from an API built before.
@@ -317,7 +319,7 @@ pub fn server_with(
             wikimedia,
         },
         &slskd,
-        downloads,
+        (downloads, &kept.watch),
         list_sources,
     );
     watching_routes(

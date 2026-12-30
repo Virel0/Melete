@@ -162,6 +162,7 @@ pub(super) async fn stage_all(
     id: i64,
     plan: &Plan,
 ) -> Result<(Vec<Staged>, Vec<String>), Stop> {
+    transfer::mounted(&plan.root).await?;
     let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
     let placed: String = sqlx::query_scalar("SELECT placed FROM downloads WHERE id = ?")
         .bind(id)
@@ -169,7 +170,7 @@ pub(super) async fn stage_all(
         .await
         .map_err(db)?;
     let placed: Vec<String> = serde_json::from_str(&placed).unwrap_or_default();
-    transfer::make_dirs(pool, id, &plan.dir).await?;
+    transfer::make_dirs(pool, id, &plan.root, &plan.dir).await?;
     let mut staged: Vec<Staged> = Vec::new();
     for file in &plan.files {
         let target = plan.dir.join(&file.name);

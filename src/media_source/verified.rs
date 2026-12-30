@@ -136,6 +136,7 @@ struct Entry {
     hash: String,
     manifest: Arc<Manifest>,
     until: Instant,
+    used: Instant,
 }
 
 #[derive(Default)]
@@ -149,14 +150,21 @@ impl Recent {
         let mut entries = self.0.lock().expect("preview manifests");
         let start_timer = entries.is_empty();
         entries.retain(|e| e.id != id && e.until > Instant::now());
+        // The one used longest ago makes room. A table something reads with stays, unless
+        // they all are being read.
         if entries.len() >= 4 {
-            entries.pop_front();
+            let idle = |e: &Entry| Arc::strong_count(&e.manifest) == 1;
+            let oldest = (0..entries.len())
+                .min_by_key(|&i| (!idle(&entries[i]), entries[i].used))
+                .unwrap_or_default();
+            entries.remove(oldest);
         }
         entries.push_back(Entry {
             id,
             hash: hash.to_owned(),
             manifest: Arc::new(manifest),
             until: Instant::now() + LIFETIME,
+            used: Instant::now(),
         });
         if start_timer {
             let weak = Arc::downgrade(self);
@@ -179,9 +187,12 @@ impl Recent {
         self.0
             .lock()
             .expect("preview manifests")
-            .iter()
+            .iter_mut()
             .find(|e| e.id == id && e.hash == hash && e.until > Instant::now())
-            .map(|e| e.manifest.clone())
+            .map(|e| {
+                e.used = Instant::now();
+                e.manifest.clone()
+            })
     }
 }
 
@@ -442,6 +453,32 @@ mod tests {
             ErrorKind::InvalidInput
         );
         assert!(source.read_at(u64::MAX, 1).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn later_grabs_leave_a_piece_table_that_is_being_read() {
+        let torrent = b"d4:infod6:lengthi7e4:name8:clip.mp412:piece lengthi16384e6:pieces20:abcdefghijklmnopqrstee";
+        let hash = crate::deluge::torrent_hash(torrent).unwrap();
+        let recent = Arc::new(Recent::default());
+        for id in 1..=4 {
+            recent.remember(id, &hash, torrent);
+        }
+        let watched = recent.get(1, &hash).unwrap();
+        for id in 5..=8 {
+            recent.remember(id, &hash, torrent);
+        }
+        assert!(recent.get(1, &hash).is_some());
+        let left = |ids: std::ops::RangeInclusive<i64>| {
+            ids.filter(|id| recent.0.lock().unwrap().iter().any(|e| e.id == *id))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(left(1..=8), [1, 6, 7, 8]);
+
+        // Once it's no longer read, the one used longest ago goes, not the one added first.
+        drop(watched);
+        assert!(recent.get(6, &hash).is_some());
+        recent.remember(9, &hash, torrent);
+        assert_eq!(left(1..=9), [1, 6, 8, 9]);
     }
 
     #[test]

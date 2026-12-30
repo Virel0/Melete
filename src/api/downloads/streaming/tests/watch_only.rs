@@ -2,6 +2,7 @@ mod suggestions;
 use super::*;
 use serde_json::Value;
 mod recovery;
+mod settings_saved;
 
 const START: &str = "/api/v1/releases/7/stream";
 const LIST: &str = "/api/v1/streams";

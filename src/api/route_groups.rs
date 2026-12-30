@@ -196,7 +196,7 @@ pub(super) fn wanting_routes(
     tmdb: &Option<Arc<tmdb::Client>>,
     music: MusicLookups,
     slskd: &Option<Arc<crate::slskd::Client>>,
-    downloads: Option<Arc<crate::downloads::Pipeline>>,
+    (downloads, watch): (Option<Arc<crate::downloads::Pipeline>>, &downloads::Watch),
     list_sources: Option<crate::lists::Sources>,
 ) -> Router {
     let MusicLookups {
@@ -257,7 +257,12 @@ pub(super) fn wanting_routes(
         .merge(high_frame_rate::routes(pool.clone()))
         .merge(make_room::routes(pool.clone()))
         .merge(unstyled_subtitles::routes(pool.clone()))
-        .merge(downloads::routes(pool.clone(), downloads, slskd.clone()))
+        .merge(downloads::routes_with(
+            pool.clone(),
+            downloads,
+            slskd.clone(),
+            watch,
+        ))
         .merge(lists::routes(pool.clone(), list_sources))
 }
 

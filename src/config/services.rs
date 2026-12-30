@@ -83,7 +83,7 @@ pub struct Slskd {
 }
 
 /// Deluge on the seedbox, through its web UI, and the seedbox's SFTP.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Downloads {
     /// Whether admins may preview eligible videos over pinned SFTP.
     pub download_previews: bool,
@@ -96,7 +96,7 @@ pub struct Downloads {
 }
 
 /// The seedbox's SFTP server.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Seedbox {
     /// `MELETE_SEEDBOX_HOST` and `MELETE_SEEDBOX_PORT` (default 22).
     pub host: String,
