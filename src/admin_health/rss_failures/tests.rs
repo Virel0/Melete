@@ -11,7 +11,7 @@ async fn indexer_findings(pool: &SqlitePool) -> Vec<(Level, &'static str, String
         .collect()
 }
 
-/// An RSS sync at `at` where Nyaa (`nyaa`) answered with `error`, or answered.
+/// An RSS sync at `at` where the indexer `nyaa`, called Nyaa, answered with `error`, or answered.
 async fn sync(pool: &SqlitePool, at: i64, nyaa: i64, error: Option<&str>) {
     let asked = serde_json::json!([
         { "indexer_id": nyaa, "name": "Nyaa", "results": 0, "error": error },
@@ -80,4 +80,32 @@ async fn an_indexer_at_its_limit_is_a_note_until_it_says_so_three_syncs_running(
             "Nyaa failed in the latest RSS sync: the indexer answered 503".to_owned(),
         )]
     );
+}
+
+#[tokio::test]
+async fn a_tracker_that_has_closed_is_a_note_saying_it_can_be_removed() {
+    let pool = db::open_in_memory().await;
+    let tosho = crate::indexers::add_preset(&pool, "animetosho")
+        .await
+        .unwrap()
+        .unwrap();
+    sync(&pool, 10, tosho, Some("a web page: Feed disabled")).await;
+    assert_eq!(
+        indexer_findings(&pool).await,
+        [(
+            Level::Note,
+            "indexer_closed",
+            "Nyaa has closed, so nothing will be found there again. You can remove it.".to_owned(),
+        )]
+    );
+    // Should it ever answer again, there's nothing to say.
+    sync(&pool, 20, tosho, None).await;
+    assert_eq!(indexer_findings(&pool).await, []);
+    // One an admin added themselves is only failing, whatever its address.
+    sqlx::query("UPDATE indexers SET source = 'prowlarr', source_id = 1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sync(&pool, 30, tosho, Some("a web page: Feed disabled")).await;
+    assert_eq!(indexer_findings(&pool).await[0].1, "indexer_failed");
 }

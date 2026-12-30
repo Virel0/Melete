@@ -17,7 +17,6 @@ export { profiles } from "/web/sources-profiles.js";
 const PRESETS = [
   { key: "thepiratebay", name: "The Pirate Bay", kind: "apibay", about: "Movies and series, through its JSON API." },
   { key: "nyaa", name: "Nyaa", kind: "nyaa", about: "Anime with English subtitles, through its RSS feed." },
-  { key: "animetosho", name: "AnimeTosho", kind: "torznab", about: "Anime, through its Torznab feed." },
   { key: "uindex", name: "Uindex", kind: "uindex", about: "Movies, series and anime; needs MELETE_FLARESOLVERR_URL on the server." },
 ];
 

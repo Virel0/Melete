@@ -91,7 +91,7 @@ const ADMIN = [
   { name: "Followed artists", href: "#/admin/music/following", kind: "Manage", words: "new albums following" },
   { name: "Queue", href: "#/admin/movies/activity", kind: "Manage", words: "downloads deluge download server seedbox activity" },
   { name: "Indexers", href: "#/admin/indexers/list", kind: "Manage", words: "trackers torznab test rename turn off remove" },
-  { name: "Add an indexer", href: "#/admin/indexers/add", kind: "Manage", words: "public trackers pirate bay nyaa animetosho uindex torznab jackett own custom" },
+  { name: "Add an indexer", href: "#/admin/indexers/add", kind: "Manage", words: "public trackers pirate bay nyaa uindex torznab jackett own custom" },
   { name: "Import indexers from Prowlarr", href: "#/admin/indexers/add", kind: "Manage" },
   { name: "Soulseek", href: "#/admin/indexers/soulseek", kind: "Manage", words: "slskd shares songs albums" },
   { name: "RSS syncs", href: "#/admin/indexers/activity", kind: "Manage", words: "sync now" },

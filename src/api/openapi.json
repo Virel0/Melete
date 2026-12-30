@@ -6712,13 +6712,13 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Add a public tracker Melete reaches itself",
-        "description": "thepiratebay (its JSON API at apibay.org: films by IMDb id or name, shows by name; RSS sync reads its last two days' busiest video releases), nyaa (its RSS feed, English-translated anime, searched by title) animetosho (its Torznab feed, no key) or uindex (its search page, through the FlareSolverr in MELETE_FLARESOLVERR_URL, since it's behind Cloudflare's browser check). Added turned on; Prowlarr imports leave it alone.",
+        "description": "thepiratebay (its JSON API at apibay.org: films by IMDb id or name, shows by name; RSS sync reads its last two days' busiest video releases), nyaa (its RSS feed, English-translated anime, searched by title) or uindex (its search page, through the FlareSolverr in MELETE_FLARESOLVERR_URL, since it's behind Cloudflare's browser check). Added turned on; Prowlarr imports leave it alone.",
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
-            "schema": {"enum": ["thepiratebay", "nyaa", "animetosho", "uindex"]}
+            "schema": {"enum": ["thepiratebay", "nyaa", "uindex"]}
           }
         ],
         "responses": {
@@ -6729,7 +6729,7 @@
           "401": {"$ref": "#/components/responses/Unauthorized"},
           "403": {"$ref": "#/components/responses/Forbidden"},
           "404": {
-            "description": "Not a tracker Melete knows",
+            "description": "Not a tracker Melete knows, or one that has closed",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           },
           "409": {
@@ -22329,7 +22329,7 @@
           "source": {"enum": ["prowlarr", "melete"]},
           "kind": {
             "enum": ["torznab", "apibay", "nyaa", "uindex"],
-            "description": "How it's reached: a Torznab feed (Prowlarr's, or AnimeTosho's), The Pirate Bay's JSON API, Nyaa's RSS feed, or Uindex's search page through FlareSolverr."
+            "description": "How it's reached: a Torznab feed (Prowlarr's, or one added by hand), The Pirate Bay's JSON API, Nyaa's RSS feed, or Uindex's search page through FlareSolverr."
           },
           "added_at": {"type": "integer", "description": "Unix seconds."},
           "proxy": {"type": "boolean", "description": "Whether it, and the torrents its results link to, go through the proxy set under Outside services; off until an admin switches it on."}
@@ -28813,6 +28813,7 @@
               "indexers_off",
               "indexer_failed",
               "indexer_limited",
+              "indexer_closed",
               "requests_waiting",
               "downloads_failed",
               "downloads_held",
@@ -28851,7 +28852,7 @@
           "count": {"type": "integer", "description": "How many things it's about."},
           "id": {
             "type": ["integer", "null"],
-            "description": "The indexer (indexer_failed, indexer_limited), library (files_missing, files_unparsed, disk_nearly_full, library_unreachable) or wanted movie or series (runtime_checks_failed: GET /api/v1/runtime-checks/{kind}/{id}) it's about."
+            "description": "The indexer (indexer_failed, indexer_limited, indexer_closed), library (files_missing, files_unparsed, disk_nearly_full, library_unreachable) or wanted movie or series (runtime_checks_failed: GET /api/v1/runtime-checks/{kind}/{id}) it's about."
           }
         }
       },

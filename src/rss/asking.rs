@@ -2,6 +2,19 @@
 
 use super::*;
 
+/// How an outcome that says an indexer wasn't asked starts: it has nothing that's wanted.
+const NOTHING_TO_ASK: &str = "it has no ";
+
+/// Whether an indexer was asked and gave nothing back but a failure. One not asked, or that
+/// failed for some categories only, hasn't stopped answering.
+pub(super) fn stopped_answering(outcome: &IndexerOutcome) -> bool {
+    outcome.results == 0
+        && outcome
+            .error
+            .as_deref()
+            .is_some_and(|why| !why.starts_with(NOTHING_TO_ASK))
+}
+
 /// What each indexer answered, in the indexers' order, with the releases it sent.
 pub(super) type Outcomes = Vec<(IndexerOutcome, Vec<torznab::Item>)>;
 
@@ -24,16 +37,16 @@ pub(super) async fn ask_indexers(
             .map(i64::to_string)
             .collect();
         let none = match (albums_wanted, books.is_empty()) {
-            (true, true) => "it has no movie, TV or music categories",
-            (false, true) => "it has no movie or TV categories",
-            (true, false) => "it has no movie, TV, music or book categories",
-            (false, false) => "it has no movie, TV or book categories",
+            (true, true) => "movie, TV or music categories",
+            (false, true) => "movie or TV categories",
+            (true, false) => "movie, TV, music or book categories",
+            (false, false) => "movie, TV or book categories",
         };
         let client = client.through(indexer.proxy);
         let (url, api_key, kind) = (indexer.url.clone(), indexer.api_key.clone(), indexer.kind);
         tasks.spawn(async move {
             if video.is_empty() && music.is_empty() && book_categories.is_empty() {
-                return (position, Err(none.to_owned()));
+                return (position, Err(format!("{NOTHING_TO_ASK}{none}")));
             }
             let endpoint = torznab::Endpoint {
                 url: &url,

@@ -150,3 +150,39 @@ fn an_email_alert_goes_from_and_to_the_addresses_set_up() {
     };
     assert!(email::message(&bad, &alert).is_err());
 }
+
+#[test]
+fn an_indexer_alert_gives_names_and_never_why() {
+    let changes = |failing: &[&str], back: &[&str]| crate::rss::Changes {
+        failing: failing.iter().map(|n| (*n).to_owned()).collect(),
+        back: back.iter().map(|n| (*n).to_owned()).collect(),
+    };
+    let said = |failing: &[&str], back: &[&str]| -> Vec<String> {
+        Alert::indexers(&changes(failing, back))
+            .into_iter()
+            .map(|a| a.title)
+            .collect()
+    };
+    assert!(said(&[], &[]).is_empty());
+    assert_eq!(said(&["Nyaa"], &[]), ["Nyaa isn't answering"]);
+    assert_eq!(
+        said(&["Nyaa", "Uindex"], &["A", "B", "C"]),
+        [
+            "Nyaa and Uindex aren't answering",
+            "A, B and C answer again"
+        ]
+    );
+    assert_eq!(
+        Alert::indexers(&changes(&["Nyaa"], &["Uindex"])),
+        [
+            Alert {
+                title: "Nyaa isn't answering".into(),
+                message: "Nyaa has failed in every RSS sync for 3 hours, so new releases there are missed. Manage → Indexers says why.".into(),
+            },
+            Alert {
+                title: "Uindex answers again".into(),
+                message: "Uindex answered the latest RSS sync.".into(),
+            },
+        ]
+    );
+}
