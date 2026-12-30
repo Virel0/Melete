@@ -32,11 +32,42 @@ pub(crate) struct Manifest {
     hashes: Box<[u8]>,
 }
 
+type EdgePieces = (usize, std::ops::Range<usize>, std::ops::Range<usize>);
+
 impl Manifest {
     /// Limit the size of any optional Deluge scheduling map.
     pub(crate) fn public_piece_count(&self) -> Option<usize> {
         let count = self.hashes.len() / 20;
         (!self.private && count <= 32768).then_some(count)
+    }
+
+    /// A public release with one large file and at most 1 MiB of extras.
+    /// Include whole shared pieces around the first and final MiB.
+    pub(crate) fn edge_pieces(&self) -> Option<EdgePieces> {
+        const MIB: u64 = 1024 * 1024;
+        self.public_piece_count()?;
+        if self.count() > 16 {
+            return None;
+        }
+        let (index, part) = self
+            .files
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, file)| file.size)?;
+        if part.padding
+            || part.size < 8 * MIB
+            || self.size - part.size > MIB
+            || !(0..self.count()).all(|i| self.selectable(i))
+        {
+            return None;
+        }
+        let span =
+            |at: u64| (at / self.piece_len) as usize..(at + MIB).div_ceil(self.piece_len) as usize;
+        Some((
+            index,
+            span(part.offset),
+            span(part.offset + part.size - MIB),
+        ))
     }
 
     pub(crate) fn count(&self) -> usize {
@@ -388,5 +419,35 @@ mod tests {
             ErrorKind::InvalidInput
         );
         assert!(source.read_at(u64::MAX, 1).await.unwrap().is_empty());
+    }
+
+    #[test]
+    fn edge_windows_include_shared_pieces_and_exclude_private_or_large_packs() {
+        let part = |offset, size| Part {
+            offset,
+            size,
+            padding: false,
+            path: None,
+        };
+        let mib = 1024 * 1024;
+        let mut manifest = Manifest {
+            private: false,
+            name: [0; 32],
+            size: 9 * mib,
+            piece_len: mib,
+            files: vec![
+                part(0, 140),
+                part(140, 8 * mib),
+                part(140 + 8 * mib, mib - 140),
+            ],
+            hashes: vec![0; 9 * 20].into(),
+        };
+        assert_eq!(manifest.edge_pieces(), Some((1, 0..2, 7..9)));
+        manifest.private = true;
+        assert!(manifest.edge_pieces().is_none());
+        manifest.private = false;
+        manifest.files[2].size += 1;
+        manifest.size += 1;
+        assert!(manifest.edge_pieces().is_none());
     }
 }

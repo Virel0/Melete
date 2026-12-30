@@ -2,7 +2,9 @@
 use super::*;
 
 pub(super) mod cleanup;
+mod edges;
 pub(crate) use cleanup::Identity;
+pub(crate) use edges::EdgeStart;
 
 #[derive(Deserialize)]
 pub(crate) struct WatchFile {
@@ -79,6 +81,9 @@ impl Client {
         client.previews = settings.download_previews && settings.seedbox.is_some();
         client.playhead =
             client.previews && std::env::var("MELETE_DELUGE_PLAYHEAD").as_deref() == Ok("1");
+        client.edge_start = client.previews
+            && !client.playhead
+            && std::env::var("MELETE_DELUGE_EDGE_START").as_deref() == Ok("1");
         Ok(client)
     }
 
@@ -118,10 +123,11 @@ impl Client {
         &self,
         stream: &crate::downloads::Stream,
         bytes: &[u8],
+        edges: Option<&EdgeStart>,
     ) -> Result<(), Error> {
         use base64::Engine;
         let options = json!({"download_location":stream.folder, "move_completed":false,
-            "move_completed_path":stream.folder, "sequential_download":true, "prioritize_first_last_pieces":true});
+            "move_completed_path":stream.folder, "sequential_download":edges.is_none(), "prioritize_first_last_pieces":true});
         let data = base64::engine::general_purpose::STANDARD.encode(bytes);
         let result = self
             .call(

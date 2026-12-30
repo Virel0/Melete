@@ -83,6 +83,8 @@ pub struct Client {
     pub(crate) previews: bool,
     /// Explicit operator consent to send short-lived piece hints.
     pub(crate) playhead: bool,
+    /// Try the edges before switching a new watch-only torrent to sequential.
+    pub(crate) edge_start: bool,
     pub(crate) recent: std::sync::Arc<crate::media_source::verified::Recent>,
     http: crate::proxy::Http,
     url: String,
@@ -127,6 +129,7 @@ impl Client {
             session: Mutex::new(None),
             previews: false,
             playhead: false,
+            edge_start: false,
             recent: Default::default(),
             label_ready: Mutex::new(None),
             reconnected: std::sync::atomic::AtomicBool::new(false),
@@ -324,20 +327,6 @@ impl Client {
             }
             Err(err) => Err(err),
         }
-    }
-
-    /// The room left, in bytes, on the disk holding `folder` (Deluge's download folder when
-    /// None); None when Deluge can't say (it answers -1 for a folder it can't find).
-    pub async fn free_space(&self, folder: Option<&str>) -> Result<Option<i64>, Error> {
-        let params = match folder {
-            Some(folder) => json!([folder]),
-            None => json!([]),
-        };
-        let result = self.call("core.get_free_space", params).await?;
-        let bytes = result
-            .as_i64()
-            .ok_or_else(|| Error::Malformed(format!("no free space in {result}")))?;
-        Ok((bytes >= 0).then_some(bytes))
     }
 
     /// The status of these torrents; ones Deluge doesn't have are left out.
@@ -542,6 +531,8 @@ pub mod testing {
         pub labels: HashMap<String, Value>,
         /// The options each torrent was added with, by hash.
         pub added_options: HashMap<String, Value>,
+        /// Exact option writes in the test server.
+        pub option_updates: Vec<Value>,
         /// The room on the download disk, in bytes; Deluge says -1 when None.
         pub free_space: Option<i64>,
         /// What each question about free space asked: its parameters.
@@ -773,6 +764,10 @@ pub mod testing {
                 fake.added_options.insert(hash.clone(), options);
                 fake.torrents.insert(hash.clone(), row);
                 reply(json!(hash))
+            }
+            "core.set_torrent_options" => {
+                fake.option_updates.push(params.clone());
+                reply(Value::Null)
             }
             "core.remove_torrent" => {
                 let hash = params[0].as_str().unwrap_or_default();

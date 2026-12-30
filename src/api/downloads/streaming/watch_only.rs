@@ -2,6 +2,7 @@
 use super::*;
 use tokio::{sync::Notify, time::Instant};
 
+mod edges;
 mod recovery;
 pub(super) use recovery::{Backup, support};
 
@@ -224,9 +225,10 @@ pub(in crate::api::downloads) async fn start(
             "choose an accepted v1 video release outside existing downloads",
         ),
     })?;
+    let edges = p.deluge.prepare_edges(&target).await;
     login.check().await?;
     p.deluge
-        .start_stream(&target, &bytes)
+        .start_stream(&target, &bytes, edges.as_ref())
         .await
         .map_err(|_| unavailable())?;
     drop(bytes);
@@ -235,7 +237,11 @@ pub(in crate::api::downloads) async fn start(
     }
     login.check().await?;
     let enabled = target.cleanup_enabled();
+    let observer = edges.map(|plan| (plan, login.unbound()));
     streams.remember(login.key(&key), target, &state, login);
+    if let Some((plan, lease)) = observer {
+        edges::follow(&state, lease, key.clone(), plan);
+    }
     Ok(private(json!({"id":key,"cleanup":enabled})))
 }
 

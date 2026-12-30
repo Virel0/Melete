@@ -375,7 +375,7 @@ async fn cleanup_refuses_changed_shared_unseeded_or_adopted_downloads() {
         .unwrap()
         .unwrap();
     fake.lock().unwrap().watch_next = Some(seeded());
-    p.deluge.start_stream(&target, &bytes).await.unwrap();
+    p.deluge.start_stream(&target, &bytes, None).await.unwrap();
     let second = "1".repeat(40);
     fake.lock().unwrap().torrents.get_mut(&second).unwrap()["save_path"] = json!("/elsewhere");
     target.enable_cleanup(&p).await;
