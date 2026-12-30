@@ -1,4 +1,5 @@
 //! What becomes of a watched release when the API is set up afresh for new settings.
+use super::watch_only::{LIST, START, json_response, release, request, seeded};
 use super::*;
 
 #[tokio::test]

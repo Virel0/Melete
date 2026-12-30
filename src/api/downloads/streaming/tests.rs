@@ -521,6 +521,7 @@ async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() 
     assert_eq!(call(&app, &path, &admin, None).await.status(), 502);
 }
 
+mod settings_saved;
 mod watch_only;
 
 #[cfg(feature = "pieria")]

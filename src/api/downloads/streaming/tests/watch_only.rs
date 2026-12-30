@@ -2,12 +2,11 @@ mod suggestions;
 use super::*;
 use serde_json::Value;
 mod recovery;
-mod settings_saved;
 
-const START: &str = "/api/v1/releases/7/stream";
-const LIST: &str = "/api/v1/streams";
+pub(super) const START: &str = "/api/v1/releases/7/stream";
+pub(super) const LIST: &str = "/api/v1/streams";
 
-async fn request(app: &Router, method: &str, path: &str, key: &str) -> Response {
+pub(super) async fn request(app: &Router, method: &str, path: &str, key: &str) -> Response {
     app.clone()
         .oneshot(
             Request::builder()
@@ -21,7 +20,7 @@ async fn request(app: &Router, method: &str, path: &str, key: &str) -> Response 
         .unwrap()
 }
 
-async fn json_response(response: Response) -> Value {
+pub(super) async fn json_response(response: Response) -> Value {
     assert_eq!(response.status(), 200);
     assert_eq!(
         response.headers()[header::CACHE_CONTROL],
@@ -30,7 +29,7 @@ async fn json_response(response: Response) -> Value {
     serde_json::from_slice(&bytes(response).await).unwrap()
 }
 
-async fn release(pool: &SqlitePool, revoke_during_fetch: bool) -> String {
+pub(super) async fn release(pool: &SqlitePool, revoke_during_fetch: bool) -> String {
     publish(pool, 7, "clip.mp4", revoke_during_fetch).await
 }
 
@@ -265,7 +264,7 @@ async fn unexpected_deluge_identity_never_grants_a_ticket_or_triggers_removal() 
     assert!(fake.torrents.contains_key(&"2".repeat(40)) && fake.data_removed.is_empty());
 }
 
-fn seeded() -> Value {
+pub(super) fn seeded() -> Value {
     json!({"state":"Seeding","is_finished":true,"time_added":500.0,"label":"",
         "files":[{"path":"clip.mp4","size":7,"index":0}],"progress":100.0,
         "seeding_time":40,"ratio":1.2,"file_progress":[1.0],"file_priorities":[1],
