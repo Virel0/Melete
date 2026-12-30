@@ -1,6 +1,6 @@
 ### Fixed
 
-- A watch-only video can keep playing when a missing piece arrives a moment late.
-  Melete waits once during direct playback and checks the piece again before
-  sending any of its bytes. This also works for pieces up to 8 MiB once the
-  stream has delivered at least one piece’s worth of continuous video.
+- A watch-only stream can keep playing through up to three consecutive
+  late pieces in the same response. Melete waits up to three seconds in
+  all and verifies each piece before sending any of its bytes. A larger
+  piece up to 8 MiB can qualify after at least that much continuous video.

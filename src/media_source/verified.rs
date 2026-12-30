@@ -216,6 +216,7 @@ struct Verified {
 
 #[derive(Default)]
 struct ReadState {
+    retry: recovery::Retry,
     piece: Option<(u64, Recovered)>,
     // Only completed reads on this reader count toward a larger retry.
     served: std::ops::Range<u64>,
@@ -318,9 +319,15 @@ impl MediaSource for Verified {
                     });
                     last.piece = Some((
                         index,
-                        self.available(index, gaps.as_ref(), base + offset + count as u64, served)
-                            .await
-                            .inspect_err(|error| self.blocked(index, error))?,
+                        self.available(
+                            index,
+                            gaps.as_ref(),
+                            base + offset + count as u64,
+                            served,
+                            &mut last.retry,
+                        )
+                        .await
+                        .inspect_err(|error| self.blocked(index, error))?,
                     ));
                 }
                 let (cached, data) = last.piece.as_mut().expect("verified piece");

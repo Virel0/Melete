@@ -1,3 +1,4 @@
+mod adjacent;
 mod gap;
 mod health;
 use super::*;
