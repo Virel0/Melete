@@ -93,6 +93,12 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     show("Buffering…");
     if (video.paused) resume();
   }
+  function refillTimeout() {
+    if (!refill) return;
+    const delay = refill.growth?.delay() ?? 0;
+    if (delay > 0) refill.timer = setTimeout(refillTimeout, delay);
+    else finishRefill();
+  }
   function remaining() {
     return Number.isFinite(video.duration) ? Math.max(0, video.duration - video.currentTime) : Infinity;
   }
@@ -114,12 +120,14 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     if (!current() || !wanted || scheduled || restore || video.paused || video.seeking ||
         video.ended || video.error || video.readyState >= 3 || secondsAhead(video) >= 1) return;
     if (!Number.isFinite(video.playbackRate) || video.playbackRate <= 0) return;
-    const seconds = plan.target();
+    const { seconds, growth } = plan.target(secondsAhead(video));
     since = null;
     if (!seconds || remaining() <= 1) return;
     // Only hold a player that has actually run out. Keep the original stall
     // deadline and release even if the browser suspends loading while paused.
-    refill = { seconds, ownPause: true, preload: video.preload, timer: setTimeout(finishRefill, 6000) };
+    refill = {
+      seconds, growth, ownPause: true, preload: video.preload, timer: setTimeout(refillTimeout, 6000),
+    };
     stay.hidden = false;
     setTarget();
     video.preload = "auto";
@@ -130,7 +138,8 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     const text = seconds == null ? "" : `Buffered ahead · ${Math.floor(seconds)} s`;
     if (ahead.textContent !== text) ahead.textContent = text;
     panel.hidden = !text && !notice.textContent;
-    if (refill && seconds != null && seconds >= Math.min(refill.target, remaining())) finishRefill();
+    if (refill && seconds != null && (seconds >= Math.min(refill.target, remaining()) ||
+        refill.growth?.recovered(seconds, video.playbackRate))) finishRefill();
     return seconds;
   }
   function cancel() {

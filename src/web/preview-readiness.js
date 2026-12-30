@@ -31,15 +31,35 @@ export function refillPlan() {
     }
     sample = { time, edge: time + ahead };
   }
-  function target() {
-    if (!sample) return 0;
+  function target(ahead) {
+    if (!sample) return {};
     const seconds = Math.min(9, 3 + 2 * stalls + extra);
     stalls = Math.min(3, stalls + 1);
     sample = null;
     extra = 0;
-    return seconds;
+    return { seconds, growth: stalls > 1 ? refillGrowth(ahead) : null };
   }
   return { observe, target, clear };
+}
+
+// Give a growing reserve up to two seconds after its last advance, never
+// more than twelve in all. If delivery recovers, the original three seconds
+// can suffice. Require two fast advances so a single burst cannot decide.
+function refillGrowth(best) {
+  const deadline = performance.now() + 12000;
+  let advanced = -Infinity, fast = 0;
+  function recovered(ahead, speed) {
+    const gain = (ahead - best) / speed;
+    if (gain < 0.25) return false;
+    const now = performance.now();
+    const elapsed = (now - advanced) / 1000;
+    fast = gain >= Math.max(0.4, 1.25 * elapsed) ? fast + 1 : 0;
+    advanced = now;
+    best = ahead;
+    return fast >= 2 && ahead >= 3 * speed;
+  }
+  const delay = () => Math.min(deadline, advanced + 2000) - performance.now();
+  return { recovered, delay };
 }
 
 // A paused viewer can explicitly check readiness. Native playback and
