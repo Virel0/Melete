@@ -8,7 +8,6 @@ mod link;
 use link::Profile;
 
 const MIB: usize = 1024 * 1024;
-const RATE: f64 = 100_000_000. / 8.;
 
 #[tokio::test]
 async fn consecutive_ranges_each_recover_then_stop_on_revocation() {
@@ -35,45 +34,86 @@ async fn paced_watch_over_a_delayed_link_with_and_without_loss() {
     }
 }
 
+#[tokio::test]
+async fn a_backward_seek_verifies_partial_pieces_on_one_ticket() {
+    let size = 26 * MIB + 8192;
+    let ranges = [size - 4 * MIB..size, 2 * MIB + 17..6 * MIB + 17];
+    run(MIB, size, &ranges, 150, Some(Profile::Loss)).await;
+}
+
+#[cfg(all(unix, target_pointer_width = "64"))]
+#[tokio::test]
+#[ignore = "150 Mb/s seeks in a sparse 80 GB file, writes about 2 GiB on a sparse filesystem"]
+async fn paced_seeks_across_an_eighty_gb_download() {
+    const SIZE: usize = 80_000_000_000;
+    const SPAN: usize = 256 * MIB;
+    const GIB: usize = 1024 * MIB;
+    // Cross 4 GiB, read the last byte, then alternate backward and forward.
+    // No two requests share a piece, even at unaligned boundaries.
+    let starts = [
+        4 * GIB - SPAN / 2,
+        SIZE - SPAN,
+        17,
+        63 * GIB,
+        12 * GIB,
+        72 * GIB,
+        28 * GIB,
+        40 * GIB,
+    ];
+    let ranges = starts.map(|start| start..start + SPAN);
+    run(8 * MIB, SIZE, &ranges, 150, Some(Profile::Loss)).await;
+}
+
 struct Segment {
     range: std::ops::Range<usize>,
     gap: std::ops::Range<usize>,
     digest: [u8; 32],
 }
 
-// Generate one piece at a time. Give each packet a different position
-// marker so that repeating a buffer after a retry fails the comparison.
+// Unrequested pieces are sparse zeros. Hash the whole pieces at both
+// edges of a seek but include only requested bytes in its expected digest.
 fn prepare(
     file: &mut std::fs::File,
     width: usize,
-    count: usize,
-    rounds: usize,
+    total: usize,
+    ranges: &[std::ops::Range<usize>],
 ) -> (Vec<u8>, Vec<Segment>) {
-    let total = rounds * count * width;
+    file.set_len(total as u64).unwrap();
+    let pieces = total.div_ceil(width);
     let mut torrent = format!(
         "d4:infod6:lengthi{total}e4:name8:clip.mp412:piece lengthi{width}e6:pieces{}:",
-        rounds * count * 20
+        pieces * 20
     )
     .into_bytes();
+    let table = torrent.len();
+    let zero = sha1::Sha1::digest(vec![0; width]);
+    for _ in 0..pieces {
+        torrent.extend_from_slice(&zero);
+    }
+    // Every fixture reads through the final (possibly short) piece.
+    assert!(ranges.iter().any(|r| r.end == total));
     let mut segments = Vec::new();
-    for round in 0..rounds {
-        let start = round * count * width;
-        let hole = start + count / 2 * width;
+    for range in ranges {
+        let first = range.start / width * width;
+        let hole = (range.start + range.len() / 2) / width * width;
+        assert!(range.start + width <= hole && hole + width <= range.end);
         let mut hash = Sha256::new();
-        for at in (start..start + count * width).step_by(width) {
-            let mut piece = vec![1; width];
+        file.seek(SeekFrom::Start(first as u64)).unwrap();
+        for at in (first..range.end).step_by(width) {
+            let mut piece = vec![1; width.min(total - at)];
             for (i, block) in piece.chunks_mut(32 * 1024).enumerate() {
                 block[..8].copy_from_slice(&((at + i * 32 * 1024) as u64).to_le_bytes());
             }
-            torrent.extend_from_slice(&sha1::Sha1::digest(&piece));
-            hash.update(&piece);
+            let slot = table + at / width * 20;
+            torrent[slot..slot + 20].copy_from_slice(&sha1::Sha1::digest(&piece));
+            hash.update(&piece[range.start.saturating_sub(at)..piece.len().min(range.end - at)]);
             if at == hole {
                 piece[width - 1] = 0;
             }
             file.write_all(&piece).unwrap();
         }
         segments.push(Segment {
-            range: start..start + count * width,
+            range: range.clone(),
             gap: hole..hole + width,
             digest: hash.finalize().into(),
         });
@@ -83,13 +123,48 @@ fn prepare(
 }
 
 async fn exercise(width: usize, count: usize, rounds: usize, profile: Option<Profile>) {
+    let span = width * count;
+    let ranges: Vec<_> = (0..rounds).map(|i| i * span..(i + 1) * span).collect();
+    run(width, rounds * span, &ranges, 100, profile).await;
+}
+
+// One uninterrupted media clock for the requested bytes. A forward
+// seek earns no read-ahead time. Count the bytes sent in either direction.
+struct Playback {
+    started: Clock,
+    delivered: usize,
+    bytes_per_second: f64,
+}
+
+impl Playback {
+    fn time(&self) -> Duration {
+        Duration::from_secs_f64(self.delivered as f64 / self.bytes_per_second)
+    }
+}
+
+async fn run(
+    width: usize,
+    size: usize,
+    ranges: &[std::ops::Range<usize>],
+    mbps: u32,
+    profile: Option<Profile>,
+) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Completed");
     std::fs::create_dir(&root).unwrap();
     let staged = dir.path().join("generated");
     let mut file = std::fs::File::create(&staged).unwrap();
-    let (torrent, segments) = prepare(&mut file, width, count, rounds);
-    let size = rounds * width * count;
+    let (torrent, segments) = prepare(&mut file, width, size, ranges);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let metadata = file.metadata().unwrap();
+        eprintln!(
+            "Fixture: {} bytes, {} allocated",
+            metadata.len(),
+            metadata.blocks() * 512
+        );
+    }
     let pool = db::open_in_memory().await;
     let mut server = seedbox::testing::start(dir.path()).await;
     let link = match profile {
@@ -121,7 +196,11 @@ async fn exercise(width: usize, count: usize, rounds: usize, profile: Option<Pro
             .filter(|v| *v == "core.get_torrents_status")
             .count()
     };
-    let started = Clock::now();
+    let mut clock = Playback {
+        started: Clock::now(),
+        delivered: 0,
+        bytes_per_second: f64::from(mbps) * 125_000.,
+    };
     for segment in &segments {
         let before = logins();
         let first = segment.range.start;
@@ -129,23 +208,33 @@ async fn exercise(width: usize, count: usize, rounds: usize, profile: Option<Pro
         let range = format!("bytes={first}-{last}");
         assert_eq!(call(&app, &watch, &other, Some(&range)).await.status(), 404);
         assert_eq!(logins(), before);
+        let request = Clock::now();
         let response = call(&app, &watch, &admin, Some(&range)).await;
+        // The range handler has already verified the first read at this point.
+        let opened = request.elapsed();
         assert_eq!(response.status(), 206);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
         assert_eq!(
             response.headers()[header::CONTENT_RANGE],
             format!("bytes {first}-{last}/{size}")
         );
+        assert_eq!(
+            response.headers()[header::CONTENT_LENGTH],
+            segment.range.len().to_string()
+        );
         let initial = checks();
-        let elapsed = segment
-            .consume(response.into_body(), &mut events, &mut file, started)
-            .await;
+        let elapsed = tokio::time::timeout(
+            Duration::from_secs(120),
+            segment.consume(response.into_body(), &mut events, &mut file, &mut clock),
+        )
+        .await
+        .expect("range stalled");
         assert_eq!(checks(), initial + 1);
         assert_eq!(logins(), before + 1);
         eprintln!(
-            "{} MiB verified, elapsed {:?}, peak deficit {:?}",
-            segment.range.end / MIB,
-            started.elapsed(),
+            "{first}-{last}: {} MiB verified, opened {opened:?}, elapsed {:?}, peak deficit {:?}",
+            clock.delivered / MIB,
+            clock.started.elapsed(),
             elapsed
         );
     }
@@ -160,8 +249,24 @@ async fn exercise(width: usize, count: usize, rounds: usize, profile: Option<Pro
     );
     assert_eq!(logins(), before);
     assert!(fake.lock().unwrap().data_removed.is_empty());
+    assert_eq!(
+        clock.delivered,
+        ranges.iter().map(|r| r.len()).sum::<usize>()
+    );
     if let Some(link) = link {
-        link.check(size);
+        link.check(clock.delivered);
+    }
+}
+
+// A slow seek can leave a heartbeat queued on the health stream.
+// Only the explicit waiting event permits a repair.
+async fn wait_for_gap(events: &mut Body) {
+    loop {
+        let event = events.frame().await.unwrap().unwrap().into_data().unwrap();
+        if event != ":\n\n" {
+            assert_eq!(event, "data: waiting\n\n");
+            return;
+        }
     }
 }
 
@@ -171,19 +276,17 @@ impl Segment {
         mut body: Body,
         events: &mut Body,
         file: &mut std::fs::File,
-        started: Clock,
+        clock: &mut Playback,
     ) -> Duration {
         let mut digest = Sha256::new();
         let mut position = self.range.start;
         let mut repaired = false;
         let mut peak = Duration::ZERO;
-        let media_time = |n: usize| Duration::from_secs_f64(n as f64 / RATE);
         while position < self.range.end {
             let mut next = std::pin::pin!(body.frame());
             let frame = tokio::select! {
                 frame = &mut next => frame,
-                event = events.frame(), if !repaired => {
-                    assert_eq!(event.unwrap().unwrap().into_data().unwrap(), "data: waiting\n\n");
+                () = wait_for_gap(events), if !repaired => {
                     assert!(position <= self.gap.start);
                     file.seek(SeekFrom::Start((self.gap.end - 1) as u64)).unwrap();
                     file.write_all(&[1]).unwrap();
@@ -195,12 +298,12 @@ impl Segment {
             assert!(!bytes.is_empty());
             // Pace consumption, allowing five seconds of read-ahead. Report
             // deficit against the media clock without gating on host speed.
-            peak = peak.max(started.elapsed().saturating_sub(media_time(position)));
+            peak = peak.max(clock.started.elapsed().saturating_sub(clock.time()));
             position += bytes.len();
+            clock.delivered += bytes.len();
             assert!(repaired || position <= self.gap.start);
             digest.update(&bytes);
-            sleep_until(started + media_time(position).saturating_sub(Duration::from_secs(5)))
-                .await;
+            sleep_until(clock.started + clock.time().saturating_sub(Duration::from_secs(5))).await;
         }
         assert!(body.frame().await.is_none());
         assert!(repaired);
