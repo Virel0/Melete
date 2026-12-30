@@ -36,6 +36,7 @@ pub(super) async fn serve(
         }
     };
     let head = request.method() == Method::HEAD;
+    let direct = request.uri().query().is_none();
     drop(request);
     let body = if head || range.is_empty() {
         Body::empty()
@@ -45,7 +46,17 @@ pub(super) async fn serve(
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
                 return waiting();
             }
-            Err(_) => return reply(StatusCode::BAD_GATEWAY, Body::empty()),
+            Err(error) => {
+                if direct {
+                    use super::diagnostics::{Stage, record};
+                    record(match error.kind() {
+                        ErrorKind::TimedOut => Stage::ReadTimeout,
+                        ErrorKind::UnexpectedEof => Stage::ShortRead,
+                        _ => Stage::FirstRead,
+                    });
+                }
+                return reply(StatusCode::BAD_GATEWAY, Body::empty());
+            }
         }
     };
     let mut response = reply(status, body);
@@ -435,6 +446,36 @@ mod tests {
         assert_eq!(response.status(), StatusCode::RANGE_NOT_SATISFIABLE);
         assert_eq!(response.headers()[header::CONTENT_RANGE], "bytes */0");
         assert_eq!(empty.reads.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn first_read_diagnostics_distinguish_errors_but_never_log_a_pending_piece() {
+        let log = crate::logging::testing::capture("off,melete::preview=debug");
+        for kind in [
+            ErrorKind::WouldBlock,
+            ErrorKind::TimedOut,
+            ErrorKind::UnexpectedEof,
+            ErrorKind::ConnectionReset,
+        ] {
+            let file = Arc::new(Sample {
+                fail: Some((0, kind)),
+                ..Sample::new(10)
+            });
+            let response = get(request(Method::GET, Some("bytes=3-7")), file).await;
+            let expected = if kind == ErrorKind::WouldBlock {
+                503
+            } else {
+                502
+            };
+            assert_eq!(response.status(), expected);
+            assert!(bytes(response).await.is_empty());
+        }
+        let text = log.written.text();
+        assert_eq!(text.lines().count(), 3);
+        for stage in ["ReadTimeout", "ShortRead", "FirstRead"] {
+            assert!(text.contains(&format!("stage={stage}")));
+        }
+        assert!(!text.contains("private details") && !text.contains("bytes=3-7"));
     }
 
     #[tokio::test]

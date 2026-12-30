@@ -25,3 +25,50 @@ async fn listings_and_rejected_requests_stay_private() {
         assert_eq!(headers[header::REFERRER_POLICY], "no-referrer", "{path}");
     }
 }
+
+#[tokio::test]
+async fn direct_preview_failures_identify_only_the_stage_in_the_server_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, hash, _) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let list = call(&app, POST, &admin, None).await;
+    let data: serde_json::Value = serde_json::from_slice(&bytes(list).await).unwrap();
+    let id = data["items"][0]["id"].as_str().unwrap();
+    let path = format!("/api/v1/watch/{id}");
+    let log = crate::logging::testing::capture("off,melete::preview=debug");
+    assert_eq!(call(&app, &path, "invalid", None).await.status(), 401);
+    let reply = call(&app, &path, &admin, Some("bytes=2-6")).await;
+    assert_eq!(reply.status(), 502);
+    let answer: serde_json::Value = serde_json::from_slice(&bytes(reply).await).unwrap();
+    assert_eq!(
+        answer,
+        json!({"error":"the playback source is unavailable"})
+    );
+
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"] = json!("private-source");
+    let head = Request::builder()
+        .method("HEAD")
+        .uri(&path)
+        .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+        .header("X-Melete-Check-Gap", "1")
+        .body(Body::empty())
+        .unwrap();
+    let reply = app.oneshot(head).await.unwrap();
+    assert_eq!(reply.status(), 502);
+    assert!(bytes(reply).await.is_empty());
+    let text = log.written.text();
+    assert_eq!(text.lines().count(), 2);
+    assert!(text.contains("stage=Open") && text.contains("stage=Lookup"));
+    for secret in [
+        &admin[..],
+        id,
+        &hash,
+        "bytes=2-6",
+        "clip.mp4",
+        "hidden",
+        "private-source",
+    ] {
+        assert!(!text.contains(secret));
+    }
+}
