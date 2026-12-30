@@ -3,45 +3,6 @@ import { announce, clock, h } from "/web/lib.js";
 import { previewPace, refillPlan, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
 import { checkPreview } from "/web/preview-index.js";
 
-// Missing pieces and transport failures need different advice. Only the
-// server can confirm a backup passed verification. Lose the advice rather
-// than reconnecting or interrupting a working video.
-export function watchPieces(video, path, signal, current) {
-  const label = h("span", { role: "status", class: "note", hidden: true });
-  let source, timer;
-  function clear() {
-    clearTimeout(timer);
-    label.textContent = "";
-    label.hidden = true;
-  }
-  function stop() {
-    source?.close();
-    source = null;
-    clear();
-  }
-  function start() {
-    if (!current()) return;
-    try { source = new EventSource(`/api/v1${path}/health`); }
-    catch { return; }
-    source.onerror = stop;
-    source.onmessage = event => {
-      if (!source || !current()) return;
-      const text = event.data === "waiting" ? "Waiting for a verified piece."
-        : event.data === "recovered" ? "A backup supplied a verified piece." : "";
-      if (!text) return;
-      if (label.textContent !== text) label.textContent = text;
-      label.hidden = false;
-      clearTimeout(timer);
-      timer = setTimeout(clear, 12000);
-    };
-  }
-  video.addEventListener("play", start, { once: true, signal });
-  video.addEventListener("seeking", clear, { signal });
-  video.addEventListener("ended", stop, { signal });
-  signal.addEventListener("abort", stop, { once: true });
-  return label;
-}
-
 // No progress reports or persisted position. The browser owns the media
 // buffer. Reopen its current source only after a failure or a prolonged stall.
 export function previewBuffer(ctx, video, path, signal, revoke, downloading, mime, stream) {
@@ -64,6 +25,11 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   let timer, checking, scheduled = false, generation = 0;
   const current = () => !signal.aborted && ctx.current();
   const on = (event, fn) => video.addEventListener(event, fn, { signal });
+  let beforeSeek = 0;
+  function resetPlayback() {
+    beforeSeek = 0;
+    since = null;
+  }
   function show(text = "") {
     notice.textContent = text;
     panel.hidden = !text && !ahead.textContent;
@@ -117,7 +83,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
         video.ended || video.error || video.readyState >= 3 || secondsAhead(video) >= 1) return;
     if (!Number.isFinite(video.playbackRate) || video.playbackRate <= 0) return;
     const { seconds, growth } = plan.target(secondsAhead(video));
-    since = null;
+    resetPlayback();
     if (!seconds || remaining() <= 1) return;
     // Only hold a player that has actually run out. Keep the original stall
     // deadline and release even if the browser suspends loading while paused.
@@ -154,7 +120,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     wanted = restore = played = false;
     position = 0;
     clearAttempts();
-    since = null;
+    resetPlayback();
     retry.hidden = true;
     ahead.textContent = "";
     readiness.clear();
@@ -175,7 +141,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     wanted = false;
     restore = true;
     retry.hidden = true;
-    since = null;
+    resetPlayback();
     ahead.textContent = "";
     // Loading again goes back to the default speed.
     const speed = video.playbackRate;
@@ -269,7 +235,10 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     // A reload can emit 'playing' and fail again immediately. That must
     // not renew the budget. Require sustained forward playback.
     if (deferred && video.currentTime - since >= 1) progressed = true;
-    if (video.currentTime - since >= 10) clearAttempts();
+    if (video.currentTime - since + beforeSeek >= 10) {
+      beforeSeek = 0;
+      clearAttempts();
+    }
   }
   on("play", () => {
     if (video.paused && !video.error) return;
@@ -309,6 +278,11 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     cancel();
     plan.clear();
     show();
+    // Count playback up to the last timeupdate. The current playhead
+    // already points at the seek destination, even on a superseded seek.
+    if (stream && attempts && wanted && !video.paused && !video.error && since != null) {
+      beforeSeek += Math.max(0, position - since);
+    }
     since = null;
     position = video.currentTime;
     meter();
@@ -326,7 +300,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   function paused() {
     generation++;
     wanted = false;
-    since = null;
+    resetPlayback();
     readiness.clear();
     cancel();
     plan.clear();

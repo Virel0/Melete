@@ -382,3 +382,42 @@ export function previewPace(video, ceiling, signal) {
     };
   };
 }
+
+// Missing pieces and transport failures need different advice. Only the
+// server can confirm a backup passed verification. Lose the advice rather
+// than reconnecting or interrupting a working video.
+export function watchPieces(video, path, signal, current) {
+  const label = h("span", { role: "status", class: "note", hidden: true });
+  let source, timer;
+  function clear() {
+    clearTimeout(timer);
+    label.textContent = "";
+    label.hidden = true;
+  }
+  function stop() {
+    source?.close();
+    source = null;
+    clear();
+  }
+  function start() {
+    if (!current()) return;
+    try { source = new EventSource(`/api/v1${path}/health`); }
+    catch { return; }
+    source.onerror = stop;
+    source.onmessage = event => {
+      if (!source || !current()) return;
+      const text = event.data === "waiting" ? "Waiting for a verified piece."
+        : event.data === "recovered" ? "A backup supplied a verified piece." : "";
+      if (!text) return;
+      if (label.textContent !== text) label.textContent = text;
+      label.hidden = false;
+      clearTimeout(timer);
+      timer = setTimeout(clear, 12000);
+    };
+  }
+  video.addEventListener("play", start, { once: true, signal });
+  video.addEventListener("seeking", clear, { signal });
+  video.addEventListener("ended", stop, { signal });
+  signal.addEventListener("abort", stop, { once: true });
+  return label;
+}

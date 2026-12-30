@@ -6,7 +6,8 @@ import { confirmInline, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h, plural, seasonName, size } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
 import { privateStreams, waitForVideos } from "/web/watch-only.js";
-import { conversionQuality, playConverted, previewBuffer, watchPieces } from "/web/preview-buffer.js";
+import { conversionQuality, playConverted, previewBuffer } from "/web/preview-buffer.js";
+import { watchPieces } from "/web/preview-readiness.js";
 import { checking, copyingBar } from "/web/progress.js";
 
 const STATES = {
