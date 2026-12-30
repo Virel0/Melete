@@ -63,6 +63,20 @@ impl Locations {
 }
 
 impl Client {
+    /// The room left, in bytes, on the disk holding `folder` (Deluge's download folder when
+    /// None); None when Deluge can't say (it answers -1 for a folder it can't find).
+    pub async fn free_space(&self, folder: Option<&str>) -> Result<Option<i64>, Error> {
+        let params = match folder {
+            Some(folder) => json!([folder]),
+            None => json!([]),
+        };
+        let result = self.call("core.get_free_space", params).await?;
+        let bytes = result
+            .as_i64()
+            .ok_or_else(|| Error::Malformed(format!("no free space in {result}")))?;
+        Ok((bytes >= 0).then_some(bytes))
+    }
+
     pub(crate) async fn folder_settings(
         &self,
         check: bool,
