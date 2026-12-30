@@ -6,7 +6,7 @@ memory. Consult it at most twice and only within twenty seconds. Include
 up to three following whole pieces in this file, with at most one extra
 MiB. A new direct GET invalidates earlier reads and probes. A fresh
 Deluge map with up to 32,768 entries can defer the reload with the usual
-pending reply. Keep the original six checks and delays. A marked HEAD
+pending reply. Keep the six checks, slowing only prolonged gaps. A marked HEAD
 that returns 503 with Retry-After 2 can preserve a missed reopen once
 playback advances for at least one second after the gap. Allow up to two
 extra ordinary checks, each after 45 seconds, for at most six automatic

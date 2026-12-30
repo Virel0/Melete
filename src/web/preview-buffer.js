@@ -1,6 +1,6 @@
 import { HLS_MODULE, mse } from "/web/player-choice.js";
 import { announce, clock, h } from "/web/lib.js";
-import { previewPace, refillPlan, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
+import { previewPace, refillPlan, retryPlan, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
 import { checkPreview } from "/web/preview-index.js";
 
 // Missing pieces and transport failures need different advice. Only the
@@ -53,12 +53,11 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   const panel = h("div", { class: "form-actions", hidden: true }, ahead, notice, stay, stop, retry);
   const plan = refillPlan();
   let refill;
-  const delays = [2, 4, 8, 16, 30, 45];
   let played = false, expedited = false, reconnect;
   let wanted = false, attempts = 0, position = 0, restore = false, since = null;
-  let deferred = 0, progressed = false;
+  let deferred = 0, progressed = false, reopens = 0;
   function clearAttempts() {
-    attempts = deferred = 0;
+    attempts = deferred = reopens = 0;
     expedited = progressed = false;
   }
   let timer, checking, scheduled = false, generation = 0;
@@ -209,20 +208,18 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     const { status, minimum } = result;
     if (result.deferred) deferred++;
     if ([401, 403, 404, 409, 410].includes(status)) return revoke(status);
-    if (status === 200 || status === 206) return reload();
+    if (status === 200 || status === 206) {
+      reopens++;
+      return reload();
+    }
     if (status && ![408, 429, 502, 503, 504].includes(status)) return halt("This preview is unavailable.");
     schedule(firstByte, minimum, !status, result.tail);
   }
   function schedule(firstByte = false, minimum = 0, disconnected = false, tail) {
     if (!current() || !wanted || scheduled) return;
     cancel();
-    // A failed startup might be an unsupported format. Only extend the
-    // retry window after progress or an explicit pending MP4 range.
-    // A confirmed gap consumed a check without reopening. Only a player
-    // that made progress after a reload can use those missed attempts.
-    const limit = played || tail ? delays.length + (progressed ? deferred : 0) : 3;
+    const { limit, delay } = retryPlan({ played, tail, attempts, deferred, progressed, reopens, minimum });
     if (attempts >= limit || minimum > 60) return halt("Playback is still waiting for data. Try again later.");
-    const delay = Math.max(delays[attempts] ?? delays.at(-1), minimum);
     scheduled = true;
     stop.hidden = false;
     const reason = disconnected ? "No reply from the server"
