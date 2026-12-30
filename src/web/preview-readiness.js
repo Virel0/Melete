@@ -44,21 +44,26 @@ export function refillPlan() {
 
 // Give a growing reserve up to two seconds after its last advance, never
 // more than twelve in all. If delivery recovers, the original three seconds
-// can suffice. Require two fast advances so a single burst cannot decide.
-function refillGrowth(best) {
-  const deadline = performance.now() + 12000;
-  let advanced = -Infinity, fast = 0;
+// can suffice. Two quick advances may be part of the same late piece.
+// Ask for enough new video to cover the wait up to that burst. Freeze
+// the goal there so a slow connection need not chase a moving target.
+function refillGrowth(initial) {
+  const start = performance.now();
+  let best = initial, advanced = -Infinity, fast = 0, waitAtBurst;
   function recovered(ahead, speed) {
     const gain = (ahead - best) / speed;
     if (gain < 0.25) return false;
     const now = performance.now();
     const elapsed = (now - advanced) / 1000;
+    if (elapsed >= 2) waitAtBurst = null;
     fast = gain >= Math.max(0.4, 1.25 * elapsed) ? fast + 1 : 0;
     advanced = now;
     best = ahead;
-    return fast >= 2 && ahead >= 3 * speed;
+    if (ahead < 3 * speed) return false;
+    if (fast >= 2) waitAtBurst ??= (now - start) / 1000;
+    return waitAtBurst != null && (ahead - initial) / speed >= waitAtBurst;
   }
-  const delay = () => Math.min(deadline, advanced + 2000) - performance.now();
+  const delay = () => Math.min(start + 12000, advanced + 2000) - performance.now();
   return { recovered, delay };
 }
 
