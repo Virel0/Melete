@@ -905,6 +905,7 @@ async fn a_release_refused_for_a_changed_order_is_looked_at_again() {
 mod books;
 mod packs;
 mod parts;
+mod two_names;
 
 #[tokio::test]
 async fn a_batch_across_seasons_brought_home_for_one_is_opened_again_for_the_next() {

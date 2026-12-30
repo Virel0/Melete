@@ -183,15 +183,17 @@ pub(super) async fn group_by_title<'a>(
             continue;
         }
         let parsed = release::parse(&item.title);
-        let named = search::comparable(&parsed.title);
+        let named = search::names(&parsed);
         if named.is_empty() {
             continue;
         }
         let fitting = fitting(pool, candidates, &parsed, &named).await?;
+        // One giving several names fits every title that has any of them.
         let fits_fully = fitting
             .iter()
             .filter(|(n, target, judged)| {
-                search::mismatch(judged, &candidates[*n].wanted, *target).is_none()
+                named.len() > 1
+                    || search::mismatch(judged, &candidates[*n].wanted, *target).is_none()
             })
             .count();
         for (n, target, judged) in fitting {
@@ -220,17 +222,17 @@ pub(super) async fn group_by_title<'a>(
     Ok(groups)
 }
 
-/// Each candidate a release named `named` may be for, with the release as judged for it: one
-/// numbered from the first episode is the season and episodes TMDB's list makes it.
+/// Each candidate a release going by one of `named` may be for, with the release as judged for it:
+/// one numbered from the first episode is the season and episodes TMDB's list makes it.
 async fn fitting(
     pool: &SqlitePool,
     candidates: &[Candidate],
     parsed: &Release,
-    named: &str,
+    named: &[String],
 ) -> anyhow::Result<Vec<(usize, Target, Release)>> {
     let mut fitting: Vec<(usize, Target, Release)> = Vec::new();
     for (n, c) in candidates.iter().enumerate() {
-        if !c.comparables.iter().any(|title| title == named) {
+        if !c.comparables.iter().any(|title| named.contains(title)) {
             continue;
         }
         if let Some(target) = target_for(c.title, parsed) {

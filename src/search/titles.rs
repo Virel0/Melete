@@ -69,6 +69,8 @@ pub(super) struct Looked {
     pub(super) season_episodes: HashMap<i64, Vec<i64>>,
     /// The show's episodes in order, specials left out.
     pub(super) order: Option<Vec<(i64, i64)>>,
+    /// What TMDB says the title is also called, once a release gives a name nobody knew.
+    pub(super) other_names: Option<Vec<String>>,
 }
 
 /// Rejections a closer look can lift. A movie named with a year one off (a festival year,
@@ -324,22 +326,8 @@ pub(crate) const SINGLE_EPISODES: &str = "it's single episodes; this searched fo
 
 /// Why a release isn't the wanted title, or isn't what was searched for.
 pub(crate) fn mismatch(release: &Release, wanted: &Wanted, target: Target) -> Option<String> {
-    let title = comparable(&release.title);
-    if title.is_empty()
-        || !wanted
-            .titles
-            .iter()
-            .any(|t| comparable(without_year(t)) == title)
-    {
-        return Some(format!(
-            "it's {:?}, not {:?}",
-            release.title,
-            wanted
-                .titles
-                .first()
-                .map(String::as_str)
-                .unwrap_or_default()
-        ));
+    if let Some(why) = not_named(release, wanted) {
+        return Some(why);
     }
     // Exactly the year: remakes come a year apart ("Little Women", 2018 and 2019).
     match (release.year, wanted.year, target) {

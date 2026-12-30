@@ -25,6 +25,7 @@ use crate::torznab;
 mod availability;
 pub(crate) mod frame_rate;
 mod indexer_params;
+mod names;
 mod numbering;
 mod on_disk;
 mod shrink;
@@ -35,6 +36,7 @@ mod wanted;
 
 pub(crate) use availability::*;
 pub(crate) use indexer_params::*;
+pub(crate) use names::*;
 pub(crate) use numbering::*;
 #[cfg(test)]
 use on_disk::*;
@@ -393,6 +395,8 @@ pub(crate) async fn decide_all<'a>(
         Minimum::parse(&profile.profile.minimum_availability).unwrap_or(Minimum::Released);
     for &(indexer_id, item) in items {
         let parsed = release::parse(&item.title);
+        let known = also_called(pool, tmdb, wanted, target, &parsed, &mut looked).await?;
+        let wanted = known.as_ref().unwrap_or(wanted);
         // Where it goes; renumbered when it's numbered from the first episode.
         let mut episodes = parsed.episodes.clone();
         let mut facts = Facts::new(&item.title, &parsed, item.size, &item.flags, original);
