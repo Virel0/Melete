@@ -1080,6 +1080,79 @@ test("a recovery keeps the viewer's playback speed", async () => {
   assert.equal(video.playbackRate, 1.5);
 });
 
+function watchSeek(video, target) {
+  video.seeking = true;
+  video.currentTime = target;
+  video.fire("seeking");
+  video.fire("waiting");
+  video.seeking = false;
+  video.fire("seeked");
+  video.fire("playing");
+}
+
+async function resumedWatch() {
+  const p = await playing((_, options) =>
+    options.headers["X-Melete-Check-Gap"] ? pendingIndex() : new Response(null), "stream");
+  await p.video.play();
+  p.video.advance(1.8);
+  p.video.fail();
+  for (const ms of [2000, 4000, 8000]) await p.fireAfter(ms);
+  p.video.fire("loadedmetadata");
+  p.video.fire("playing");
+  return p;
+}
+
+test("successful watch seeks retain playback progress toward a fresh retry budget", async () => {
+  const p = await resumedWatch();
+  p.video.advance(8.5);
+  watchSeek(p.video, 1.25);
+  p.video.advance(4.25);
+  watchSeek(p.video, 16);
+  p.video.advance(19);
+  watchSeek(p.video, 4.5);
+  p.video.advance(7.5);
+  watchSeek(p.video, 420);
+  p.video.fail();
+  await p.fireAfter(2000);
+  assert.equal(p.checks.length, 4);
+  p.video.fire("loadedmetadata");
+  assert.equal(p.video.currentTime, 420);
+});
+
+test("only playback counts, even across backward and superseded seeks", async () => {
+  const p = await resumedWatch();
+  p.video.advance(7.8);
+  watchSeek(p.video, 380);
+  watchSeek(p.video, 6.5);
+  p.video.advance(10);
+  watchSeek(p.video, 420);
+  p.video.fail();
+  await p.fireAfter(16000);
+  assert.equal(p.checks.length, 4);
+});
+
+test("pause or another failure breaks the run of successful watch seeks", async () => {
+  for (const pause of [true, false]) {
+    const p = await resumedWatch();
+    p.video.advance(8);
+    watchSeek(p.video, 12);
+    p.video.advance(14);
+    if (pause) {
+      p.video.pause();
+      await p.video.play();
+    } else {
+      p.video.fail();
+      await p.fireAfter(16000);
+      p.video.fire("loadedmetadata");
+    }
+    p.video.fire("playing");
+    p.video.advance(18);
+    p.video.fail();
+    await p.fireAfter(pause ? 16000 : 30000);
+    assert.equal(p.checks.length, pause ? 4 : 5);
+  }
+});
+
 test("a seek while refilling carries on playing", async () => {
   const { video, events } = await playing();
   video.buffered = { length: 1, start: () => 0, end: () => 8 };
