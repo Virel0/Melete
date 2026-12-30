@@ -31,15 +31,35 @@ export function refillPlan() {
     }
     sample = { time, edge: time + ahead };
   }
-  function target() {
-    if (!sample) return 0;
+  function target(ahead) {
+    if (!sample) return {};
     const seconds = Math.min(9, 3 + 2 * stalls + extra);
     stalls = Math.min(3, stalls + 1);
     sample = null;
     extra = 0;
-    return seconds;
+    return { seconds, growth: stalls > 1 ? refillGrowth(ahead) : null };
   }
   return { observe, target, clear };
+}
+
+// Give a growing reserve up to two seconds after its last advance, never
+// more than twelve in all. If delivery recovers, the original three seconds
+// can suffice. Require two fast advances so a single burst cannot decide.
+function refillGrowth(best) {
+  const deadline = performance.now() + 12000;
+  let advanced = -Infinity, fast = 0;
+  function recovered(ahead, speed) {
+    const gain = (ahead - best) / speed;
+    if (gain < 0.25) return false;
+    const now = performance.now();
+    const elapsed = (now - advanced) / 1000;
+    fast = gain >= Math.max(0.4, 1.25 * elapsed) ? fast + 1 : 0;
+    advanced = now;
+    best = ahead;
+    return fast >= 2 && ahead >= 3 * speed;
+  }
+  const delay = () => Math.min(deadline, advanced + 2000) - performance.now();
+  return { recovered, delay };
 }
 
 // A paused viewer can explicitly check readiness. Native playback and
@@ -141,6 +161,21 @@ export function watchReadiness(video, signal, current, wanted) {
     const ratio = (edge - start.edge) / ((now - start.time) * speed);
     if (ratio > 0 && ratio < 0.8) return ratio;
   }
+  // A paused browser may stop after a byte limit. At high bitrates
+  // this can leave only a few playable seconds. A slow request still
+  // has NETWORK_LOADING and gets the full check.
+  function loadingPaused(now, edge, cushion) {
+    if (video.networkState !== 1 /* NETWORK_IDLE */ || video.readyState < 3 || cushion < 1) {
+      probe.idle = null;
+      return false;
+    }
+    if (probe.idle?.edge !== edge) probe.idle = { edge, since: now };
+    return now - probe.idle.since >= 3;
+  }
+  function reportPause(cushion) {
+    const retry = probe.target > 24 && probe.target < 90 ? { minimum: cushion, target: probe.target } : null;
+    finish(`Your browser paused loading with ${Math.floor(cushion)} s buffered at this speed. Playback may stall.`, retry);
+  }
   // A pair of fast segments can precede a long wait for the third. Aim
   // to cover two observed delivery gaps, bounded even for a stalled file.
   // Initial loading before there is any playable data is not a gap.
@@ -181,6 +216,7 @@ export function watchReadiness(video, signal, current, wanted) {
       return finish(`Startup buffer ready. At least ${probe.target} s at this speed. ${advice}${extra}`,
         more ? { minimum: probe.target, target: 90 } : null);
     }
+    if (loadingPaused(now, edge, cushion)) return reportPause(cushion);
     if (now - probe.start >= (extended ? 120 : 60)) {
       const seconds = Math.floor(cushion);
       const progress = `${seconds} of ${probe.target} s buffered at this speed.`;
@@ -238,6 +274,7 @@ export function watchReadiness(video, signal, current, wanted) {
       return finish(downloading ? "The browser filled quickly. Missing pieces may still interrupt playback."
         : "Ready to try. Recent delivery was faster than playback.");
     }
+    if (loadingPaused(now, edge, cushion)) return reportPause(cushion);
     if (now - probe.start >= 20) {
       return finish(!ahead ? "No playable buffer yet. Try Play or check again later."
         : "Readiness uncertain. Try Play or check again later.");

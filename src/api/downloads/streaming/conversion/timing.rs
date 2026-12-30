@@ -71,3 +71,35 @@ fn allow_at_most_a_millisecond_of_upward_rounding_without_audio() {
         assert_eq!(accept(&raw).is_some(), delta <= 1000000);
     }
 }
+
+#[test]
+fn only_a_successful_probe_can_rule_out_conversion() {
+    let mut surround = report(12 * SECOND, 12 * SECOND);
+    surround["streams"][1]["details"]["channels"] = json!(6);
+    let tail = report(12 * SECOND, 11_900_000_000);
+    let supported = report(12 * SECOND, 12 * SECOND);
+    let mut unknown = supported.clone();
+    unknown["schema"] = json!(pieria_probe::SCHEMA + 1);
+
+    for part in [None, Some(0)] {
+        let request = Request {
+            helper: PathBuf::new(),
+            part,
+            quality: Quality::Low,
+            batch_reads: false,
+        };
+        let status = |value: &Value| {
+            let report = serde_json::from_value(value.clone()).ok();
+            match request.clip(report) {
+                Ok(_) => StatusCode::OK,
+                Err(error) => error.into_response().status(),
+            }
+        };
+        assert_eq!(status(&supported), StatusCode::OK);
+        assert_eq!(status(&Value::Null), StatusCode::BAD_GATEWAY);
+        assert_eq!(status(&unknown), StatusCode::BAD_GATEWAY);
+        for declined in [&surround, &tail] {
+            assert_eq!(status(declined), StatusCode::UNPROCESSABLE_ENTITY);
+        }
+    }
+}

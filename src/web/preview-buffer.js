@@ -93,6 +93,12 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     show("Buffering…");
     if (video.paused) resume();
   }
+  function refillTimeout() {
+    if (!refill) return;
+    const delay = refill.growth?.delay() ?? 0;
+    if (delay > 0) refill.timer = setTimeout(refillTimeout, delay);
+    else finishRefill();
+  }
   function remaining() {
     return Number.isFinite(video.duration) ? Math.max(0, video.duration - video.currentTime) : Infinity;
   }
@@ -114,12 +120,14 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     if (!current() || !wanted || scheduled || restore || video.paused || video.seeking ||
         video.ended || video.error || video.readyState >= 3 || secondsAhead(video) >= 1) return;
     if (!Number.isFinite(video.playbackRate) || video.playbackRate <= 0) return;
-    const seconds = plan.target();
+    const { seconds, growth } = plan.target(secondsAhead(video));
     since = null;
     if (!seconds || remaining() <= 1) return;
     // Only hold a player that has actually run out. Keep the original stall
     // deadline and release even if the browser suspends loading while paused.
-    refill = { seconds, ownPause: true, preload: video.preload, timer: setTimeout(finishRefill, 6000) };
+    refill = {
+      seconds, growth, ownPause: true, preload: video.preload, timer: setTimeout(refillTimeout, 6000),
+    };
     stay.hidden = false;
     setTarget();
     video.preload = "auto";
@@ -130,7 +138,8 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading) {
     const text = seconds == null ? "" : `Buffered ahead · ${Math.floor(seconds)} s`;
     if (ahead.textContent !== text) ahead.textContent = text;
     panel.hidden = !text && !notice.textContent;
-    if (refill && seconds != null && seconds >= Math.min(refill.target, remaining())) finishRefill();
+    if (refill && seconds != null && (seconds >= Math.min(refill.target, remaining()) ||
+        refill.growth?.recovered(seconds, video.playbackRate))) finishRefill();
     return seconds;
   }
   function cancel() {
@@ -424,12 +433,14 @@ export async function playConverted({
   const { signal } = conversion;
   session.addEventListener("abort", () => conversion.abort(), { once: true });
   const current = () => !signal.aborted && active();
-  const failed = () => {
+  const failed = code => {
     if (!current()) return;
     const focused = document.activeElement === video;
     conversion.abort();
     releasePlayer();
-    closed.textContent = "Could not convert this preview. The original video starts from the beginning. ";
+    const reason = code === 422 ? "H.264 preview conversion does not support this file."
+      : code === 504 ? "H.264 preview conversion timed out." : "Could not convert this preview.";
+    closed.textContent = reason + " The original video starts from the beginning. ";
     announce(closed.textContent);
     let pending = true;
     const choose = action => () => {
@@ -454,6 +465,14 @@ export async function playConverted({
       video.src = source;
     } else {
       const options = { enableWorker: false, autoStartLoad: !paused };
+      // A timed-out playlist has already spent its probe budget. Avoid
+      // asking the server to read the same metadata all over again.
+      const manifest = Hls.DefaultConfig?.manifestLoadPolicy?.default;
+      if (manifest?.errorRetry) {
+        const shouldRetry = (_config, _count, _timeout, response, retry) => response?.code !== 504 && retry;
+        const errorRetry = { ...manifest.errorRetry, shouldRetry };
+        options.manifestLoadPolicy = { default: { ...manifest, errorRetry } };
+      }
       if (autoHeight) {
         options.fLoader = adaptiveLoader(Hls.DefaultConfig.loader, video, source, autoHeight, signal);
         options.maxBufferLength = 16;
@@ -466,7 +485,9 @@ export async function playConverted({
         if (!current()) return;
         const code = data.response?.code;
         if ([401, 403, 404, 409, 410].includes(code)) return revoke(code);
-        if (data.fatal) failed();
+        // hls.js retries a segment that timed out. An unsupported file
+        // stays unsupported.
+        if (code === 422 || data.fatal) failed(code);
       });
       if (paused) video.addEventListener("play", () => player.startLoad(), { once: true, signal });
       player.loadSource(source);

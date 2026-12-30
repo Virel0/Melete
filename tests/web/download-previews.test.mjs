@@ -245,6 +245,113 @@ test("only the continuous reserve counts, and the viewer can stay paused after a
   }
 });
 
+async function repeatStall() {
+  const p = await playing(undefined, "stream");
+  const { video } = p;
+  await video.play();
+  let edge = 8;
+  video.buffered = { length: 2, start: i => i ? 30 : 0, end: i => i ? 60 : edge };
+  function stall(at) {
+    video.advance(at - 3);
+    video.advance(at);
+    video.readyState = 2;
+    video.fire("waiting");
+    assert.equal(video.paused, true);
+  }
+  function grow(to) {
+    edge = to;
+    video.fire("progress");
+  }
+  stall(8);
+  p.elapsed(6000);
+  grow(11);
+  await p.fireAfter(6000);
+  assert.equal(video.paused, false);
+  stall(11);
+  return { ...p, grow };
+}
+
+test("only recent playable growth extends a repeat refill, for at most twelve seconds", async () => {
+  const { video, grow, elapsed, fireAfter, checks, timers } = await repeatStall();
+  elapsed(5500);
+  grow(13);
+  elapsed(500);
+  await fireAfter(6000);
+  assert.equal(video.paused, true);
+  for (const [interval, edge] of [[1500, 13.5], [2000, 14], [2000, 15]]) {
+    elapsed(interval);
+    grow(edge);
+    await fireAfter(interval);
+    assert.equal(video.paused, true);
+  }
+  elapsed(500);
+  await fireAfter(500);
+  assert.equal(video.paused, false);
+  assert.equal(video.preload, "none");
+  assert.equal(checks.length, 0);
+  assert.deepEqual([...timers.values()].map(t => t.ms), [32000]);
+});
+
+test("two fast advances can resume a repeat refill with three seconds at the chosen speed", async () => {
+  for (const speed of [1, 2]) {
+    const { video, elapsed, grow, checks } = await repeatStall();
+    video.playbackRate = speed;
+    video.fire("ratechange");
+    elapsed(1000);
+    grow(11 + 2 * speed);
+    elapsed(500);
+    grow(11 + 3 * speed);
+    assert.equal(video.paused, true);
+    elapsed(500);
+    grow(11 + 4 * speed);
+    assert.equal(video.paused, false);
+    assert.equal(checks.length, 0);
+  }
+});
+
+test("a later buffered range or stale progress cannot prolong a repeat refill", async () => {
+  const { video, elapsed, fireAfter, grow } = await repeatStall();
+  grow(13);
+  elapsed(6000);
+  video.fire("progress");
+  await fireAfter(6000);
+  assert.equal(video.paused, false);
+});
+
+test("growth that stops releases the player after two seconds without restarting the stall timer", async () => {
+  const { video, elapsed, fireAfter, grow, timers } = await repeatStall();
+  const watchdog = [...timers.values()].find(t => t.ms === 32000);
+  assert.ok(watchdog);
+  elapsed(6000);
+  grow(13);
+  await fireAfter(6000);
+  assert.equal(video.paused, true);
+  elapsed(2000);
+  grow(13.1);
+  await fireAfter(2000);
+  assert.equal(video.paused, false);
+  assert.deepEqual([...timers.values()], [watchdog]);
+});
+
+test("a longer refill yields to a full buffer, a seek, Play, Stay paused or closing", async () => {
+  for (const action of ["full", "seek", "play", "stay", "close"]) {
+    const { video, elapsed, grow, stay, leave, fireAfter, timers, checks } = await repeatStall();
+    elapsed(6000);
+    grow(14);
+    await fireAfter(6000);
+    assert.equal(video.paused, true);
+    if (action === "play") await video.play();
+    if (action === "seek") video.fire("seeking");
+    if (action === "stay") stay.fire("click");
+    if (action === "close") leave();
+    grow(21);
+    assert.equal(video.paused, action === "stay" || action === "close");
+    assert.equal(video.preload, "none");
+    assert.equal([...timers.values()].some(t => t.ms === 2000), false);
+    assert.equal(checks.length, 0);
+  }
+});
+
 test("a startup failure asks for one byte with bounded backoff and a manual retry", async () => {
   const { video, checks, timers, fireAfter, retry, notice } = await playing(() => new Response("private path", { status: 503 }));
   video.fail(4);
@@ -434,6 +541,87 @@ test("opening paused waits for a click, counts only continuous video and leaves 
   assert.deepEqual(events, []);
   assert.equal(timers.size, 0);
   assert.equal(checks.length, 0);
+});
+
+test("a paused startup check reports the playable reserve when the browser suspends loading", async () => {
+  for (const action of ["build", "check"]) {
+    const p = await prepared();
+    p.video.playbackRate = 2;
+    p[action].fire("click");
+    p.video.networkState = 1;
+    p.buffer(14.4);
+    p.elapsed(2999);
+    await p.fireAfter(1000);
+    assert.equal(p.stop.hidden, false);
+    p.elapsed(1);
+    await p.fireAfter(1000);
+    assert.match(p.message.textContent, /browser paused loading.*7 s buffered at this speed/i);
+    assert.doesNotMatch(p.message.textContent, /ready/i);
+    assert.equal(p.stop.hidden, true);
+    assert.equal(p.video.preload, "none");
+    assert.equal(p.video.paused, true);
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.checks.length, 0);
+    assert.deepEqual(p.events, []);
+  }
+});
+
+test("loading, a changing reserve or unplayable video reset the idle interval", async () => {
+  const p = await prepared();
+  p.build.fire("click");
+  p.video.networkState = 1;
+  p.buffer(7);
+  for (const [network, seconds, ready] of [[1, 8, 3], [2, 8, 3], [1, 8, 3], [1, 8, 2],
+    [1, 8, 3], [1, 0, 3], [1, 4, 3]]) {
+    p.elapsed(4000);
+    p.video.networkState = network;
+    p.buffer(seconds, ready);
+    assert.equal(p.stop.hidden, false);
+  }
+  p.elapsed(3000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /browser paused loading.*4 s buffered/i);
+  p.build.fire("click");
+  assert.equal(p.video.preload, "auto");
+  p.elapsed(3500);
+  p.buffer(24);
+  assert.match(p.message.textContent, /Startup buffer ready/);
+});
+
+test("a suspended top-up does not start playback or renew the extension", async () => {
+  const p = await prepared();
+  p.build.fire("click");
+  p.buffer(25);
+  assert.equal(p.build.textContent, "Buffer to 90 s");
+  p.video.networkState = 1;
+  p.build.fire("click");
+  p.elapsed(3000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /browser paused loading.*25 s buffered/i);
+  assert.equal(p.build.textContent, "Build startup buffer");
+  assert.equal(p.video.preload, "none");
+  assert.equal(p.timers.size, 0);
+  assert.deepEqual(p.events, []);
+});
+
+test("a slow request gets the full check and a suspended retry keeps the raised target", async () => {
+  const p = await prepared();
+  p.video.networkState = 2;
+  p.build.fire("click");
+  p.buffer(6);
+  p.elapsed(24000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /6 of 45/);
+  p.video.networkState = 1;
+  p.buffer(9);
+  p.elapsed(3000);
+  await p.fireAfter(1000);
+  assert.match(p.message.textContent, /browser paused loading.*9 s buffered/i);
+  assert.equal(p.build.textContent, "Buffer to 45 s");
+  assert.equal(p.timers.size, 0);
+  p.buffer(8);
+  assert.equal(p.build.textContent, "Build startup buffer");
+  assert.equal(p.video.preload, "none");
 });
 
 test("a stalled check times out and takes a fresh click to try for the raised target", async () => {
@@ -973,4 +1161,56 @@ test("a failed reopen, a pending seek or a reset clock cannot discard the recove
     video.fire("loadedmetadata");
     assert.equal(video.currentTime, time === 42 ? 12 : 18);
   }
+});
+
+test("conversion failures explain the choice without using a server message", async () => {
+  for (const code of [422, 504, 502]) {
+    let error, options;
+    class Hls {
+      static Events = { ERROR: "error" };
+      static DefaultConfig = { manifestLoadPolicy: { default: { errorRetry: { maxNumRetry: 1 } } } };
+      constructor(config) { options = config; }
+      static isSupported() { return true; }
+      on(_, fn) { error = fn; }
+      loadSource() {}
+      attachMedia() {}
+      destroy() {}
+    }
+    const p = await converting(true, Hls);
+    const { shouldRetry } = options.manifestLoadPolicy.default.errorRetry;
+    assert.equal(shouldRetry(null, 0, false, { code: 504 }, true), false);
+    assert.equal(shouldRetry(null, 0, false, { code: 502 }, true), true);
+    assert.equal(shouldRetry(null, 1, false, { code: 502 }, false), false);
+    assert.equal(Hls.DefaultConfig.manifestLoadPolicy.default.errorRetry.shouldRetry, undefined);
+    error(null, { fatal: true, response: { code, text: "private detail" } });
+    assert.equal(p.closed.textContent.includes("does not support"), code === 422);
+    assert.equal(p.closed.textContent.includes("timed out"), code === 504);
+    assert.doesNotMatch(p.closed.textContent, /private detail|grab|clip/);
+    assert.equal(p.checks.length, 0);
+    assert.equal(p.events.includes("play"), false);
+    await p.closed.children[0].onclick();
+    const video = p.panel.children.at(-1);
+    assert.equal(video.src, "/api/v1/watch/" + item.id);
+    assert.equal(video.paused, true);
+    p.leave();
+  }
+});
+
+test("one segment that times out is retried, an unsupported one ends the conversion", async () => {
+  let error;
+  class Hls {
+    static Events = { ERROR: "error" };
+    static isSupported() { return true; }
+    on(_, fn) { error = fn; }
+    loadSource() {}
+    attachMedia() {}
+    destroy() {}
+  }
+  const p = await converting(true, Hls);
+  for (const code of [504, 502]) error(null, { fatal: false, response: { code } });
+  assert.equal(p.closed.textContent, "");
+  assert.equal(p.panel.children.at(-1), p.video);
+  error(null, { fatal: false, response: { code: 422 } });
+  assert.match(p.closed.textContent, /does not support/);
+  p.leave();
 });
