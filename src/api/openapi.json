@@ -14650,6 +14650,7 @@
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}},
           {"name": "convert", "in": "query", "required": false, "description": "Optional H.264 preview playlist or one numbered MPEG-TS segment.", "schema": {"type": "string", "pattern": "^(main|0|[1-9][0-9]{0,3})$"}},
           {"name": "height", "in": "query", "required": false, "description": "Only with convert. Maximum H.264 height in lines, limited by the server offer. Follow the relative segment links in the playlist.", "schema": {"type": "integer", "enum": [360, 720, 1080], "default": 360}},
+          {"name": "X-Melete-Check-Gap", "in": "header", "required": false, "description": "Optional on a direct HEAD without Range. After a watch-only read fails, consult a fresh piece map before reopening. A recent gap in an active public download may return 503 with Retry-After instead of the usual headers. A successful check does not guarantee availability.", "schema": {"type": "string", "enum": ["1"]}},
           {"name": "Range", "in": "header", "required": false, "schema": {"type": "string"}}
         ],
         "responses": {

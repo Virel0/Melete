@@ -319,7 +319,8 @@ impl MediaSource for Verified {
                     last.piece = Some((
                         index,
                         self.available(index, gaps.as_ref(), base + offset + count as u64, served)
-                            .await?,
+                            .await
+                            .inspect_err(|error| self.blocked(index, error))?,
                     ));
                 }
                 let (cached, data) = last.piece.as_mut().expect("verified piece");

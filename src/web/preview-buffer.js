@@ -44,7 +44,7 @@ export function watchPieces(video, path, signal, current) {
 
 // No progress reports or persisted position. The browser owns the media
 // buffer. Reopen its current source only after a failure or a prolonged stall.
-export function previewBuffer(ctx, video, path, signal, revoke, downloading, mime) {
+export function previewBuffer(ctx, video, path, signal, revoke, downloading, mime, stream) {
   const ahead = h("span", { class: "note" });
   const notice = h("span", { role: "status" });
   const stop = h("button", { type: "button", class: "quiet", hidden: true }, "Stop retries");
@@ -191,7 +191,10 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
       !video.readyState && !video.seeking && (attempts === 1 || firstByte);
     let result = { status: 0, tail };
     try {
-      result = await checkPreview(path, job.signal, firstByte, inspect, tail);
+      // Reserve the later attempts for ordinary reopens. A seek or an
+      // unfinished restore cannot use a gap from the previous position.
+      const gap = stream && played && since != null && !video.seeking && !restore && attempts <= 2;
+      result = await checkPreview(path, job.signal, firstByte, inspect, tail, gap);
     } catch { /* A timeout or offline connection costs one attempt. */ }
     finally { clearTimeout(timeout); }
     if (checking !== job || !current() || !wanted) return;
