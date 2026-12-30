@@ -56,6 +56,11 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   const delays = [2, 4, 8, 16, 30, 45];
   let played = false, expedited = false, reconnect;
   let wanted = false, attempts = 0, position = 0, restore = false, since = null;
+  let deferred = 0, progressed = false;
+  function clearAttempts() {
+    attempts = deferred = 0;
+    expedited = progressed = false;
+  }
   let timer, checking, scheduled = false, generation = 0;
   const current = () => !signal.aborted && ctx.current();
   const on = (event, fn) => video.addEventListener(event, fn, { signal });
@@ -146,8 +151,9 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     generation++;
     cancel();
     plan.clear();
-    wanted = restore = played = expedited = false;
-    position = attempts = 0;
+    wanted = restore = played = false;
+    position = 0;
+    clearAttempts();
     since = null;
     retry.hidden = true;
     ahead.textContent = "";
@@ -201,6 +207,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     checking = null;
     scheduled = false;
     const { status, minimum } = result;
+    if (result.deferred) deferred++;
     if ([401, 403, 404, 409, 410].includes(status)) return revoke(status);
     if (status === 200 || status === 206) return reload();
     if (status && ![408, 429, 502, 503, 504].includes(status)) return halt("This preview is unavailable.");
@@ -211,9 +218,11 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     cancel();
     // A failed startup might be an unsupported format. Only extend the
     // retry window after progress or an explicit pending MP4 range.
-    const limit = played || tail ? delays.length : 3;
+    // A confirmed gap consumed a check without reopening. Only a player
+    // that made progress after a reload can use those missed attempts.
+    const limit = played || tail ? delays.length + (progressed ? deferred : 0) : 3;
     if (attempts >= limit || minimum > 60) return halt("Playback is still waiting for data. Try again later.");
-    const delay = Math.max(delays[attempts], minimum);
+    const delay = Math.max(delays[attempts] ?? delays.at(-1), minimum);
     scheduled = true;
     stop.hidden = false;
     const reason = disconnected ? "No reply from the server"
@@ -259,10 +268,8 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     since ??= video.currentTime;
     // A reload can emit 'playing' and fail again immediately. That must
     // not renew the budget. Require sustained forward playback.
-    if (video.currentTime - since >= 10) {
-      attempts = 0;
-      expedited = false;
-    }
+    if (deferred && video.currentTime - since >= 1) progressed = true;
+    if (video.currentTime - since >= 10) clearAttempts();
   }
   on("play", () => {
     if (video.paused && !video.error) return;
@@ -291,6 +298,12 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   });
   on("seeking", () => {
     if (restore) return;
+    // Restoring a playhead also fires seeking. Discard the allowance
+    // when the viewer has moved away from the saved position.
+    if (Math.abs(video.currentTime - position) > 0.25) {
+      deferred = 0;
+      progressed = false;
+    }
     // Only the refill paused the video: the viewer still wants it playing.
     const held = Boolean(refill);
     cancel();
@@ -356,8 +369,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   stop.addEventListener("click", () => halt("Automatic retries stopped."), { signal });
   retry.addEventListener("click", () => {
     if (!current()) return;
-    attempts = 0;
-    expedited = false;
+    clearAttempts();
     reload();
   }, { signal });
   signal.addEventListener("abort", reset, { once: true });

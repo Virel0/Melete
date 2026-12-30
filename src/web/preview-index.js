@@ -72,5 +72,7 @@ export async function checkPreview(path, signal, firstByte, inspect, tail, gap) 
     }
   }
   response.body?.cancel().catch(() => {});
-  return { status: response.status, minimum: retryDelay(response.headers), tail };
+  const deferred = gap && !inspect && !tail && !firstByte &&
+    response.status === 503 && response.headers.get("Retry-After") === "2";
+  return { status: response.status, minimum: retryDelay(response.headers), tail, deferred };
 }
