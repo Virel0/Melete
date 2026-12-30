@@ -567,6 +567,47 @@ mod tests {
     }
 
     #[test]
+    fn a_title_escaped_twice_is_read_once_more_and_nothing_else_is() {
+        let title = |written: &str| {
+            let xml = format!(
+                "<rss><channel><item><title>{written}</title><guid>a&amp;amp;b</guid>\
+                 <link>https://tracker.example/?a=1&amp;amp;b=2</link></item></channel></rss>"
+            );
+            let item = parse_items(&xml).unwrap().remove(0);
+            assert_eq!(item.guid.as_deref(), Some("a&amp;b"));
+            assert_eq!(
+                item.download_url.as_deref(),
+                Some("https://tracker.example/?a=1&amp;b=2")
+            );
+            item.title
+        };
+        for (written, read) in [
+            ("Tom &amp;amp; Jerry", "Tom & Jerry"),
+            ("Tom &amp; Jerry", "Tom & Jerry"),
+            ("<![CDATA[Tom &amp; Jerry]]>", "Tom & Jerry"),
+            ("Charlotte&amp;#39;s Web", "Charlotte's Web"),
+            ("Charlotte&amp;#x27;s Web", "Charlotte's Web"),
+            (
+                "&amp;quot;A&amp;quot; &amp;lt;B&amp;gt; &amp;apos;C&amp;apos;",
+                "\"A\" <B> 'C'",
+            ),
+            // Once only: what a name says after that is its own.
+            ("A &amp;amp;amp; B", "A &amp; B"),
+            // Not entities, unknown ones, and characters no title has stay as written.
+            ("Q&amp;A; Live", "Q&A; Live"),
+            ("Rock &amp; Roll &amp;", "Rock & Roll &"),
+            ("A &amp;nbsp; B", "A &nbsp; B"),
+            (
+                "A &amp;#0; &amp;#10; &amp;#x110000; B",
+                "A &#0; &#10; &#x110000; B",
+            ),
+            ("葬送 &amp;amp; フリーレン &amp;", "葬送 & フリーレン &"),
+        ] {
+            assert_eq!(title(written), read, "{written}");
+        }
+    }
+
+    #[test]
     fn reads_entities_cdata_and_errors() {
         let xml = r#"<rss><channel><item><title><![CDATA[A & B]]> &amp; C&#33;</title>
             <link>magnet:?xt=urn:btih:ab&amp;dn=x</link></item><item><title></title></item></channel></rss>"#;

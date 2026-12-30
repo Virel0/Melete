@@ -19,6 +19,7 @@ mod episode_groups;
 mod images;
 mod keywords;
 pub mod language;
+mod other_titles;
 mod ratings;
 mod types;
 mod videos;

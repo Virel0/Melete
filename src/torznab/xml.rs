@@ -177,10 +177,52 @@ pub(super) fn apply_attributes(item: &mut Item, e: &BytesStart) {
     }
 }
 
+/// A title some indexers escape twice ("Tom &amp;amp; Jerry"), with what's left of it decoded: only
+/// XML's own entities and numbered characters, and only once. Anything else stays as written.
+fn decoded_again(text: &str) -> String {
+    let mut decoded = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        decoded.push_str(&rest[..at]);
+        rest = &rest[at..];
+        match entity(rest) {
+            Some((said, length)) => {
+                decoded.push_str(&said);
+                rest = &rest[length..];
+            }
+            None => {
+                decoded.push('&');
+                rest = &rest[1..];
+            }
+        }
+    }
+    decoded.push_str(rest);
+    decoded.trim().to_owned()
+}
+
+/// The entity `text` starts with, as what it stands for and how long it's written.
+fn entity(text: &str) -> Option<(String, usize)> {
+    // The longest there is, "&#x10FFFF;", is ten characters.
+    let end = text.bytes().take(12).position(|b| b == b';')?;
+    let name = text.get(1..end)?;
+    let said = match name.strip_prefix('#') {
+        Some(number) => {
+            let code = match number.strip_prefix(['x', 'X']) {
+                Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+                None => number.parse().ok()?,
+            };
+            let c = char::from_u32(code).filter(|c| !c.is_control())?;
+            c.to_string()
+        }
+        None => resolve_predefined_entity(name)?.to_owned(),
+    };
+    Some((said, end + 1))
+}
+
 pub(super) fn apply_field(item: &mut Item, name: &str, text: &str) {
     let owned = || (!text.is_empty()).then(|| text.to_owned());
     match name {
-        "title" => item.title = text.to_owned(),
+        "title" => item.title = decoded_again(text),
         "guid" => item.guid = owned(),
         // The enclosure's URL, when there is one, is the download.
         "link" if item.download_url.is_none() => item.download_url = owned(),
