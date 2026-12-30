@@ -4,7 +4,7 @@
 //! ("Blue Lock v03 c020 - p004", "Chapter 20/004"), never guessed from its number. A chapter's
 //! number is written "c20" wherever a volume's might stand beside it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use sqlx::SqlitePool;
 
@@ -88,10 +88,11 @@ fn chapter_of_page(name: &str) -> Option<f64> {
 }
 
 /// Every chapter the volumes of the series with `key` in comics libraries hold, as their pages
-/// say; a few pages of one are a preview and don't count.
+/// say; a few pages of one are a preview and don't count. Nor do those of volumes that number
+/// their chapters from the start again, which aren't the series' own numbers.
 pub async fn collected(pool: &SqlitePool, key: &str) -> anyhow::Result<Vec<Collected>> {
-    let rows: Vec<(i64, i64, String, i64)> = sqlx::query_as(
-        "SELECT e.id, e.library_id, min(g.name), count(*) FROM book_series s
+    let rows: Vec<(i64, i64, String, i64, Option<f64>)> = sqlx::query_as(
+        "SELECT e.id, e.library_id, min(g.name), count(*), k.series_order FROM book_series s
          JOIN book_works k ON k.series_id = s.id AND NOT k.chapter
          JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
              AND e.read_error IS NULL AND e.drm = 0
@@ -103,7 +104,9 @@ pub async fn collected(pool: &SqlitePool, key: &str) -> anyhow::Result<Vec<Colle
     .fetch_all(pool)
     .await?;
     let mut pages: BTreeMap<(i64, i64, String), (f64, i64)> = BTreeMap::new();
-    for (edition, library, name, count) in rows {
+    let mut orders: BTreeMap<i64, f64> = BTreeMap::new();
+    for (edition, library, name, count, order) in rows {
+        orders.extend(order.map(|order| (edition, order)));
         if let Some(number) = chapter_of_page(&name) {
             let held = pages
                 .entry((edition, library, number.to_string()))
@@ -124,7 +127,44 @@ pub async fn collected(pool: &SqlitePool, key: &str) -> anyhow::Result<Vec<Colle
     found.sort_by(|a, b| {
         (a.edition_id.cmp(&b.edition_id)).then_with(|| a.number.total_cmp(&b.number))
     });
+    let again = numbered_again(&found, &orders);
+    found.retain(|c| !again.contains(&c.edition_id));
     Ok(found)
+}
+
+/// The volumes whose chapter numbers aren't the series': a later volume that starts no further on
+/// than an earlier one numbers its chapters from the start again, and then the earlier one's
+/// can't be told from it either. Two editions of one volume say the same and both stay. A volume
+/// without a number of its own can't be placed among the others, so its chapters don't count.
+fn numbered_again(held: &[Collected], orders: &BTreeMap<i64, f64>) -> BTreeSet<i64> {
+    let starts: Vec<(i64, f64, f64)> = held
+        .chunk_by(|a, b| a.edition_id == b.edition_id)
+        .filter_map(|volume| {
+            let first = volume.first()?;
+            Some((
+                first.edition_id,
+                *orders.get(&first.edition_id)?,
+                first.number,
+            ))
+        })
+        .collect();
+    let mut again: BTreeSet<i64> = (held.iter().map(|c| c.edition_id))
+        .filter(|edition| !orders.contains_key(edition))
+        .collect();
+    for (early, order, from) in &starts {
+        for (late, later, start) in &starts {
+            if later > order && start <= from {
+                again.extend([*early, *late]);
+            }
+        }
+    }
+    // With no other volume to compare: only the first holds the series' first chapter.
+    again.extend(
+        (starts.iter())
+            .filter(|(_, order, start)| *order > 1.0 && *start <= 1.0)
+            .map(|(edition, ..)| *edition),
+    );
+    again
 }
 
 /// The first and last chapter of each volume among `held`.

@@ -775,3 +775,29 @@ async fn songs_given_up_on_before_matching_improved_are_tried_again_at_once() {
             .unwrap();
     assert_eq!(kept, "imported", "a song fetched is left as it is");
 }
+
+#[tokio::test]
+async fn a_song_isnt_put_in_the_folder_under_a_share_that_has_gone() {
+    let (music, jobs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let pool = rig(music.path()).await;
+    sqlx::raw_sql(
+        "INSERT INTO music_albums (id, library_id, key, folder, title, artist_name,
+                 seen_generation)
+             VALUES (1, 3, 'dir:Album', 'Album', 'Album', 'Dueto Sol & Luna', 1)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let audio = jobs.path().join("song.opus");
+    std::fs::write(&audio, b"audio").unwrap();
+    let song: Wanted =
+        sqlx::query_as("SELECT id, title, artist, length_seconds FROM wanted_songs WHERE id = 2")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let why = placing::import(&pool, &fixes(), &song, &audio)
+        .await
+        .unwrap_err();
+    assert!(why.contains("is the share mounted?"), "{why}");
+    assert_eq!(std::fs::read_dir(music.path()).unwrap().count(), 0);
+}

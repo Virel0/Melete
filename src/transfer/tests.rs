@@ -1170,3 +1170,16 @@ async fn a_stale_download_cannot_copy_a_watch_folder_or_any_file_in_it() {
         );
     }
 }
+
+#[test]
+fn no_folder_is_made_again_under_a_share_that_went_between_two_files() {
+    let library = tempfile::tempdir().unwrap();
+    let album = library.path().join("Artist/Album");
+    std::fs::write(library.path().join("film.mkv"), b"x").unwrap();
+    create_dirs_in(library.path(), &album.join("CD1")).unwrap();
+    // The share goes: what's left is the empty folder it was mounted over.
+    std::fs::remove_dir_all(library.path().join("Artist")).unwrap();
+    std::fs::remove_file(library.path().join("film.mkv")).unwrap();
+    assert!(create_dirs_in(library.path(), &album.join("CD2")).is_err());
+    assert_eq!(std::fs::read_dir(library.path()).unwrap().count(), 0);
+}

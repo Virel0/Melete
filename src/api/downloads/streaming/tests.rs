@@ -521,6 +521,7 @@ async fn a_linked_download_folder_plays_but_a_link_inside_a_download_does_not() 
     assert_eq!(call(&app, &path, &admin, None).await.status(), 502);
 }
 
+mod settings_saved;
 mod watch_only;
 
 #[cfg(feature = "pieria")]
@@ -640,3 +641,81 @@ async fn convert_private_remote_segments_in_reverse_order() {
 
 #[cfg(feature = "pieria")]
 mod quality;
+
+#[tokio::test]
+async fn a_checked_preview_follows_a_finished_torrent_to_its_new_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("Completed/films")).unwrap();
+    let file = dir.path().join("Completed/clip.mp4");
+    std::fs::write(&file, b"example").unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, _server, _, pipeline) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let mut torrent =
+        b"d4:infod6:lengthi7e4:name8:clip.mp412:piece lengthi16384e6:pieces20:".to_vec();
+    torrent.extend_from_slice(&sha1::Sha1::digest(b"example"));
+    torrent.extend_from_slice(b"ee");
+    let hash = deluge::torrent_hash(&torrent).unwrap();
+    sqlx::query("UPDATE downloads SET state='downloading',infohash=? WHERE id=1")
+        .bind(&hash)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let status = |state: &str, folder: &str, done: f64| {
+        json!({
+            "state":state, "save_path":folder, "is_finished":done == 1.0,
+            "file_progress":[done], "file_priorities":[1],
+            "files":[{"index":0,"path":"clip.mp4","size":7}]
+        })
+    };
+    let set = |value| fake.lock().unwrap().torrents.insert(hash.clone(), value);
+    set(status("Downloading", "/downloads", 0.5));
+    pipeline.deluge.recent.remember(1, &hash, &torrent);
+    let list = bytes(call(&app, POST, &admin, None).await).await;
+    let list: serde_json::Value = serde_json::from_slice(&list).unwrap();
+    let path = format!("/api/v1/watch/{}", list["items"][0]["id"].as_str().unwrap());
+    let seek = || call(&app, &path, &admin, Some("bytes=0-1"));
+    assert_eq!(seek().await.status(), 206);
+
+    std::fs::rename(&file, dir.path().join("Completed/films/clip.mp4")).unwrap();
+    set(status("Seeding", "/downloads/films", 1.0));
+    let r = seek().await;
+    assert_eq!(r.status(), 206);
+    assert_eq!(bytes(r).await, b"ex");
+    // Never outside the folder Melete may read.
+    set(status("Seeding", "/elsewhere", 1.0));
+    assert_eq!(seek().await.status(), 404);
+}
+
+#[tokio::test]
+async fn previews_outlast_other_services_settings_but_not_new_download_settings() {
+    let pool = db::open_in_memory().await;
+    let settings = |url: &str| crate::config::Downloads {
+        download_previews: true,
+        deluge_url: url.into(),
+        deluge_password: Secret::for_tests("pw"),
+        seedbox: None,
+    };
+    let kept = super::super::Watch::default();
+    let build = |settings: &crate::config::Downloads| {
+        let mut deluge = deluge::Client::configured(settings).unwrap();
+        kept.carry_on(settings, &mut deluge);
+        Arc::new(Pipeline {
+            deluge,
+            fetcher: downloads::Fetcher::new().unwrap(),
+            seedbox: None,
+        })
+    };
+    let first = build(&settings("http://127.0.0.1:1"));
+    let shelf = kept.shelf(Some(&first));
+    let again = build(&settings("http://127.0.0.1:1"));
+    assert!(Arc::ptr_eq(&first.deluge.recent, &again.deluge.recent));
+    assert!(Arc::ptr_eq(&shelf, &kept.shelf(Some(&again))));
+    // Downloads off, or somewhere else: nothing of it is shown.
+    assert!(!Arc::ptr_eq(&shelf, &kept.shelf(None)));
+    let other = build(&settings("http://127.0.0.1:2"));
+    assert!(!Arc::ptr_eq(&first.deluge.recent, &other.deluge.recent));
+    assert!(!Arc::ptr_eq(&shelf, &kept.shelf(Some(&other))));
+    assert!(!Arc::ptr_eq(&shelf, &kept.shelf(Some(&first))));
+    pool.close().await;
+}

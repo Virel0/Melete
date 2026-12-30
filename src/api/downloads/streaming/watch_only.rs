@@ -119,7 +119,9 @@ impl Streams {
         let signal = wake.clone();
         let cleanup = stream.cleanup_enabled();
         let pool = state.pool.clone();
-        let pipeline = state.pipeline.as_ref().map(Arc::downgrade);
+        // Held, not looked up: another service's new settings replace it with one just like it.
+        // New download settings drop the streams, which ends this.
+        let pipeline = state.pipeline.clone();
         let timer = tokio::spawn(async move {
             if cleanup {
                 let worker = async {
@@ -129,10 +131,8 @@ impl Streams {
                             _ = tokio::time::sleep(Duration::from_secs(60)) => {},
                         }
                         let Some(streams) = weak.upgrade() else { break };
-                        let Some(p) = pipeline.as_ref().and_then(|w| w.upgrade()) else {
-                            break;
-                        };
-                        if streams.attempt(&expire, &login, &pool, &p).await.is_some() {
+                        let Some(p) = &pipeline else { break };
+                        if streams.attempt(&expire, &login, &pool, p).await.is_some() {
                             break;
                         }
                     }

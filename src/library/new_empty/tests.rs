@@ -106,3 +106,41 @@ async fn a_folder_that_cant_be_used_says_why() {
     );
     assert!(!full.path().join(MARKER).exists());
 }
+
+#[tokio::test]
+async fn the_hidden_file_alone_counts_as_empty_once_the_library_had_files() {
+    let pool = crate::db::open_in_memory().await;
+    let dir = tempfile::tempdir().unwrap();
+    // Started with its share unmounted, so the hidden file is in the folder underneath.
+    let books = library(&pool, 1, dir.path()).await;
+    checked(&pool, &books).await;
+    assert_eq!(start(&pool, "books-1").await.unwrap(), Ok(()));
+    assert!(!health::looks_unmounted(dir.path()).unwrap());
+
+    // Then it was mounted and scanned, and now it's unmounted again.
+    sqlx::raw_sql(
+        "INSERT INTO book_works (id, key, title) VALUES (1, 'harbour', 'Harbour');
+         INSERT INTO book_editions (library_id, rel_path, format, size, modified_at,
+             first_seen_generation, seen_generation, read_version, work_id, title)
+             VALUES (1, 'Ann/Harbour.epub', 'epub', 1, 1, 1, 1, 1, 1, 'Harbour');",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    checked(&pool, &books).await;
+    assert!(health::looks_unmounted(dir.path()).unwrap());
+    assert_eq!(health::down_at(dir.path()).unwrap().why, EMPTY);
+    assert!(crate::transfer::waiting_for(dir.path()).is_some());
+    let scanned = crate::library::scan(&pool, &books).await;
+    assert!(scanned.is_err(), "nothing is recorded as gone");
+    let missing: Option<i64> = sqlx::query_scalar("SELECT missing_since FROM book_editions")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(missing, None);
+
+    // Mounted again.
+    std::fs::write(dir.path().join("Harbour.epub"), "x").unwrap();
+    checked(&pool, &books).await;
+    assert!(health::down_at(dir.path()).is_none());
+}

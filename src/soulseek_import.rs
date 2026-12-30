@@ -257,19 +257,7 @@ async fn plan(
 }
 
 async fn copy_all(pool: &SqlitePool, id: i64, plan: &Plan) -> Result<(), Stop> {
-    let root = plan.root.clone();
-    let mounted = transfer::blocking_in(&plan.root, move || {
-        Ok(std::fs::read_dir(&root)
-            .map(|mut d| d.next().is_some())
-            .unwrap_or(false))
-    })
-    .await?;
-    if !mounted {
-        return Err(Stop::Retry(format!(
-            "the library folder {} is missing or empty; is the share mounted?",
-            plan.root.display()
-        )));
-    }
+    transfer::mounted(&plan.root).await?;
     let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
     let placed: String = sqlx::query_scalar("SELECT placed FROM downloads WHERE id = ?")
         .bind(id)
@@ -303,8 +291,9 @@ async fn copy_all(pool: &SqlitePool, id: i64, plan: &Plan) -> Result<(), Stop> {
         transfer::record_partial(pool, id, &partial).await?;
         // A whole file's copy has no time limit, but isn't waited on once the library stops
         // responding.
+        let root = plan.root.clone();
         let copy = transfer::blocking(move || {
-            transfer::create_dirs(&dir)?;
+            transfer::create_dirs_in(&root, &dir)?;
             copy_one(&source, &partial, &target, size, mine)
         });
         let copied = crate::library::health::unless_down(&plan.root, copy)

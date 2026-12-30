@@ -31,7 +31,7 @@ impl Backup {
 
 struct Support {
     shelf: Weak<Shelf>,
-    pipeline: Weak<Pipeline>,
+    pipeline: Arc<Pipeline>,
     pool: SqlitePool,
     login: Lease,
     target: Selection,
@@ -51,7 +51,7 @@ pub(in crate::api::downloads::streaming) fn support(
     }
     Some(Box::new(Support {
         shelf: Arc::downgrade(&state.watch),
-        pipeline: Arc::downgrade(state.pipeline.as_ref()?),
+        pipeline: state.pipeline.clone()?,
         pool: state.pool.clone(),
         login: login.unbound(),
         target,
@@ -103,7 +103,7 @@ impl Recovery for Support {
             let Origin::Stream(id) = &self.target.origin else {
                 return None;
             };
-            let p = self.pipeline.upgrade()?;
+            let p = self.pipeline.clone();
             let state = DownloadState {
                 watch: self.shelf.upgrade()?,
                 pipeline: Some(p.clone()),
@@ -135,7 +135,7 @@ impl Recovery for Support {
 
 impl Support {
     async fn hint(&self, missing: &Missing) -> Option<()> {
-        let p = self.pipeline.upgrade()?;
+        let p = self.pipeline.clone();
         if !p.deluge.playhead {
             return None;
         }
@@ -199,7 +199,7 @@ impl Support {
     async fn route(&self, pieces: &[Missing], preferred: Option<&str>) -> Option<Recovered> {
         let began = Instant::now();
         let shelf = self.shelf.upgrade()?;
-        let p = self.pipeline.upgrade()?;
+        let p = self.pipeline.clone();
         let Origin::Stream(id) = &self.target.origin else {
             return None;
         };

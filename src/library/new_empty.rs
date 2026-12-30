@@ -2,7 +2,10 @@
 //! like, so nothing is scanned in it or copied into it ([`super::health`]). When an admin says
 //! the folder really is new, a small hidden file is put in it: it's no longer empty, so
 //! everything treats it as any other library, and if its share is unmounted later the hidden
-//! file goes with it, so an empty folder means what it always did.
+//! file goes with it, so an empty folder means what it always did. Should the share have been
+//! unmounted already when it was started, the hidden file is in the folder underneath: once the
+//! library has had files, a folder with only that in it counts as empty
+//! ([`health::looks_unmounted`]).
 //!
 //! Only for a library Melete has never seen anything in: one that had files and is empty now
 //! has lost its share, or its files, and starting it would record them all as gone.
@@ -30,6 +33,25 @@ const HAD_ANYTHING: &str = "(EXISTS (SELECT 1 FROM movies x WHERE x.library_id =
      OR EXISTS (SELECT 1 FROM music_tracks x WHERE x.library_id = l.id)
      OR EXISTS (SELECT 1 FROM book_editions x WHERE x.library_id = l.id)
      OR EXISTS (SELECT 1 FROM trashed_files x WHERE x.library_id = l.id))";
+
+/// The folders of the libraries that ever had anything.
+pub async fn had_files(pool: &SqlitePool) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT l.path FROM libraries l WHERE {HAD_ANYTHING}"
+    )))
+    .fetch_all(pool)
+    .await
+}
+
+/// Whether library `id` ever had anything.
+pub async fn had_anything(pool: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT EXISTS(SELECT 1 FROM libraries l WHERE l.id = ? AND {HAD_ANYTHING})"
+    )))
+    .bind(id)
+    .fetch_one(pool)
+    .await
+}
 
 /// Why a library wasn't started.
 #[derive(Debug, PartialEq, Eq)]

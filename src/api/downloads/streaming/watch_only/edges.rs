@@ -3,10 +3,9 @@ use super::*;
 use crate::deluge::streaming::EdgeStart;
 
 pub(super) fn follow(state: &DownloadState, login: Lease, id: String, mut plan: EdgeStart) {
-    let Some(p) = state.pipeline.as_ref() else {
+    let Some(p) = state.pipeline.clone() else {
         return;
     };
-    let pipeline = Arc::downgrade(p);
     let shelf = Arc::downgrade(&state.watch);
     let pool = state.pool.clone();
     let key = login.key(&id);
@@ -17,7 +16,6 @@ pub(super) fn follow(state: &DownloadState, login: Lease, id: String, mut plan: 
                     tokio::time::sleep(Duration::from_secs(5)).await;
                 }
                 let watch = shelf.upgrade()?;
-                let p = pipeline.upgrade()?;
                 let stream = watch.streams.get(&key).ok()?;
                 login.check().await.ok()?;
                 let allowed = async {

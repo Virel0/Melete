@@ -122,14 +122,7 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
         ),
         None => (None, None),
     };
-    let pipeline = match &config.downloads {
-        Some(settings) => Some(Arc::new(downloads::Pipeline {
-            deluge: deluge::Client::configured(settings)?,
-            fetcher: downloads::Fetcher::new()?,
-            seedbox: settings.seedbox.clone().map(seedbox::Seedbox::new),
-        })),
-        None => None,
-    };
+    let pipeline = pipeline(kept, config)?;
     // One client for the background matching and everything else, so together they keep to
     // MusicBrainz's one request a second.
     let musicbrainz = match config.musicbrainz {
@@ -187,6 +180,21 @@ fn build(fixed: &Fixed, kept: &api::Kept, config: &Config) -> anyhow::Result<Bui
         song_albums: config.song_albums,
         titles: crate::title_readings::Setup::of(config)?,
     })
+}
+
+/// The torrent downloads' connections, when downloads are on; previews being watched carry on.
+fn pipeline(kept: &api::Kept, config: &Config) -> anyhow::Result<Option<Arc<downloads::Pipeline>>> {
+    let Some(settings) = &config.downloads else {
+        kept.watch.clear();
+        return Ok(None);
+    };
+    let mut deluge = deluge::Client::configured(settings)?;
+    kept.watch.carry_on(settings, &mut deluge);
+    Ok(Some(Arc::new(downloads::Pipeline {
+        deluge,
+        fetcher: downloads::Fetcher::new()?,
+        seedbox: settings.seedbox.clone().map(seedbox::Seedbox::new),
+    })))
 }
 
 /// Deezer and Apple's iTunes, for album covers by name, when that is on.

@@ -167,11 +167,12 @@ async fn copy_checked(
     plan: &Plan,
     check: Option<&WantedBook>,
 ) -> Result<(), Halted> {
+    mounted(&plan.root).await?;
     let connection = seedbox
         .connect()
         .await
         .map_err(|err| Stop::Retry(err.to_string()))?;
-    make_dirs(pool, id, &plan.dir).await?;
+    make_dirs(pool, id, &plan.root, &plan.dir).await?;
     let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
     let placed: String = sqlx::query_scalar("SELECT placed FROM downloads WHERE id = ?")
         .bind(id)

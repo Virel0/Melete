@@ -166,6 +166,10 @@ struct Pending {
 /// keeps its old previews and isn't tried at that width again.
 pub async fn make_pending(pool: &SqlitePool, ffmpeg: &Path, root: &Path) -> anyhow::Result<Report> {
     let mut report = Report::default();
+    // Off: nothing was started, so there's nothing to say about it in the log.
+    if !crate::settings::trickplay(pool).await? {
+        return Ok(report);
+    }
     let total: i64 = sqlx::query_scalar(concat!("SELECT count(*) ", pending_files!()))
         .bind(super::width(pool).await?)
         .fetch_one(pool)

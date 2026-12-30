@@ -70,6 +70,11 @@ services:
       MELETE_DOWNLOADS: ${MELETE_DOWNLOADS:-}
       MELETE_DELUGE_URL: ${MELETE_DELUGE_URL:-}
       MELETE_DELUGE_PASSWORD: ${MELETE_DELUGE_PASSWORD:-}
+      # Playing downloads before they're in the library: off unless set in .env (the first also
+      # in the web UI; see .env.example for what each does).
+      MELETE_DOWNLOAD_PREVIEWS: ${MELETE_DOWNLOAD_PREVIEWS:-}
+      MELETE_DELUGE_EDGE_START: ${MELETE_DELUGE_EDGE_START:-}
+      MELETE_DELUGE_PLAYHEAD: ${MELETE_DELUGE_PLAYHEAD:-}
       # The download server's SFTP (port 22 unless set); finished downloads stay on the
       # download server until these are set.
       MELETE_SEEDBOX_HOST: ${MELETE_SEEDBOX_HOST:-}

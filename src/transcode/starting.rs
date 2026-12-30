@@ -88,13 +88,14 @@ impl Transcoder {
             _ if on_cpu => Hardware::Software,
             _ => self.hardware_for(plan),
         };
-        if running.len() >= self.max_running {
-            take_quietest_slot(running, |_| true)?;
-        }
         let converts = plan.codec != VideoCodec::Copy && hw == Hardware::Software;
         let converting = running.values().filter(|r| r.on_processor()).count();
         if converts && converting >= self.max_on_processor.load(Ordering::Relaxed) {
             take_quietest_slot(running, Running::on_processor)?;
+        }
+        // After the processor's own limit, so none is stopped for one that's then refused.
+        if running.len() >= self.max_running {
+            take_quietest_slot(running, |_| true)?;
         }
         let asked = plan.clone();
         let mut plan = plan.stepped_down(steps).unwrap_or_else(|| plan.clone());
