@@ -1430,3 +1430,80 @@ test("waiting for a recent gap yields to Stop retries and a revoked login", asyn
     else assert.equal(p.events.at(-1), "signedOut");
   }
 });
+
+async function clusteredGaps(deferred, later = () => new Response(null)) {
+  let n = 0;
+  const p = await playing(() => ++n <= deferred ? pendingIndex() : later(n), "stream");
+  await p.video.play();
+  p.video.advance(32.54);
+  p.video.fail();
+  for (const ms of [2000, 4000, 8000, 16000, 30000, 45000]) {
+    await p.fireAfter(ms);
+    if (n <= deferred) continue;
+    p.video.fire("loadedmetadata");
+    p.video.fire("seeking");
+    p.video.fire("seeked");
+    p.video.fire("playing");
+    p.video.advance(32.54 + n - deferred);
+    p.video.fail();
+  }
+  return p;
+}
+
+test("two confirmed waits still leave six reopens for a run of late pieces", async () => {
+  const p = await clusteredGaps(2);
+  assert.equal(p.events.filter(e => e === "load").length, 4);
+  assert.match(p.notice.textContent, /Retry 7 of 8 in 45 s/);
+  for (const pos of [36.54, 37.54]) {
+    await p.fireAfter(45000);
+    p.video.fire("loadedmetadata");
+    assert.equal(p.video.currentTime, pos);
+    p.video.advance(pos + 1);
+    p.video.fail();
+  }
+  assert.equal(p.checks.length, 8);
+  assert.equal(p.events.filter(e => e === "load").length, 6);
+  assert.equal(p.checks.filter(([, opts]) => opts.headers["X-Melete-Check-Gap"]).length, 2);
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.retry.hidden, false);
+});
+
+test("a deferred reopen still respects cancellation and expired sessions", async () => {
+  const stopped = await clusteredGaps(1);
+  assert.match(stopped.notice.textContent, /Retry 7 of 7/);
+  stopped.stop.fire("click");
+  assert.equal(stopped.timers.size, 0);
+  const revoked = await clusteredGaps(1, n => new Response(null, { status: n === 7 ? 401 : 200 }));
+  await revoked.fireAfter(45000);
+  assert.equal(revoked.events.at(-1), "signedOut");
+  assert.equal(revoked.timers.size, 0);
+});
+
+test("ordinary failures and waits without subsequent progress stop after six checks", async () => {
+  for (const reply of [() => new Response(null, { status: 503 }), pendingIndex]) {
+    const p = await playing(reply, "stream");
+    await p.video.play();
+    p.video.advance(20);
+    p.video.fail();
+    for (const ms of [2000, 4000, 8000, 16000, 30000, 45000]) await p.fireAfter(ms);
+    assert.equal(p.checks.length, 6);
+    assert.equal(p.timers.size, 0);
+  }
+  const p = await clusteredGaps(0);
+  assert.equal(p.events.filter(e => e === "load").length, 6);
+  assert.equal(p.timers.size, 0);
+});
+
+test("a viewer seek drops the allowance from the previous gap", async () => {
+  const p = await clusteredGaps(2);
+  await p.fireAfter(45000);
+  p.video.fire("loadedmetadata");
+  p.video.currentTime = 180;
+  p.video.fire("seeking");
+  p.video.fire("seeked");
+  p.video.advance(181);
+  p.video.fail();
+  assert.equal(p.checks.length, 7);
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.retry.hidden, false);
+});
