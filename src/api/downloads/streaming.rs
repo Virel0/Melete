@@ -25,6 +25,8 @@ mod activity;
 use activity::Activity;
 #[cfg(feature = "pieria")]
 mod conversion;
+mod diagnostics;
+use diagnostics::Stage;
 mod gap;
 mod health;
 pub(super) use health::events;
@@ -401,22 +403,33 @@ pub(super) async fn play(
     #[cfg(feature = "pieria")]
     let conversion = conversion::Request::parse(&request, &selection)?;
     let (method, headers) = (request.method(), request.headers());
-    let direct = method == axum::http::Method::GET && request.uri().query().is_none();
-    if direct {
+    let direct = request.uri().query().is_none();
+    let reading = direct && method == axum::http::Method::GET;
+    if reading {
         selection.gap.begin();
     }
+    let failed = |stage| {
+        if direct {
+            diagnostics::record(stage);
+        }
+        unavailable()
+    };
     let probe = selection.gap.probe(&request);
     // Only a live choice from this login can start key exchange. Recheck
     // Deluge concurrently. Do not send credentials until both checks pass.
     let open = async {
-        let validate = selected_video(&state, p, &mut login, &selection, probe);
+        let validate = async {
+            selected_video(&state, p, &mut login, &selection, probe)
+                .await
+                .inspect_err(|e| diagnostics::lookup(e, direct))
+        };
         let exchange = async { Ok::<_, ApiError>(seed.handshake().await) };
         let ((video, waiting), pending) = tokio::try_join!(biased; validate, exchange)?;
         login.check().await?;
         if waiting && video.schedulable && selection.gap.current() {
             return Ok(None);
         }
-        let pending = pending.map_err(|_| unavailable())?;
+        let pending = pending.map_err(|_| failed(Stage::Handshake))?;
         let preview = video.mapping.is_none() && ranges::early_prefix(method, headers, video.size);
         let connection = if preview {
             #[cfg(feature = "pieria")]
@@ -429,7 +442,7 @@ pub(super) async fn play(
         } else {
             pending.stream().await
         };
-        let connection = Arc::new(connection.map_err(|_| unavailable())?);
+        let connection = Arc::new(connection.map_err(|_| failed(Stage::Session))?);
         login.check().await?;
         let mime = video.mime;
         let file = crate::media_source::remote(
@@ -443,16 +456,16 @@ pub(super) async fn play(
                 &login,
                 selection.clone(),
                 connection.clone(),
-                video.schedulable && direct,
+                video.schedulable && reading,
             ),
         )
         .await
-        .map_err(|_| unavailable())?;
+        .map_err(|_| failed(Stage::Open))?;
         Ok::<_, ApiError>(Some((file, mime, preview.then_some(connection))))
     };
     let Some((file, mime, preview)) = tokio::time::timeout(Duration::from_secs(30), open)
         .await
-        .map_err(|_| unavailable())??
+        .map_err(|_| failed(Stage::OpenTimeout))??
     else {
         return Ok(ranges::waiting());
     };
