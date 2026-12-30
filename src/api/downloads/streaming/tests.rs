@@ -45,17 +45,19 @@ async fn require_uncapped_admin_and_explicit_configuration() {
     assert_eq!(call(&limited, POST, &admin, None).await.status(), 403);
 }
 
-async fn setup(
-    root: &std::path::Path,
-    pool: &SqlitePool,
-) -> (
+type Fixture = (
     Router,
     deluge::testing::Shared,
     seedbox::testing::Running,
     String,
     Arc<Pipeline>,
-) {
-    let server = seedbox::testing::start(root).await;
+);
+
+async fn setup(root: &std::path::Path, pool: &SqlitePool) -> Fixture {
+    setup_with(seedbox::testing::start(root).await, pool).await
+}
+
+async fn setup_with(server: seedbox::testing::Running, pool: &SqlitePool) -> Fixture {
     let (url, fake) = deluge::testing::start().await;
     let mut deluge = deluge::Client::new(&url, Secret::for_tests("pw")).unwrap();
     assert!(!deluge.previews);

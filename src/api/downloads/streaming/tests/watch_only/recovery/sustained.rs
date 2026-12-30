@@ -4,18 +4,35 @@ use super::*;
 use std::io::{Seek, SeekFrom, Write};
 use tokio::time::{Instant as Clock, sleep_until};
 
+mod link;
+use link::Profile;
+
 const MIB: usize = 1024 * 1024;
 const RATE: f64 = 100_000_000. / 8.;
 
 #[tokio::test]
 async fn consecutive_ranges_each_recover_then_stop_on_revocation() {
-    exercise(2 * MIB, 4, 2).await;
+    exercise(2 * MIB, 4, 2, None).await;
 }
 
 #[tokio::test]
 #[ignore = "paced 100 Mb/s playback over loopback SFTP with a 1 GiB temporary file"]
 async fn sustained_watch_through_eight_late_eight_mib_pieces() {
-    exercise(8 * MIB, 16, 8).await;
+    exercise(8 * MIB, 16, 8, None).await;
+}
+
+#[tokio::test]
+async fn a_late_large_piece_survives_simulated_retransmissions() {
+    exercise(2 * MIB, 4, 1, Some(Profile::Loss)).await;
+}
+
+#[tokio::test]
+#[ignore = "two paced 1 GiB transfers with simulated SFTP round trips and retransmissions"]
+async fn paced_watch_over_a_delayed_link_with_and_without_loss() {
+    for profile in [Profile::Delay, Profile::Loss] {
+        eprintln!("SFTP profile {profile:?}");
+        exercise(8 * MIB, 16, 8, Some(profile)).await;
+    }
 }
 
 struct Segment {
@@ -65,7 +82,7 @@ fn prepare(
     (torrent, segments)
 }
 
-async fn exercise(width: usize, count: usize, rounds: usize) {
+async fn exercise(width: usize, count: usize, rounds: usize, profile: Option<Profile>) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("Completed");
     std::fs::create_dir(&root).unwrap();
@@ -74,7 +91,12 @@ async fn exercise(width: usize, count: usize, rounds: usize) {
     let (torrent, segments) = prepare(&mut file, width, count, rounds);
     let size = rounds * width * count;
     let pool = db::open_in_memory().await;
-    let (app, fake, server, _, _) = setup(dir.path(), &pool).await;
+    let mut server = seedbox::testing::start(dir.path()).await;
+    let link = match profile {
+        Some(profile) => Some(link::relay(&mut server.port, profile).await),
+        None => None,
+    };
+    let (app, fake, server, _, _) = setup_with(server, &pool).await;
     let admin = login(&pool, "alice", true).await;
     let other = login(&pool, "bob", true).await;
     let hash = publish_torrent(&pool, 7, torrent, false).await;
@@ -138,6 +160,9 @@ async fn exercise(width: usize, count: usize, rounds: usize) {
     );
     assert_eq!(logins(), before);
     assert!(fake.lock().unwrap().data_removed.is_empty());
+    if let Some(link) = link {
+        link.check(size);
+    }
 }
 
 impl Segment {
