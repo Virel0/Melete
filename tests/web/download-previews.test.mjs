@@ -1507,3 +1507,110 @@ test("a viewer seek drops the allowance from the previous gap", async () => {
   assert.equal(p.timers.size, 0);
   assert.equal(p.retry.hidden, false);
 });
+
+async function stalledStream(last) {
+  let count = 0;
+  const p = await playing(() => {
+    if (++count <= 2) return pendingIndex();
+    return count === 6 ? last() : new Response(null);
+  }, "stream");
+  await p.video.play();
+  p.video.advance(32);
+  p.video.fail();
+  for (const ms of [2000, 4000, 8000, 16000]) {
+    p.elapsed(ms);
+    await p.fireAfter(ms);
+    if (count <= 2) continue;
+    p.video.fire("loadedmetadata");
+    p.video.fire("playing");
+    p.video.advance(32.25);
+    p.video.fail();
+  }
+  return p;
+}
+
+test("a three-minute watch gap can clear before the last of six checks", async () => {
+  const p = await stalledStream(() => new Response(null));
+  assert.match(p.notice.textContent, /Retry 5 of 6 in 60 s/);
+  p.elapsed(60000);
+  await p.fireAfter(60000);
+  p.video.fail(4);
+  assert.match(p.notice.textContent, /Retry 6 of 6 in 120 s/);
+  p.online();
+  assert.equal(p.checks.length, 5);
+  p.elapsed(120000);
+  await p.fireAfter(120000);
+  p.video.fire("loadedmetadata");
+  assert.equal(p.video.currentTime, 32.25);
+  assert.equal(p.checks.length, 6);
+  assert.equal(p.events.filter(e => e === "load").length, 4);
+  for (const [url, options] of p.checks.slice(2)) {
+    assert.equal(url, "/api/v1/watch/" + item.id);
+    assert.equal(options.method, "HEAD");
+    assert.deepEqual(Object.entries(options.headers), []);
+    assert.equal(options.cache, "no-store");
+    assert.equal(options.mode, "same-origin");
+  }
+  p.video.fail();
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.retry.hidden, false);
+});
+
+test("a long gap still yields to cancellation, leaving and a revoked session", async () => {
+  for (const action of ["stop", "leave", "revoke"]) {
+    const p = await stalledStream(() => new Response(null, { status: 401 }));
+    await p.fireAfter(60000);
+    p.video.fail();
+    if (action === "stop") p.stop.fire("click");
+    if (action === "leave") p.leave();
+    if (action === "revoke") {
+      await p.fireAfter(120000);
+      assert.equal(p.events.at(-1), "signedOut");
+    }
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.checks.length, action === "revoke" ? 6 : 5);
+  }
+});
+
+test("Stop retries cancels even the first long wait and manual retry starts fresh", async () => {
+  const p = await stalledStream(() => new Response(null));
+  assert.equal(p.stop.hidden, false);
+  p.stop.fire("click");
+  p.online();
+  assert.equal(p.timers.size, 0);
+  assert.equal(p.checks.length, 4);
+  p.retry.fire("click");
+  p.video.fire("loadedmetadata");
+  p.video.fail();
+  await p.fireAfter(2000);
+  assert.equal(p.checks.length, 5);
+});
+
+test("a failed check cannot be mistaken for a failed reopening", async () => {
+  for (const status of [0, 403, 404, 502, 503]) {
+    let n = 0;
+    const p = await playing(() => {
+      if (++n <= 2) return pendingIndex();
+      if (n === 4) {
+        if (!status) throw new TypeError("offline");
+        return new Response(null, { status });
+      }
+      return new Response(null);
+    }, "stream");
+    await p.video.play();
+    p.video.advance(7);
+    p.video.fail();
+    for (const ms of [2000, 4000, 8000]) await p.fireAfter(ms);
+    p.video.fail(4);
+    await p.fireAfter(16000);
+    if (status === 403 || status === 404) {
+      assert.equal(p.timers.size, 0);
+      assert.equal(p.checks.length, 4);
+      continue;
+    }
+    await p.fireAfter(30000);
+    p.video.fail(4);
+    await p.fireAfter(45000);
+    assert.equal(p.checks.length, 6);
+  }
+});

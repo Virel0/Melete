@@ -12,6 +12,23 @@ export function secondsAhead(video) {
   return 0;
 }
 
+// A failed startup might be an unsupported format. Only extend the
+// retry window after progress or an explicit pending MP4 range.
+export function retryPlan({ played, tail, attempts, deferred, progressed, reopens, minimum }) {
+  const delays = [2, 4, 8, 16, 30, 45];
+  // Two confirmed waits followed by failed reopens can mean the same
+  // piece is still missing. Spread the last checks over a few minutes.
+  // Do not slow a stream that moved on or a failed access check.
+  if (deferred === 2 && !progressed && reopens + deferred === attempts) {
+    delays[4] = 60;
+    delays[5] = 120;
+  }
+  // A confirmed gap consumed a check without reopening. Only a player
+  // that made progress after a reload can use those missed attempts.
+  const limit = played || tail ? delays.length + (progressed ? deferred : 0) : 3;
+  return { limit, delay: Math.max(delays[attempts] ?? 45, minimum) };
+}
+
 // Compare new playable media with media consumed, so a bitrate change
 // affects the next refill without sending a playhead or estimating file size.
 export function refillPlan() {
