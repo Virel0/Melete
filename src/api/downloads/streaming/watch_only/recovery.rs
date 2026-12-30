@@ -5,7 +5,6 @@ use crate::media_source::verified::{ALTERNATE, Missing, Recovered, Recovery};
 use crate::seedbox::Connection;
 use futures_util::future::BoxFuture;
 use std::sync::Weak;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 // A selector may remember one opaque ticket across seeks. Never hold a
 // lease, file handle, torrent or piece map while the player is idle.
@@ -31,7 +30,6 @@ impl Backup {
 }
 
 struct Support {
-    retried: AtomicBool,
     shelf: Weak<Shelf>,
     pipeline: Weak<Pipeline>,
     pool: SqlitePool,
@@ -52,7 +50,6 @@ pub(in crate::api::downloads::streaming) fn support(
         return None;
     }
     Some(Box::new(Support {
-        retried: AtomicBool::new(false),
         shelf: Arc::downgrade(&state.watch),
         pipeline: Arc::downgrade(state.pipeline.as_ref()?),
         pool: state.pool.clone(),
@@ -97,14 +94,12 @@ impl Recovery for Support {
         ))
     }
 
-    fn recheck(&self) -> BoxFuture<'_, Option<()>> {
+    fn recheck(&self, delay: Duration, next: Option<usize>) -> BoxFuture<'_, Option<bool>> {
         Box::pin(async move {
-            // One extra status check per direct response, even when a later
-            // block hits another gap. Dropping the body cancels the wait.
-            if !self.schedulable || self.retried.swap(true, Ordering::Relaxed) {
+            if !self.schedulable {
                 return None;
             }
-            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::time::sleep(delay).await;
             let Origin::Stream(id) = &self.target.origin else {
                 return None;
             };
@@ -117,7 +112,12 @@ impl Recovery for Support {
             };
             let mut login = self.login.unbound();
             login.check().await.ok()?;
-            let (hash, files) = lookup(&state, &p, &mut login, id).await.ok()?;
+            // The index stays here. Deluge sees only the usual status
+            // lookup with a full map if another piece could qualify.
+            let (hash, files, pending) =
+                playback(&state, &p, &mut login, id, next.map(|n| n..n + 1))
+                    .await
+                    .ok()?;
             if hash != self.target.hash
                 || !files.iter().any(|f| {
                     f.schedulable
@@ -127,7 +127,8 @@ impl Recovery for Support {
             {
                 return None;
             }
-            login.check().await.ok()
+            login.check().await.ok()?;
+            Some(pending)
         })
     }
 }

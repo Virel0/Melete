@@ -44,8 +44,9 @@ pub(crate) trait Recovery: Send + Sync {
         None
     }
 
-    /// Allow one more primary read only after fresh authorization.
-    fn recheck(&self) -> BoxFuture<'_, Option<()>> {
+    /// Authorize this reread. A true result also marks the next piece
+    /// pending, allowing another check only if that read actually fails.
+    fn recheck(&self, _delay: Duration, _next: Option<usize>) -> BoxFuture<'_, Option<bool>> {
         Box::pin(async { None })
     }
 }
@@ -142,6 +143,36 @@ impl Missing {
     }
 }
 
+// Shared by the whole response. A fresh authorization can only continue
+// an adjacent run, never replenish its clock, attempt count or byte budget.
+#[derive(Default)]
+pub(super) struct Retry {
+    until: Option<Instant>,
+    next: Option<u64>,
+    left: u8,
+    bytes: u64,
+}
+
+impl Retry {
+    fn claim(&mut self, piece: u64, length: u64, served: u64) -> Option<(Instant, Duration)> {
+        let delay = if let Some(until) = self.until {
+            let delay = Duration::from_millis(700);
+            if self.next.take() != Some(piece) || served == 0 || Instant::now() + delay >= until {
+                return None;
+            }
+            delay
+        } else {
+            self.until = Some(Instant::now() + Duration::from_secs(3));
+            self.left = 3;
+            self.bytes = served.clamp(1024 * 1024, 8 * 1024 * 1024);
+            Duration::from_secs(1)
+        };
+        self.left = self.left.checked_sub(1)?;
+        self.bytes = self.bytes.checked_sub(length)?;
+        Some((self.until?, delay))
+    }
+}
+
 impl Verified {
     // A reload that supplies only a fraction of a second can hit the
     // next hole immediately. Include up to three following whole pieces,
@@ -168,6 +199,7 @@ impl Verified {
         gaps: Option<&Gaps>,
         end: u64,
         served: Option<u64>,
+        retry: &mut Retry,
     ) -> io::Result<Recovered> {
         let result = self.read_available(piece, gaps, end).await;
         if let Err(error) = &result
@@ -175,21 +207,28 @@ impl Verified {
             && let Some(recovery) = &self.recovery
         {
             recovery.report(false);
-            // A late write can save this response. Never reopen a neighbor,
-            // retry a donor or repeat the deadline hint. The block's original
-            // deadline also covers the wait, authorization and fresh digest.
-            // A large reread must cost no more than the contiguous bytes
-            // already delivered. Keep the small allowance for short ranges.
+            // No second attempt on a single piece. Recheck the login,
+            // torrent and file for every reread on the same handle.
+            let m = &self.manifest;
             if let Some(delivered) = served
-                && let Some(missing) = Missing::whole(&self.manifest, self.index, piece)
-                && missing.length as u64 <= delivered.clamp(1024 * 1024, 8 * 1024 * 1024)
-                && let Ok(Some(read)) = tokio::time::timeout(Duration::from_secs(3), async {
-                    recovery.recheck().await?;
-                    Some(self.piece(piece).await)
-                })
-                .await
+                && let Some(missing) = Missing::whole(m, self.index, piece)
+                && let Some((until, delay)) = retry.claim(piece, missing.length as u64, delivered)
             {
-                return read.map(|bytes| Recovered { bytes, gaps: None });
+                let next = (retry.left > 0
+                    && m.public_piece_count().is_some()
+                    && Missing::whole(m, self.index, piece + 1)
+                        .is_some_and(|p| p.length as u64 <= retry.bytes))
+                .then_some(piece + 1);
+                let attempt = async {
+                    let pending = recovery.recheck(delay, next.map(|n| n as usize)).await?;
+                    Some((self.piece(piece).await, pending))
+                };
+                if let Ok(Some((read, pending))) = tokio::time::timeout_at(until, attempt).await {
+                    if read.is_ok() && pending {
+                        retry.next = next;
+                    }
+                    return read.map(|bytes| Recovered { bytes, gaps: None });
+                }
             }
         }
         result
@@ -300,6 +339,28 @@ impl Verified {
 mod tests {
     use super::*;
 
+    #[test]
+    fn consecutive_claims_share_one_clock_and_the_original_byte_allowance() {
+        let mut run = Retry::default();
+        let half = 512 * 1024;
+        let (until, _) = run.claim(2, half, half).unwrap();
+        run.next = Some(3);
+        assert_eq!(run.claim(3, half, half * 2).unwrap().0, until);
+        run.next = Some(4);
+        assert!(run.claim(4, 1, half * 3).is_none());
+
+        for (piece, delivered, late) in [(4, half, false), (3, 0, false), (3, half, true)] {
+            let mut run = Retry::default();
+            run.claim(2, half, half).unwrap();
+            run.next = Some(3);
+            if late {
+                run.until = Some(Instant::now());
+            }
+            assert!(run.claim(piece, half, delivered).is_none());
+            assert!(run.claim(3, half, half).is_none());
+        }
+    }
+
     pub(super) fn manifest() -> Manifest {
         Manifest {
             private: false,
@@ -398,7 +459,7 @@ mod tests {
             Box::pin(async { None })
         }
 
-        fn recheck(&self) -> BoxFuture<'_, Option<()>> {
+        fn recheck(&self, _delay: Duration, _next: Option<usize>) -> BoxFuture<'_, Option<bool>> {
             panic!("unexpected retry")
         }
     }

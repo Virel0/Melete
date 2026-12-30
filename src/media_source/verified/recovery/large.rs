@@ -33,10 +33,10 @@ impl Recovery for Arc<Delayed> {
         Box::pin(async { None })
     }
 
-    fn recheck(&self) -> BoxFuture<'_, Option<()>> {
+    fn recheck(&self, _delay: Duration, _next: Option<usize>) -> BoxFuture<'_, Option<bool>> {
         Box::pin(async move {
             assert_eq!(self.checks.fetch_add(1, Relaxed), 0);
-            Some(())
+            Some(false)
         })
     }
 }
