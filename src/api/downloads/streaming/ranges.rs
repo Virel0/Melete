@@ -43,11 +43,7 @@ pub(super) async fn serve(
         match stream(source, range.clone(), permit).await {
             Ok(body) => body,
             Err(error) if error.kind() == ErrorKind::WouldBlock => {
-                let mut response = reply(StatusCode::SERVICE_UNAVAILABLE, Body::empty());
-                response
-                    .headers_mut()
-                    .insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
-                return response;
+                return waiting();
             }
             Err(_) => return reply(StatusCode::BAD_GATEWAY, Body::empty()),
         }
@@ -64,6 +60,15 @@ pub(super) async fn serve(
                 .expect("decimal range"),
         );
     }
+    response
+}
+
+/// The same pending reply for a failed opening read or a deferred retry.
+pub(super) fn waiting() -> Response {
+    let mut response = reply(StatusCode::SERVICE_UNAVAILABLE, Body::empty());
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from_static("2"));
     response
 }
 

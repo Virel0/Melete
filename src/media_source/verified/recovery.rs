@@ -36,6 +36,8 @@ pub(crate) struct Recovered {
 pub(crate) trait Recovery: Send + Sync {
     /// A backup passed verification, or the piece is still unavailable.
     fn report(&self, _recovered: bool) {}
+    /// A direct read failed even after any permitted retry.
+    fn blocked(&self, _pieces: std::ops::Range<usize>) {}
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>>;
 
     fn alternate<'a>(&'a self, _pieces: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
@@ -141,6 +143,25 @@ impl Missing {
 }
 
 impl Verified {
+    // A reload that supplies only a fraction of a second can hit the
+    // next hole immediately. Include up to three following whole pieces,
+    // with no more than one extra MiB, and never cross a file boundary.
+    pub(super) fn blocked(&self, piece: u64, error: &io::Error) {
+        if error.kind() != ErrorKind::WouldBlock || self.manifest.public_piece_count().is_none() {
+            return;
+        }
+        let Some(recovery) = &self.recovery else {
+            return;
+        };
+        let extra = (1024 * 1024 / self.manifest.piece_len).min(3);
+        let count = (piece..=piece + extra)
+            .take_while(|&i| Missing::whole(&self.manifest, self.index, i).is_some())
+            .count();
+        if count > 0 {
+            recovery.blocked(piece as usize..piece as usize + count);
+        }
+    }
+
     pub(super) async fn available(
         &self,
         piece: u64,

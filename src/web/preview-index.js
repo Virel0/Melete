@@ -56,9 +56,9 @@ async function indexRange(response) {
 // A native media error hides the failing request. Check the likely index
 // before spending more reloads on a missing piece. A prediction is never
 // enough to extend retries. Require a pending reply from the range route.
-export async function checkPreview(path, signal, firstByte, inspect, tail) {
+export async function checkPreview(path, signal, firstByte, inspect, tail, gap) {
   const request = range => fetch(`/api/v1${path}`, {
-    method: range ? "GET" : "HEAD", headers: range ? { Range: range } : {},
+    method: range ? "GET" : "HEAD", headers: range ? { Range: range } : gap ? { "X-Melete-Check-Gap": "1" } : {},
     credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store", signal,
   });
   let response = await request(tail || (inspect ? "bytes=0-255" : firstByte ? "bytes=0-0" : null));

@@ -339,11 +339,31 @@ pub(super) async fn lookup(
     login: &mut Lease,
     key: &str,
 ) -> Result<(String, Vec<Video>), ApiError> {
-    let view = view(state, p, login, key, false).await?;
+    let view = view(state, p, login, key, Inspect::Files).await?;
     Ok((view.hash, view.files))
 }
 
+/// Validate a selected file and request advice only for a recent failed read.
+pub(super) async fn playback(
+    state: &DownloadState,
+    p: &Pipeline,
+    login: &mut Lease,
+    key: &str,
+    probe: Option<std::ops::Range<usize>>,
+) -> Result<(String, Vec<Video>, bool), ApiError> {
+    let inspect = probe.map_or(Inspect::Files, Inspect::Gap);
+    let view = view(state, p, login, key, inspect).await?;
+    Ok((view.hash, view.files, view.pending))
+}
+
+enum Inspect {
+    Files,
+    Recovery,
+    Gap(std::ops::Range<usize>),
+}
+
 struct View {
+    pending: bool,
     hash: String,
     files: Vec<Video>,
     gaps: Option<crate::media_source::verified::Gaps>,
@@ -354,7 +374,7 @@ async fn view(
     p: &Pipeline,
     login: &mut Lease,
     key: &str,
-    recovering: bool,
+    inspect: Inspect,
 ) -> Result<View, ApiError> {
     let target = state.watch.streams.get(&login.key(key))?;
     login.bind(key, target.clone());
@@ -370,17 +390,24 @@ async fn view(
     {
         return Err(missing());
     }
-    // Request a map only while rechecking a public primary with a
-    // potential helper. Normal playback and file listings do not need it.
-    let count = recovering
+    // Normal playback and file listings never need a map.
+    let count = (!matches!(inspect, Inspect::Files))
         .then(|| target.manifest.public_piece_count())
         .flatten();
     let at = Instant::now();
     let status = watch_status(p, &target.hash, count.is_some()).await?;
-    let gaps = count
-        .and_then(|n| status.gaps(n))
-        .map(|missing| crate::media_source::verified::Gaps { at, missing });
+    let (pending, gaps) = match inspect {
+        Inspect::Files => (false, None),
+        Inspect::Gap(window) => (count.is_some_and(|n| status.pending(n, window)), None),
+        Inspect::Recovery => (
+            false,
+            count
+                .and_then(|n| status.gaps(n))
+                .map(|missing| crate::media_source::verified::Gaps { at, missing }),
+        ),
+    };
     Ok(View {
+        pending,
         gaps,
         hash: target.hash.clone(),
         files: videos(

@@ -1373,3 +1373,60 @@ test("one segment that times out is retried, an unsupported one ends the convers
   assert.match(p.closed.textContent, /does not support/);
   p.leave();
 });
+
+test("a watch-only recovery can wait on an adjacent gap without reloading the video", async () => {
+  let ready = false;
+  const p = await playing((_, options) =>
+    options.headers["X-Melete-Check-Gap"] === "1" && !ready ? pendingIndex() : new Response(null), "stream");
+  await p.video.play();
+  p.video.advance(103.66);
+  p.video.fail();
+  await p.fireAfter(2000);
+  await p.fireAfter(4000);
+  assert.equal(p.events.includes("load"), false);
+  assert.equal(p.checks.length, 2);
+  for (const [url, options] of p.checks) {
+    assert.equal(url, "/api/v1/watch/" + item.id);
+    assert.equal(options.method, "HEAD");
+    assert.deepEqual(Object.entries(options.headers), [["X-Melete-Check-Gap", "1"]]);
+    assert.equal(options.redirect, "error");
+    assert.equal(options.cache, "no-store");
+  }
+  ready = true;
+  await p.fireAfter(8000);
+  assert.deepEqual(Object.entries(p.checks[2][1].headers), []);
+  assert.equal(p.events.filter(e => e === "load").length, 1);
+  p.video.fire("loadedmetadata");
+  assert.equal(p.video.currentTime, 103.66);
+});
+
+test("gap checks skip opening requests, seeks, managed and completed previews", async () => {
+  for (const mode of ["opening", "seek", "downloading", "completed"]) {
+    const p = await playing(undefined, ["seek", "opening"].includes(mode) ? "stream" : mode);
+    if (p.video.paused) await p.video.play();
+    if (mode !== "opening") p.video.advance(19);
+    if (mode === "seek") p.video.fire("seeking");
+    p.video.fail();
+    await p.fireAfter(2000);
+    assert.equal(p.checks[0][1].headers["X-Melete-Check-Gap"], undefined);
+  }
+});
+
+test("waiting for a recent gap yields to Stop retries and a revoked login", async () => {
+  for (const cancel of [true, false]) {
+    let finish;
+    const p = await playing(() => new Promise(resolve => { finish = resolve; }), "stream");
+    await p.video.play();
+    p.video.advance(12);
+    p.video.fail();
+    await p.fireAfter(2000);
+    assert.equal(p.checks[0][1].headers["X-Melete-Check-Gap"], "1");
+    if (cancel) p.stop.fire("click");
+    finish(new Response("private", { status: cancel ? 200 : 401 }));
+    await tick();
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.checks[0][1].signal.aborted, cancel);
+    if (cancel) assert.equal(p.events.includes("load"), false);
+    else assert.equal(p.events.at(-1), "signedOut");
+  }
+});

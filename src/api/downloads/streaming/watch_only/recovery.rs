@@ -64,6 +64,12 @@ pub(in crate::api::downloads::streaming) fn support(
 }
 
 impl Recovery for Support {
+    fn blocked(&self, pieces: std::ops::Range<usize>) {
+        if self.schedulable {
+            self.target.gap.record(pieces);
+        }
+    }
+
     fn report(&self, recovered: bool) {
         // Drop the observation when nobody is listening.
         let _ = self.target.health.send(recovered);
@@ -170,7 +176,9 @@ impl Support {
         };
         let mut login = self.login.unbound();
         login.check().await.ok()?;
-        let current = view(&state, &p, &mut login, id, false).await.ok()?;
+        let current = view(&state, &p, &mut login, id, Inspect::Files)
+            .await
+            .ok()?;
         if current.hash != self.target.hash
             || !current.files.iter().any(|f| {
                 f.schedulable && f.index == index && f.fingerprint == self.target.fingerprint
@@ -233,7 +241,11 @@ impl Support {
         };
         let mut primary = self.login.unbound();
         primary.check().await.ok()?;
-        let View { hash, files, gaps } = view(&state, &p, &mut primary, id, true).await.ok()?;
+        let View {
+            hash, files, gaps, ..
+        } = view(&state, &p, &mut primary, id, Inspect::Recovery)
+            .await
+            .ok()?;
         let video = files
             .iter()
             .find(|v| v.index == self.target.index && v.fingerprint == self.target.fingerprint)?;

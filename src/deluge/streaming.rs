@@ -25,6 +25,18 @@ pub(crate) struct WatchStatus {
 }
 
 impl WatchStatus {
+    /// Advice for a pending direct read. A malformed map gives no advice.
+    pub(crate) fn pending(&self, count: usize, window: std::ops::Range<usize>) -> bool {
+        let Some(pieces) = self.pieces.as_ref().and_then(Value::as_array) else {
+            return false;
+        };
+        pieces.len() == count
+            && pieces.iter().all(|n| matches!(n.as_u64(), Some(0..=3)))
+            && pieces
+                .get(window)
+                .is_some_and(|w| w.iter().any(|n| n.as_u64() != Some(3)))
+    }
+
     /// Deluge reports absent, available, downloading and complete pieces.
     /// Only paused holes can guide the order in which we try verified sources.
     pub(crate) fn gaps(&self, count: usize) -> Option<Vec<bool>> {

@@ -25,6 +25,7 @@ mod activity;
 use activity::Activity;
 #[cfg(feature = "pieria")]
 mod conversion;
+mod gap;
 mod health;
 pub(super) use health::events;
 mod ranges;
@@ -43,6 +44,7 @@ enum Origin {
 
 #[derive(Clone)]
 struct Selection {
+    gap: gap::Gap,
     backup: watch_only::Backup,
     origin: Origin,
     hash: String,
@@ -321,6 +323,7 @@ fn selectors(
         entries.insert(
             login.key(&key),
             Selection {
+                gap: Default::default(),
                 backup: Default::default(),
                 origin: origin.clone(),
                 hash: hash.clone(),
@@ -350,6 +353,33 @@ fn selectors(
         .into_response())
 }
 
+async fn selected_video(
+    state: &DownloadState,
+    p: &Pipeline,
+    login: &mut Lease,
+    selection: &Selection,
+    probe: Option<std::ops::Range<usize>>,
+) -> Result<(Video, bool), ApiError> {
+    let (hash, files, waiting) = match &selection.origin {
+        Origin::Download { id, added } => {
+            let (hash, when, files) = lookup(&state.pool, p, *id, Some(selection.verified)).await?;
+            if *added != when {
+                return Err(missing());
+            }
+            (hash, files, false)
+        }
+        Origin::Stream(key) => watch_only::playback(state, p, login, key, probe).await?,
+    };
+    if hash != selection.hash {
+        return Err(missing());
+    }
+    let video = files
+        .into_iter()
+        .find(|f| f.index == selection.index && f.fingerprint == selection.fingerprint)
+        .ok_or_else(missing)?;
+    Ok((video, waiting))
+}
+
 /// Recheck the selected row and current torrent before opening a read-only SFTP handle.
 pub(super) async fn play(
     State(state): State<DownloadState>,
@@ -360,7 +390,7 @@ pub(super) async fn play(
 ) -> Result<Response, ApiError> {
     let (p, permit) = permit(&state, limit)?;
     let mut login = Lease::new(&state, &current, &request)?;
-    let selection = {
+    let mut selection = {
         let mut entries = state.watch.entries.lock().expect("preview choices");
         entries.retain(|_, s| s.activity.live());
         let s = entries.get(&login.key(&id)).ok_or_else(missing)?;
@@ -372,33 +402,20 @@ pub(super) async fn play(
     let conversion = conversion::Request::parse(&request, &selection)?;
     let (method, headers) = (request.method(), request.headers());
     let direct = method == axum::http::Method::GET && request.uri().query().is_none();
+    if direct {
+        selection.gap.begin();
+    }
+    let probe = selection.gap.probe(&request);
     // Only a live choice from this login can start key exchange. Recheck
     // Deluge concurrently. Do not send credentials until both checks pass.
     let open = async {
-        let validate = async {
-            let (hash, files) = match &selection.origin {
-                Origin::Download { id, added } => {
-                    let (hash, when, files) =
-                        lookup(&state.pool, p, *id, Some(selection.verified)).await?;
-                    if *added != when {
-                        return Err(missing());
-                    }
-                    (hash, files)
-                }
-                Origin::Stream(key) => watch_only::lookup(&state, p, &mut login, key).await?,
-            };
-            if hash != selection.hash {
-                return Err(missing());
-            }
-            let video = files
-                .into_iter()
-                .find(|f| f.index == selection.index && f.fingerprint == selection.fingerprint)
-                .ok_or_else(missing)?;
-            Ok(video)
-        };
+        let validate = selected_video(&state, p, &mut login, &selection, probe);
         let exchange = async { Ok::<_, ApiError>(seed.handshake().await) };
-        let (video, pending) = tokio::try_join!(biased; validate, exchange)?;
+        let ((video, waiting), pending) = tokio::try_join!(biased; validate, exchange)?;
         login.check().await?;
+        if waiting && video.schedulable && selection.gap.current() {
+            return Ok(None);
+        }
         let pending = pending.map_err(|_| unavailable())?;
         let preview = video.mapping.is_none() && ranges::early_prefix(method, headers, video.size);
         let connection = if preview {
@@ -431,11 +448,14 @@ pub(super) async fn play(
         )
         .await
         .map_err(|_| unavailable())?;
-        Ok::<_, ApiError>((file, mime, preview.then_some(connection)))
+        Ok::<_, ApiError>(Some((file, mime, preview.then_some(connection))))
     };
-    let (file, mime, preview) = tokio::time::timeout(Duration::from_secs(30), open)
+    let Some((file, mime, preview)) = tokio::time::timeout(Duration::from_secs(30), open)
         .await
-        .map_err(|_| unavailable())??;
+        .map_err(|_| unavailable())??
+    else {
+        return Ok(ranges::waiting());
+    };
     #[cfg(feature = "pieria")]
     if let Some(conversion) = conversion {
         login.check().await?;
