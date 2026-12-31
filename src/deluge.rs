@@ -21,8 +21,10 @@ pub(crate) mod folders;
 pub(crate) mod streaming;
 
 mod labels;
+mod magnets;
 mod status;
 
+pub use magnets::{magnet, magnet_hash};
 pub use status::*;
 
 /// The label Melete gives what it adds to Deluge.
@@ -448,43 +450,6 @@ fn bencode_skip(data: &[u8], at: usize) -> Option<usize> {
     }
 }
 
-/// The info hash in a magnet link (hex, or base32 as some trackers write it).
-pub fn magnet_hash(uri: &str) -> Option<String> {
-    let query = uri.strip_prefix("magnet:?")?;
-    // Deluge takes the last one when a link has several.
-    let btih = query
-        .split('&')
-        .rev()
-        .find_map(|pair| pair.strip_prefix("xt=urn:btih:"))?
-        .split(['&', '%'])
-        .next()?;
-    if is_hash(btih) {
-        return Some(btih.to_ascii_lowercase());
-    }
-    // Base32, 32 characters for 20 bytes.
-    if btih.len() != 32 {
-        return None;
-    }
-    let mut bits: u64 = 0;
-    let mut count = 0;
-    let mut bytes = Vec::with_capacity(20);
-    for c in btih.bytes() {
-        let value = match c.to_ascii_uppercase() {
-            c @ b'A'..=b'Z' => c - b'A',
-            c @ b'2'..=b'7' => c - b'2' + 26,
-            _ => return None,
-        };
-        bits = (bits << 5) | u64::from(value);
-        count += 5;
-        if count >= 8 {
-            count -= 8;
-            bytes.push((bits >> count) as u8);
-            bits &= (1 << count) - 1;
-        }
-    }
-    Some(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
-
 /// A fake Deluge web UI for tests, answering as Deluge 2.2 does (shapes recorded from it).
 #[cfg(test)]
 pub mod testing {
@@ -829,6 +794,16 @@ mod tests {
             Some(MOVIE_HASH)
         );
         assert_eq!(magnet_hash("magnet:?xt=urn:btih:short"), None);
+        for odd in [
+            format!("MAGNET:?xt=urn:btih:{MOVIE_HASH}&dn=x"),
+            format!("magnet:?xt.1=URN:BTIH:{MOVIE_HASH}&dn=x"),
+            format!("magnet:?xt=urn%3Abtih%3a{MOVIE_HASH}&amp;dn=x"),
+        ] {
+            let plain = format!("magnet:?xt=urn:btih:{MOVIE_HASH}&dn=x");
+            assert_eq!(magnet(&odd), Some(plain), "{odd}");
+            assert_eq!(magnet_hash(&odd).as_deref(), Some(MOVIE_HASH), "{odd}");
+        }
+        assert_eq!(magnet("https://tracker.example/?magnet:?xt=urn"), None);
         assert_eq!(magnet_hash("https://x"), None);
     }
 

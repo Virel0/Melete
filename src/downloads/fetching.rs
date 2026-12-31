@@ -47,8 +47,8 @@ impl Fetcher {
     /// answer other than 200, a redirect into the local network from another host, a file over
     /// 10 MiB or one that isn't a torrent, or too many redirects.
     pub async fn fetch(&self, link: &str, through: bool) -> Result<Torrent, String> {
-        if link.starts_with("magnet:") {
-            return Ok(Torrent::Magnet(link.to_owned()));
+        if let Some(magnet) = deluge::magnet(link) {
+            return Ok(Torrent::Magnet(magnet));
         }
         let http = if through { &self.proxied } else { &self.direct };
         let mut url = reqwest::Url::parse(link).map_err(|_| "the link isn't a URL".to_owned())?;
@@ -68,8 +68,8 @@ impl Fetcher {
                     .get(LOCATION)
                     .and_then(|l| l.to_str().ok())
                     .ok_or("a redirect without a location")?;
-                if location.starts_with("magnet:") {
-                    return Ok(Torrent::Magnet(location.to_owned()));
+                if let Some(magnet) = deluge::magnet(location) {
+                    return Ok(Torrent::Magnet(magnet));
                 }
                 let next = url
                     .join(location)

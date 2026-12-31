@@ -93,6 +93,8 @@ pub fn parse_items(xml: &str) -> Result<Vec<Item>, Error> {
         return Err(Error::WebPage(said));
     }
     let mut reader = Reader::from_str(xml);
+    // "Tom & Jerry", as some write it.
+    reader.config_mut().allow_dangling_amp = true;
     let mut items = Vec::new();
     let mut seen_rss = false;
     let mut item: Option<Item> = None;
@@ -123,14 +125,14 @@ pub fn parse_items(xml: &str) -> Result<Vec<Item>, Error> {
             Event::Text(t) if field.is_some() => text.push_str(&t.xml10_content()),
             Event::CData(c) if field.is_some() => text.push_str(&c.xml10_content()),
             Event::GeneralRef(r) if field.is_some() => {
-                match r.resolve_char_ref().map_err(malformed)? {
-                    Some(c) => text.push(c),
-                    None => {
-                        let name = r.xml10_content();
-                        let resolved = resolve_predefined_entity(&name)
-                            .ok_or_else(|| Error::Malformed(format!("unknown entity &{name};")))?;
-                        text.push_str(resolved);
-                    }
+                let name = r.xml10_content();
+                match r.resolve_char_ref() {
+                    Ok(Some(c)) => text.push(c),
+                    // One nobody knows stays as written: one name isn't the whole reply.
+                    _ => match resolve_predefined_entity(&name) {
+                        Some(known) => text.push_str(known),
+                        None => text.push_str(&format!("&{name};")),
+                    },
                 }
             }
             Event::End(e) => {

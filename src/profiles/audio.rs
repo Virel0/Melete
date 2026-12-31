@@ -112,6 +112,8 @@ mod tests {
         Existing {
             quality: quality.into(),
             proper: 0,
+            repacks: 0,
+            group: None,
             score: 0,
             languages: languages.map(|ls| ls.iter().map(|l| (*l).to_owned()).collect()),
         }
