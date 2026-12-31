@@ -12,6 +12,7 @@ h1 + .book-shelf { margin-block-start: var(--space-5); }
 .book-volumes { max-width: 65rem; margin-block-end: var(--space-6); }
 .book-volumes .art { display: grid; }
 .book-volumes .drawn-name { display: none; }
+.book-volumes .toolbar > div:first-child { flex: none; }
 
 .reader-head { display: flex; align-items: center; gap: var(--space-3); min-width: 0; margin-block-end: var(--space-4); }
 .reader-head h1 { margin: 0; font-size: 1.25rem; min-width: 0; }
