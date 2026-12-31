@@ -181,9 +181,14 @@ async fn reference(
     })
 }
 
+/// A last segment shorter than this belongs to the one before it: the sound, or the last frame's
+/// time on screen, can run a moment past the last frame, and players may fail at the very end on
+/// a segment with no picture in it (a scrap of sound, or an empty file).
+const SLIVER: f64 = 0.1;
+
 /// How many fixed segments a video `duration` seconds long has; at least one.
 pub fn segment_count(duration: f64) -> i64 {
-    ((duration / SEGMENT_SECONDS).ceil() as i64).max(1)
+    (((duration - SLIVER) / SEGMENT_SECONDS).ceil() as i64).max(1)
 }
 
 /// The whole file as a VOD playlist of fixed segments named `{n}.ts`.

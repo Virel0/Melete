@@ -703,6 +703,24 @@ async fn encodes_segments_and_restarts_on_a_far_seek() {
     assert!(seeked.duration_seconds.unwrap() > 5.0);
 }
 
+/// The video's length says 12.03 seconds; its last frame starts just before 12.
+#[tokio::test]
+async fn the_last_segment_listed_always_has_a_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = crate::probe::testing::make_long_clip(dir.path(), 12);
+    let root = dir.path().join("transcode");
+    let t = Transcoder::new("ffmpeg".into(), Hardware::Software, root, 1);
+    let plan = Plan {
+        duration: 12.03,
+        ..real_plan(&clip)
+    };
+    let last = plan.segment_count() - 1;
+    assert_eq!(last, 1);
+    assert!(plan.playlist().contains("#EXTINF:6.030000,\n1.ts\n"));
+    assert!(t.segment(b"one", &plan, last).await.is_ok());
+    assert_eq!(segment_count(12.5), 3);
+}
+
 #[tokio::test]
 async fn too_many_transcodes_are_refused_and_idle_ones_stopped() {
     let dir = tempfile::tempdir().unwrap();
