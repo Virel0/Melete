@@ -55,3 +55,41 @@ pub(super) fn clean_title(raw: &str) -> String {
         .trim_matches(|c: char| c == '-' || c == '(' || c == '[' || c.is_whitespace())
         .to_owned()
 }
+
+/// A name in the plain forms the patterns read: full-width digits ("１５８") and brackets
+/// ("【05】") as the usual ones. A digit of another script is no number here.
+pub(super) fn plain_forms(name: &str) -> String {
+    name.chars()
+        .map(|c| match c {
+            '【' => '[',
+            '】' => ']',
+            '０'..='９' => char::from(b'0' + (u32::from(c) - u32::from('０')) as u8),
+            _ if OTHER_DIGIT.is_match(c.encode_utf8(&mut [0; 4])) => '\u{b7}',
+            _ => c,
+        })
+        .collect()
+}
+
+/// A fansub name's title: of several in brackets of their own ("[动画][Show][05]") the last one
+/// in Latin letters, and without the number from the first episode before a season and episode
+/// ("Show - 05 - S01E05").
+pub(super) fn fansub_title(title: String, episodes: &Episodes) -> String {
+    if title.ends_with(']') && *episodes != Episodes::None {
+        let latin = title
+            .split(['[', ']'])
+            .map(str::trim)
+            .rfind(|part| part.contains(|c: char| c.is_ascii_alphabetic()));
+        if let Some(part) = latin.filter(|_| title.contains("][") || !title.contains('[')) {
+            return part.to_owned();
+        }
+    }
+    match (episodes, NUMBER_BEFORE.captures(&title)) {
+        // A sequel's number ("Show - 2 - S01E05") stays, as do ones too low to count to it.
+        (Episodes::Standard { episodes, .. }, Some(caps))
+            if caps[2].len() > 1 && caps[2].parse().ok() >= episodes.first().copied() =>
+        {
+            caps[1].to_owned()
+        }
+        _ => title,
+    }
+}
