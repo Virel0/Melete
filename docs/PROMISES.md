@@ -16,6 +16,10 @@ the cases listed below.**
   the system refuses every write, whatever Melete's code does.
 - After you remove it, to let Melete import: it writes only files it brings home itself, never over
   one that's there (the system call used, `RENAME_NOREPLACE`, fails when the name is taken).
+- What holds it: a test runs the container with library folders it *could* write to, scans, plays,
+  converts and opens every page, and fails if a byte, a date or a name in them changed, or if
+  anything else outside Melete's own two folders was written
+  ([`tests/watched/watch.py`](../tests/watched/watch.py)).
 - Check it: `find /path/to/movies -type f -printf '%P %s %T@\n' | sort > before.txt`, run Melete as
   long as you like, make `after.txt` the same way, and `diff` the two.
 
@@ -42,6 +46,8 @@ running time don't fit one title only, it's held for an admin.
 for updates.
 
 - What holds it: every service is off until its setting is on.
+- The same test watches every connection the container makes. With nothing turned on, it must look
+  up no name and connect to nothing; with services on, every name must be in the list below.
 - Every address in the code is listed in [`OUTSIDE-ADDRESSES.md`](OUTSIDE-ADDRESSES.md) with what
   turns it on. A test fails when the code has one that isn't there.
 - Every web request is made by one module (`src/proxy.rs`); a test and the linter refuse one made
@@ -74,9 +80,13 @@ them.
 
 ## The program itself
 
-**It runs with as little as possible**: no root, no Linux capabilities, a read-only root file system
-and no access to Docker (`compose.yaml`).
+**It runs with as little as possible**: no root, no Linux capabilities, a read-only root file
+system and no access to Docker (`compose.yaml`). As shipped, the only programs it starts are
+ffmpeg, ffprobe, bsdtar (for comics packed as RAR or 7z) and itself, and the only port it opens is
+8100. HTTPS and the WireGuard tunnel, both off, open one more each; a Tailscale client is asked for
+its state only when you give its path.
 
+- What holds it: the watched run above fails on any other program or port.
 - Check it: `docker inspect melete`.
 
 **The release you run is built from this code.** Images are built by GitHub's servers from a tagged

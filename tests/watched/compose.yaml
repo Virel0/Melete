@@ -1,0 +1,61 @@
+# What watch.py lays over the compose.yaml people run: a network that leads nowhere, a stand-in
+# for the internet on it, strace in a container of its own beside Melete, and library folders
+# Melete could write to if it tried. Everything else (the image, its user, the read-only root, no
+# capabilities) stays as shipped.
+
+services:
+  melete:
+    image: melete:watched
+    container_name: melete-watched
+    restart: "no"
+    # Melete itself, once strace is there.
+    entrypoint: ["/bin/sh", "-c", "until [ -e /watch/ready ]; do sleep 0.1; done; exec /usr/local/bin/melete"]
+    environment:
+      MELETE_LIBRARY_BOOKS: books:/media/books
+    env_file:
+      - path: ${WATCHED_SERVICES:?set by watch.py}
+    volumes:
+      - ${WATCHED:?set by watch.py}/watch:/watch:ro
+      - ${WATCHED}/resolv.conf:/etc/resolv.conf:ro
+      - ${WATCHED}/library/movies:/media/movies
+      - ${WATCHED}/library/shows:/media/shows
+      - ${WATCHED}/library/anime:/media/anime
+      - ${WATCHED}/library/music:/media/music
+      - ${WATCHED}/library/books:/media/books
+    networks: [nowhere]
+    depends_on: [outside]
+
+  strace:
+    image: melete:watched-tools
+    container_name: melete-watched-strace
+    pid: service:melete
+    cap_add: [SYS_PTRACE]
+    network_mode: none
+    depends_on: [melete]
+    volumes:
+      - ${WATCHED}/trace:/trace
+    # -ff: a file for each process and thread. -y: the folder behind a file descriptor.
+    # -s 0: none of what's sent or read, only where to.
+    command:
+      - strace
+      - -ff
+      - -p1
+      - -y
+      - -s0
+      - -o/trace/of
+      - -etrace=execve,execveat,connect,bind,sendto,sendmsg,sendmmsg,open,openat,openat2,creat,rename,renameat,renameat2,link,linkat,symlink,symlinkat,unlink,unlinkat,mkdir,mkdirat,rmdir,mknod,mknodat,truncate,chmod,fchmod,fchmodat,fchmodat2,chown,fchown,lchown,fchownat,utime,utimes,futimesat,utimensat,setxattr,lsetxattr,fsetxattr,removexattr,lremovexattr,fremovexattr
+
+  outside:
+    image: melete:watched-tools
+    container_name: melete-watched-outside
+    command: ["python3", "-u", "/outside.py"]
+    networks:
+      nowhere:
+        ipv4_address: 172.31.251.2
+
+networks:
+  nowhere:
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.31.251.0/24
