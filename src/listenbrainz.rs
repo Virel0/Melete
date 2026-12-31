@@ -388,7 +388,8 @@ impl Client {
         url: reqwest::Url,
         most: usize,
     ) -> anyhow::Result<T> {
-        let failed = |err: reqwest::Error| anyhow::anyhow!("ListenBrainz: {}", err.without_url());
+        let failed =
+            |err: reqwest::Error| anyhow::anyhow!("ListenBrainz: {}", crate::proxy::said(err));
         let mut tries = 0;
         let mut response = loop {
             self.turn().await?;

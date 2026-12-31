@@ -4,6 +4,7 @@
 // wanted-set-aside.js; trying a release name is in release-try.js.
 
 import { field, form, group, when } from "/web/forms.js";
+import { kindOf, why } from "/web/indexer-outcome.js";
 import { SignedOut, announce, api, h, plural } from "/web/lib.js";
 import { currentHealth, forgetHealth } from "/web/health.js";
 import { emptyState, stateLabel } from "/web/page-parts.js";
@@ -38,6 +39,7 @@ function lastResult(ix, { sync, by }) {
   if (!ix.enabled) return stateLabel("off", "Off: not asked");
   const seen = by.get(ix.id);
   if (!sync || !seen) return h("span", { class: "note" }, "Not in an RSS sync yet");
+  if (kindOf(seen) === "resting") return h("span", {}, stateLabel("off", `Left alone ${ago(sync.synced_at)}`), h("span", { class: "why" }, why(seen)));
   if (seen.error) return h("span", {}, stateLabel("failed", `Failed ${ago(sync.synced_at)}`), h("span", { class: "why" }, seen.error));
   return h("span", { title: when(sync.synced_at) }, `${plural(seen.results, "release", "releases")}, ${ago(sync.synced_at)}`);
 }
@@ -114,7 +116,8 @@ function testAll(page) {
         outcomes.push(`${ix.name} answered ${plural(answer.recent_releases, "release", "releases")}`);
       } catch (err) {
         if (err instanceof SignedOut) return page.ctx.signedOut();
-        outcomes.push(`${ix.name} failed: ${err.message}`);
+        const asked = { error: err.message };
+        outcomes.push(kindOf(asked) === "resting" ? `${ix.name}: ${why(asked)}` : `${ix.name} failed: ${err.message}`);
       }
     }
     page.status.textContent = outcomes.length ? `${outcomes.join(". ")}.` : "No indexer is turned on to test.";

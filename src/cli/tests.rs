@@ -221,3 +221,46 @@ async fn the_host_key_command_reads_the_database_without_changing_it() {
     assert_eq!(std::fs::read(dir.path().join("melete.db")).unwrap(), before);
     assert!(!dir.path().join(crate::secrets::KEY_FILE).exists());
 }
+
+#[tokio::test]
+async fn the_firewall_is_turned_off_from_the_container_and_holds_for_commands() {
+    use crate::firewall::{self, Change, testing::alone};
+    use crate::outgoing::Purpose;
+    use crate::proxy::Service;
+    let pool = db::open_in_memory().await;
+    let lyrics = Purpose::Service(Service::Lyrics);
+    alone(async {
+        let on = Change {
+            on: Some(true),
+            allow: vec![(lyrics, "lrclib.net".into())],
+            ..Change::default()
+        };
+        firewall::change(&pool, on).await.unwrap();
+    })
+    .await;
+    // The host key's command opens the database itself, without starting the server.
+    alone(async {
+        proxy_setup_from(&pool, &|_| None).await.unwrap();
+        let sftp = Purpose::Service(Service::Seedbox);
+        assert!(firewall::check(sftp, "downloads.example").is_err());
+        let off = ["firewall".to_owned(), "off".to_owned()];
+        run_command(&pool, &off).await.unwrap();
+        assert!(firewall::check(sftp, "downloads.example").is_ok());
+        assert!(firewall::rules().allows(lyrics, "lrclib.net"), "kept");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_database_from_before_the_firewall_can_still_be_read() {
+    let pool = db::open_in_memory().await;
+    for table in ["firewall", "firewall_allowed"] {
+        let drop = format!("DROP TABLE {table}");
+        sqlx::query(sqlx::AssertSqlSafe(drop))
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    crate::firewall::load_existing(&pool).await.unwrap();
+    assert!(!crate::firewall::rules().on);
+}

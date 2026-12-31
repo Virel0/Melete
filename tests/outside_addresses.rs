@@ -42,6 +42,11 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         let name = path.file_name().unwrap().to_str().unwrap();
+        // The firewall's own list holds every address, asked for or not: `src/firewall/tests.rs`
+        // holds it to the table.
+        if path.ends_with("src/firewall/known.rs") {
+            continue;
+        }
         // Tests talk to made-up hosts, and to servers of their own.
         if name.starts_with("tests") || name.ends_with("_tests.rs") || name.starts_with("testing") {
             continue;

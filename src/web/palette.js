@@ -106,6 +106,7 @@ const ADMIN = [
   { name: "Alerts", href: "#/admin/system/services", kind: "Manage", words: "webhook email ntfy gotify discord home assistant notify library down not responding" },
   { name: "Matching titles by hand", href: "#/admin/system/matching", kind: "Manage", words: "unmatched tmdb fix" },
   { name: "Searches and downloads", href: "#/admin/system/activity", kind: "Manage", words: "activity progress importing" },
+  { name: "Firewall", href: "#/admin/system/firewall", kind: "Manage", words: "outgoing traffic requests network privacy leaves sent allowed addresses block" },
   { name: "Tunnel", href: "#/admin/system/tunnel", kind: "Manage", words: "wireguard peers devices guests connected remove" },
   { name: "Trash", href: "#/admin/system/trash", kind: "Manage", words: "put back restore upgrades" },
   { name: "Diagnostics", href: "#/admin/system/diagnostics", kind: "Manage", words: "reports logs errors" },

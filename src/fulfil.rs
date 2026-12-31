@@ -204,17 +204,50 @@ async fn fetch_titles(
         _ => Vec::new(),
     };
     let client = torznab::Client::new()?;
+    let tmdb = sources.tmdb.as_deref();
+    // A whole show is looked for as one pack first, in its first season's search.
+    let mut whole = approved.season.is_none() && targets.len() > 1;
+    let mut packed = false;
     for target in targets {
-        match search::search(pool, &client, sources.tmdb.as_deref(), target).await? {
-            Ok(search_id) => {
-                fetched.searches.push(search_id);
-                crate::rss::grab_for(pool, pipeline, target, search_id, &mut fetched.grabbed)
-                    .await?;
+        // The pack grabbed holds this season too.
+        if packed && on_its_way(pool, target).await? {
+            continue;
+        }
+        let first = std::mem::take(&mut whole);
+        let searched = if first {
+            search::search_whole_show(pool, &client, tmdb, target, &[]).await?
+        } else {
+            search::search(pool, &client, tmdb, target).await?
+        };
+        let search_id = match searched {
+            Ok(search_id) => search_id,
+            Err(refused) => {
+                fetched.notes.push(refused.to_string());
+                continue;
             }
-            Err(refused) => fetched.notes.push(refused.to_string()),
+        };
+        fetched.searches.push(search_id);
+        let grabbed = &mut fetched.grabbed;
+        if first {
+            crate::rss::grab_whole_show(pool, pipeline, target, search_id, grabbed).await?;
+            packed = grabbed.iter().any(|g| g.download_id.is_some());
+        }
+        if !(first && packed) {
+            crate::rss::grab_for(pool, pipeline, target, search_id, grabbed).await?;
         }
     }
     Ok(())
+}
+
+/// Whether a season asked for is on its way, or here, so nothing needs searching for.
+async fn on_its_way(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> {
+    let Target::Series { id, season, .. } = target else {
+        return Ok(false);
+    };
+    let seasons = crate::progress::seasons(pool, id).await?;
+    Ok(seasons
+        .iter()
+        .any(|s| s.season == season && s.step != crate::progress::Step::Searching))
 }
 
 /// Searches for a song on Soulseek and grabs the best result, or fetches its album when it
@@ -587,6 +620,39 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(last, Some(2));
+    }
+
+    #[tokio::test]
+    async fn a_whole_show_is_looked_for_as_one_pack_first() {
+        let pool = setup().await;
+        crate::episode_order::testing::some_anime_in_seasons(&pool).await;
+        sqlx::raw_sql(
+            "UPDATE tmdb_episodes SET air_date = '2020-01-01' WHERE series_tmdb_id = 100;
+             INSERT INTO wanted_series (id, tvdb_id, tmdb_id, title, monitored, series_type,
+                     quality_profile, source, added_at, original_language)
+                 VALUES (1, 200, 100, 'Some Anime', 1, 'anime', '4K Preferred', 'manual', 0, 'en');
+             INSERT INTO wanted_seasons (wanted_series_id, season, monitored)
+                 VALUES (1, 1, 1), (1, 2, 1), (1, 3, 1);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let batch = "[Group] Some Anime (01-47+Movies+Specials) [BD+CR] [1080p][Batch]";
+        let feed = indexer(&pool, "[5000]").await;
+        feed.lock().unwrap().0 =
+            releases(&[("[Other] Some Anime S01 [BD 1080p]", ""), (batch, "")]);
+        let (sources, deluge) = torrents().await;
+        let whole = approved(&pool, "series", "wanted_series_id", 1, None).await;
+        let fetched = run(&pool, &sources, whole).await.unwrap();
+        // The batch holds seasons 1 and 2, so only season 3 is searched for after it.
+        let searched: Vec<Option<i64>> =
+            sqlx::query_scalar("SELECT season FROM searches ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(searched, [Some(1), Some(3)]);
+        assert_eq!(fetched.grabbed[0].title, batch, "{:?}", fetched.grabbed);
+        assert_eq!(deluge.lock().unwrap().torrents.len(), 1);
     }
 
     #[tokio::test]

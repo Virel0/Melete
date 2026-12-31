@@ -31,6 +31,10 @@ pub(super) fn message(mail: &Email, alert: &Alert) -> Result<Message, String> {
 /// Sends `alert` by email.
 pub(super) async fn send(mail: &Email, alert: &Alert) -> Result<(), String> {
     let message = message(mail, alert)?;
+    if let Err(refused) = crate::firewall::check(Purpose::Email, &mail.host) {
+        outgoing::refused_connection(Purpose::Email, false, "SMTP", &mail.host, mail.port);
+        return Err(refused.to_string());
+    }
     let relay = if mail.tls {
         AsyncSmtpTransport::<Tokio1Executor>::relay(&mail.host)
     } else {
