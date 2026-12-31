@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use super::WantedBook;
+use crate::book_release::title_words;
 use crate::search::comparable;
 
 /// What a file says about itself.
@@ -146,6 +147,7 @@ fn same_title(said: &str, wanted: &str) -> bool {
         .split(" - ")
         .next()
         .unwrap_or(said);
-    let wanted = comparable(wanted);
-    comparable(said) == wanted || comparable(main) == wanted
+    // "Volume 5" and "Vol. 5 (light novel)" are the same volume.
+    let wanted = title_words(wanted);
+    title_words(said) == wanted || title_words(main) == wanted
 }

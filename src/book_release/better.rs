@@ -207,7 +207,9 @@ async fn in_the_way(pool: &SqlitePool, here: &[Here], formats: &[String]) -> sql
 }
 
 /// The formats download `download` for wanted book `id` may bring home, best first: the
-/// ranking's for its `kind`, only the better ones when the book is here and being upgraded.
+/// ranking's for its `kind`, only the better ones when the book is here and being upgraded. One
+/// from the Internet Archive brings only the format its result named: beside a scan's PDF is an
+/// EPUB made of it by machine.
 pub async fn formats_taken(
     pool: &SqlitePool,
     id: i64,
@@ -219,6 +221,18 @@ pub async fn formats_taken(
     let better = better_book(pool, id, Some(download), &rules).await?;
     if let Some(above) = better.above {
         formats.truncate(formats.len() - usize::try_from(above)?);
+    }
+    let named: Option<String> = sqlx::query_scalar(
+        "SELECT json_extract(d.decision, '$.format') FROM downloads d
+         JOIN indexers i ON i.id = d.indexer_id AND i.kind = 'archive'
+         WHERE d.id = ?",
+    )
+    .bind(download)
+    .fetch_optional(pool)
+    .await?
+    .flatten();
+    if let Some(named) = named {
+        formats.retain(|f| *f == named);
     }
     Ok(formats)
 }

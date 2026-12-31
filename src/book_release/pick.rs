@@ -47,7 +47,7 @@ const AFTER_TITLE: &[&str] = &[
 ];
 
 /// Whether `word` may follow a title without making it another book.
-fn after_title(word: &str) -> bool {
+pub(super) fn after_title(word: &str) -> bool {
     AFTER_TITLE.contains(&word)
         || super::FORMATS
             .iter()
@@ -170,6 +170,15 @@ fn not_the_book(name: &str, title: &str, author: &str) -> Option<String> {
     Some(format!("it doesn't name the book ({title}) on its own"))
 }
 
+/// Why `name` isn't the wanted book by `author`: [`not_the_book`], unless it's an ebook's name that
+/// says it's a light novel, which goes by its title and volume.
+fn not_wanted_book(name: &str, wanted: &Wanted, author: &str) -> Option<String> {
+    if wanted.kind == "book" && super::light_novels::is_it(name, &wanted.title, author) {
+        return None;
+    }
+    not_the_book(name, &wanted.title, author)
+}
+
 /// Why `name` isn't of the series `title`, or None when it is: the series' name, colour words
 /// left out (a coloured edition's releases word them their own way), followed by its volume
 /// (or chapter, refused later as such) or something that isn't another series' name.
@@ -252,7 +261,7 @@ fn wanted_chapters(wanted: &Wanted, release: &BookRelease) -> Result<Vec<String>
 pub fn names(name: &str, wanted: &Wanted) -> bool {
     match (wanted.kind.as_str(), wanted.author.as_deref()) {
         ("comic", _) => not_the_series(name, &wanted.title).is_none(),
-        (_, Some(author)) => not_the_book(name, &wanted.title, author).is_none(),
+        (_, Some(author)) => not_wanted_book(name, wanted, author).is_none(),
         (_, None) => false,
     }
 }
@@ -300,7 +309,7 @@ pub fn decide(name: &str, wanted: &Wanted, rules: &Rules) -> Decision {
                 }
             }
         }
-        (_, Some(author)) => reasons.extend(not_the_book(name, &wanted.title, author)),
+        (_, Some(author)) => reasons.extend(not_wanted_book(name, wanted, author)),
         (_, None) => reasons.push("a book is checked against its author".into()),
     }
     let ranking = rules.ranking(&wanted.kind);

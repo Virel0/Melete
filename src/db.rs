@@ -386,6 +386,100 @@ mod tests {
         .unwrap();
     }
 
+    /// Adding EBookBay's and the Internet Archive's kinds (0511) rebuilds it once more, keeping
+    /// what an admin chose for each indexer and what points at them.
+    #[tokio::test]
+    async fn adding_book_indexers_keeps_choices_and_links() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .in_memory(true)
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        let all = sqlx::migrate!();
+        let before = Migrator {
+            migrations: all
+                .migrations
+                .iter()
+                .filter(|m| m.version < 511)
+                .cloned()
+                .collect(),
+            ..Migrator::DEFAULT
+        };
+        before.run(&pool).await.unwrap();
+        // What isn't a table: indexes, and triggers by what they do, the ones a rebuild could lose.
+        let made = || async {
+            sqlx::query_scalar::<_, String>(
+                "SELECT type || ' '
+                     || iif(type = 'trigger', substr(sql, instr(sql, 'BEFORE')), name)
+                 FROM sqlite_master
+                 WHERE tbl_name = 'indexers' AND type != 'table' ORDER BY 1",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        };
+        let had = made().await;
+        assert!(had.len() >= 3, "{had:?}");
+        sqlx::query(
+            "INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+                 tv_search_params, source, kind, added_at, turned_off, renamed, proxy, tracker,
+                 seed_ratio, seed_hours)
+             VALUES (3, 'Mine', 'https://nyaa.si', 'k', 1, '[2000,5070,7030]', '[\"q\"]', '[]',
+                 'melete', 'nyaa', 5, 1, 1, 1, 'private', 1.5, 48);
+             INSERT INTO rss_seen (indexer_id, release_key, seen_at) VALUES (3, 'k', 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        all.run(&pool).await.unwrap();
+        let kept: (String, String, String, bool, bool, bool, String, f64, f64) = sqlx::query_as(
+            "SELECT name, api_key, categories, turned_off, renamed, proxy, tracker, seed_ratio,
+                 seed_hours FROM indexers WHERE id = 3 AND kind = 'nyaa' AND added_at = 5",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            kept,
+            (
+                "Mine".into(),
+                "k".into(),
+                "[2000,5070,7020,7030]".into(),
+                true,
+                true,
+                true,
+                "private".into(),
+                1.5,
+                48.0
+            )
+        );
+        let (seen, on, broken): (i64, bool, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM rss_seen WHERE indexer_id = 3),
+                 (SELECT foreign_keys FROM pragma_foreign_keys),
+                 (SELECT count(*) FROM pragma_foreign_key_check)",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!((seen, on, broken), (1, true, 0));
+        assert_eq!(made().await, had);
+        for kind in ["ebookbay", "archive"] {
+            sqlx::query(
+                "INSERT INTO indexers (name, url, api_key, enabled, categories,
+                     movie_search_params, tv_search_params, source, kind, added_at)
+                 VALUES (?1, ?1, '', 1, '[7020]', '[]', '[]', 'melete', ?1, 0)",
+            )
+            .bind(kind)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    }
+
     #[tokio::test]
     async fn adding_music_keeps_libraries_and_everything_in_them() {
         let pool = SqlitePoolOptions::new()

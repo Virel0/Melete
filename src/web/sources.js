@@ -15,17 +15,27 @@ export { profiles } from "/web/sources-profiles.js";
 // The public trackers Melete reaches itself (src/indexers.rs PRESETS), by the name they're added
 // under and how they're reached, which tells one already added even after it's renamed.
 const PRESETS = [
-  { key: "thepiratebay", name: "The Pirate Bay", kind: "apibay", about: "Movies and series, through its JSON API." },
-  { key: "nyaa", name: "Nyaa", kind: "nyaa", about: "Anime with English subtitles, through its RSS feed." },
+  { key: "thepiratebay", name: "The Pirate Bay", kind: "apibay", about: "Movies, series, music, ebooks, comics and audiobooks, through its JSON API." },
+  { key: "nyaa", name: "Nyaa", kind: "nyaa", about: "Anime with English subtitles, manga and light novels, through its RSS feed." },
   { key: "uindex", name: "Uindex", kind: "uindex", about: "Movies, series and anime; needs MELETE_FLARESOLVERR_URL on the server." },
+  { key: "ebookbay", name: "EBookBay", kind: "ebookbay", about: "Ebooks, comics and audiobooks, from its web pages. Many of its torrents are old and may have nobody left to download from." },
+  { key: "internetarchive", name: "Internet Archive", kind: "archive", about: "Books and comics people uploaded to archive.org, and scans of old books. Its own servers hold every file. Books it lends out aren't taken." },
 ];
 
-const KINDS = { torznab: "Torznab", apibay: "JSON API", nyaa: "RSS", uindex: "Web page" };
+const KINDS = { torznab: "Torznab", apibay: "JSON API", nyaa: "RSS", uindex: "Web page", ebookbay: "Web page", archive: "JSON API" };
 
 function categories(list) {
   const has = (from) => list.some((c) => c >= from && c < from + 1000);
-  const names = [has(2000) && "movies", has(5000) && "TV", list.includes(5070) && "anime"].filter(Boolean);
-  return names.length ? `Has ${names.join(", ")}.` : "Lists no movie or TV categories.";
+  const names = [
+    has(2000) && "movies",
+    has(5000) && "TV",
+    list.includes(5070) && "anime",
+    list.some((c) => c >= 3000 && c < 4000 && c !== 3030) && "music",
+    (list.includes(7000) || list.includes(7020)) && "ebooks",
+    list.includes(7030) && "comics",
+    list.includes(3030) && "audiobooks",
+  ].filter(Boolean);
+  return names.length ? `Has ${names.join(", ")}.` : "Lists no categories Melete searches.";
 }
 
 // ---------- Indexers ----------

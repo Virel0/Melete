@@ -6735,13 +6735,13 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Add a public tracker Melete reaches itself",
-        "description": "thepiratebay (its JSON API at apibay.org: films by IMDb id or name, shows by name; RSS sync reads its last two days' busiest video releases), nyaa (its RSS feed, English-translated anime, searched by title) or uindex (its search page, through the FlareSolverr in MELETE_FLARESOLVERR_URL, since it's behind Cloudflare's browser check). Added turned on; Prowlarr imports leave it alone.",
+        "description": "thepiratebay (its JSON API at apibay.org: films by IMDb id or name, shows by name; RSS sync reads its last two days' busiest video releases), nyaa (its RSS feed: English-translated anime, manga and light novels, searched by title), uindex (its search page, through the FlareSolverr in MELETE_FLARESOLVERR_URL, since it's behind Cloudflare's browser check), ebookbay (its web pages at ebb.la: ebooks, comics and audiobooks) or internetarchive (archive.org's search: ebooks and comics anyone may download, not those it lends). The last two are searched only, never asked for their newest by RSS sync. Added turned on; Prowlarr imports leave it alone.",
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
-            "schema": {"enum": ["thepiratebay", "nyaa", "uindex"]}
+            "schema": {"enum": ["thepiratebay", "nyaa", "uindex", "ebookbay", "internetarchive"]}
           }
         ],
         "responses": {
@@ -22568,8 +22568,8 @@
           },
           "source": {"enum": ["prowlarr", "melete"]},
           "kind": {
-            "enum": ["torznab", "apibay", "nyaa", "uindex"],
-            "description": "How it's reached: a Torznab feed (Prowlarr's, or one added by hand), The Pirate Bay's JSON API, Nyaa's RSS feed, or Uindex's search page through FlareSolverr."
+            "enum": ["torznab", "apibay", "nyaa", "uindex", "ebookbay", "archive"],
+            "description": "How it's reached: a Torznab feed (Prowlarr's, or one added by hand), The Pirate Bay's JSON API, Nyaa's RSS feed, Uindex's search page through FlareSolverr, EBookBay's web pages, or the Internet Archive's search."
           },
           "added_at": {"type": "integer", "description": "Unix seconds."},
           "proxy": {"type": "boolean", "description": "Whether it, and the torrents its results link to, go through the proxy set under Outside services; off until an admin switches it on."}
