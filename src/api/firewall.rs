@@ -4,15 +4,13 @@
 use std::collections::BTreeMap;
 
 use axum::extract::{Extension, State};
-use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Json, Router, middleware};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
-use super::auth::{AppState, CurrentUser, require_admin};
+use super::auth::{AppState, CurrentUser, password_again, require_admin};
 use super::{ApiError, bad_request};
-use crate::auth;
 use crate::firewall::{self, Change, WEBHOOK, known};
 use crate::outgoing::Purpose;
 
@@ -125,24 +123,7 @@ async fn change(
     if asked.allow.len() + asked.forbid.len() > MOST {
         return Err(bad_request("a change takes at most 500 addresses"));
     }
-    // The key a password change uses, so guesses here and there add up.
-    let key = format!("password|{}", current.user.id);
-    if !state.limiter.begin(&key) {
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many wrong passwords; try again in 15 minutes",
-        ));
-    }
-    if auth::check_password(&state.pool, &current.user.username, asked.password)
-        .await?
-        .is_none()
-    {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "that isn't your password",
-        ));
-    }
-    state.limiter.succeeded(&key);
+    password_again(&state, &current, asked.password).await?;
     let webhook = known::webhook(&state.pool).await?;
     let mut change = Change {
         on: asked.on,
@@ -169,13 +150,13 @@ async fn change(
 #[cfg(test)]
 mod tests {
     use axum::body::Body;
-    use axum::http::{Request, header};
+    use axum::http::{Request, StatusCode, header};
     use http_body_util::BodyExt;
     use serde_json::{Value, json};
     use tower::ServiceExt;
 
     use super::*;
-    use crate::auth::TokenKind;
+    use crate::auth::{self, TokenKind};
     use crate::outgoing::Purpose;
     use crate::proxy::Service;
 
@@ -201,6 +182,16 @@ mod tests {
         let of = purposes.iter().find(|p| p["key"] == purpose).unwrap();
         let hosts = of["hosts"].as_array().unwrap();
         hosts.iter().find(|h| h["host"] == host)
+    }
+
+    fn documented(schema: &str, value: &Value) {
+        let spec: Value = serde_json::from_str(crate::api::OPENAPI).unwrap();
+        let fields = spec["components"]["schemas"][schema]["properties"].as_object();
+        let mut fields: Vec<_> = fields.unwrap().keys().collect();
+        let mut given: Vec<_> = value.as_object().unwrap().keys().collect();
+        fields.sort();
+        given.sort();
+        assert_eq!(given, fields, "{schema}");
     }
 
     struct Setting {
@@ -241,6 +232,11 @@ mod tests {
             let (status, body) = ask(&s.app, &s.admin, None).await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(body["on"], false);
+            documented("Firewall", &body);
+            documented(
+                "FirewallHost",
+                entry(&body, "tmdb", "image.tmdb.org").unwrap(),
+            );
             let known = entry(&body, "lyrics", "lrclib.net").unwrap();
             assert_eq!(known["allowed"], false);
 

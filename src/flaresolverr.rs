@@ -160,14 +160,14 @@ impl Client {
             .map_err(|err| {
                 format!(
                     "FlareSolverr didn't answer at that address ({}). Check it's running and the address is as Melete reaches it.",
-                    err.without_url()
+                    crate::proxy::said(err)
                 )
             })?;
         let failed = !response.status().is_success();
         let body: Value = response
             .json()
             .await
-            .map_err(|err| format!("FlareSolverr's answer: {}", err.without_url()))?;
+            .map_err(|err| format!("FlareSolverr's answer: {}", crate::proxy::said(err)))?;
         if body["status"] == "ok" && body["sessions"].is_array() {
             let version = body["version"]
                 .as_str()
@@ -200,11 +200,11 @@ impl Client {
             .json(&request)
             .send()
             .await
-            .map_err(|err| format!("FlareSolverr: {}", err.without_url()))?;
+            .map_err(|err| format!("FlareSolverr: {}", crate::proxy::said(err)))?;
         let body: Value = response
             .json()
             .await
-            .map_err(|err| format!("FlareSolverr's answer: {}", err.without_url()))?;
+            .map_err(|err| format!("FlareSolverr's answer: {}", crate::proxy::said(err)))?;
         if body["status"] != "ok" {
             let message = body["message"].as_str().unwrap_or("no reason given");
             return Err(format!(

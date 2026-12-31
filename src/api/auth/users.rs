@@ -27,14 +27,20 @@ pub(super) struct NewUser {
     pub(super) password: String,
     #[serde(default)]
     pub(super) is_admin: bool,
+    /// The caller's own, for an admin while the firewall is on.
+    pub(super) your_password: Option<String>,
 }
 
 pub(super) async fn create_user(
     State(state): State<AppState>,
+    Extension(current): Extension<CurrentUser>,
     Json(body): Json<NewUser>,
 ) -> Result<Response, ApiError> {
     auth::validate_username(&body.username).map_err(bad_request)?;
     auth::validate_password(&body.password).map_err(bad_request)?;
+    if body.is_admin {
+        before_an_admin(&state, &current, body.your_password).await?;
+    }
     match auth::create_user(&state.pool, &body.username, body.password, body.is_admin).await? {
         Some(user) => Ok((StatusCode::CREATED, Json(user)).into_response()),
         None => Err(ApiError::new(
@@ -70,6 +76,16 @@ pub(super) async fn delete_user(
 pub(super) struct UserChange {
     pub(super) username: String,
     pub(super) is_admin: bool,
+    /// The caller's own, to make someone an admin while the firewall is on.
+    pub(super) your_password: Option<String>,
+}
+
+/// Whether `id` is an admin's; false when there's no such user.
+async fn is_admin(pool: &SqlitePool, id: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND is_admin = 1)")
+        .bind(id)
+        .fetch_one(pool)
+        .await
 }
 
 /// Renames a user, or makes them an admin or takes it away; never the last admin's,
@@ -86,6 +102,9 @@ pub(super) async fn change_user(
             StatusCode::CONFLICT,
             "you can't take away your own admin; ask another admin",
         ));
+    }
+    if body.is_admin && !is_admin(&state.pool, id).await? {
+        before_an_admin(&state, &current, body.your_password).await?;
     }
     match auth::change_user(&state.pool, id, Some(&body.username), Some(body.is_admin)).await? {
         auth::Changed::Done(user) => Ok(Json(user)),
@@ -156,12 +175,20 @@ pub(super) struct PasswordReset {
     pub(super) password: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ResetBody {
+    /// The caller's own, for another admin's password while the firewall is on.
+    pub(super) your_password: Option<String>,
+}
+
 /// Sets a generated password, as `melete user reset-password` does, and signs the user out
 /// everywhere. Admins change their own with PUT /api/v1/me/password.
 pub(super) async fn reset_password(
     State(state): State<AppState>,
     Extension(current): Extension<CurrentUser>,
     Path(id): Path<i64>,
+    body: axum::body::Bytes,
 ) -> Result<Json<PasswordReset>, ApiError> {
     if id == current.user.id {
         return Err(ApiError::new(
@@ -176,6 +203,12 @@ pub(super) async fn reset_password(
     let Some(username) = username else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "no such user"));
     };
+    if is_admin(&state.pool, id).await? {
+        // Asked for only here, so a request without a body, or with an empty one, stays fine.
+        let given: Option<ResetBody> = serde_json::from_slice(&body).unwrap_or_default();
+        let given = given.and_then(|body| body.your_password);
+        before_an_admin(&state, &current, given).await?;
+    }
     let password = auth::generate_password()?;
     auth::set_password(&state.pool, id, password.clone(), None).await?;
     Ok(Json(PasswordReset { username, password }))

@@ -42,6 +42,9 @@ server for alerts, a proxy, and the VPN's control address. Some lead to others: 
 link, or a subtitles feed's attachments, may be on another host, never one on the local network
 unless the service itself is.
 
+An admin can turn on Melete's own firewall, which lets it connect only to the addresses they allow.
+Those another address leads to are listed there once they've been refused.
+
 ## Not Melete itself
 
 - The trailer downloader and the stem separator are containers of their own, off unless added. The
