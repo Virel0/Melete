@@ -19714,10 +19714,16 @@
         },
         "additionalProperties": false
       },
+      "SeasonName": {
+        "type": "object",
+        "required": ["season", "name"],
+        "properties": {"season": {"type": "integer"}, "name": {"type": "string"}},
+        "additionalProperties": false
+      },
       "SeriesEpisodeOrder": {
         "type": "object",
-        "description": "Seasons and episodes follow TMDB's own order, or one of the series' TMDB episode groups (the seasons other sites use, say). Everything that numbers episodes follows it: seasons and episodes here, Missing and Monitored, searches, RSS sync, absolute numbers and imports. Titles, air dates and stills are each episode's TMDB data. Melete follows a group by itself only when the files use seasons TMDB's own order doesn't have and exactly one group has exactly their seasons and episodes; an admin's choice is never changed automatically.",
-        "required": ["group_id", "name", "chosen_by", "chosen_at", "suggested"],
+        "description": "Seasons and episodes follow TMDB's own order, or one of the series' TMDB episode groups (the seasons other sites use, say). Everything that numbers episodes follows it: seasons and episodes here, Missing and Monitored, searches, RSS sync, absolute numbers and imports. Titles, air dates and stills are each episode's TMDB data. Melete follows a group by itself only when the files use seasons TMDB's own order doesn't have and one group holds every one of their episodes with the fewest others (of several, the one files are most usually named by); an admin's choice is never changed automatically.",
+        "required": ["group_id", "name", "chosen_by", "chosen_at", "suggested", "season_names"],
         "properties": {
           "group_id": {"type": ["string", "null"], "description": "The TMDB episode group followed; null for TMDB's own order."},
           "name": {"type": ["string", "null"], "description": "The group's name, as TMDB has it."},
@@ -19729,6 +19735,11 @@
           "suggested": {
             "oneOf": [{"$ref": "#/components/schemas/EpisodeGroupOffered"}, {"type": "null"}],
             "description": "While nobody chose and the files use seasons TMDB's own order doesn't have: the group holding most of their episodes (more than TMDB's own order does), to offer an admin; `exact` when it has exactly theirs (and another group does too, or Melete would have chosen it). Null otherwise."
+          },
+          "season_names": {
+            "type": "array",
+            "items": {"$ref": "#/components/schemas/SeasonName"},
+            "description": "What the order calls its seasons, where that's more than their number: the arcs of an order by story arcs, or `All episodes` for the one season of an absolute order. Show these in place of \"Season 2\"."
           }
         },
         "additionalProperties": false
@@ -23089,9 +23100,13 @@
       },
       "RequestSeason": {
         "type": "object",
-        "required": ["season", "monitored", "episodes", "in_library", "step", "percent", "dead"],
+        "required": ["season", "name", "monitored", "episodes", "in_library", "step", "percent", "dead"],
         "properties": {
           "season": {"type": "integer", "description": "0 is specials."},
+          "name": {
+            "type": ["string", "null"],
+            "description": "What the order the series follows calls it, such as an arc's name; null when that's only its number."
+          },
           "monitored": {"type": "boolean", "description": "Whether it's looked for, whoever asked for it."},
           "episodes": {
             "type": ["integer", "null"],
