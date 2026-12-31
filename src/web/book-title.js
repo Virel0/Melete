@@ -16,7 +16,7 @@ import { emptyState, failed, hold, placeholders, release, unlessEmpty } from "/w
 const MOST = 500;
 
 const percent = (place) => `${Math.round(place.totalProgression * 100)}%`;
-// A volume of a series as it's called there: "#3", "Chapter 12", else its own title.
+// A volume of a series as it's called there: its number or chapter, else its own title.
 const calledIn = (entry) => comicNumber(entry.number) ?? entry.title;
 
 export async function bookTitle(id, { current, signedOut }) {
