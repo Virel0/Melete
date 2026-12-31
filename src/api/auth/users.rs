@@ -1,5 +1,7 @@
 //! Admins managing users: adding, removing, changing them and resetting passwords.
 
+use axum::extract::rejection::JsonRejection;
+
 use super::*;
 
 pub(super) async fn list_users(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
@@ -188,7 +190,7 @@ pub(super) async fn reset_password(
     State(state): State<AppState>,
     Extension(current): Extension<CurrentUser>,
     Path(id): Path<i64>,
-    body: axum::body::Bytes,
+    body: Result<Json<ResetBody>, JsonRejection>,
 ) -> Result<Json<PasswordReset>, ApiError> {
     if id == current.user.id {
         return Err(ApiError::new(
@@ -205,8 +207,7 @@ pub(super) async fn reset_password(
     };
     if is_admin(&state.pool, id).await? {
         // Asked for only here, so a request without a body, or with an empty one, stays fine.
-        let given: Option<ResetBody> = serde_json::from_slice(&body).unwrap_or_default();
-        let given = given.and_then(|body| body.your_password);
+        let given = body.ok().and_then(|Json(body)| body.your_password);
         before_an_admin(&state, &current, given).await?;
     }
     let password = auth::generate_password()?;

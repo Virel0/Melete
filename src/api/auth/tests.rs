@@ -1368,7 +1368,8 @@ mod shown_once;
 #[tokio::test]
 async fn with_the_firewall_on_admins_are_made_only_with_the_callers_password() {
     let (pool, app) = setup().await;
-    let admin = login_as(&app, "admin", "admin-password").await;
+    let (_, own) = auth::testing::user_with_password(&pool, "keeper", true).await;
+    let admin = login_as(&app, "keeper", &own).await;
     let ids: Vec<(i64, String)> = sqlx::query_as("SELECT id, username FROM users")
         .fetch_all(&pool)
         .await
@@ -1402,7 +1403,7 @@ async fn with_the_firewall_on_admins_are_made_only_with_the_callers_password() {
         );
         assert_eq!(ask("POST", reset.clone(), None).await.0, StatusCode::OK);
 
-        let right = Some("admin-password");
+        let right = Some(own.as_str());
         let made = ask("POST", "/api/v1/users".into(), Some(new(right))).await;
         assert_eq!(made.0, StatusCode::CREATED);
         let made = ask("PUT", viewer.clone(), Some(raised(right))).await;
