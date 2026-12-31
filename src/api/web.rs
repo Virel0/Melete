@@ -1441,6 +1441,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn serves_the_firewalls_page_and_lists_it_under_system() {
+        for (uri, needle) in [
+            (
+                "/web/manage-services.js",
+                r#"{ key: "firewall", name: "Firewall" }"#,
+            ),
+            ("/web/admin.js", "firewall: firewallPage"),
+            ("/web/firewall-page.js", "/admin/outgoing/hours"),
+            ("/web/firewall-page.js", "visibilityState"),
+            ("/web/firewall-rules.js", "current-password"),
+            ("/web/firewall-figures.js", "export function wouldStop"),
+            ("/web/manage.css", ".firewall-columns"),
+            // Another admin's account takes the password again while the firewall is on.
+            ("/web/users.js", "password_needed"),
+            ("/web/users.js", "your_password"),
+        ] {
+            let request = Request::get(uri).body(Body::empty()).unwrap();
+            let response = routes().oneshot(request).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{uri}");
+            let body = response.into_body().collect().await.unwrap().to_bytes();
+            assert!(
+                String::from_utf8_lossy(&body).contains(needle),
+                "{uri}: {needle}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn serves_the_tunnel_page_and_lists_it_under_system() {
         for (uri, needle) in [
             (

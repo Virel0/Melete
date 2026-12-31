@@ -40,6 +40,33 @@ function draw(page, items) {
   page.list.replaceChildren(...items.map((u) => userRow(page, u)));
 }
 
+// Runs `run({})`. While Melete's firewall is on, making an admin or knowing another's password
+// takes the caller's own again: asked for in place of `actions`, then run with it.
+async function withPassword(page, actions, id, buttonLabel, run) {
+  try {
+    return await run({});
+  } catch (err) {
+    if (err.data?.reason !== "password_needed") throw err;
+  }
+  const password = field(id, "Your password", h("input", { type: "password", autocomplete: "current-password" }), "Needed for an admin’s account while the firewall is on.");
+  const asking = form([password], buttonLabel, async () => {
+    if (!password.input.value) {
+      password.fail("Enter your password.");
+      return null;
+    }
+    try {
+      await run({ your_password: password.input.value });
+    } catch (err) {
+      if (err.status !== 403) throw err;
+      password.fail(err.message);
+    }
+    return null;
+  });
+  asking.querySelector(".form-actions").append(h("button", { type: "button", class: "quiet", onclick: () => page.refresh() }, "Cancel"));
+  actions.replaceChildren(asking);
+  password.input.focus();
+}
+
 // One user: their name and role, with Rename, and for anyone else Make admin or Remove admin,
 // What they can see (not for admins, who see everything), Reset password and Delete.
 function userRow(page, u) {
@@ -70,11 +97,12 @@ function userRow(page, u) {
             confirmInline(actions, {
               question: `Give ${u.username} a new password? They're signed out everywhere.`,
               confirm: "Make new password",
-              run: async () => {
-                const reset = await api(`/users/${u.id}/password`, { method: "POST" });
-                page.shown.replaceChildren(secret(`New password for ${reset.username}`, reset.password, "Give it to them now: it won't be shown again."));
-                await page.refresh();
-              },
+              run: () =>
+                withPassword(page, actions, `reset-${u.id}`, "Make new password", async (yours) => {
+                  const reset = await api(`/users/${u.id}/password`, { method: "POST", body: yours });
+                  page.shown.replaceChildren(secret(`New password for ${reset.username}`, reset.password, "Give it to them now: it won't be shown again."));
+                  await page.refresh();
+                }),
             }),
         },
         "Reset password",
@@ -119,7 +147,7 @@ function adminButton(page, u, actions) {
     make.addEventListener("click", async () => {
       make.disabled = true;
       try {
-        await setAdmin(page, u, true);
+        await withPassword(page, actions, `make-admin-${u.id}`, "Make admin", (yours) => setAdmin(page, u, true, yours));
       } catch (err) {
         if (err instanceof SignedOut) return ctx.signedOut();
         make.disabled = false;
@@ -149,8 +177,8 @@ function adminButton(page, u, actions) {
 }
 
 // Makes someone an admin, or not, and says so with focus back on their row.
-async function setAdmin(page, u, isAdmin) {
-  await api(`/users/${u.id}`, { method: "PUT", body: { username: u.username, is_admin: isAdmin } });
+async function setAdmin(page, u, isAdmin, yours = {}) {
+  await api(`/users/${u.id}`, { method: "PUT", body: { username: u.username, is_admin: isAdmin, ...yours } });
   await page.refresh();
   page.tell(isAdmin ? `${u.username} is an admin now.` : `${u.username} isn't an admin any more.`);
   page.list.querySelector(`[data-user="${u.id}"] button`)?.focus();
@@ -214,7 +242,13 @@ function addForm(page) {
     box: h("div", { class: "check" }, admin, h("label", { for: "new-user-admin" }, "Admin: can change settings and manage users")),
     clear() {},
   };
-  return form([username, password, adminBox], "Add user", async () => {
+  // Shown once the answer says it's needed: for an admin, while the firewall is on.
+  const yours = field("new-user-yours", "Your password", h("input", { type: "password", autocomplete: "current-password" }), "Needed to add an admin while the firewall is on.");
+  yours.box.hidden = true;
+  admin.addEventListener("change", () => {
+    if (!admin.checked) yours.box.hidden = true;
+  });
+  return form([username, password, adminBox, yours], "Add user", async () => {
     const name = username.input.value.trim();
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) {
       username.fail("Use 1 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit.");
@@ -225,16 +259,25 @@ function addForm(page) {
       return null;
     }
     try {
-      await api("/users", { method: "POST", body: { username: name, password: password.input.value, is_admin: admin.checked } });
+      const body = { username: name, password: password.input.value, is_admin: admin.checked };
+      if (!yours.box.hidden) body.your_password = yours.input.value;
+      await api("/users", { method: "POST", body });
     } catch (err) {
       if (err.status === 409) {
-      username.fail("That username is taken.");
-      return null;
-    }
+        username.fail("That username is taken.");
+        return null;
+      }
+      if (admin.checked && err.status === 403) {
+        const first = yours.box.hidden;
+        yours.box.hidden = false;
+        yours.fail(first ? "Enter your password to add an admin." : err.message);
+        return null;
+      }
       throw err;
     }
-    username.input.value = password.input.value = "";
+    username.input.value = password.input.value = yours.input.value = "";
     admin.checked = false;
+    yours.box.hidden = true;
     await page.refresh();
     return `Added ${name}.`;
   });

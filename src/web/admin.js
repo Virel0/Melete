@@ -37,6 +37,7 @@ import { requestsOverview } from "/web/admin-overviews.js";
 import { systemStatus } from "/web/system-status.js";
 import { downloading, systemBackups, systemTasks } from "/web/system-upkeep.js";
 import { tunnelPage } from "/web/tunnel-page.js";
+import { firewallPage } from "/web/firewall-page.js";
 
 // What every service has the same way: Add new, Needs a match, its Activity, Taken off, its
 // Requests and the settings it shows from where they're shared.
@@ -90,6 +91,7 @@ const PAGES = {
     tasks: systemTasks,
     activity,
     tunnel: tunnelPage,
+    firewall: firewallPage,
     users,
     "at-once": approvedAtOnce,
     libraries,
