@@ -10,8 +10,10 @@ use crate::tmdb;
 use crate::wanted_edit::{self, Kind};
 
 mod linking;
+mod new_seasons;
 
 pub use linking::*;
+pub use new_seasons::follow_new_seasons;
 
 /// Where a wanted title goes and how it's looked for.
 pub struct Placement<'a> {

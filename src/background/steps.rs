@@ -54,8 +54,8 @@ pub(super) async fn clean_caches(
     }
 }
 
-/// Links wanted titles to folders that are new, then gives seasons to anime numbered from the
-/// first episode.
+/// Links wanted titles to folders that are new, chooses orders, follows new seasons, then gives
+/// seasons to anime numbered from the first episode.
 pub(super) async fn link_and_number(pool: &sqlx::SqlitePool) {
     // New folders now scanned and matched: wanted titles that had none get theirs.
     match crate::want::link_folders(pool).await {
@@ -82,6 +82,14 @@ pub(super) async fn link_and_number(pool: &sqlx::SqlitePool) {
             error = format!("{err:#}"),
             "couldn't choose series' episode orders"
         ),
+    }
+    // Seasons TMDB dated since their series were wanted, as the order now followed has them.
+    match crate::want::follow_new_seasons(pool).await {
+        Ok(followed) if followed > 0 => {
+            tracing::info!(followed, "new seasons of wanted series are looked for")
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(error = format!("{err:#}"), "couldn't list new seasons"),
     }
     // With shows matched and their episode lists in, anime numbered from the first episode
     // can be given seasons.

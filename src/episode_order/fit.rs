@@ -235,9 +235,37 @@ pub async fn decide(pool: &SqlitePool) -> anyhow::Result<usize> {
     Ok(switched)
 }
 
+/// How usual it is for files to be named by a group, the most usual lowest: by TheTVDB's seasons
+/// (which Sonarr names files by) when its name says so, then by the seasons it aired in, then as
+/// it's streamed, then as it's on disc; None for the rest, which files are hardly named by.
+fn usualness(group: &Group) -> Option<u8> {
+    match group.kind {
+        _ if group.name.to_lowercase().contains("tvdb") => Some(0),
+        Some(1 | 6 | 7) => Some(1),
+        Some(4) => Some(2),
+        Some(3) => Some(3),
+        _ => None,
+    }
+}
+
+/// Of groups that fit the files as well as each other, the one files are most usually named by;
+/// None when no one group is.
+fn usual<'a>(groups: &[&'a Group]) -> Option<&'a Group> {
+    if let [only] = groups {
+        return Some(only);
+    }
+    let first = groups.iter().filter_map(|g| usualness(g)).min()?;
+    let mut usual = groups.iter().filter(|g| usualness(g) == Some(first));
+    match (usual.next(), usual.next()) {
+        (Some(group), None) => Some(group),
+        _ => None,
+    }
+}
+
 /// Switches one series to the group holding every one of its files' episodes with the fewest
 /// seasons of none of them, then the fewest other episodes (not on disk, such as ones not out
-/// yet); none when two hold them with as few. Whether it did.
+/// yet); of those with as few, the one files are most usually named by ([`usual`]), and none
+/// when there's no telling. Whether it did.
 async fn decide_one(pool: &SqlitePool, tmdb_id: i64) -> anyhow::Result<bool> {
     let mut conn = pool.acquire().await?;
     let files = file_episodes(&mut conn, tmdb_id).await?;
@@ -263,7 +291,7 @@ async fn decide_one(pool: &SqlitePool, tmdb_id: i64) -> anyhow::Result<bool> {
         .into_iter()
         .filter(|g| others(g) == fewest)
         .collect();
-    let [group] = fewest[..] else {
+    let Some(group) = usual(&fewest) else {
         return Ok(false);
     };
     let by = if group.seasons == files {
@@ -333,5 +361,26 @@ mod tests {
         assert_eq!(offered.covered, 58);
         // Nothing holds more than TMDB's own order: nothing to suggest.
         assert!(closest(&files, &tmdb, &groups[..1]).is_none());
+    }
+
+    #[test]
+    fn of_groups_that_fit_alike_the_one_files_are_named_by_is_followed() {
+        let of = |id: &str, kind: i64| Group {
+            kind: Some(kind),
+            ..group(id, &[(1, 24), (2, 23)])
+        };
+        let (aired, seasons, streamed) = (of("aired", 1), of("seasons", 6), of("streamed", 4));
+        let (tvdb, arcs, absolute) = (of("TVDB Order", 1), of("arcs", 5), of("absolute", 2));
+        let told = |groups: &[&Group]| usual(groups).map(|g| g.id.clone());
+        assert_eq!(told(&[&arcs]).as_deref(), Some("arcs"), "the only one");
+        assert_eq!(told(&[&streamed, &aired, &arcs]).as_deref(), Some("aired"));
+        assert_eq!(
+            told(&[&aired, &tvdb, &seasons]).as_deref(),
+            Some("TVDB Order")
+        );
+        // No telling between two as usual, or among orders files are hardly named by.
+        assert_eq!(told(&[&aired, &seasons, &streamed]), None);
+        assert_eq!(told(&[&arcs, &absolute]), None);
+        assert_eq!(told(&[]), None);
     }
 }

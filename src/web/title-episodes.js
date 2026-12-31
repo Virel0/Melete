@@ -8,7 +8,7 @@
 // file id to the user's progress entry and is kept up to date as things are marked; `opening`
 // is the season shown first (the one Play would start), `gen` the navigation it belongs to.
 
-import { SignedOut, airDate, announce, api, h, plural, runtime, seasonName } from "/web/lib.js";
+import { SignedOut, airDate, announce, api, h, inSentence, plural, runtime, seasonName, seasonNamer } from "/web/lib.js";
 import { generation, signIn } from "/web/page-state.js";
 import { playHref } from "/web/cards.js";
 import { failed, placeholders } from "/web/page-parts.js";
@@ -25,11 +25,12 @@ export function seasonOrder(seasons) {
 
 export function episodesPicker(series, progress, { opening, gen, admin = false }) {
   const seasons = seasonOrder(series.seasons);
+  const called = seasonNamer(series);
   const pane = h("div", { class: "episode-pane", id: "episode-pane" });
   const select = h(
     "select",
     { id: "season-choice", class: "season-choice", "aria-controls": "episode-pane" },
-    seasons.map((x, i) => h("option", { value: String(i) }, seasonName(x.season))),
+    seasons.map((x, i) => h("option", { value: String(i) }, called(x.season))),
   );
   const count = h("span", { class: "season-count" });
   const tools = h("span", { class: "season-tools" });
@@ -40,7 +41,7 @@ export function episodesPicker(series, progress, { opening, gen, admin = false }
     params.set("season", seasons[i].season);
     history.replaceState(history.state, "", `#/series/${series.id}?${params}`);
     showSeason(series, seasons[i], progress, { pane, count, tools }, gen, admin).then((n) => {
-      if (said && n !== undefined) announce(`${seasonName(seasons[i].season)}, ${plural(n, "episode", "episodes")}`);
+      if (said && n !== undefined) announce(`${called(seasons[i].season)}, ${plural(n, "episode", "episodes")}`);
     });
   };
   select.addEventListener("change", () => choose(Number(select.value), true));
@@ -54,7 +55,7 @@ export function episodesPicker(series, progress, { opening, gen, admin = false }
       "div",
       { class: "episode-pane-head" },
       seasons.length > 1 ? h("label", { for: "season-choice", class: "visually-hidden" }, "Season") : null,
-      seasons.length > 1 ? h("span", { class: "season-pick" }, select) : h("h3", { class: "season-only" }, seasonName(seasons[0].season)),
+      seasons.length > 1 ? h("span", { class: "season-pick" }, select) : h("h3", { class: "season-only" }, called(seasons[0].season)),
       count,
       tools,
     ),
@@ -73,17 +74,18 @@ function seasonCount(chosen, season, progress) {
 // select. Returns how many episodes it has, or nothing when another season was chosen meanwhile.
 async function showSeason(series, chosen, progress, { pane, count, tools }, gen, admin) {
   const mine = String(chosen.season);
+  const name = inSentence(seasonNamer(series)(chosen.season));
   pane.dataset.season = mine;
   count.textContent = seasonCount(chosen, null, progress);
   tools.replaceChildren();
-  pane.replaceChildren(placeholders(seasonName(chosen.season).toLowerCase(), { kind: "rows", count: 4 }));
+  pane.replaceChildren(placeholders(name, { kind: "rows", count: 4 }));
   let season;
   try {
     season = await api(`/series/${series.id}/seasons/${chosen.season}`);
   } catch (err) {
     if (err instanceof SignedOut) return signIn("Your session ended. Sign in again.");
     if (pane.dataset.season !== mine) return;
-    pane.replaceChildren(failed(seasonName(chosen.season).toLowerCase(), err, () => showSeason(series, chosen, progress, { pane, count, tools }, gen, admin)));
+    pane.replaceChildren(failed(name, err, () => showSeason(series, chosen, progress, { pane, count, tools }, gen, admin)));
     return;
   }
   if (gen !== generation || pane.dataset.season !== mine) return;

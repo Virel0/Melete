@@ -84,17 +84,20 @@ pub async fn fetch(pool: &SqlitePool, tmdb: &tmdb::Client, tmdb_id: i64) -> anyh
     store(&mut tx, tmdb_id, &groups, followed.as_deref()).await?;
     tx.commit().await?;
     let now = crate::db::unix_now();
-    if let Some(group) = groups.iter().find(|g| Some(&g.id) == followed.as_ref())
-        && changed(pool, group).await?
-        && let Some((season, episode)) = super::switch::regroup(pool, tmdb_id, group, now).await?
-    {
-        tracing::info!(
-            tmdb_id,
-            season,
-            episode,
-            "TMDB changed the episode group a series follows; renumbering waits for a download"
-        );
-        return Ok(true);
+    if let Some(group) = groups.iter().find(|g| Some(&g.id) == followed.as_ref()) {
+        if !changed(pool, group).await? {
+            put_names(&mut *pool.acquire().await?, group).await?;
+        } else if let Some((season, episode)) =
+            super::switch::regroup(pool, tmdb_id, group, now).await?
+        {
+            tracing::info!(
+                tmdb_id,
+                season,
+                episode,
+                "TMDB changed the episode group a series follows; renumbering waits for a download"
+            );
+            return Ok(true);
+        }
     }
     mark_fetched(pool, tmdb_id).await?;
     Ok(true)
@@ -128,7 +131,35 @@ async fn changed(pool: &SqlitePool, group: &tmdb::EpisodeGroup) -> sqlx::Result<
     Ok(kept != rows(group))
 }
 
-/// Replaces the group's episodes with these.
+/// Keeps what the group's seasons are called, in place of what was kept.
+async fn put_names(
+    conn: &mut sqlx::SqliteConnection,
+    group: &tmdb::EpisodeGroup,
+) -> sqlx::Result<()> {
+    let names: std::collections::BTreeMap<i64, &str> =
+        group.names.iter().map(|(s, n)| (*s, n.as_str())).collect();
+    let names = serde_json::to_string(&names).expect("numbers and text serialize");
+    sqlx::query(
+        "DELETE FROM tmdb_episode_group_seasons
+         WHERE group_id = ? AND season NOT IN (SELECT CAST(key AS INTEGER) FROM json_each(?))",
+    )
+    .bind(&group.id)
+    .bind(&names)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "INSERT INTO tmdb_episode_group_seasons (group_id, season, name)
+         SELECT ?, CAST(key AS INTEGER), value FROM json_each(?) WHERE true
+         ON CONFLICT (group_id, season) DO UPDATE SET name = excluded.name",
+    )
+    .bind(&group.id)
+    .bind(&names)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// Replaces the group's episodes, and what its seasons are called, with these.
 pub(super) async fn put_episodes(
     conn: &mut sqlx::SqliteConnection,
     group: &tmdb::EpisodeGroup,
@@ -149,7 +180,7 @@ pub(super) async fn put_episodes(
         .execute(&mut *conn)
         .await?;
     }
-    Ok(())
+    put_names(conn, group).await
 }
 
 /// Keeps a series' groups as fetched, in place of those kept before; the episodes of the one it

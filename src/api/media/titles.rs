@@ -244,6 +244,7 @@ async fn episode_order(pool: &SqlitePool, tmdb_id: Option<i64>) -> sqlx::Result<
         "chosen_by": order.chosen_by,
         "chosen_at": order.chosen_at,
         "suggested": suggested,
+        "season_names": crate::episode_order::season_names(pool, tmdb_id).await?,
     }))
 }
 
