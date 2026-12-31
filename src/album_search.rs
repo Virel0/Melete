@@ -121,6 +121,52 @@ fn find(words: &[&str], phrase: &[&str], from: usize) -> Option<usize> {
         .map(|i| i + phrase.len())
 }
 
+/// Whether a title or an artist's name is only signs ("?", "+"), which a comparison leaves out,
+/// so it has to be looked for in the name as written.
+fn only_signs(title: &str) -> bool {
+    comparable(title).is_empty()
+        && title
+            .chars()
+            .any(|c| !(c.is_whitespace() || "-–_".contains(c)))
+}
+
+/// The rest of `name` after an artist whose name is only signs, which it must start with, past
+/// tags in brackets: "Bob - Hello !!! Wallop" isn't by "!!!".
+fn after_signs<'a>(name: &'a str, artist: &str) -> Option<&'a str> {
+    let mut name = name.trim_start();
+    while !name.starts_with(artist)
+        && let Some((_, rest)) = name.strip_prefix('[').and_then(|n| n.split_once(']'))
+    {
+        name = rest.trim_start();
+    }
+    let rest = name.strip_prefix(artist)?;
+    rest.starts_with([' ', '_', '-']).then_some(rest)
+}
+
+/// Whether `name` gives an album whose title is only signs: right after a dash after the artist,
+/// and followed by nothing but tags. "Artist + Guests - Live" isn't "+", nor is "Artist - + / ÷".
+fn names_signs(name: &str, artist: &str, album: &str) -> bool {
+    let artist = comparable(artist);
+    name.match_indices(album).any(|(at, _)| {
+        let by = name[..at].trim_end_matches([' ', '_']);
+        let rest = name[at + album.len()..].trim_start_matches([' ', '_', '-', '–', '(', '[', '{']);
+        let words = comparable(rest);
+        by.ends_with(['-', '–'])
+            && comparable(by) == artist
+            && (rest.is_empty()
+                || rest.starts_with(char::is_alphanumeric)
+                    && words.split(' ').next().is_some_and(is_after_title))
+    })
+}
+
+/// Whether a word can follow an album's title: a tag, an edition word or a year.
+fn is_after_title(word: &str) -> bool {
+    let year = word.len() == 4
+        && (word.starts_with("19") || word.starts_with("20"))
+        && word.bytes().all(|b| b.is_ascii_digit());
+    year || AFTER_TITLE.contains(&word)
+}
+
 /// Why a release isn't the album, or None when it is: the artist, then the album's title,
 /// then nothing but a year, a tag or an edition word — so "Live at Wembley" isn't the album
 /// "Live", and a discography isn't any one album.
@@ -130,6 +176,20 @@ pub fn mismatch(name: &str, artist: &str, album: &str) -> Option<String> {
 
 /// [`mismatch`] for a title of any kind, `what` naming it in the reasons ("album", "song").
 pub fn mismatch_as(name: &str, artist: &str, album: &str, what: &str) -> Option<String> {
+    let no_artist = || Some(format!("it doesn't name the artist ({artist})"));
+    let no_title = || Some(format!("it doesn't name the {what} ({album})"));
+    let (artist, album) = (artist.trim(), album.trim());
+    let signed = only_signs(artist);
+    let name = match after_signs(name, artist) {
+        Some(rest) if signed => rest,
+        None if signed => return no_artist(),
+        _ => name,
+    };
+    if only_signs(album) {
+        // A song's name comes with its folder's, where the signs may be the album's.
+        let named = what == "album" && names_signs(name, if signed { "" } else { artist }, album);
+        return if named { None } else { no_title() };
+    }
     let name = comparable(name);
     let words: Vec<&str> = name.split(' ').collect();
     let artist_c = comparable(artist);
@@ -139,25 +199,18 @@ pub fn mismatch_as(name: &str, artist: &str, album: &str, what: &str) -> Option<
     let compilation = artist_c == "various artists";
     let after_artist = find(&words, &artist_words, 0)
         .or_else(|| compilation.then(|| find(&words, &["va"], 0)).flatten())
-        .or(compilation.then_some(0));
+        .or((compilation || signed).then_some(0));
     let Some(after_artist) = after_artist else {
-        return Some(format!("it doesn't name the artist ({artist})"));
+        return no_artist();
     };
     let album_c = comparable(album);
     let album_words: Vec<&str> = album_c.split(' ').collect();
     let Some(after_album) = find(&words, &album_words, after_artist) else {
-        return Some(format!("it doesn't name the {what} ({album})"));
+        return no_title();
     };
     match words.get(after_album) {
         None => None,
-        Some(next) if AFTER_TITLE.contains(next) => None,
-        Some(next)
-            if next.len() == 4
-                && (next.starts_with("19") || next.starts_with("20"))
-                && next.bytes().all(|b| b.is_ascii_digit()) =>
-        {
-            None
-        }
+        Some(next) if is_after_title(next) => None,
         Some(next) => Some(format!(
             "it names another {what}: \"{album}\" goes on with \"{next}\""
         )),
