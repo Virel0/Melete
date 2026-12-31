@@ -79,6 +79,7 @@ pub(super) fn check_plan() -> Plan {
         gpu_decode: false,
         height: None,
         tonemap: false,
+        deinterlace: false,
         high_bit_depth: false,
         codec: VideoCodec::H264,
         ten_bit: false,

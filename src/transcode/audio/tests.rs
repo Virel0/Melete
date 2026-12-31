@@ -57,6 +57,7 @@ fn surround_info() -> MediaInfo {
             hdr: None,
             dolby_vision: None,
             parameter_sets_in_stream_only: false,
+            interlaced: false,
         }],
         audio: vec![audio(1, 6, true), audio(2, 2, false)],
         subtitles: Vec::new(),

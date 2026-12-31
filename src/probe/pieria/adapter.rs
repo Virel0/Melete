@@ -186,6 +186,7 @@ fn video(v: &Video, index: i64, codec: String, mp4: bool) -> VideoStream {
     .map(Into::into);
     VideoStream {
         index,
+        interlaced: v.interlaced == Some(true),
         parameter_sets_in_stream_only: mp4 && codec == "hevc" && v.parameter_sets_in_stream_only,
         pixel_format: pixels(v, &codec),
         codec,

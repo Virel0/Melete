@@ -17,6 +17,7 @@ fn info(height: i64, pixel_format: &str, hdr: Option<&str>) -> MediaInfo {
             hdr: hdr.map(Into::into),
             dolby_vision: None,
             parameter_sets_in_stream_only: false,
+            interlaced: false,
         }],
         audio: Vec::new(),
         subtitles: Vec::new(),

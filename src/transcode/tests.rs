@@ -28,6 +28,7 @@ fn info(codec: &str, height: i64, pixel_format: &str, hdr: Option<&str>) -> Medi
             hdr: hdr.map(Into::into),
             dolby_vision: None,
             parameter_sets_in_stream_only: false,
+            interlaced: false,
         }],
         audio: vec![audio(1, 6, false), audio(2, 2, true)],
         subtitles: Vec::new(),
@@ -669,6 +670,7 @@ fn real_plan(clip: &Path) -> Plan {
         gpu_decode: false,
         height: None,
         tonemap: false,
+        deinterlace: false,
         high_bit_depth: false,
         codec: VideoCodec::H264,
         ten_bit: false,
@@ -2180,4 +2182,88 @@ fn vision_fallback_requires_an_explicit_compatible_copy() {
             }
         }
     }
+}
+
+#[test]
+fn only_an_interlaced_source_is_deinterlaced_and_on_the_processor() {
+    let mut source = info("h264", 1080, "yuv420p", None);
+    let chips = [
+        Hardware::Software,
+        Hardware::Nvenc,
+        Hardware::Vaapi(Chip::default()),
+    ];
+    let args = |source: &MediaInfo, settings: Settings, hw| {
+        let plan = plan_for(source, settings, hw);
+        let args = ffmpeg_args(&plan, hw, 0, Path::new("/t"));
+        args.iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+    };
+    let copy = Settings {
+        video_codec: Some(VideoCodec::Copy),
+        ..Settings::default()
+    };
+    for hw in chips {
+        let whole = args(&source, Settings::default(), hw).join(" ");
+        assert!(!whole.contains("bwdif"), "{whole}");
+        source.video[0].interlaced = true;
+        let made = args(&source, Settings::default(), hw);
+        let filters = &made[made.iter().position(|a| a == "-vf").unwrap() + 1];
+        assert!(filters.starts_with("bwdif=mode=send_frame:deint=interlaced,"));
+        assert!(!made.contains(&"-hwaccel".into()), "decoded in memory");
+        assert!(!args(&source, copy.clone(), hw).join(" ").contains("bwdif"));
+        source.video[0].interlaced = false;
+    }
+}
+
+#[tokio::test]
+async fn an_interlaced_picture_comes_out_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = crate::probe::testing::make_interlaced_clip(dir.path());
+    let source = crate::probe::probe(Path::new("ffprobe"), &clip)
+        .await
+        .unwrap();
+    assert!(source.video[0].interlaced);
+    let plan = plan(
+        clip.clone(),
+        &source,
+        &Settings::default(),
+        Hardware::Software,
+    )
+    .unwrap();
+    let out = dir.path().join("out.mp4");
+    let args = whole_file_args(&plan, Hardware::Software, Abilities::default(), &out);
+    let ran = std::process::Command::new("ffmpeg")
+        .args(args)
+        .stdout(Stdio::null())
+        .status();
+    assert!(ran.unwrap().success());
+    // ffmpeg's count of the frames whose halves were taken at different times.
+    let combed = |file: &Path| {
+        let ran = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-nostdin", "-i"])
+            .arg(file)
+            .args(["-map", "0:v:0", "-vf", "idet", "-f", "null", "-"])
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&ran.stderr).into_owned();
+        let line = said
+            .lines()
+            .rfind(|l| l.contains("Multi frame detection"))
+            .unwrap();
+        let after = line.split("TFF:").nth(1).unwrap();
+        after
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse::<u32>()
+            .unwrap()
+    };
+    assert!(combed(&clip) > 40, "the clip is interlaced");
+    assert!(combed(&out) < 10, "the conversion isn't");
+    let made = crate::probe::probe(Path::new("ffprobe"), &out)
+        .await
+        .unwrap();
+    assert!(!made.video[0].interlaced);
+    assert_eq!(made.video[0].frame_rate, Some(25.0));
 }

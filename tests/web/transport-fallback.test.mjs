@@ -29,6 +29,7 @@ function setup(answer) {
     document: { createElement: () => ({ canPlayType: () => "" }) },
     moduleStub: { default: Hls },
     drawStyled() {}, h() {},
+    conversionCodec: () => ({ codec: "h264", why: null }),
     api: async (path, { method, body }) => {
       assert.equal(path, "/files/1/transcode");
       assert.equal(method, "POST");
@@ -226,4 +227,17 @@ test("demux errors and failures outside a transport copy do not change rendition
   await p.load();
   for (let i = 0; i < 3; i++) p.instances[0].fail(502, false);
   assert.equal(p.requests.length, 1);
+});
+
+test("an interlaced film the browser could play is converted, so moving edges aren't combed", async () => {
+  const { load, s, requests } = setup();
+  s.info.media.video = [{ codec: "h264", interlaced: true }];
+  s.info.media.container = "matroska";
+  await load();
+  assert.equal(requests[0].video_codec, "h264");
+  const whole = setup();
+  whole.s.info.media.video = [{ codec: "h264", interlaced: false }];
+  whole.s.info.media.container = "matroska";
+  await whole.load();
+  assert.equal(whole.requests[0].video_codec, "copy");
 });

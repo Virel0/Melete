@@ -24,6 +24,7 @@ fn hdr(codec: VideoCodec, ten_bit: bool) -> Plan {
         gpu_decode: true,
         height: Some(1080),
         tonemap: !ten_bit,
+        deinterlace: false,
         high_bit_depth: true,
         codec,
         ten_bit,

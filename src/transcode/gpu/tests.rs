@@ -9,6 +9,7 @@ fn on_gpu(clip: &Path) -> Plan {
         gpu_decode: true,
         height: None,
         tonemap: false,
+        deinterlace: false,
         high_bit_depth: false,
         codec: VideoCodec::H264,
         ten_bit: false,
