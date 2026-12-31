@@ -42,7 +42,7 @@ static PAREN_YEAR: LazyLock<Regex> =
 static BARE_YEAR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\b((?:19|20)\d{2})\b").expect("a valid pattern"));
 static SEASON_EPISODE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,4})").expect("a valid pattern")
+    Regex::new(r"(?i)(?:^|[^a-z0-9])s(\d{1,3})[ ._-]?e(\d{1,5})").expect("a valid pattern")
 });
 static CROSS_EPISODE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:^|[^a-z0-9])(\d{1,2})x(\d{2,3})(?:[^a-z0-9]|$)").expect("a valid pattern")
@@ -96,51 +96,38 @@ pub fn parse_title(name: &str) -> ParsedTitle {
     parsed
 }
 
-/// Parses `S01E02`, `S01E02E03`, `S01E02-E03`, `S01E02-03` or `1x02` from an episode file's stem.
+/// Parses `S01E02`, `S01E02E03`, `S01E02-E03`, `S01E02-03`, `S01E02 - S01E03`, `1x02` or
+/// `1x02-1x03` from an episode file's stem. More than one is read as in a release's name.
 /// Returns `None` for anything else (absolute anime numbering, dates), which stays unparsed.
 pub fn parse_episode(stem: &str) -> Option<EpisodeNumber> {
     if let Some(caps) = SEASON_EPISODE.captures(stem) {
         let season = caps[1].parse().ok()?;
         let episode = caps[2].parse().ok()?;
-        let rest = &stem[caps.get(2).expect("the episode group isn't optional").end()..];
-        return Some(EpisodeNumber {
-            season,
-            episode,
-            episode_end: episode_end(rest, episode),
-        });
+        return Some(numbered(stem, &caps, (season, episode), false));
     }
     let caps = CROSS_EPISODE.captures(stem)?;
-    Some(EpisodeNumber {
-        season: caps[1].parse().ok()?,
-        episode: caps[2].parse().ok()?,
-        episode_end: None,
-    })
+    Some(numbered(
+        stem,
+        &caps,
+        (caps[1].parse().ok()?, caps[2].parse().ok()?),
+        true,
+    ))
 }
 
-/// Reads the continuation after a first episode: `E03`, `-E03` or `-03`, repeated.
-/// A bare `-03` must not run into letters, so `S01E02-720p` is not a range.
-fn episode_end(mut rest: &str, first: i64) -> Option<i64> {
-    let mut end: Option<i64> = None;
-    loop {
-        let after_dash = rest.strip_prefix('-');
-        let after_e = after_dash.unwrap_or(rest).strip_prefix(['e', 'E']);
-        let number_start = after_e.or(after_dash).unwrap_or(rest);
-        let digits = number_start.bytes().take_while(u8::is_ascii_digit).count();
-        if digits == 0 || digits > 4 || (after_e.is_none() && after_dash.is_none()) {
-            break;
-        }
-        let after_number = &number_start[digits..];
-        if after_e.is_none() && after_number.starts_with(|c: char| c.is_ascii_alphanumeric()) {
-            break;
-        }
-        let n: i64 = number_start[..digits].parse().ok()?;
-        if n <= end.unwrap_or(first) {
-            break;
-        }
-        end = Some(n);
-        rest = after_number;
+/// The episodes from `episode`, read up to the end of the pattern's second group, to the last
+/// one named after it. `crossed` when it's written "1x02".
+fn numbered(
+    stem: &str,
+    caps: &regex::Captures,
+    (season, episode): (i64, i64),
+    crossed: bool,
+) -> EpisodeNumber {
+    let end = caps.get(2).expect("the episode group isn't optional").end();
+    EpisodeNumber {
+        season,
+        episode,
+        episode_end: crate::release::last_episode(stem, end, (season, episode), crossed),
     }
-    end
 }
 
 fn is_digits(s: &str) -> bool {
@@ -245,6 +232,19 @@ mod tests {
         assert_eq!(ep("Show S01E01-E03 Title"), Some((1, 1, Some(3))));
         assert_eq!(ep("Show S01E01-02"), Some((1, 1, Some(2))));
         assert_eq!(ep("Show S01E01E02E03"), Some((1, 1, Some(3))));
+    }
+
+    #[test]
+    fn more_ways_to_name_two_episodes() {
+        assert_eq!(ep("Show - S01E02 - S01E03 - Name"), Some((1, 2, Some(3))));
+        assert_eq!(ep("Show S01E02 S01E03"), Some((1, 2, Some(3))));
+        assert_eq!(ep("Show 1x02-1x03"), Some((1, 2, Some(3))));
+        assert_eq!(ep("Show - S01E10478 - Name"), Some((1, 10478, None)));
+        // An episode's own name can start with a number, or name another season.
+        assert_eq!(ep("Show - S01E05 - 06 Days Later"), Some((1, 5, None)));
+        assert_eq!(ep("Show - S01E05 - 24 Hours"), Some((1, 5, None)));
+        assert_eq!(ep("Show - 1x05 - 7 Days"), Some((1, 5, None)));
+        assert_eq!(ep("Show - S01E05 - S02E01 Teaser"), Some((1, 5, None)));
     }
 
     #[test]

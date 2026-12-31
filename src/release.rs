@@ -15,6 +15,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 
+#[cfg(test)]
+mod arr_names;
 mod episodes;
 mod naming;
 mod patterns;
@@ -250,12 +252,17 @@ fn first_strong(text: &str, from: usize) -> Option<usize> {
 /// Reads a release name: an indexer's title or a download's file or folder name. Never fails:
 /// what the name doesn't say is left empty.
 pub fn parse(name: &str) -> Release {
-    let (prefix_group, rest) = split_prefix_group(name);
+    let (prefix_group, rest) = split_prefix_group(&plain_forms(name));
 
     let (mut episodes, episode_span) = episodes(&rest, prefix_group.is_some());
     let (title_part, year) = title_and_year(&rest, episode_span);
     let mut title = clean_title(title_part);
-    season_in_title(&mut title, &mut episodes);
+    if prefix_group.is_some() {
+        title = fansub_title(title, &episodes);
+    }
+    let named = &rest[..episode_span.map_or(0, |(start, _)| start)];
+    season_in_title(&mut title, &mut episodes, named);
+    edition_in_title(&mut title, year, &episodes);
     pack_word_in_title(&mut title, &episodes);
 
     let tags = tag_text(&rest, title_part, episode_span);
@@ -301,6 +308,20 @@ pub fn parse(name: &str) -> Release {
         version,
         group: prefix_group.or_else(|| suffix_group(&rest)),
     }
+}
+
+/// The last of the episodes following `first` in a file's name, which ends at `at` there; None
+/// for a single episode. `crossed` when the first is written "1x02".
+pub(crate) fn last_episode(
+    name: &str,
+    at: usize,
+    (season, first): (i64, i64),
+    crossed: bool,
+) -> Option<i64> {
+    more_episodes(name, at, season, first, crossed)
+        .0
+        .last()
+        .copied()
 }
 
 /// The name without its extension and site prefix, split into the group written before it
@@ -355,11 +376,29 @@ fn pack_word_in_title(title: &mut String, episodes: &Episodes) {
     }
 }
 
-/// Moves an anime season written in the title into the episodes.
-fn season_in_title(title: &mut String, episodes: &mut Episodes) {
-    // An anime season in the title ("Season 2 - 05", "2nd Season [01-12]") numbers the episodes.
-    if let Episodes::Absolute(numbers) = &*episodes
-        && let Some(caps) = TITLE_SEASON.captures(title)
+/// Drops an edition written before the year ("Movie.EXTENDED.2013"), which names the cut rather
+/// than the film.
+fn edition_in_title(title: &mut String, year: Option<i64>, episodes: &Episodes) {
+    if year.is_some()
+        && *episodes == Episodes::None
+        && let Some(caps) = EDITION.captures(title)
+        && !["the", "a", "an"].contains(&caps[1].to_ascii_lowercase().as_str())
+    {
+        *title = caps[1].to_owned();
+    }
+}
+
+/// Moves an anime season written in the title into the episodes: "Season 2 - 05", "2nd Season
+/// [01-12]", or after the year that ends the title ("Show (2019) S2 - 05"; `named` is all that
+/// stands before the number).
+fn season_in_title(title: &mut String, episodes: &mut Episodes, named: &str) {
+    let Episodes::Absolute(numbers) = &*episodes else {
+        return;
+    };
+    let whole = clean_title(named);
+    if let Some(caps) = TITLE_SEASON
+        .captures(title)
+        .or_else(|| TITLE_SEASON.captures(&whole))
     {
         let season = caps
             .iter()
@@ -372,9 +411,9 @@ fn season_in_title(title: &mut String, episodes: &mut Episodes) {
                 season,
                 episodes: numbers.clone(),
             };
-            *title = title[..caps.get(0).expect("a match has group 0").start()]
-                .trim()
-                .to_owned();
+            if let Some(at) = TITLE_SEASON.find(title).map(|m| m.start()) {
+                *title = title[..at].trim().to_owned();
+            }
         }
     }
 }
