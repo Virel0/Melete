@@ -155,9 +155,7 @@ impl Client {
                 anyhow::bail!("slskd is busy with another search; try again shortly")
             }
             // Its answer while it isn't signed in, as when it's waiting for the VPN.
-            reqwest::StatusCode::CONFLICT => {
-                anyhow::bail!(SIGNED_OUT)
-            }
+            reqwest::StatusCode::CONFLICT => return Err(signed_out()),
             status => anyhow::bail!("slskd answered {status}"),
         };
         // Only an id slskd made: it goes into URLs.
@@ -311,7 +309,9 @@ impl Client {
 
     /// Fails unless slskd is signed in to Soulseek.
     pub async fn ensure_signed_in(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.status().await?.signed_in, SIGNED_OUT);
+        if !self.status().await?.signed_in {
+            return Err(signed_out());
+        }
         Ok(())
     }
 
@@ -369,14 +369,14 @@ impl Client {
         };
         let status = response.status();
         if status == reqwest::StatusCode::CONFLICT {
-            anyhow::bail!(SIGNED_OUT);
+            return Err(signed_out());
         }
         if !status.is_success() {
             // slskd says why as a JSON string ("User x appears to be offline").
             let why: Option<String> = read(response).await.ok();
             match why {
                 Some(why) if why.contains("must be connected and logged in") => {
-                    anyhow::bail!(SIGNED_OUT)
+                    return Err(signed_out());
                 }
                 Some(why) => anyhow::bail!("slskd couldn't queue it: {why}"),
                 None => anyhow::bail!("slskd answered {status}"),
@@ -478,9 +478,22 @@ fn turned_down(status: reqwest::StatusCode, asked: &str) -> anyhow::Error {
     }
 }
 
-/// A request that didn't get an answer, without its URL.
+/// A request that didn't get an answer, without its URL. slskd shares the VPN's network and
+/// starts once that knows its address, so one that's waiting for it doesn't answer.
 fn failed(err: reqwest::Error) -> anyhow::Error {
+    if crate::gluetun::watch::without_address() {
+        return anyhow::anyhow!(crate::gluetun::watch::SLSKD_WAITS);
+    }
     anyhow::anyhow!("slskd: {}", err.without_url())
+}
+
+/// Why slskd isn't signed in, as far as is known.
+fn signed_out() -> anyhow::Error {
+    anyhow::anyhow!(if crate::gluetun::watch::without_address() {
+        crate::gluetun::watch::SLSKD_WAITS
+    } else {
+        SIGNED_OUT
+    })
 }
 
 async fn read<T: serde::de::DeserializeOwned>(

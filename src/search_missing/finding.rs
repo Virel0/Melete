@@ -1,6 +1,7 @@
 //! What's missing in an area, and whether it still is when its turn comes.
 
 use super::*;
+use crate::soulseek_again::Again;
 
 /// One search a run makes.
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +38,10 @@ pub(super) enum Item {
         target: book_search::Target,
         title: String,
     },
+    Song {
+        id: i64,
+        title: String,
+    },
 }
 
 impl Item {
@@ -47,16 +52,18 @@ impl Item {
             | Item::Season { id, .. }
             | Item::Show { id, .. }
             | Item::Episode { id, .. }
-            | Item::Album { id, .. } => id,
+            | Item::Album { id, .. }
+            | Item::Song { id, .. } => id,
             Item::Book { target, .. } => target.id(),
         }
     }
 
     pub(super) fn name(&self) -> String {
         match self {
-            Item::Movie { title, .. } | Item::Album { title, .. } | Item::Book { title, .. } => {
-                title.clone()
-            }
+            Item::Movie { title, .. }
+            | Item::Album { title, .. }
+            | Item::Book { title, .. }
+            | Item::Song { title, .. } => title.clone(),
             Item::Season { title, season, .. } => format!("{title}, season {season}"),
             Item::Show { title, .. } => format!("{title}, the whole show"),
             Item::Episode {
@@ -89,7 +96,7 @@ impl Item {
                 season,
                 episode: Some(episode),
             }),
-            Item::Album { .. } | Item::Book { .. } => None,
+            Item::Album { .. } | Item::Book { .. } | Item::Song { .. } => None,
         }
     }
 }
@@ -133,7 +140,7 @@ async fn in_library(
              WHERE coalesce((SELECT s.library_id FROM series s WHERE s.id = w.series_id), w.library_id) = ?"
         }
         // Music and books aren't swept by library.
-        Area::Albums | Area::Books => return Ok(Default::default()),
+        Area::Albums | Area::Books | Area::Songs => return Ok(Default::default()),
     };
     Ok(sqlx::query_scalar(query)
         .bind(library)
@@ -219,8 +226,25 @@ pub(super) async fn missing(pool: &SqlitePool, area: Area) -> anyhow::Result<Vec
                     .map(|(target, title)| Item::Book { target, title }),
             );
         }
+        Area::Songs => items = missing_songs(pool).await?,
     }
     Ok(items)
+}
+
+/// Every wanted song that isn't in the library or on its way, the newest wanted first.
+async fn missing_songs(pool: &SqlitePool) -> anyhow::Result<Vec<Item>> {
+    let songs: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT id, title || ' by ' || artist FROM wanted_songs ORDER BY added_at DESC, id DESC",
+    )
+    .fetch_all(pool)
+    .await?;
+    let ids = songs.iter().map(|(id, _)| *id).collect();
+    let missing = crate::soulseek_again::not_had(pool, ids).await?;
+    Ok(songs
+        .into_iter()
+        .filter(|(id, _)| missing.contains(&Again::Song(*id)))
+        .map(|(id, title)| Item::Song { id, title })
+        .collect())
 }
 
 /// A monitored season still missing episodes with nothing on its way. Specials are left out,
@@ -268,6 +292,9 @@ pub(super) async fn still_missing(pool: &SqlitePool, item: &Item) -> anyhow::Res
             monitored && !album_search::taken(pool, *id).await?
         }
         Item::Book { target, .. } => book_search::still_missing(pool, *target).await?,
+        Item::Song { id, .. } => !crate::soulseek_again::not_had(pool, vec![*id])
+            .await?
+            .is_empty(),
         // One episode of a season no pack was found for.
         Item::Episode {
             id,

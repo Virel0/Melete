@@ -58,6 +58,7 @@ impl Alert {
                     How::Down => "The VPN is down",
                     How::Unknown => "Melete can't check the VPN",
                     How::Exposed => "The VPN isn't hiding the server",
+                    How::NoAddress => "Soulseek is waiting for the VPN",
                 }
                 .into(),
                 message: format!("{why} {}", meaning(*how == How::Exposed)),
