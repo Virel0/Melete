@@ -13065,6 +13065,23 @@
         }
       }
     },
+    "/api/v1/wanted/songs/arrived": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Where the wanted songs that came in are",
+        "description": "Every wanted song with a file of its own put in the library, a track there whatever brought it, or an album that came in without it, by artist and title. `track` names it as its own tags do, which is what it's found under in the library; songs nothing has come in for are left out.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/ArrivedSong"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/wanted/songs/{id}/youtube": {
       "post": {
         "tags": ["Admin"],
@@ -27735,6 +27752,40 @@
             "description": "Null if that profile was removed; choose another before searching."
           },
           "added_at": {"type": "integer", "description": "Unix seconds."}
+        },
+        "additionalProperties": false
+      },
+      "ArrivedSong": {
+        "type": "object",
+        "required": ["wanted_song_id", "title", "artist", "wanted_album_id", "standing", "track", "file"],
+        "properties": {
+          "wanted_song_id": {"type": "integer"},
+          "title": {"type": "string", "description": "As wanted; the library may have it under another."},
+          "artist": {"type": "string"},
+          "wanted_album_id": {"type": ["integer", "null"], "description": "The wanted album it's linked to, when its album is wanted for it."},
+          "standing": {
+            "type": "string",
+            "enum": ["here", "waiting", "unseen", "not_on_album"],
+            "description": "here: the library has a track of it. waiting: its file is in place and the library hasn't been scanned since. unseen: the scan since then found no such track. not_on_album: its album came in without it, and it has no file of its own."
+          },
+          "track": {
+            "description": "The library's track of it; null unless `standing` is here.",
+            "oneOf": [{"$ref": "#/components/schemas/ArrivedTrack"}, {"type": "null"}]
+          },
+          "file": {"type": ["string", "null"], "description": "The file put in place for it, from the library's folder; null when none of its own was."}
+        },
+        "additionalProperties": false
+      },
+      "ArrivedTrack": {
+        "type": "object",
+        "required": ["track_id", "title", "artist", "album_id", "album", "album_artist"],
+        "properties": {
+          "track_id": {"type": "integer"},
+          "title": {"type": "string"},
+          "artist": {"type": ["string", "null"]},
+          "album_id": {"type": "integer"},
+          "album": {"type": "string"},
+          "album_artist": {"type": "string", "description": "The album artist, or Various Artists."}
         },
         "additionalProperties": false
       },

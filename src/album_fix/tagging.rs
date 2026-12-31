@@ -136,6 +136,8 @@ pub(super) struct Writes {
     pub(super) fill: Vec<(ItemKey, String)>,
     /// Always written.
     pub(super) set: Vec<(ItemKey, String)>,
+    /// Taken out, before the rest is written.
+    pub(super) clear: Vec<ItemKey>,
 }
 
 /// The wanted album's names and ids, and the track's and album's ReplayGain when measured. A
@@ -164,6 +166,7 @@ pub(super) fn writes(wanted: &Wanted, track: Option<Loudness>, album: Option<Lou
             ),
         ],
         set,
+        clear: Vec::new(),
     }
 }
 
@@ -239,6 +242,12 @@ pub(super) fn edit(path: &Path, kind: FileType, writes: &Writes) -> Result<bool,
     }
     .ok_or("no tag to write")?;
     let mut changed = false;
+    for key in &writes.clear {
+        if tag.get(*key).is_some() {
+            tag.remove_key(*key);
+            changed = true;
+        }
+    }
     for (key, value) in &writes.fill {
         if tag.get_string(*key).is_none_or(|v| v.trim().is_empty()) {
             changed |= tag.insert_text(*key, value.clone());
