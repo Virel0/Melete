@@ -182,3 +182,28 @@ fn a_book_saying_its_another_or_nothing_doesnt_fit() {
     };
     assert!(why_not(&wanted, &other_isbn).is_some());
 }
+
+#[test]
+fn a_volume_is_the_same_however_its_written() {
+    let wanted = WantedBook {
+        kind: "book".into(),
+        title: "Salt Kingdom, Vol. 5 (light novel)".into(),
+        author: "Rin Asakura".into(),
+        language: Some("en".into()),
+        isbns: Vec::new(),
+        library: None,
+    };
+    let says = |title: &str| Says {
+        title: Some(title.into()),
+        authors: vec!["Rin Asakura".into()],
+        ..Says::default()
+    };
+    for fits in [
+        "Salt Kingdom: Volume 5",
+        "Salt Kingdom, Vol. 05 (Light Novel)",
+    ] {
+        assert_eq!(why_not(&wanted, &says(fits)), None, "{fits}");
+    }
+    assert!(why_not(&wanted, &says("Salt Kingdom: Volume 6")).is_some());
+    assert!(why_not(&wanted, &says("Salt Kingdom")).is_some());
+}

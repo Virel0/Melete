@@ -18,15 +18,18 @@ const HERE = "#/admin/indexers/list";
 // and the presets Melete reaches itself.
 function kindOf(ix) {
   if (ix.source === "prowlarr") return "From Prowlarr";
-  return { torznab: "Torznab", apibay: "Preset (JSON API)", nyaa: "Preset (RSS feed)", uindex: "Preset (needs FlareSolverr)" }[ix.kind] ?? ix.kind;
+  return { torznab: "Torznab", apibay: "Preset (JSON API)", nyaa: "Preset (RSS feed)", uindex: "Preset (needs FlareSolverr)", ebookbay: "Preset (web page)", archive: "Preset (JSON API)" }[ix.kind] ?? ix.kind;
 }
 
 // Which services search it, by the categories it has: movie searches ask those with movie
-// categories, series and anime searches those with TV ones, album searches those with music.
+// categories, series and anime searches those with TV ones, album searches those with music,
+// and book searches those with ebooks, comics or audiobooks.
 export function usedBy(categories) {
   const has = (from) => categories.some((c) => c >= from && c < from + 1000);
-  const users = [has(2000) && "Movies", has(5000) && "Series, Anime", has(3000) && "Music"].filter(Boolean);
-  return users.length ? users.join(", ") : "Nothing: it has no movie, TV or music categories";
+  const music = categories.some((c) => c >= 3000 && c < 4000 && c !== 3030);
+  const books = [7000, 7020, 7030, 3030].some((c) => categories.includes(c));
+  const users = [has(2000) && "Movies", has(5000) && "Series, Anime", music && "Music", books && "Books"].filter(Boolean);
+  return users.length ? users.join(", ") : "Nothing: it has no movie, TV, music or book categories";
 }
 
 // The latest RSS sync's word on each indexer, by id.
@@ -40,6 +43,7 @@ function lastResult(ix, { sync, by }) {
   const seen = by.get(ix.id);
   if (!sync || !seen) return h("span", { class: "note" }, "Not in an RSS sync yet");
   if (answered(seen) === "resting") return h("span", {}, stateLabel("off", `Left alone ${ago(sync.synced_at)}`), h("span", { class: "why" }, why(seen)));
+  if (answered(seen) === "skipped") return h("span", {}, stateLabel("off", "Not asked by RSS"), h("span", { class: "why" }, seen.error));
   if (seen.error) return h("span", {}, stateLabel("failed", `Failed ${ago(sync.synced_at)}`), h("span", { class: "why" }, seen.error));
   return h("span", { title: when(sync.synced_at) }, `${plural(seen.results, "release", "releases")}, ${ago(sync.synced_at)}`);
 }
@@ -102,7 +106,7 @@ function draw(page) {
 // Testing the ones that failed (or every one turned on when none did), one after another, so
 // the trackers aren't all asked at the same moment.
 function testAll(page) {
-  const failing = () => page.items.filter((i) => i.enabled && page.rss.by.get(i.id)?.error);
+  const failing = () => page.items.filter((i) => i.enabled && page.rss.by.has(i.id) && ["failed", "resting"].includes(answered(page.rss.by.get(i.id))));
   const n = failing().length;
   const button = h("button", { type: "button", class: "quiet" }, n === 0 ? "Test all" : n === 1 ? "Test the failing one" : `Test the ${n} failing ones`);
   button.addEventListener("click", async () => {

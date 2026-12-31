@@ -469,3 +469,46 @@ async fn a_comics_soulseek_folder_is_grabbed_whole_and_a_later_volume_of_it_on_i
         grabbed[0].refused
     );
 }
+
+#[tokio::test]
+async fn nyaa_is_asked_for_a_light_novel_by_its_title_and_the_volume_picked_by_name() {
+    let pool = crate::db::open_in_memory().await;
+    sqlx::raw_sql(
+        "INSERT INTO wanted_books (id, kind, title, author, key, language, monitored, added_at)
+         VALUES (4, 'book', 'Salt Kingdom, Vol. 5 (light novel)', 'Rin Asakura', 'name:salt5',
+             'en', 1, 0);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let (base, log) = indexer(&[
+        "[Group] Salt Kingdom Vol. 4 (Light Novel) [EPUB]",
+        "[Group] Salt Kingdom Vol. 5 (Light Novel) [EPUB]",
+        "Salt Kingdom v05 (Digital) (Group)",
+    ])
+    .await;
+    sqlx::query(
+        "INSERT INTO indexers (name, url, api_key, enabled, categories, movie_search_params,
+             tv_search_params, source, kind, added_at)
+         VALUES ('Nyaa', ?, '', 1, '[2000,5070,7020,7030]', '[]', '[]', 'melete', 'nyaa', 0)",
+    )
+    .bind(&base)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let client = torznab::Client::new().unwrap();
+    let id = search(&pool, &client, None, Target::Book(4))
+        .await
+        .unwrap()
+        .unwrap();
+    let asked = log.lock().unwrap().clone();
+    assert_eq!(asked, ["page=rss&c=3_1&f=0&q=salt+kingdom"]);
+    let view = crate::search::get(&pool, id).await.unwrap().unwrap();
+    let taken: Vec<&str> = view
+        .releases
+        .iter()
+        .filter(|r| r.accepted)
+        .map(|r| r.title.as_str())
+        .collect();
+    assert_eq!(taken, ["[Group] Salt Kingdom Vol. 5 (Light Novel) [EPUB]"]);
+}

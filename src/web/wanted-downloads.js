@@ -9,6 +9,7 @@ import { privateStreams, waitForVideos } from "/web/watch-only.js";
 import { conversionQuality, playConverted, previewBuffer } from "/web/preview-buffer.js";
 import { watchPieces } from "/web/preview-readiness.js";
 import { checking, copyingBar } from "/web/progress.js";
+import { seedboxTest } from "/web/services.js";
 import { bySong, standingOf, whereNote } from "/web/songs-here.js";
 
 const STATES = {
@@ -351,35 +352,6 @@ function clearFailed(page) {
     }),
   );
   clearBox.replaceChildren(clear);
-}
-
-// Testing the download server connection: the button, and where the answer goes.
-function seedboxTest(ctx) {
-  const testResult = h("div", { role: "status" });
-  const test = h("button", { type: "button", class: "quiet" }, "Test the download server connection");
-  test.addEventListener("click", async () => {
-    test.disabled = true;
-    testResult.replaceChildren(h("p", { class: "status" }, "Connecting…"));
-    try {
-      const t = await api("/seedbox/test", { method: "POST" });
-      testResult.replaceChildren(
-        h("p", {}, `Connected; the host key matched (${t.host_key}). ${t.folder} has ${plural(t.entries, "entry", "entries")}.`),
-        h(
-          "ul",
-          { class: "rows" },
-          t.completed.map((c) =>
-            h("li", {}, h("div", {}, h("span", { class: "path" }, c.deluge_path), h("p", { class: c.found ? "note" : "error" }, c.sftp_path ? `${c.sftp_path}: ${c.found ? "found" : "not found"}` : "Outside the folder for finished torrents."))),
-          ),
-        ),
-      );
-    } catch (err) {
-      if (err instanceof SignedOut) return ctx.signedOut();
-      testResult.replaceChildren(h("p", { class: "error" }, err.message));
-    } finally {
-      test.disabled = false;
-    }
-  });
-  return [h("p", { class: "note" }, "Connects over SFTP only if the download server shows the pinned host key, then checks the folders downloads are copied from."), h("div", { class: "form-actions" }, test), testResult];
 }
 
 // Keep the player outside the rows which refresh every ten seconds. The server

@@ -273,6 +273,26 @@ pub(super) fn ago(text: &str, now: i64) -> Option<i64> {
     (words.next()? == "ago").then(|| now - (number * unit) as i64)
 }
 
+/// A magnet link for `hash`, called `name`: xt as magnet links write it, unencoded; the name and
+/// the trackers encoded.
+pub(super) fn magnet(hash: &str, name: &str, trackers: &[impl AsRef<str>]) -> String {
+    let encode = |text: &str| -> String {
+        text.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect()
+    };
+    let mut magnet = format!("magnet:?xt=urn:btih:{hash}&dn={}", encode(name));
+    for tracker in trackers {
+        magnet.push_str(&format!("&tr={}", encode(tracker.as_ref())));
+    }
+    magnet
+}
+
 /// The Pirate Bay's results: numbers come as strings from searches, as numbers from its lists.
 /// "No results returned" is a row with id 0. Only video categories are kept.
 pub fn parse_apibay(json: &str) -> Result<Vec<Item>, Error> {
@@ -303,25 +323,10 @@ pub(super) fn parse_apibay_in(json: &str, known: &[(i64, i64)]) -> Result<Vec<It
         if id == 0 || !plain_hash {
             continue;
         }
-        // xt as magnet links write it, unencoded; the name and trackers encoded.
-        let encode = |text: &str| -> String {
-            text.bytes()
-                .map(|b| match b {
-                    b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                        (b as char).to_string()
-                    }
-                    _ => format!("%{b:02X}"),
-                })
-                .collect()
-        };
-        let mut magnet = format!("magnet:?xt=urn:btih:{hash}&dn={}", encode(name));
-        for tracker in APIBAY_TRACKERS {
-            magnet.push_str(&format!("&tr={}", encode(tracker)));
-        }
         let mut item = Item {
             title: name.to_owned(),
             guid: Some(format!("apibay:{id}")),
-            download_url: Some(magnet),
+            download_url: Some(magnet(&hash, name, &APIBAY_TRACKERS)),
             published: number(&row["added"]),
             size: number(&row["size"]).and_then(|s| u64::try_from(s).ok()),
             seeders: number(&row["seeders"]).and_then(|s| u32::try_from(s).ok()),

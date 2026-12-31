@@ -89,10 +89,16 @@ fn params(indexer: &IndexerRow, wanted: &Wanted) -> Result<Vec<(&'static str, St
         let what = category_name(&wanted.kind);
         return Err(format!("it has no {what} categories"));
     }
+    let words = if indexer.kind == torznab::Kind::Nyaa && wanted.kind == "book" {
+        // Its books are light novels, whose releases don't name the author.
+        book_release::nyaa_query(&wanted.title)
+    } else {
+        query(wanted)
+    };
     Ok(vec![
         ("cat", found.join(",")),
         ("t", "search".into()),
-        ("q", query(wanted)),
+        ("q", words),
     ])
 }
 

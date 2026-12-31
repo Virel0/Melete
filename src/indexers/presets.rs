@@ -16,7 +16,7 @@ pub struct Preset {
 }
 
 /// The public trackers Melete reaches itself, with those that have [`closed`].
-pub const PRESETS: [Preset; 4] = [
+pub const PRESETS: [Preset; 6] = [
     Preset {
         key: "thepiratebay",
         name: "The Pirate Bay",
@@ -34,7 +34,7 @@ pub const PRESETS: [Preset; 4] = [
         name: "Nyaa",
         kind: "nyaa",
         url: "https://nyaa.si",
-        categories: &[2000, 5070, 7030],
+        categories: &[2000, 5070, 7020, 7030],
         movie_params: &[],
         tv_params: &["q"],
     },
@@ -56,6 +56,26 @@ pub const PRESETS: [Preset; 4] = [
         url: "https://uindex.org",
         categories: &[2000, 5000, 5070],
         // Plain text searches ("Show S01E05") through FlareSolverr.
+        movie_params: &[],
+        tv_params: &[],
+    },
+    Preset {
+        key: "ebookbay",
+        name: "EBookBay",
+        kind: "ebookbay",
+        url: "https://ebb.la",
+        categories: &[3030, 7020, 7030],
+        movie_params: &[],
+        tv_params: &[],
+    },
+    Preset {
+        key: "internetarchive",
+        name: "Internet Archive",
+        kind: "archive",
+        url: "https://archive.org",
+        // Its audiobooks hold every recording twice or more, in several qualities, so they
+        // aren't searched.
+        categories: &[7020, 7030],
         movie_params: &[],
         tv_params: &[],
     },

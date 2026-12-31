@@ -59,7 +59,8 @@ or share material you don't have the rights to.
 - Wanted lists for movies, series, artists, albums and songs, imported from Radarr, Sonarr and
   Lidarr or added by hand, with quality profiles and custom formats imported from them and
   editable in Melete.
-- Indexers imported from Prowlarr, any Torznab indexer added by hand, and some public trackers.
+- Indexers imported from Prowlarr, any Torznab indexer added by hand, and some public trackers, with EBookBay and the
+  Internet Archive for books.
   Every release decision is stored with its scoring breakdown, so "why did it grab this?" has an
   answer.
 - Downloads through Deluge on a download server (a seedbox, say), copied home over SFTP with
@@ -451,7 +452,7 @@ with what leaves the server.
 | GitHub (Helicon's releases) | The local AI's model files, downloaded when an admin presses Download on the Local AI page | A request for each file's public name in the one Helicon release this version names; GitHub sees the server's address and which files. Off unless `MELETE_LOCAL_AI_DOWNLOAD` is on; can go through the proxy |
 | OpenRouter (AI) | Finding titles by describing them | The words typed for that search, with the request that providers not keep or train on it |
 | OpenID Connect | Signing in through your own identity provider | Melete's client id and secret and the sign-in code; only the `openid` scope is asked for |
-| Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, and periodic RSS requests |
+| Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, or a book's author and title, and periodic RSS requests; EBookBay and the Internet Archive are also asked for the pages of the few closest results |
 | FlareSolverr | Trackers behind Cloudflare's browser check | The tracker page to fetch, to your FlareSolverr |
 | Deluge on a download server, and its SFTP | Downloading and copying home | Torrents to grab; SFTP signs in with a pinned host key, so the password goes to no other server |
 | YouTube, through the VPN (trailer downloads) | A title's trailer, downloaded once | The trailer's YouTube video id, chosen from TMDB's list of the title's videos (which TMDB is asked for by its TMDB id), sent only through the VPN |

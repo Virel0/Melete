@@ -7,7 +7,7 @@
 // ever said to be set.
 
 import { form, group, secret } from "/web/forms.js";
-import { SignedOut, announce, api, h } from "/web/lib.js";
+import { SignedOut, announce, api, h, plural } from "/web/lib.js";
 import { emptyState, stateLabel } from "/web/page-parts.js";
 import { input, setupAddress, values } from "/web/service-fields.js";
 import { certificateCard } from "/web/certificate-card.js";
@@ -377,3 +377,32 @@ async function listing(ctx, page) {
 
 export const services = (ctx) => listing(ctx, "services");
 export const features = (ctx) => listing(ctx, "features");
+
+// Testing the download server connection, on the Downloads page: the button, and where the answer goes.
+export function seedboxTest(ctx) {
+  const testResult = h("div", { role: "status" });
+  const test = h("button", { type: "button", class: "quiet" }, "Test the download server connection");
+  test.addEventListener("click", async () => {
+    test.disabled = true;
+    testResult.replaceChildren(h("p", { class: "status" }, "Connecting…"));
+    try {
+      const t = await api("/seedbox/test", { method: "POST" });
+      testResult.replaceChildren(
+        h("p", {}, `Connected; the host key matched (${t.host_key}). ${t.folder} has ${plural(t.entries, "entry", "entries")}.`),
+        h(
+          "ul",
+          { class: "rows" },
+          t.completed.map((c) =>
+            h("li", {}, h("div", {}, h("span", { class: "path" }, c.deluge_path), h("p", { class: c.found ? "note" : "error" }, c.sftp_path ? `${c.sftp_path}: ${c.found ? "found" : "not found"}` : "Outside the folder for finished torrents."))),
+          ),
+        ),
+      );
+    } catch (err) {
+      if (err instanceof SignedOut) return ctx.signedOut();
+      testResult.replaceChildren(h("p", { class: "error" }, err.message));
+    } finally {
+      test.disabled = false;
+    }
+  });
+  return [h("p", { class: "note" }, "Connects over SFTP only if the download server shows the pinned host key, then checks the folders downloads are copied from."), h("div", { class: "form-actions" }, test), testResult];
+}
