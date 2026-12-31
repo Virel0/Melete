@@ -391,6 +391,15 @@ impl Seedbox {
     }
 }
 
+fn packet_queue(block: u32, budget: usize) -> russh_sftp::client::Config {
+    const DATA_HEADER: u32 = 4 + 1 + 4 + 4;
+    russh_sftp::client::Config {
+        max_packet_len: block + DATA_HEADER,
+        max_concurrent_reads: budget / block as usize,
+        ..Default::default()
+    }
+}
+
 impl Handshake<'_> {
     /// A short range must not start a full transfer's read-ahead queue.
     pub(crate) async fn stream(self) -> Result<Connection, Error> {
@@ -401,18 +410,19 @@ impl Handshake<'_> {
         .await
     }
 
+    /// A long verified range benefits from more replies in flight. Bound the
+    /// payload independently of the number of queued requests.
+    pub(crate) async fn watch(self) -> Result<Connection, Error> {
+        self.sign_in(packet_queue(128 * 1024, 4 * 1024 * 1024))
+            .await
+    }
+
     /// Direct playback needs its first 64 KiB promptly. A grouped conversion
     /// waits for a whole cut, so request two 128 KiB replies per full page.
     /// Both queues allow at most 1.5 MiB of pending payload.
     pub(crate) async fn preview(self, grouped: bool) -> Result<Connection, Error> {
-        const DATA_HEADER: u32 = 4 + 1 + 4 + 4;
         let block = if grouped { 128 * 1024 } else { 64 * 1024 };
-        self.sign_in(russh_sftp::client::Config {
-            max_packet_len: block + DATA_HEADER,
-            max_concurrent_reads: 24 * 64 * 1024 / block as usize,
-            ..Default::default()
-        })
-        .await
+        self.sign_in(packet_queue(block, 24 * 64 * 1024)).await
     }
 
     async fn sign_in(self, config: russh_sftp::client::Config) -> Result<Connection, Error> {
