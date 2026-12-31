@@ -191,23 +191,30 @@ fn what_is_harmless_can_be_read() {
     }
 }
 
-/// What was noted of requests to `port`.
-fn to(port: u16) -> Vec<Sent> {
+/// The number of the latest noted so far: a port is used again by one test after another, so a
+/// test counts only what comes after.
+fn so_far() -> u64 {
+    log().next
+}
+
+/// What was noted of requests to `port` after `since`.
+fn to(port: u16, since: u64) -> Vec<Sent> {
     let mut all = log().latest(None, None, MOST);
-    all.retain(|sent| sent.port == Some(port));
+    all.retain(|sent| sent.port == Some(port) && sent.id > since);
     all
 }
 
 #[tokio::test]
 async fn a_request_is_noted_as_it_leaves_with_how_it_ended() {
     let (site, _) = testing::site("hello").await;
+    let since = so_far();
     let http = Http::new(Service::Deluge, |b| b).unwrap();
     let request = http
         .post(format!("http://{site}/json?token=hunter2"))
         .basic_auth("me", Some("hunter2"))
         .json(&serde_json::json!({ "params": ["hunter2"] }));
     assert_eq!(request.send().await.unwrap().text().await.unwrap(), "hello");
-    let noted = to(site.port());
+    let noted = to(site.port(), since);
     assert_eq!(noted.len(), 1);
     let text = serde_json::to_string(&noted).unwrap();
     assert!(
@@ -226,20 +233,21 @@ async fn a_request_is_noted_as_it_leaves_with_how_it_ended() {
     let nowhere = testing::nothing_at().await;
     let gone = http.get(format!("http://{nowhere}/")).send().await;
     assert!(gone.is_err());
-    assert_eq!(to(nowhere.port())[0].outcome, Outcome::Failed);
+    assert_eq!(to(nowhere.port(), since)[0].outcome, Outcome::Failed);
     let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let silent = silent.local_addr().unwrap();
     let asking = http.get(format!("http://{silent}/")).send();
     let _ = tokio::time::timeout(std::time::Duration::from_millis(20), asking).await;
-    assert_eq!(to(silent.port())[0].outcome, Outcome::Failed);
+    assert_eq!(to(silent.port(), since)[0].outcome, Outcome::Failed);
 }
 
 #[tokio::test]
 async fn a_plain_connection_is_noted_too() {
     let (site, _) = testing::site("hello").await;
+    let since = so_far();
     let made = crate::proxy::stream::connect(Service::Seedbox, "127.0.0.1", site.port()).await;
     assert!(made.is_ok());
-    let noted = to(site.port());
+    let noted = to(site.port(), since);
     assert_eq!(
         (noted[0].method.as_str(), noted[0].purpose),
         ("SFTP", "seedbox")
@@ -252,6 +260,7 @@ async fn a_plain_connection_is_noted_too() {
 
 #[tokio::test]
 async fn where_redirects_lead_is_noted_and_a_webhooks_host_never_is() {
+    let since = so_far();
     let nowhere = testing::nothing_at().await;
     let app = axum::Router::new().route(
         "/",
@@ -268,7 +277,7 @@ async fn where_redirects_lead_is_noted_and_a_webhooks_host_never_is() {
     ] {
         let http = Http::through(purpose, false, |b| b).unwrap();
         assert!(http.get(format!("http://{site}/")).send().await.is_err());
-        let noted = &to(site.port())[0];
+        let noted = &to(site.port(), since)[0];
         assert_eq!(
             (noted.host.as_str(), noted.outcome),
             (host, Outcome::Failed)
@@ -281,5 +290,5 @@ async fn where_redirects_lead_is_noted_and_a_webhooks_host_never_is() {
     });
     let refused = http.unwrap().get(format!("http://{site}/")).send().await;
     assert!(refused.is_err());
-    assert!(to(site.port())[0].redirected_to.is_empty());
+    assert!(to(site.port(), since)[0].redirected_to.is_empty());
 }
