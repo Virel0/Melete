@@ -24,6 +24,8 @@ pub struct Plan {
     /// HDR source, tone-mapped to SDR: always for H.264; for HEVC and AV1 only when burning
     /// subtitles in or for Dolby Vision without an HDR10 or HLG picture to keep (profile 5).
     pub tonemap: bool,
+    /// Interlaced source, its half-pictures made whole on the processor before anything else.
+    pub deinterlace: bool,
     /// 10- or 12-bit source, converted to 8-bit unless `ten_bit`.
     pub high_bit_depth: bool,
     /// What the video becomes.
@@ -199,7 +201,9 @@ fn make_plan(
     // What players without Dolby Vision see: a profile 7 or 8.1 file is HDR10 to them.
     let picture = video.picture();
     let dolby_vision_only = picture == Picture::DolbyVisionOnly;
+    let deinterlace = video.interlaced && codec != VideoCodec::Copy;
     let gpu_decode = codec != VideoCodec::Copy
+        && !deinterlace
         && match hw {
             // Burning subtitles happens on the CPU, so frames are decoded there.
             Hardware::Nvenc => {
@@ -236,6 +240,7 @@ fn make_plan(
         gpu_decode,
         height,
         tonemap,
+        deinterlace,
         high_bit_depth,
         codec,
         // Burned-in subtitles are drawn on 8-bit frames.

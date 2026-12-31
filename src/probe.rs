@@ -16,12 +16,14 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 mod chapters;
+mod picture;
 #[cfg(feature = "pieria")]
 pub(crate) mod pieria;
 mod stored;
 mod storing;
 
 pub use chapters::*;
+pub use picture::Picture;
 pub use stored::store;
 pub use storing::*;
 
@@ -78,6 +80,11 @@ pub struct VideoStream {
     /// refuse, so copy mode doesn't take it. Stored probes without it are probed again.
     #[serde(default)]
     pub parameter_sets_in_stream_only: bool,
+    /// Each frame is two half-pictures taken one after the other, as old television and most
+    /// broadcasts are: shown as it is on a screen, whatever moves has comb-like edges. Stored
+    /// probes that could be and don't say are probed again.
+    #[serde(default)]
+    pub interlaced: bool,
 }
 
 /// What a Dolby Vision stream's configuration record says.
@@ -88,37 +95,6 @@ pub struct DolbyVision {
     /// What a player that ignores Dolby Vision shows: "hdr10", "hlg" or "sdr"; `None` when the
     /// base layer is Dolby Vision's own (profile 5), shown with wrong colours.
     pub fallback: Option<String>,
-}
-
-/// What a video shows on a player that doesn't do Dolby Vision.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Picture {
-    Sdr,
-    Hdr10,
-    Hlg,
-    /// Dolby Vision with no other picture to fall back to, or one not known.
-    DolbyVisionOnly,
-}
-
-impl VideoStream {
-    /// What this stream shows on a player that doesn't do Dolby Vision.
-    pub fn picture(&self) -> Picture {
-        match self.hdr.as_deref() {
-            None => Picture::Sdr,
-            Some("HDR10") => Picture::Hdr10,
-            Some("HLG") => Picture::Hlg,
-            _ => match self
-                .dolby_vision
-                .as_ref()
-                .and_then(|d| d.fallback.as_deref())
-            {
-                Some("hdr10") => Picture::Hdr10,
-                Some("hlg") => Picture::Hlg,
-                Some("sdr") => Picture::Sdr,
-                _ => Picture::DolbyVisionOnly,
-            },
-        }
-    }
 }
 
 /// An audio stream.
@@ -313,6 +289,7 @@ struct RawStream {
     bits_per_sample: Option<i64>,
     color_transfer: Option<String>,
     extradata_size: Option<i64>,
+    field_order: Option<String>,
     duration: Option<String>,
     #[serde(default)]
     tags: HashMap<String, String>,
@@ -397,6 +374,12 @@ impl RawStream {
                 .is_some_and(|size| size <= HVCC_HEADER_BYTES)
     }
 
+    /// Which half-picture comes first, as stored and as shown; "progressive" or "unknown" when
+    /// there are none, or ffprobe can't tell.
+    fn interlaced(&self) -> bool {
+        matches!(self.field_order.as_deref(), Some("tt" | "bb" | "tb" | "bt"))
+    }
+
     fn hdr(&self) -> Option<String> {
         if self.dovi().is_some() {
             return Some("Dolby Vision".into());
@@ -458,6 +441,7 @@ pub fn parse(json: &[u8]) -> anyhow::Result<MediaInfo> {
                 hdr: s.hdr(),
                 dolby_vision: s.dolby_vision(),
                 parameter_sets_in_stream_only: s.parameter_sets_in_stream_only(mp4),
+                interlaced: s.interlaced(),
             }),
             Some("audio") => info.audio.push(AudioStream {
                 index: s.index,
@@ -520,6 +504,23 @@ pub mod testing {
                 "yuv420p",
             ])
             .args(["-c:a", "aac", "-ac", "2"])
+            .arg(&clip)
+            .status()
+            .expect("ffmpeg is installed");
+        assert!(status.success());
+        clip
+    }
+
+    /// A 2-second interlaced clip, 720x576 at 25 frames a second, as a PAL DVD's: the picture
+    /// moves between the halves of each frame.
+    pub fn make_interlaced_clip(dir: &Path) -> PathBuf {
+        let clip = dir.join("interlaced.mkv");
+        let status = std::process::Command::new("ffmpeg")
+            .args(["-v", "error", "-y", "-f", "lavfi", "-i"])
+            .arg("testsrc2=size=720x576:rate=50:duration=2")
+            .args(["-vf", "tinterlace=interleave_top,setfield=tff"])
+            .args(["-c:v", "mpeg2video", "-flags", "+ildct+ilme"])
+            .args(["-b:v", "6M"])
             .arg(&clip)
             .status()
             .expect("ffmpeg is installed");
@@ -652,6 +653,7 @@ mod tests {
                 hdr: None,
                 dolby_vision: None,
                 parameter_sets_in_stream_only: false,
+                interlaced: false,
             }]
         );
         assert_eq!(info.audio.len(), 1);
@@ -1057,6 +1059,50 @@ mod tests {
         }
         let again = probe_pending(&pool, Path::new("ffprobe")).await.unwrap();
         assert_eq!(again.probed, 1, "only the MP4");
+        assert_eq!(
+            probe_pending(&pool, Path::new("ffprobe")).await.unwrap(),
+            ProbeReport::default()
+        );
+    }
+
+    #[tokio::test]
+    async fn only_what_could_be_interlaced_is_probed_again_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let clip = std::fs::read(super::testing::make_interlaced_clip(dir.path())).unwrap();
+        let pool = db::open_in_memory().await;
+        let names = ["dvd.mkv", "film.mkv", "web.mkv", "modern.mkv"];
+        library_with(&pool, dir.path(), &names.map(|name| (name, &clip[..]))).await;
+        probe_pending(&pool, Path::new("ffprobe")).await.unwrap();
+        // As an older Melete stored them.
+        for (name, codec, height, rate) in [
+            ("dvd.mkv", "mpeg2video", 576, 25.0),
+            ("film.mkv", "h264", 1080, 23.976),
+            ("web.mkv", "h264", 720, 25.0),
+            ("modern.mkv", "hevc", 1080, 25.0),
+        ] {
+            sqlx::query(
+                "UPDATE media_probes SET info = json_set(json_remove(info, '$.video[0].interlaced'),
+                     '$.video[0].codec', ?, '$.video[0].height', ?, '$.video[0].frame_rate', ?)
+                 WHERE file_id = (SELECT id FROM media_files WHERE rel_path LIKE '%' || ?)",
+            )
+            .bind(codec)
+            .bind(height)
+            .bind(rate)
+            .bind(name)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let again = probe_pending(&pool, Path::new("ffprobe")).await.unwrap();
+        assert_eq!(again.probed, 1, "only the DVD's");
+        let known: bool = sqlx::query_scalar(
+            "SELECT json_extract(p.info, '$.video[0].interlaced') FROM media_probes p
+             JOIN media_files f ON f.id = p.file_id WHERE f.rel_path LIKE '%dvd.mkv'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(known);
         assert_eq!(
             probe_pending(&pool, Path::new("ffprobe")).await.unwrap(),
             ProbeReport::default()

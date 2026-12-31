@@ -94,6 +94,60 @@ pub struct ProbeReport {
     pub retry_later: usize,
 }
 
+/// The files and extras to probe: the id, the library's folder, the path in it, the size and the
+/// date changed.
+async fn pending(pool: &SqlitePool) -> sqlx::Result<Vec<(i64, String, String, i64, i64)>> {
+    sqlx::query_as(
+        "SELECT f.id, l.path, f.rel_path, f.size, f.modified_at
+         FROM media_files f
+         JOIN libraries l ON l.id = f.library_id
+         LEFT JOIN media_probes p ON p.file_id = f.id
+         WHERE f.missing_since IS NULL
+           AND (p.file_id IS NULL OR p.size <> f.size OR p.modified_at <> f.modified_at
+                -- Read before chapters were.
+                OR (p.info IS NOT NULL AND p.chapters IS NULL)
+                -- Dolby Vision probed before its profile was recorded.
+                OR EXISTS (SELECT 1 FROM json_each(p.info, '$.video') v
+                           WHERE json_extract(v.value, '$.hdr') = 'Dolby Vision'
+                             AND json_extract(v.value, '$.dolby_vision') IS NULL)
+                -- HEVC in an MP4 probed before where its parameter sets are was recorded.
+                OR EXISTS (SELECT 1 FROM json_each(p.info, '$.video') v
+                           WHERE json_extract(p.info, '$.container') LIKE '%mp4%'
+                             AND json_extract(v.value, '$.codec') = 'hevc'
+                             AND json_type(v.value, '$.parameter_sets_in_stream_only') IS NULL)
+                -- Pictures of television's sizes and rates probed before interlacing was
+                -- recorded; not a film's 24 frames a second, nor codecs that hardly have it.
+                OR EXISTS (SELECT 1 FROM json_each(p.info, '$.video') v
+                           WHERE json_extract(v.value, '$.codec') IN ('mpeg2video', 'h264', 'vc1')
+                             AND json_extract(v.value, '$.height') IN (480, 486, 576, 1080, 1088)
+                             AND json_extract(v.value, '$.frame_rate') NOT BETWEEN 23.9 AND 24.1
+                             AND json_type(v.value, '$.interlaced') IS NULL))
+         UNION ALL
+         -- Extras, kept apart from the files but probed alike.
+         SELECT e.id, l.path, e.rel_path, e.size, e.modified_at
+         FROM media_extras e
+         JOIN libraries l ON l.id = e.library_id
+         WHERE e.missing_since IS NULL
+           AND (e.probed_size IS NOT e.size OR e.probed_modified_at IS NOT e.modified_at
+                -- As for files: HEVC in an MP4 probed before where its parameter sets are was
+                -- recorded.
+                OR EXISTS (SELECT 1 FROM json_each(e.probe_info, '$.video') v
+                           WHERE json_extract(e.probe_info, '$.container') LIKE '%mp4%'
+                             AND json_extract(v.value, '$.codec') = 'hevc'
+                             AND json_type(v.value, '$.parameter_sets_in_stream_only') IS NULL)
+                -- Pictures of television's sizes and rates probed before interlacing was
+                -- recorded; not a film's 24 frames a second, nor codecs that hardly have it.
+                OR EXISTS (SELECT 1 FROM json_each(e.probe_info, '$.video') v
+                           WHERE json_extract(v.value, '$.codec') IN ('mpeg2video', 'h264', 'vc1')
+                             AND json_extract(v.value, '$.height') IN (480, 486, 576, 1080, 1088)
+                             AND json_extract(v.value, '$.frame_rate') NOT BETWEEN 23.9 AND 24.1
+                             AND json_type(v.value, '$.interlaced') IS NULL))
+         ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+}
+
 /// Probes every present file and extra that has no probe yet, whose size or date changed
 /// since, or that was probed before something since recorded was (chapters, for a file).
 ///
@@ -112,41 +166,7 @@ pub async fn probe_pending(pool: &SqlitePool, ffprobe: &Path) -> anyhow::Result<
         bail!("{} -version failed", ffprobe.display());
     }
 
-    let pending: Vec<(i64, String, String, i64, i64)> = sqlx::query_as(
-        "SELECT f.id, l.path, f.rel_path, f.size, f.modified_at
-         FROM media_files f
-         JOIN libraries l ON l.id = f.library_id
-         LEFT JOIN media_probes p ON p.file_id = f.id
-         WHERE f.missing_since IS NULL
-           AND (p.file_id IS NULL OR p.size <> f.size OR p.modified_at <> f.modified_at
-                -- Read before chapters were.
-                OR (p.info IS NOT NULL AND p.chapters IS NULL)
-                -- Dolby Vision probed before its profile was recorded.
-                OR EXISTS (SELECT 1 FROM json_each(p.info, '$.video') v
-                           WHERE json_extract(v.value, '$.hdr') = 'Dolby Vision'
-                             AND json_extract(v.value, '$.dolby_vision') IS NULL)
-                -- HEVC in an MP4 probed before where its parameter sets are was recorded.
-                OR EXISTS (SELECT 1 FROM json_each(p.info, '$.video') v
-                           WHERE json_extract(p.info, '$.container') LIKE '%mp4%'
-                             AND json_extract(v.value, '$.codec') = 'hevc'
-                             AND json_type(v.value, '$.parameter_sets_in_stream_only') IS NULL))
-         UNION ALL
-         -- Extras, kept apart from the files but probed alike.
-         SELECT e.id, l.path, e.rel_path, e.size, e.modified_at
-         FROM media_extras e
-         JOIN libraries l ON l.id = e.library_id
-         WHERE e.missing_since IS NULL
-           AND (e.probed_size IS NOT e.size OR e.probed_modified_at IS NOT e.modified_at
-                -- As for files: HEVC in an MP4 probed before where its parameter sets are was
-                -- recorded.
-                OR EXISTS (SELECT 1 FROM json_each(e.probe_info, '$.video') v
-                           WHERE json_extract(e.probe_info, '$.container') LIKE '%mp4%'
-                             AND json_extract(v.value, '$.codec') = 'hevc'
-                             AND json_type(v.value, '$.parameter_sets_in_stream_only') IS NULL))
-         ORDER BY 1",
-    )
-    .fetch_all(pool)
-    .await?;
+    let pending = pending(pool).await?;
     if !pending.is_empty() {
         tracing::info!(files = pending.len(), "probing files");
     }
