@@ -55,6 +55,8 @@ pub(super) async fn store(
         ignored,
     )
     .await?;
+    let (tables, at) = (["book_editions"], (generation, now));
+    crate::library::vanished::keep(&mut tx, library, at, &tables, report.added).await?;
     report.newly_missing = sqlx::query(
         "UPDATE book_editions SET missing_since = ?
          WHERE library_id = ? AND seen_generation < ? AND missing_since IS NULL",
