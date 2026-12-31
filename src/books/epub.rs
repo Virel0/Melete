@@ -402,7 +402,7 @@ fn finish(r: Reading, epub: &mut Epub) {
         .map(|item| item.path.clone());
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fuzzing"))]
 pub(crate) mod testing {
     use std::path::Path;
 

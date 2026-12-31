@@ -81,7 +81,7 @@ pub struct Line {
 
 impl Lyrics {
     /// Text found locally or from LRCLIB, as kept: synced when it's LRC, else plain.
-    fn from_text(source: Source, text: &str) -> Option<Self> {
+    pub(crate) fn from_text(source: Source, text: &str) -> Option<Self> {
         let text = text.trim_start_matches('\u{feff}');
         if let Some(lrc) = lrclib::lrc(text) {
             return Some(Self {

@@ -27,6 +27,8 @@ pub mod watch;
 pub(crate) use extensions::AUDIO_EXTENSIONS;
 pub(crate) use music::{ARTIST_MBID, COVER_NAMES, IMAGE_EXTENSIONS};
 pub(crate) use title_files::NfoIds;
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) use {parse::parse_episode as episode_in, title_files::parse_nfo};
 
 use std::path::PathBuf;
 

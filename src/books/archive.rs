@@ -347,7 +347,7 @@ fn size_up(file: &mut (impl Read + Seek)) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fuzzing"))]
 pub(crate) mod testing {
     use std::io::Write;
     use std::path::Path;
@@ -355,16 +355,16 @@ pub(crate) mod testing {
     /// Writes a ZIP at `path` holding `files` (name, contents), deflated.
     pub(crate) fn zip(path: &Path, files: &[(&str, &[u8])]) {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
+            std::fs::create_dir_all(parent).expect("a folder");
         }
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).expect("a file"));
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         for (name, contents) in files {
-            zip.start_file(*name, options).unwrap();
-            zip.write_all(contents).unwrap();
+            zip.start_file(*name, options).expect("a name");
+            zip.write_all(contents).expect("room for it");
         }
-        zip.finish().unwrap();
+        zip.finish().expect("room for it");
     }
 }
 

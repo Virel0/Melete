@@ -92,6 +92,13 @@ which way in a connection belongs to, that a path others name stays in its folde
   would break them, on every change.
 - Check it: run them yourself, or read the claims in `proofs/src/proofs.rs`.
 
+**What reads files and answers from strangers is fuzzed:** torrents, release names, indexers'
+answers, subtitles, lyrics, comics and books. A broken one may be refused, but doesn't crash Melete
+or lead it out of a folder, as far as fuzzing can find.
+
+- What holds it: changed inputs tried on every change, and for longer each week.
+- Check it: [`docs/FUZZING.md`](FUZZING.md) says how to run it.
+
 ## What isn't promised
 
 - **It hasn't been reviewed by an outside security firm.** Reports are welcome:
