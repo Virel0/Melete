@@ -94,6 +94,14 @@ commit, with a signed statement saying so.
 
 - Check it: [Checking a release](../README.md#checking-a-release).
 
+**The decisions this rests on are proved, not only tested:** which addresses count as private,
+which way in a connection belongs to, that a path others name stays in its folder, and that a
+`.torrent` file is never read past its end.
+
+- What holds it: [`proofs/`](../proofs/README.md), where a model checker looks for any input that
+  would break them, on every change.
+- Check it: run them yourself, or read the claims in `proofs/src/proofs.rs`.
+
 ## What isn't promised
 
 - **It hasn't been reviewed by an outside security firm.** Reports are welcome:

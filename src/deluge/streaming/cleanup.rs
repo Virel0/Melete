@@ -94,9 +94,7 @@ pub(in crate::deluge) fn checked_path<'a>(key: &str, path: &'a str) -> Option<&'
     (is_hash(key)
         && !path.contains('\\')
         && !path.chars().any(char::is_control)
-        && path
-            .strip_prefix('/')
-            .is_some_and(|p| p.split('/').all(|n| !matches!(n, "" | "." | ".."))))
+        && path.strip_prefix('/').is_some_and(crate::paths::plain))
     .then_some(path)
 }
 

@@ -84,10 +84,7 @@ async fn open(
     selected: Option<(&verified::Mapping, usize)>,
 ) -> io::Result<Shared> {
     let parts = path.strip_prefix('/').ok_or(ErrorKind::InvalidInput)?;
-    if parts
-        .split('/')
-        .any(|p| matches!(p, "" | "." | "..") || p.contains(['\\', '\0']))
-    {
+    if !crate::paths::plain(parts) || parts.contains(['\\', '\0']) {
         return Err(ErrorKind::InvalidInput.into());
     }
     use russh_sftp::{client::error::Error, protocol::StatusCode};

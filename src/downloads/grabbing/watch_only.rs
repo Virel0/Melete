@@ -113,7 +113,5 @@ fn mapped(path: &str) -> bool {
         && !path.contains('\\')
         && !path.chars().any(char::is_control)
         && !deluge::streaming::reserved(path)
-        && path
-            .strip_prefix('/')
-            .is_some_and(|p| p.split('/').all(|s| !matches!(s, "" | "." | "..")))
+        && path.strip_prefix('/').is_some_and(crate::paths::plain)
 }

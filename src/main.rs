@@ -98,6 +98,7 @@ mod opensubtitles;
 mod own_history;
 mod own_service;
 mod party;
+mod paths;
 mod picture_listings;
 mod playlist_import;
 mod plays;

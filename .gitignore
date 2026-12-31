@@ -1,4 +1,5 @@
 /target
+/proofs/target
 .env*
 !.env.example
 /compose.local.yaml
