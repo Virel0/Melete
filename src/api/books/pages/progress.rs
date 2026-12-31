@@ -65,7 +65,7 @@ pub(in crate::api::books) struct Place {
     locator: Locator,
 }
 
-fn bad(message: &'static str) -> ApiError {
+pub(super) fn bad(message: &'static str) -> ApiError {
     ApiError::new(StatusCode::BAD_REQUEST, message)
 }
 
@@ -215,22 +215,34 @@ pub(in crate::api::books) async fn list(
     State(state): State<Pages>,
     Extension(current): Extension<CurrentUser>,
 ) -> Result<Json<Vec<Place>>, ApiError> {
+    Ok(Json(places(&state.pool, &current, None).await?))
+}
+
+/// The person's places in every edition they may still see, or in those of the JSON list `of`,
+/// newest first.
+pub(super) async fn places(
+    pool: &SqlitePool,
+    current: &CurrentUser,
+    of: Option<&str>,
+) -> Result<Vec<Place>, ApiError> {
     let mut places: Vec<Place> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.edition_id, p.href, p.progression, p.total_progression, p.title, p.text,
              p.updated_at AS updated, p.device
          FROM book_progress p
          JOIN book_editions e ON e.id = p.edition_id
          JOIN libraries l ON l.id = e.library_id
-         WHERE p.user_id = ? AND e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
+         WHERE p.user_id = ?1 AND e.missing_since IS NULL AND e.drm = 0 AND e.read_error IS NULL
+           AND (?2 IS NULL OR e.id IN (SELECT value FROM json_each(?2)))
            AND {SERVED} AND {}
          ORDER BY p.updated_at DESC, p.edition_id",
         current.access.edition_sql("e")
     )))
     .bind(current.user.id)
-    .fetch_all(&state.pool)
+    .bind(of)
+    .fetch_all(pool)
     .await?;
     for place in &mut places {
         place.edition = place.edition_id.to_string();
     }
-    Ok(Json(places))
+    Ok(places)
 }

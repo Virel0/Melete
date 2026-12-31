@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Query, State};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router, middleware};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -111,6 +111,7 @@ fn routes_limited(
             get(pages::progress).put(pages::put_progress),
         )
         .route("/api/v1/books/progress", get(pages::progress_list))
+        .route("/api/v1/books/read", put(pages::mark_read))
         .route(
             "/api/v1/books/marks",
             get(pages::marks)

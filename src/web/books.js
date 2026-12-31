@@ -1,58 +1,94 @@
-// The books shelf (#/books): what the books and comics libraries hold that you may read, in the
+// The Books page (#/books): what the books and comics libraries hold that you may read, in the
 // shape the reader apps get (GET /books/library), with your place in each (GET /books/progress).
-// Books you've started come first; then books, then comics and manga, each as poster tiles with
-// their covers and your progress drawn on them. Each opens the web reader (book-reader.js).
+// First what you're reading, what's next in your series, and books by authors you've read; then
+// everything, a comic series as one tile, to search, sort and filter as Movies and Shows are.
+// What's shown is kept in the address, so Back and a reload return to it. book-shelf.js works
+// out what goes where; a title's tile opens its own page (book-title.js), which uses the tiles
+// here, and a volume's the web reader (book-reader.js).
 
-import { api, h, show } from "/web/lib.js";
+import { api, h, number, plural, show } from "/web/lib.js";
 import { art } from "/web/cards.js";
+import { byAuthorsRead, countOf, narrowed, nextUp, readingOf, titlesOf } from "/web/book-shelf.js";
 import { comicNumber } from "/web/book-volumes.js";
 import { drawnArt } from "/web/drawn-art.js";
 import { emptyState, failed, placeholders, unlessEmpty } from "/web/page-parts.js";
 
-// A tile: the cover (drawn from the title when there's none), the place reached as a bar on it,
-// and one line under it with the title and its number or author.
-function tile(entry, place) {
-  const done = place ? Math.round(place.totalProgression * 100) : null;
-  const detail = entry.kind === "manga" ? comicNumber(entry.number) : entry.author;
+// Titles drawn at a time.
+const PAGE_SIZE = 100;
+const KINDS = [
+  ["", "Everything"],
+  ["book", "Books"],
+  ["manga", "Comics and manga"],
+];
+const SHOWS = [
+  ["", "All"],
+  ["unread", "Not started"],
+  ["reading", "Reading"],
+  ["read", "Read"],
+];
+const SORTS = [
+  ["title", "Title"],
+  ["author", "Author"],
+  ["newest", "Newest here"],
+  ["read", "Last read"],
+];
+const known = (choices, key) => (choices.some(([k]) => k === key) ? key : choices[0][0]);
+
+// The cover of { path, title }, the title drawn when it has none; `share` (0 to 1) is how much
+// is read, as a bar on it.
+export function coverOf(entry, share = 0) {
   const cover = art(`/${entry.path}cover.jpg`, entry.title);
   // The library doesn't say which editions have a cover: one that won't load is the title drawn.
   const img = cover.querySelector("img");
   img?.addEventListener("error", () => img.replaceWith(drawnArt(entry.title, { named: true })), { once: true });
-  if (done !== null) {
+  if (share > 0) {
     cover.classList.add("with-progress");
     const bar = h("span", { class: "tile-progress", "aria-hidden": "true" }, h("span", {}));
     // Through the style object: the page's policy refuses style attributes.
-    bar.firstChild.style.setProperty("width", `${done}%`);
+    bar.firstChild.style.setProperty("width", `${Math.round(share * 100)}%`);
     cover.append(bar);
   }
+  return cover;
+}
+
+// A tile: the cover, and under it the name and a line of details.
+function tile(href, entry, share, details) {
   return h(
     "li",
     {},
     h(
       "a",
-      { class: "card", href: `#/books/${entry.id}` },
-      cover,
+      { class: "card", href },
+      coverOf(entry, share),
       h(
         "span",
         { class: "card-line" },
         h("span", { class: "title clip", title: entry.title }, entry.title),
-        detail ? h("span", { class: "meta clip" }, h("span", { class: "visually-hidden" }, ", "), detail) : null,
-        done !== null ? h("span", { class: "visually-hidden" }, `, ${done}% read`) : null,
+        details.filter(Boolean).map((text) => h("span", { class: "meta clip" }, h("span", { class: "visually-hidden" }, ", "), text)),
       ),
     ),
   );
 }
 
-// A comic goes by its series, its number beside it: its own title is often only "Volume 03".
-const named = (entry) => (entry.kind === "manga" ? { ...entry, title: entry.series } : entry);
+// A title's tile, which opens its page: a book and its author, a comic series and how many of
+// its volumes are read.
+export function titleTile(title, places) {
+  const [first] = title.entries;
+  const share = title.entries.length > 1 ? title.read / title.entries.length : (places.get(first.id)?.totalProgression ?? 0);
+  return tile(`#/books/title/${first.id}`, { ...first, title: title.name }, share, [title.kind === "manga" ? null : title.author, countOf(title, places)]);
+}
 
-function shelf(title, entries, places) {
-  return h(
-    "section",
-    { class: "book-shelf", "aria-label": title },
-    h("h2", {}, title),
-    h("ul", { class: "grid" }, entries.map((e) => tile(named(e), places.get(e.id)))),
-  );
+// One edition's tile, which opens the reader where you are in it. A comic goes by its series,
+// its number beside it: its own title is often only "Volume 03".
+function editionTile(entry, places) {
+  const comic = entry.kind === "manga";
+  const far = places.get(entry.id)?.totalProgression ?? 0;
+  const read = far > 0 ? `${Math.round(far * 100)}% read` : null;
+  return tile(`#/books/${entry.id}`, comic ? { ...entry, title: entry.series } : entry, far, [comic ? comicNumber(entry.number) : entry.author, read]);
+}
+
+export function tileShelf(name, tiles) {
+  return h("section", { class: "book-shelf", "aria-label": name }, h("h2", {}, name), h("ul", { class: "grid shelf" }, tiles));
 }
 
 // The page's heading, with asking for a book and, for whoever may, adding a file.
@@ -70,14 +106,102 @@ function heading(allowed) {
   );
 }
 
-export async function booksPage({ current }) {
+// Everything, as tiles, under the search, sort and filters that narrow it.
+function everything(titles, places, params, current) {
+  const v = {
+    q: params.get("q") ?? "",
+    kind: known(KINDS, params.get("kind")),
+    show: known(SHOWS, params.get("show")),
+    sort: known(SORTS, params.get("sort")),
+    // How many were shown before leaving, so Back returns to the same place in a long list.
+    shown: Math.max(PAGE_SIZE, Number(params.get("shown")) || 0),
+  };
+  const count = h("p", { class: "status", "aria-live": "polite" });
+  const grid = h("ul", { class: "grid" });
+  const more = h("div", { class: "more" });
+  const pick = (id, name, choices, key) => {
+    const select = h("select", { id }, choices.map(([k, label]) => h("option", { value: k, selected: k === v[key] }, label)));
+    select.addEventListener("change", () => {
+      v[key] = select.value;
+      again();
+    });
+    return { select, box: h("div", {}, h("label", { for: id }, name), select) };
+  };
+  const both = new Set(titles.map((t) => t.kind)).size > 1;
+  if (!both) v.kind = "";
+  const kind = pick("books-kind", "Show", KINDS, "kind");
+  const state = pick("books-show", "Read or not", SHOWS, "show");
+  const sort = pick("books-sort", "Sort by", SORTS, "sort");
+  const search = h("input", { id: "books-search", type: "search", value: v.q, autocomplete: "off", spellcheck: "false" });
+  let typing;
+  search.addEventListener("input", () => {
+    clearTimeout(typing);
+    typing = setTimeout(() => {
+      if (!current() || search.value.trim() === v.q) return;
+      v.q = search.value.trim();
+      again();
+    }, 300);
+  });
+
+  function again() {
+    v.shown = PAGE_SIZE;
+    draw();
+  }
+
+  function clear() {
+    v.q = v.kind = v.show = "";
+    search.value = kind.select.value = state.select.value = "";
+    again();
+    search.focus();
+  }
+
+  function draw() {
+    const next = new URLSearchParams();
+    for (const key of ["q", "kind", "show"]) if (v[key]) next.set(key, v[key]);
+    if (v.sort !== "title") next.set("sort", v.sort);
+    if (v.shown > PAGE_SIZE) next.set("shown", v.shown);
+    history.replaceState(history.state, "", `#/books${next.toString() ? `?${next}` : ""}`);
+    const found = narrowed(titles, v);
+    const drawn = found.slice(0, v.shown);
+    grid.replaceChildren(...drawn.map((t) => titleTile(t, places)));
+    const asked = Boolean(v.q || v.kind || v.show);
+    count.textContent = found.length ? `${plural(found.length, "title", "titles")}${asked ? " shown" : ""}.` : `Nothing matches${v.q ? ` “${v.q}”` : ""}.`;
+    const left = found.length - drawn.length;
+    const button = !found.length
+      ? h("button", { type: "button", class: "quiet", onclick: clear }, "Clear search and filters")
+      : left > 0
+        ? h("button", { type: "button", class: "quiet", onclick: () => ((v.shown += PAGE_SIZE), draw(), grid.children[drawn.length]?.querySelector("a").focus()) }, `Show more (${number.format(left)} left)`)
+        : null;
+    more.replaceChildren(...(button ? [button] : []));
+  }
+
+  draw();
+  return h(
+    "section",
+    { class: "everything book-shelf", "aria-labelledby": "everything-head" },
+    h("h2", { id: "everything-head" }, both ? "All books and comics" : titles[0].kind === "manga" ? "All comics and manga" : "All books"),
+    h(
+      "div",
+      { class: "toolbar" },
+      h("div", {}, h("label", { for: "books-search" }, "Search titles and authors"), search),
+      sort.box,
+      both ? kind.box : null,
+      state.box,
+    ),
+    count,
+    grid,
+    more,
+  );
+}
+
+export async function booksPage({ params = new URLSearchParams(), current }) {
   show("Books", h("h1", {}, "Books"), placeholders("books", { kind: "cards" }));
   let library, progress, adding;
   try {
     [library, progress, adding] = await Promise.all([api("/books/library"), api("/books/progress"), api("/books/uploads")]);
   } catch (err) {
     if (!current()) return;
-    if (err.status) return show("Books", h("h1", {}, "Books"), failed("the books", err, () => booksPage({ current })));
+    if (err.status) return show("Books", h("h1", {}, "Books"), failed("the books", err, () => booksPage({ params, current })));
     throw err;
   }
   if (!current()) return;
@@ -85,21 +209,17 @@ export async function booksPage({ current }) {
     return show("Books", heading(adding.allowed), emptyState("No books or comics you may read are in a library yet."));
   }
   const places = new Map(progress.map((p) => [p.edition, p]));
-  const started = progress
-    .filter((p) => p.totalProgression < 1)
-    .map((p) => library.find((e) => e.id === p.edition))
-    .filter(Boolean);
+  const titles = titlesOf(library, places);
+  const byId = new Map(library.map((e) => [e.id, e]));
+  const started = progress.map((p) => byId.get(p.edition)).filter((e) => e && readingOf(e, places) === "reading");
+  const next = nextUp(library, places);
+  const suggested = byAuthorsRead(titles, new Set([...started, ...next].map((e) => e.id)));
   show(
     "Books",
     heading(adding.allowed),
-    unlessEmpty(started, (list) => shelf("Continue reading", list, places)),
-    unlessEmpty(
-      library.filter((e) => e.kind === "book"),
-      (list) => shelf("Books", list, places),
-    ),
-    unlessEmpty(
-      library.filter((e) => e.kind === "manga"),
-      (list) => shelf("Comics and manga", list, places),
-    ),
+    unlessEmpty(started, (list) => tileShelf("Continue reading", list.map((e) => editionTile(e, places)))),
+    unlessEmpty(next, (list) => tileShelf("Next in your series", list.map((e) => editionTile(e, places)))),
+    unlessEmpty(suggested, (list) => tileShelf("More by authors you've read", list.map((t) => titleTile(t, places)))),
+    everything(titles, places, params, current),
   );
 }
