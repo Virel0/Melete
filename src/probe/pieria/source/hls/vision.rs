@@ -264,6 +264,7 @@ mod tests {
                     fallback: fallback.map(String::from),
                 }),
                 parameter_sets_in_stream_only: false,
+                interlaced: false,
             };
             let spec = signal(&fresh, &fresh, false).unwrap();
             let ok = map(spec.profile, compatibility, 5);

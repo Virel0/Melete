@@ -24,6 +24,8 @@ pub struct Plan {
     /// HDR source, tone-mapped to SDR: always for H.264; for HEVC and AV1 only when burning
     /// subtitles in or for Dolby Vision without an HDR10 or HLG picture to keep (profile 5).
     pub tonemap: bool,
+    /// Interlaced source, its half-pictures made whole on the processor before anything else.
+    pub deinterlace: bool,
     /// 10- or 12-bit source, converted to 8-bit unless `ten_bit`.
     pub high_bit_depth: bool,
     /// What the video becomes.
@@ -150,6 +152,23 @@ enum CopyInput {
     Transport,
 }
 
+/// The height to scale to, or nothing when the picture keeps its size.
+fn made_height(settings: &Settings, codec: VideoCodec, width: i64, height: i64) -> Option<i64> {
+    // Held to a bitrate, the picture is made smaller to suit it; a height asked for still
+    // holds, and the smaller wins.
+    let for_bitrate = settings
+        .max_bitrate
+        .and_then(|bits| ladder::height_for_bitrate(codec, bits, width, height));
+    [settings.max_height, for_bitrate]
+        .into_iter()
+        .flatten()
+        .min()
+        .filter(|max| *max < height)
+        // Encoders take even sizes only: an odd picture loses a line.
+        .or((codec != VideoCodec::Copy && (height % 2 != 0 || width % 2 != 0)).then_some(height))
+        .map(|height| (height & !1).max(2))
+}
+
 fn make_plan(
     input: PathBuf,
     info: &MediaInfo,
@@ -168,22 +187,7 @@ fn make_plan(
     }
     let source_height = video.height.unwrap_or(1080);
     let source_width = video.width.unwrap_or(source_height * 16 / 9);
-    // Held to a bitrate, the picture is made smaller to suit it; a height asked for still
-    // holds, and the smaller wins.
-    let for_bitrate = settings
-        .max_bitrate
-        .and_then(|bits| ladder::height_for_bitrate(codec, bits, source_width, source_height));
-    let height = [settings.max_height, for_bitrate]
-        .into_iter()
-        .flatten()
-        .min()
-        .filter(|max| *max < source_height)
-        // Encoders take even sizes only: an odd picture loses a line.
-        .or(
-            (codec != VideoCodec::Copy && (source_height % 2 != 0 || source_width % 2 != 0))
-                .then_some(source_height),
-        )
-        .map(|height| (height & !1).max(2));
+    let height = made_height(settings, codec, source_width, source_height);
     let out_height = height.unwrap_or(source_height);
     let default_bitrate = default_bitrate(out_height);
     let bitrate = settings
@@ -205,7 +209,9 @@ fn make_plan(
     // What players without Dolby Vision see: a profile 7 or 8.1 file is HDR10 to them.
     let picture = video.picture();
     let dolby_vision_only = picture == Picture::DolbyVisionOnly;
+    let deinterlace = video.interlaced && codec != VideoCodec::Copy;
     let gpu_decode = codec != VideoCodec::Copy
+        && !deinterlace
         && match hw {
             // Burning subtitles happens on the CPU, so frames are decoded there.
             Hardware::Nvenc => {
@@ -242,6 +248,7 @@ fn make_plan(
         gpu_decode,
         height,
         tonemap,
+        deinterlace,
         high_bit_depth,
         codec,
         // Burned-in subtitles are drawn on 8-bit frames.

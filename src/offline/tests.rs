@@ -9,6 +9,7 @@ fn plan_of(codec: VideoCodec, bitrate: i64, channels: i64) -> Plan {
         gpu_decode: true,
         height: Some(720),
         tonemap: false,
+        deinterlace: false,
         high_bit_depth: false,
         codec,
         ten_bit: false,
