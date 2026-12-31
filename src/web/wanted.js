@@ -3,6 +3,7 @@
 // in wanted-page.js.
 
 import { confirmInline, group, when } from "/web/forms.js";
+import { why } from "/web/indexer-outcome.js";
 import { SignedOut, announce, api, h, number, plural, seasonName, size } from "/web/lib.js";
 import { searchMissing } from "/web/wanted-missing.js";
 import { streamActions } from "/web/watch-only.js";
@@ -16,7 +17,7 @@ const PAGE = 50;
 // decision has a score, custom formats and rejections; an album's or song's a rank and reasons.
 export function searchResults(search, ctx) {
   const asked = search.indexers.map((i) =>
-    i.error ? `${i.name}: ${i.error}` : `${i.name}: ${plural(i.results, "result", "results")}`,
+    i.error ? `${i.name}: ${why(i)}` : `${i.name}: ${plural(i.results, "result", "results")}`,
   );
   if (search.soulseek) {
     const s = search.soulseek;

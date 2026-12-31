@@ -73,6 +73,8 @@ pub(super) enum Look {
     Renumbered(Episodes),
     /// It holds, perhaps with more to say.
     Kept(Option<String>),
+    /// It holds, for a reason that says more than the first look's.
+    KeptFor(String),
 }
 
 /// TMDB answers and season episode lists, asked once per search.
@@ -230,17 +232,32 @@ async fn numbered_from_first(
         episodes,
         ..release.clone()
     };
-    if mismatch(&renumbered, wanted, target).is_none() {
+    let Some(why) = mismatch(&renumbered, wanted, target) else {
         return Ok(Look::Renumbered(renumbered.episodes));
-    }
+    };
     // A batch may still be the whole season searched for, as episode ranges are.
     Ok(
         match Box::pin(second_look(pool, tmdb, wanted, target, &renumbered, looked)).await? {
             Look::Lifted | Look::Renumbered(_) => Look::Renumbered(renumbered.episodes),
-            Look::Kept(_) => Look::Kept(Some(format!(
-                "as numbered it's {}",
-                describe_episodes(&renumbered.episodes)
-            ))),
+            Look::Kept(_) | Look::KeptFor(_) => {
+                let pack = matches!(renumbered.episodes, Episodes::Seasons(_));
+                let instead = if pack
+                    && matches!(
+                        target,
+                        Target::Series {
+                            episode: Some(_),
+                            ..
+                        }
+                    ) {
+                    ". Search for the season, or for everything the show is missing, to take it"
+                } else {
+                    ""
+                };
+                Look::KeptFor(format!(
+                    "it's numbered from the first episode: as numbered it's {}, and {why}{instead}",
+                    describe_episodes(&renumbered.episodes)
+                ))
+            }
         },
     )
 }
@@ -289,18 +306,28 @@ pub(super) fn describe_episodes(episodes: &Episodes) -> String {
         }
         Episodes::Seasons(seasons) => match seasons.as_slice() {
             [one] => format!("season {one}"),
-            _ => format!(
-                "seasons {}",
-                seasons
-                    .iter()
-                    .map(i64::to_string)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ),
+            _ => format!("seasons {}", in_runs(seasons)),
         },
         Episodes::SeasonPart { season, part } => format!("season {season}, part {part}"),
         other => format!("{other:?}"),
     }
+}
+
+/// Season numbers in order, three or more in a row as one run: "1–20" or "1, 2, 5–8".
+fn in_runs(seasons: &[i64]) -> String {
+    let mut runs: Vec<(i64, i64)> = Vec::new();
+    for &season in seasons {
+        match runs.last_mut() {
+            Some((_, last)) if *last + 1 == season => *last = season,
+            _ => runs.push((season, season)),
+        }
+    }
+    let said = runs.into_iter().map(|(first, last)| match last - first {
+        0 => first.to_string(),
+        1 => format!("{first}, {last}"),
+        _ => format!("{first}–{last}"),
+    });
+    said.collect::<Vec<_>>().join(", ")
 }
 
 /// Another film TMDB lists with the wanted title, first released in `year`.

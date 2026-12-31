@@ -3,6 +3,7 @@
 // indexers with what the service asks them for, the downloading path, and how files are handled.
 
 import { group, when } from "/web/forms.js";
+import { kindOf, why } from "/web/indexer-outcome.js";
 import { api, h, plural } from "/web/lib.js";
 import { stateLabel } from "/web/page-parts.js";
 import { decide, settings as whereTheyGo } from "/web/requests.js";
@@ -35,7 +36,7 @@ export async function indexersFor(ctx) {
     const answer = !ix.enabled
       ? stateLabel("off", "Turned off")
       : seen?.error
-        ? stateLabel("failed", seen.error)
+        ? stateLabel(kindOf(seen) === "failed" ? "failed" : "off", why(seen))
         : seen
           ? stateLabel("have", `${plural(seen.results, "release", "releases")}, ${when(syncs[0].synced_at)}`)
           : stateLabel("off", "Not in an RSS sync yet");
