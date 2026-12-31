@@ -609,3 +609,54 @@ async fn libraries_sharing_a_pools_room_are_one_disk() {
     // 1,900 bytes short on the pool: two titles, not two on each.
     assert_eq!(tick(&lib.pool, pooled).await.unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn it_acts_only_in_the_areas_chosen() {
+    let lib = library().await;
+    turn_on(&lib.pool).await;
+    // Movies are left out: the disk is short, and nothing happens to them.
+    set(&lib.pool, areas::AREAS_SETTING, "shows,anime").await;
+    assert_eq!(tick(&lib.pool, low).await.unwrap(), []);
+    assert!(all_there(&lib));
+    // A value that isn't a choice names no area.
+    set(&lib.pool, areas::AREAS_SETTING, "everything").await;
+    assert_eq!(tick(&lib.pool, low).await.unwrap(), []);
+    // The movies' library is anime's: those are anime.
+    sqlx::query("UPDATE libraries SET category = 'anime'")
+        .execute(&lib.pool)
+        .await
+        .unwrap();
+    set(&lib.pool, areas::AREAS_SETTING, "movies,shows").await;
+    assert_eq!(tick(&lib.pool, low).await.unwrap(), []);
+    set(&lib.pool, areas::AREAS_SETTING, "anime").await;
+    assert!(!tick(&lib.pool, low).await.unwrap().is_empty());
+}
+
+#[test]
+fn every_choice_names_its_areas_and_none_set_is_all_of_them() {
+    let of = |value| {
+        let areas = Areas::of(value);
+        (areas.movies, areas.shows, areas.anime)
+    };
+    assert_eq!(of(None), (true, true, true));
+    assert_eq!(of(Some("")), (true, true, true));
+    let chosen: Vec<_> = CHOICES.iter().map(|c| of(Some(c.value))).collect();
+    assert_eq!(
+        chosen,
+        [
+            (true, true, true),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+        ]
+    );
+    let series = Suggestion {
+        kind: "series",
+        ..suggestion(Action::Delete, &[])
+    };
+    assert!(Areas::of(Some("shows")).hold(&series));
+    assert!(!Areas::of(Some("movies,anime")).hold(&series));
+}

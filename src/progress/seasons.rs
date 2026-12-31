@@ -12,6 +12,9 @@ type Moving = (Option<i64>, String, f64, Option<String>, Option<String>);
 pub struct SeasonProgress {
     /// The season's number.
     pub season: i64,
+    /// What the order the series follows calls it (an arc's name, say); null when that's only
+    /// its number.
+    pub name: Option<String>,
     /// Whether it's looked for (monitored), whoever asked for it.
     pub monitored: bool,
     /// Episodes TMDB lists for it that have aired; null when TMDB's list isn't known here.
@@ -27,18 +30,39 @@ pub struct SeasonProgress {
     pub dead: bool,
 }
 
+/// The seasons to list for a wanted series, in order: each one's number, whether it's monitored,
+/// and its name when it has one.
+async fn listed(
+    pool: &SqlitePool,
+    wanted_series_id: i64,
+) -> anyhow::Result<Vec<(i64, bool, Option<String>)>> {
+    let seasons: Vec<(i64, bool, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT ws.season, ws.monitored = 1, w.tmdb_id FROM wanted_seasons ws
+         JOIN wanted_series w ON w.id = ws.wanted_series_id
+         WHERE w.id = ? AND {} ORDER BY ws.season",
+        crate::episode_order::LISTED
+    )))
+    .bind(wanted_series_id)
+    .fetch_all(pool)
+    .await?;
+    let names = match seasons.first() {
+        Some((.., Some(tmdb_id))) => crate::episode_order::season_names(pool, *tmdb_id).await?,
+        _ => Vec::new(),
+    };
+    let mut names: std::collections::HashMap<i64, String> =
+        names.into_iter().map(|n| (n.season, n.name)).collect();
+    Ok(seasons
+        .into_iter()
+        .map(|(season, monitored, _)| (season, monitored, names.remove(&season)))
+        .collect())
+}
+
 /// Each season of a wanted series, in order; empty when it isn't wanted.
 pub async fn seasons(
     pool: &SqlitePool,
     wanted_series_id: i64,
 ) -> anyhow::Result<Vec<SeasonProgress>> {
-    let listed: Vec<(i64, bool)> = sqlx::query_as(
-        "SELECT season, monitored = 1 FROM wanted_seasons WHERE wanted_series_id = ?
-         ORDER BY season",
-    )
-    .bind(wanted_series_id)
-    .fetch_all(pool)
-    .await?;
+    let listed = listed(pool, wanted_series_id).await?;
     if listed.is_empty() {
         return Ok(Vec::new());
     }
@@ -91,7 +115,7 @@ pub async fn seasons(
     .await?;
     Ok(listed
         .into_iter()
-        .map(|(season, monitored)| {
+        .map(|(season, monitored, name)| {
             let in_library = on_disk.iter().filter(|(s, _)| *s == season).count() as i64;
             let of_season = || aired.iter().filter(|(s, ..)| *s == season);
             let episodes = known.then(|| of_season().count() as i64);
@@ -126,6 +150,7 @@ pub async fn seasons(
                 });
             SeasonProgress {
                 season,
+                name,
                 monitored,
                 episodes,
                 in_library,

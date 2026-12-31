@@ -349,6 +349,7 @@ mod tests {
         in_library: i64,
     ) -> progress::SeasonProgress {
         progress::SeasonProgress {
+            name: None,
             season,
             monitored,
             episodes,

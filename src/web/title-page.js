@@ -231,6 +231,9 @@ export async function series(id, params, gen, admin = false) {
   const list = myListToggle();
   list.show({ kind: "series", id: s.id, title: s.title });
   const numbered = s.seasons.filter((x) => x.season > 0).length;
+  // An order with names of its own has arcs, or every episode in one list, not seasons.
+  const named = s.episode_order?.season_names?.length ?? 0;
+  const parts = !named ? plural(numbered, "season", "seasons") : numbered > 1 ? plural(numbered, "part", "parts") : null;
   const markAll = h("button", { type: "button", class: "tertiary with-icon" }, icon("check"), "Mark all watched");
   const redraw = () => dispatchEvent(new HashChangeEvent("hashchange"));
   const order = orderNote(s, admin, `#/admin/${anime ? "anime" : "series"}/title/f${s.id}`, redraw);
@@ -241,7 +244,7 @@ export async function series(id, params, gen, admin = false) {
   };
   const head = header(
     s,
-    ["Series", s.year && String(s.year), numbered ? plural(numbered, "season", "seasons") : null, s.status],
+    ["Series", s.year && String(s.year), numbered ? parts : null, s.status],
     (g) => `#/${anime ? "anime" : "shows"}?genre=${encodeURIComponent(g)}`,
     [s.seasons.some((x) => x.available) ? markAll : null, list.el, trailerButton("series", s, extras)],
     [order, fillerNote(s, () => reaim().catch(() => {}))],

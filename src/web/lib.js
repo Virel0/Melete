@@ -146,6 +146,18 @@ export function seasonName(n) {
   return n === 0 ? "Specials" : `Season ${n}`;
 }
 
+// What a series' seasons are called, by number: an arc's name, or "All episodes", where the
+// order the series follows has one, else "Season 2".
+export function seasonNamer(series) {
+  const names = new Map((series?.episode_order?.season_names ?? []).map((s) => [s.season, s.name]));
+  return (n) => names.get(n) ?? seasonName(n);
+}
+
+// A season's name inside a sentence: "season 2", and an arc's name as it is.
+export function inSentence(name) {
+  return /^(Season \d+|Specials|All episodes)$/.test(name) ? name.toLowerCase() : name;
+}
+
 export function fileName(path) {
   return path.split("/").pop();
 }
