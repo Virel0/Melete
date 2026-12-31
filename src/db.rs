@@ -175,6 +175,9 @@ async fn empty_in_memory() -> SqlitePool {
         .max_connections(1)
         // Retiring the only connection would discard the schema and session
         // rows in a long playback test. The pool still closes with the test.
+        // Cancelling a range request during the checkout ping would also
+        // drop this connection and leave the next request an empty database.
+        .test_before_acquire(false)
         .max_lifetime(None)
         .idle_timeout(None)
         .connect_with(options)
@@ -186,6 +189,23 @@ async fn empty_in_memory() -> SqlitePool {
 mod tests {
     use sqlx::migrate::Migrator;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+
+    #[tokio::test]
+    async fn cancelling_a_seek_while_acquiring_the_test_database_keeps_its_tables() {
+        let pool = super::open_in_memory().await;
+        // Begin with the sole connection idle, as it is between range requests.
+        pool.acquire().await.unwrap().return_to_pool().await;
+        {
+            let mut request = std::pin::pin!(pool.acquire());
+            let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+            let _ = request.as_mut().poll(&mut cx);
+            // A newer seek cancels the request at its first suspension point.
+        }
+        sqlx::query("SELECT 1 FROM tokens LIMIT 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
 
     /// An older Melete put back on a newer one's database would write to tables it doesn't know.
     #[tokio::test]
