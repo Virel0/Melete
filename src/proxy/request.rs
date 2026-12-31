@@ -1,17 +1,37 @@
 //! A request as services build it: reqwest's own builder, sent through here so that what leaves
 //! is noted for admins to see ([`crate::outgoing`]) and nothing can be sent without it.
 
+use std::sync::LazyLock;
+
 use reqwest::header::{HeaderName, HeaderValue};
 use reqwest::{Body, Response};
 use serde::Serialize;
 
+use crate::firewall;
 use crate::outgoing::{self, Purpose};
+
+/// What a request the firewall refuses is given to: it never connects, nor looks a name up, and
+/// its error says why. None when it can't be made.
+static REFUSING: LazyLock<Option<reqwest::Client>> = LazyLock::new(|| {
+    super::nowhere(super::bare(), super::Unreachable::NotAllowed)
+        .build()
+        .ok()
+});
+
+/// Whether the firewall lets a request for `purpose` go to `url`, through `proxy` when given.
+fn allowed(purpose: Purpose, url: &reqwest::Url, proxy: Option<&str>) -> bool {
+    let there = firewall::check(purpose, url.host_str().unwrap_or_default());
+    let through = proxy.map(|host| firewall::check(Purpose::Proxy, host));
+    there.is_ok() && through.is_none_or(|checked| checked.is_ok())
+}
 
 /// A request being built, for a [`super::Http`].
 #[must_use = "a request does nothing until it's sent"]
 pub struct Request {
     pub(super) purpose: Purpose,
     pub(super) proxied: bool,
+    /// The host of the proxy it goes through.
+    pub(super) proxy: Option<String>,
     pub(super) builder: reqwest::RequestBuilder,
 }
 
@@ -65,15 +85,33 @@ impl Request {
         self.with(|b| b.timeout(limit))
     }
 
-    /// Sends it, and notes that it left and how it was answered.
+    /// Sends it, unless the firewall refuses it, and notes that it left and how it was answered.
     ///
     /// # Errors
     ///
-    /// As reqwest's own `send`.
+    /// As reqwest's own `send`; a refused one's holds [`super::Unreachable::NotAllowed`].
     pub async fn send(self) -> reqwest::Result<Response> {
-        let (client, request) = self.builder.build_split();
+        let Request {
+            purpose,
+            proxied,
+            proxy,
+            builder,
+        } = self;
+        let (client, request) = builder.build_split();
         let request = request?;
-        let leaving = outgoing::request(self.purpose, self.proxied, &request);
+        let proxy = match proxied {
+            true => proxy,
+            false => super::environments(request.url(), |name| std::env::var(name).ok()),
+        };
+        if !allowed(purpose, request.url(), proxy.as_deref()) {
+            outgoing::refused(purpose, proxied, &request);
+            return match &*REFUSING {
+                Some(refusing) => refusing.execute(request).await,
+                // An address that's none fails before anything is contacted, too.
+                None => client.get("").send().await,
+            };
+        }
+        let leaving = outgoing::request(purpose, proxied, &request);
         let answer = leaving.sending(client.execute(request)).await?;
         leaving.answered(&answer);
         Ok(answer)

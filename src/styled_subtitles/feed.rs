@@ -190,7 +190,11 @@ impl Feed {
         if !applied.setup.uses(crate::proxy::Service::StyledSubtitles) {
             return Ok(());
         }
-        self.resolver.vet(url.host_str().unwrap_or_default()).await
+        // The firewall first: a name it refuses isn't looked up here either.
+        let host = url.host_str().unwrap_or_default();
+        let feed = crate::outgoing::Purpose::Service(crate::proxy::Service::StyledSubtitles);
+        crate::firewall::check(feed, host)?;
+        self.resolver.vet(host).await
     }
 
     /// The feed's host, as kept with what it gave.
@@ -370,7 +374,8 @@ impl Feed {
                 allowed(&url),
                 "an address off the feed's own hosts was refused"
             );
-            let failed = |err: reqwest::Error| anyhow::anyhow!("the feed: {}", err.without_url());
+            let failed =
+                |err: reqwest::Error| anyhow::anyhow!("the feed: {}", crate::proxy::said(err));
             let client = if self.own(&url) {
                 &self.http
             } else {

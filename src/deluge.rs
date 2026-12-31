@@ -228,7 +228,7 @@ impl Client {
         method: &str,
         params: Value,
     ) -> Result<(Value, Option<String>), Error> {
-        let unreachable = |err: reqwest::Error| Error::Unreachable(err.without_url().to_string());
+        let unreachable = |err: reqwest::Error| Error::Unreachable(crate::proxy::said(err));
         let mut request = self
             .http
             .post(&self.url)

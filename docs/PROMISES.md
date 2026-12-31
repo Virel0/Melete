@@ -55,6 +55,10 @@ for updates.
   turns it on. A test fails when the code has one that isn't there.
 - Every web request is made by one module (`src/proxy.rs`); a test and the linter refuse one made
   anywhere else.
+- Melete's own firewall, off until an admin turns it on, lets it connect only to the addresses
+  they allowed, each for one purpose, and each change takes their password again. It holds for
+  Melete itself, so it guards against a mistake in Melete or someone who got into an admin's
+  session, not against someone who took over the container: that takes a firewall outside it.
 - Check it: watch the names your DNS server is asked for, or block the container's way out in your
   firewall and see that your library still plays.
 

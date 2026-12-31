@@ -85,11 +85,7 @@ impl Fetcher {
                 return Err(format!("the indexer answered {status}"));
             }
             let mut body = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|err| err.without_url().to_string())?
-            {
+            while let Some(chunk) = response.chunk().await.map_err(crate::proxy::said)? {
                 if body.len() + chunk.len() > MAX_TORRENT_BYTES {
                     return Err("the torrent is larger than 10 MiB".into());
                 }

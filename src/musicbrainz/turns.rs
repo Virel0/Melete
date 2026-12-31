@@ -251,7 +251,7 @@ impl Client {
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|err| Error::Failed(err.without_url().to_string()))?;
+            .map_err(|err| Error::Failed(crate::proxy::said(err)))?;
         let status = response.status();
         if status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
             return Ok(None);
@@ -274,7 +274,7 @@ impl Client {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| Error::Failed(err.without_url().to_string()))?
+            .map_err(|err| Error::Failed(crate::proxy::said(err)))?
         {
             if body.len() + chunk.len() > MAX_BYTES {
                 return Err(Error::Failed("its answer was too large".into()));

@@ -165,3 +165,17 @@ table.releases tr.accepted th .path { font-weight: 600; }
 
 .download-preview video { display: block; width: 100%; max-height: 65vh; background: #000; }
 .download-preview button { overflow-wrap: anywhere; }
+
+/* The firewall: what leaves by the hour (drawn as the stats pages draw theirs), and addresses. */
+.firewall-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); margin-block: var(--space-4) var(--space-2); }
+.firewall-columns { height: 13rem; }
+.firewall-to { min-width: 0; overflow-wrap: anywhere; }
+.firewall-to .note { font-weight: 400; }
+.firewall-tools .field { max-width: 100%; margin: 0; }
+.firewall-tools .filters { flex: none; margin: 0; }
+div.stacks table.firewall-requests :is(th, td) { vertical-align: top; }
+div.stacks table.firewall-requests tbody th { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.firewall-whole > summary, .firewall-rest > summary { width: fit-content; min-height: 1.75rem; color: var(--muted); font-size: var(--step--1); cursor: pointer; }
+.firewall-rest > summary { margin-block-start: var(--space-3); font-size: var(--step-small); }
+.firewall-whole h4 { margin-block: var(--space-3) 0; font-size: var(--step--1); }
+.firewall-warning:not(:empty) { padding: var(--space-3) var(--space-4); border-radius: var(--radius-l); background: var(--accent-tint); }

@@ -36,7 +36,7 @@ pub(super) fn failed(err: reqwest::Error) -> anyhow::Error {
     if crate::gluetun::watch::without_address() {
         return anyhow::anyhow!(crate::gluetun::watch::SLSKD_WAITS);
     }
-    anyhow::anyhow!("slskd: {}", err.without_url())
+    anyhow::anyhow!("slskd: {}", crate::proxy::said(err))
 }
 
 /// Why slskd isn't signed in, as far as is known.
