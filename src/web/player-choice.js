@@ -174,7 +174,7 @@ function playWay(info, choice) {
     ...(choice.sound ? { audio_mode: choice.sound } : {}),
     ...(held && codec !== "copy" ? { max_bitrate: held } : {}),
   });
-  if (choice.burn || choice.serverDraws || choice.fallback || choice.transportFailed || !v || wrongColours(v) || overLimit(info, info.max_bitrate) || held) return request("h264");
+  if (choice.burn || choice.serverDraws || choice.fallback || choice.transportFailed || !v || wrongColours(v) || v.interlaced || overLimit(info, info.max_bitrate) || held) return request("h264");
   const vc = videoCodec(v);
   const ac = audio ? AUDIO_CODECS[audio.codec] : null;
   const type = container(info);

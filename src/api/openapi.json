@@ -19980,7 +19980,8 @@
           "frame_rate",
           "hdr",
           "dolby_vision",
-          "parameter_sets_in_stream_only"
+          "parameter_sets_in_stream_only",
+          "interlaced"
         ],
         "properties": {
           "index": {"type": "integer", "description": "Stream index in the file."},
@@ -20011,6 +20012,10 @@
           "parameter_sets_in_stream_only": {
             "type": "boolean",
             "description": "HEVC in an MP4 whose sample entry lists no parameter sets (VPS, SPS, PPS): they're only in the stream. Copied, it would reach the player with an empty hvcC, which Apple's players may refuse, so a transcode with video_codec copy is refused (422): ask for hevc or h264."
+          },
+          "interlaced": {
+            "type": "boolean",
+            "description": "Each frame is two half-pictures taken one after the other (old television, broadcasts). A player that doesn't put them together shows comb-like edges on whatever moves: ask for video_codec h264, hevc or av1, which does, rather than playing the file or copying it."
           }
         },
         "additionalProperties": false
