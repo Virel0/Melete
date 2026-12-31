@@ -5,7 +5,8 @@
 //! compressing a title when it can, else swapping it for a smaller release (while downloads are
 //! on), else, only when deleting is what's suggested, moving it to its library's trash. It uses
 //! the same code the admin's own actions on the Make room page do, so a deleted title's files
-//! wait 30 days in the trash and nothing is ever deleted here.
+//! wait 30 days in the trash and nothing is ever deleted here. It acts on movies, shows and
+//! anime alike unless it's kept to some of them (`MELETE_MAKE_ROOM_AUTO_AREAS`).
 //!
 //! Its limits: at most `MELETE_MAKE_ROOM_AUTO_DAILY` titles in any 24 hours; a disk it can't
 //! measure (or whose library isn't responding) is left alone; space already on its way back
@@ -26,9 +27,11 @@ use crate::db::unix_now;
 use crate::disk::Space;
 
 mod acting;
+mod areas;
 mod disks;
 mod undo;
 use acting::*;
+pub use areas::{Areas, CHOICES};
 use disks::*;
 pub use undo::*;
 
@@ -53,6 +56,8 @@ pub struct Limits {
     pub free: u64,
     /// The most titles in any 24 hours.
     pub daily: i64,
+    /// The areas whose titles it acts on.
+    pub areas: Areas,
 }
 
 /// The limits it acts within; None while it's off, or on without a level to keep free.
@@ -71,7 +76,9 @@ pub async fn limits(pool: &SqlitePool) -> sqlx::Result<Option<Limits>> {
     let daily = set(crate::settings::value(pool, DAILY_SETTING).await?)
         .filter(|n| n.is_finite())
         .map_or(DAILY, |n| (n as i64).clamp(0, MOST_DAILY));
-    Ok(free.map(|free| Limits { free, daily }))
+    let areas = crate::settings::value(pool, areas::AREAS_SETTING).await?;
+    let areas = Areas::of(areas.as_deref());
+    Ok(free.map(|free| Limits { free, daily, areas }))
 }
 
 /// What a disk is measured as: the device it's on, which libraries share, and its room.
@@ -163,7 +170,8 @@ async fn act_where_short(
     for disk in &disks {
         let coming = coming_free(pool, &disk.libraries).await?;
         let mut needed = i128::from(set.free) - i128::from(disk.space.free) - i128::from(coming);
-        for s in suggested.iter().filter(|s| disk.holds(s.library_id)) {
+        let here = |s: &&Suggestion| disk.holds(s.library_id) && set.areas.hold(s);
+        for s in suggested.iter().filter(here) {
             if needed <= 0 || left <= 0 {
                 break;
             }
@@ -173,8 +181,8 @@ async fn act_where_short(
             let Some(choice) = choose(s, downloads, tried(pool, s).await?) else {
                 continue;
             };
-            // Turned off meanwhile: nothing more.
-            if limits(pool).await?.is_none() {
+            // Turned off, or kept to other areas, meanwhile: nothing more.
+            if limits(pool).await?.is_none_or(|now| now.areas != set.areas) {
                 return Ok(());
             }
             match act(pool, s, choice, disk.name_of(s.library_id), done).await? {

@@ -7,7 +7,7 @@
 // episode, or for the whole series), kept beside the video in Melete and removable.
 
 import { confirmInline, field, form } from "/web/forms.js";
-import { SignedOut, airDate, announce, api, append, h, seasonName, size } from "/web/lib.js";
+import { SignedOut, airDate, announce, api, append, h, seasonNamer, size } from "/web/lib.js";
 import { emptyState, failed, placeholders, stateLabel } from "/web/page-parts.js";
 import { fileRows, monitorSwitch } from "/web/manage-parts.js";
 import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
@@ -220,7 +220,7 @@ async function watchStyled(v, files) {
 
 function season(v, n, monitored, here) {
   const { t, ctx } = v;
-  const name = seasonName(n);
+  const name = seasonNamer(v.folder)(n);
   const said = h("p", { class: "form-result", role: "status" });
   const results = h("div", {});
   const episodes = h("div", { class: "episodes-box", hidden: true });
@@ -318,7 +318,7 @@ function episodeTable(v, n, list) {
     const monitored = seasonOn && !left.has(e.episode);
     const [mark, words, bytes] = episodeState(v, n, e, monitored);
     const label = `Episode ${e.episode}${e.name ? `: ${e.name}` : ""}`;
-    const ask = { path: `/wanted/series/${t.wanted_id}/search`, body: { season: n, episode: e.episode }, label: `${t.title}, ${seasonName(n)}, episode ${e.episode}` };
+    const ask = { path: `/wanted/series/${t.wanted_id}/search`, body: { season: n, episode: e.episode }, label: `${t.title}, ${seasonNamer(v.folder)(n)}, episode ${e.episode}` };
     const said = h("span", { class: "note", role: "status" });
     const unstyled = plain.get(e.episode);
     // Another release than the copy's group's, chosen by hand: a name can't tell whether it has them.
@@ -362,7 +362,7 @@ function episodeTable(v, n, list) {
       h(
         "table",
         { class: "data episodes-table" },
-        h("caption", { class: "visually-hidden" }, `${seasonName(n)}'s episodes`),
+        h("caption", { class: "visually-hidden" }, `${seasonNamer(v.folder)(n)}'s episodes`),
         h("thead", {}, h("tr", {}, [t.wanted ? "Monitored" : null, "Episode", "Aired", "State", "Size", "Search"].filter(Boolean).map((c) => h("th", { scope: "col", class: c === "Size" ? "r" : null }, c)))),
         h("tbody", {}, rows),
       ),

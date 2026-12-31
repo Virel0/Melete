@@ -1,6 +1,7 @@
 //! Every wanted series, with its seasons and unmonitored episodes, and every wanted movie.
 
 use super::*;
+use crate::episode_order::LISTED;
 
 #[derive(sqlx::FromRow)]
 pub(super) struct WantedSeriesRow {
@@ -31,9 +32,11 @@ pub(super) async fn wanted_series(
     )
     .fetch_all(&state.pool)
     .await?;
-    let seasons: Vec<(i64, i64, bool)> = sqlx::query_as(
-        "SELECT wanted_series_id, season, monitored FROM wanted_seasons ORDER BY season",
-    )
+    let seasons: Vec<(i64, i64, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT ws.wanted_series_id, ws.season, ws.monitored FROM wanted_seasons ws
+         JOIN wanted_series w ON w.id = ws.wanted_series_id
+         WHERE {LISTED} ORDER BY ws.season"
+    )))
     .fetch_all(&state.pool)
     .await?;
     let overrides: Vec<(i64, i64, i64)> = sqlx::query_as(

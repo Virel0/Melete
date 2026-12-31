@@ -16,12 +16,14 @@ use sqlx::SqlitePool;
 
 mod fetch;
 mod fit;
+mod names;
 mod renumber;
 mod requested;
 mod switch;
 
 pub use fetch::{fetch, refresh};
 pub use fit::{decide, offered, suggestion};
+pub use names::{LISTED, season_names};
 pub use requested::{followed_seasons, monitor_tmdb_season, tmdb_id_of, tmdb_season_in_order};
 pub use switch::{Chosen, choose};
 

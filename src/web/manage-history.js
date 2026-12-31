@@ -26,14 +26,14 @@ export const EVENTS = {
 
 const PAGE = 25;
 
-// What it was about, for a series: a season or an episode.
-export function part(e) {
+// What it was about, for a series: a season or an episode; `called` names a season.
+export function part(e, called = seasonName) {
   if (e.season === null) return null;
-  return e.episode === null ? seasonName(e.season) : `${seasonName(e.season)}, episode ${e.episode}`;
+  return e.episode === null ? called(e.season) : `${called(e.season)}, episode ${e.episode}`;
 }
 
 // One event as a table row.
-export function eventRow(e, { withTitle = false } = {}) {
+export function eventRow(e, { withTitle = false, called } = {}) {
   const [words, mark] = EVENTS[e.kind] ?? [e.kind, "off"];
   const cell = (label, content) => h("td", { "data-label": label }, content);
   return h(
@@ -42,13 +42,14 @@ export function eventRow(e, { withTitle = false } = {}) {
     h("th", { scope: "row" }, stateLabel(mark, words)),
     cell("When", when(e.at)),
     withTitle ? cell("Title", e.title) : null,
-    cell("What", [part(e), e.release].filter(Boolean).join(": ") || "—"),
+    cell("What", [part(e, called), e.release].filter(Boolean).join(": ") || "—"),
     cell("Word on it", e.message ?? "—"),
   );
 }
 
-// The history part of a title's page: `service` is movies, series, anime or artists.
-export function historyPart(ctx, service, wantedId) {
+// The history part of a title's page: `service` is movies, series, anime or artists; `called`
+// names a series' seasons.
+export function historyPart(ctx, service, wantedId, called) {
   const box = h("div", {}, placeholders("history", { kind: "rows", count: 3 }));
   const searches = h("div", {});
   const load = async () => {
@@ -68,13 +69,13 @@ export function historyPart(ctx, service, wantedId) {
               { class: "data" },
               h("caption", { class: "visually-hidden" }, "History, newest first"),
               h("thead", {}, h("tr", {}, ["What happened", "When", "What", "Word on it"].map((c) => h("th", { scope: "col" }, c)))),
-              h("tbody", {}, page.items.map((e) => eventRow(e))),
+              h("tbody", {}, page.items.map((e) => eventRow(e, { called }))),
             ),
           )
         : emptyState("Nothing has happened to it yet: searches, grabs, imports and upgrades show here.", null),
       page.total > page.items.length ? h("p", { class: "note" }, `The newest ${number.format(page.items.length)} of ${number.format(page.total)}; the rest are under Activity, History.`) : null,
     ]);
-    searches.replaceChildren(...pastSearches(ctx, past));
+    searches.replaceChildren(...pastSearches(ctx, past, called));
   };
   const tryLoad = () =>
     load().catch((err) => {
@@ -86,7 +87,7 @@ export function historyPart(ctx, service, wantedId) {
 }
 
 // Searches kept 30 days, each with Show its results.
-function pastSearches(ctx, past) {
+function pastSearches(ctx, past, called) {
   if (!past.length) return [];
   return [
     h("h3", { class: "part-sub" }, "Searches kept"),
@@ -96,7 +97,7 @@ function pastSearches(ctx, past) {
       past.map((s) => {
         const shown = h("div", {});
         const show = h("button", { type: "button", class: "quiet", "aria-label": `Show the results of the ${s.rss ? "RSS sync" : "search"} of ${when(s.searched_at)}` }, "Show its results");
-        const what = [s.album, s.season === null ? null : s.episode === null ? seasonName(s.season) : `${seasonName(s.season)}, episode ${s.episode}`].filter(Boolean).join(", ");
+        const what = [s.album, part(s, called)].filter(Boolean).join(", ");
         show.addEventListener("click", async () => {
           show.disabled = true;
           try {

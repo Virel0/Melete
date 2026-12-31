@@ -23,6 +23,14 @@ pub(super) const MAKE_ROOM: Service = Service {
             Input::Toggle { on: "on" },
         ),
         field(
+            "MELETE_MAKE_ROOM_AUTO_AREAS",
+            "Acts on",
+            "Which titles the automatic mode may act on by itself. The rest are still suggested on the Make room page, for you to decide. Anime counts films in a library with the anime category too.",
+            Input::Choice {
+                options: crate::make_room::auto::CHOICES,
+            },
+        ),
+        field(
             "MELETE_MAKE_ROOM_AUTO_FREE_GB",
             "Keep free (GB)",
             "The automatic mode acts when a library's disk has less free than this many gigabytes, and frees only what brings it back. Without a number it does nothing.",
