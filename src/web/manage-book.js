@@ -11,6 +11,7 @@ import { monitorSwitch } from "/web/manage-parts.js";
 import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
 import { chaptersButton } from "/web/wanted-books.js";
 import { art } from "/web/cards.js";
+import { drawnArt } from "/web/drawn-art.js";
 import { checking, copyingBar } from "/web/progress.js";
 
 export const KIND_WORDS = { book: "Book", comic: "Comic", manga: "Manga", audiobook: "Audiobook" };
@@ -18,10 +19,14 @@ const DOWNLOAD_STATES = { downloading: "Downloading", completed: "On the downloa
 
 export const bookHref = (t) => `#/admin/books/title/${t.id}`;
 
-// Its cover: from its files, else the wanted book's own, else its title drawn.
+// Its cover: from its files, else the wanted book's own, else its title drawn, as it is when a
+// cover won't load.
 export function bookCover(t) {
   const src = t.cover !== null ? `/api/v1/books/editions/${t.cover}/cover.jpg` : t.wanted_cover ? `/api/v1/wanted/books/${t.wanted_book_id}/cover` : null;
-  return art(src, t.title);
+  const cover = art(src, t.title);
+  const img = cover.querySelector("img");
+  img?.addEventListener("error", () => img.replaceWith(drawnArt(t.title, { named: true })), { once: true });
+  return cover;
 }
 
 // Where it stands, for the key's marks and in words: { mark, words }.
