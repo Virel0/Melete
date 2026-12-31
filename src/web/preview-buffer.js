@@ -24,8 +24,9 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   let timer, checking, scheduled = false, generation = 0;
   const current = () => !signal.aborted && ctx.current();
   const on = (event, fn) => video.addEventListener(event, fn, { signal });
-  let beforeSeek = 0;
+  let beforeSeek = 0, seekCheck = 0, missing = false;
   function resetPlayback() {
+    seekCheck = 0;
     beforeSeek = 0;
     since = null;
   }
@@ -160,19 +161,23 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     job.signal.addEventListener("abort", () => clearTimeout(timeout), { once: true });
     const inspect = downloading && mime === "video/mp4" && !played && !position &&
       !video.readyState && !video.seeking && (attempts === 1 || firstByte);
+    // A seek loses the old gap. Fresh advice and a failed jump can
+    // mark the first check. Only a confirmed wait can mark the second.
+    const seekGap = attempts === seekCheck && missing && video.error?.code === 2;
     let result = { status: 0, tail };
     try {
-      // Reserve the later attempts for ordinary reopens. A seek or an
-      // unfinished restore cannot use a gap from the previous position.
+      // Reserve the later attempts for ordinary reopens.
       const gap = stream && played && since != null && !video.seeking && !restore && attempts <= 2;
-      result = await checkPreview(path, job.signal, firstByte, inspect, tail, gap);
+      result = await checkPreview(path, job.signal, firstByte, inspect, tail, gap || seekGap);
     } catch { /* A timeout or offline connection costs one attempt. */ }
     finally { clearTimeout(timeout); }
     if (checking !== job || !current() || !wanted) return;
     checking = null;
     scheduled = false;
     const { status, minimum } = result;
-    if (result.deferred) deferred++;
+    // A seek keeps the normal retry schedule and never earns extra checks.
+    if (result.deferred && !seekGap) deferred++;
+    seekCheck = seekGap && result.deferred && attempts === 1 ? 2 : 0;
     if ([401, 403, 404, 409, 410].includes(status)) return revoke(status);
     if (status === 200 || status === 206) {
       reopens++;
@@ -228,6 +233,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
       cancel();
       show();
     }
+    seekCheck = 0;
     since ??= video.currentTime;
     // A reload can emit 'playing' and fail again immediately. That must
     // not renew the budget. Require sustained forward playback.
@@ -266,7 +272,12 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     if (restore) return;
     // Restoring a playhead also fires seeking. Discard the allowance
     // when the viewer has moved away from the saved position.
-    if (Math.abs(video.currentTime - position) > 0.25) {
+    const moved = Math.abs(video.currentTime - position) > 0.25;
+    // A late notice can belong to a superseded read. Skip buffered
+    // targets and jumps without playback since the previous seek.
+    seekCheck = stream && moved && played && wanted && !video.error &&
+      since != null && !attempts && !secondsAhead(video) ? 1 : 0;
+    if (moved) {
       deferred = 0;
       progressed = false;
     }
@@ -345,7 +356,8 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   }, { signal });
   signal.addEventListener("abort", reset, { once: true });
   const readiness = watchReadiness(video, signal, current, () => wanted);
-  return { panel, readiness: readiness.row, observeDownload: readiness.observeDownload };
+  function observePiece(waiting) { missing = waiting; }
+  return { panel, readiness: readiness.row, observeDownload: readiness.observeDownload, observePiece };
 }
 
 // The server controls the ceiling. Start each preview at the lowest cost.
