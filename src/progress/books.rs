@@ -18,13 +18,13 @@ pub async fn of_book(pool: &SqlitePool, target: Target) -> anyhow::Result<Option
         Target::Book(_) => "kind",
         Target::Comic(_) => "'comic'",
     };
-    let wanted: Option<(String, bool)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT {kind}, monitored = 1 FROM {table} WHERE id = ?"
+    let wanted: Option<(String, bool, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {kind}, monitored = 1, added_at FROM {table} WHERE id = ?"
     )))
     .bind(target.id())
     .fetch_optional(pool)
     .await?;
-    let Some((kind, looked_for)) = wanted else {
+    let Some((kind, looked_for, added_at)) = wanted else {
         return Ok(None);
     };
     let kind = match kind.as_str() {
@@ -80,7 +80,7 @@ pub async fn of_book(pool: &SqlitePool, target: Target) -> anyhow::Result<Option
     } else {
         let mut said = match why {
             Some(why) => why,
-            None => last_search(pool, target, kind).await?,
+            None => last_search(pool, target, (kind, added_at)).await?,
         };
         if let Target::Comic(id) = target
             && let Some(here) = volumes_here(pool, id).await?
@@ -111,7 +111,11 @@ async fn volumes_here(pool: &SqlitePool, id: i64) -> anyhow::Result<Option<Strin
 
 /// How the last search made for `target` went, in plain words: whether it found anything, and
 /// why nothing came of it.
-async fn last_search(pool: &SqlitePool, target: Target, kind: &str) -> anyhow::Result<String> {
+async fn last_search(
+    pool: &SqlitePool,
+    target: Target,
+    (kind, added_at): (&str, i64),
+) -> anyhow::Result<String> {
     type Row = (String, Option<String>, i64, i64);
     let search: Option<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT s.indexers, s.soulseek,
@@ -128,7 +132,7 @@ async fn last_search(pool: &SqlitePool, target: Target, kind: &str) -> anyhow::R
     .fetch_optional(pool)
     .await?;
     let Some((indexers, soulseek, found, accepted)) = search else {
-        return not_searched(pool).await;
+        return not_searched(pool, added_at).await;
     };
     let indexers: Vec<IndexerOutcome> = serde_json::from_str(&indexers)?;
     let soulseek: Option<crate::soulseek::Outcome> =
@@ -159,8 +163,12 @@ async fn last_search(pool: &SqlitePool, target: Target, kind: &str) -> anyhow::R
     })
 }
 
-/// Why a wanted title has no search yet.
-async fn not_searched(pool: &SqlitePool) -> anyhow::Result<String> {
+/// For how long after a title is wanted its first search is taken to be under way: it starts at
+/// once, and is kept only when every indexer has answered.
+const FIRST_SEARCH: i64 = 10 * 60;
+
+/// Why a title wanted since `added_at` has no search yet.
+async fn not_searched(pool: &SqlitePool, added_at: i64) -> anyhow::Result<String> {
     let indexers: bool =
         sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM indexers WHERE enabled = 1)")
             .fetch_one(pool)
@@ -170,6 +178,8 @@ async fn not_searched(pool: &SqlitePool) -> anyhow::Result<String> {
         "not searched for yet: no indexer is set up".into()
     } else if downloads.as_deref() != Some("on") {
         "not searched for yet: downloads are turned off".into()
+    } else if (0..FIRST_SEARCH).contains(&(unix_now() - added_at)) {
+        "searching for it now".into()
     } else {
         "waiting for its first search".into()
     })

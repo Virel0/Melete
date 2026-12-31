@@ -170,3 +170,31 @@ async fn a_series_is_there_once_every_volume_is() {
     assert_eq!(series().await.step, Step::Wanted);
     assert!(of_book(&pool, Target::Comic(99)).await.unwrap().is_none());
 }
+
+#[tokio::test]
+async fn a_book_just_wanted_is_being_searched_for() {
+    let pool = fixture().await;
+    sqlx::query(
+        "INSERT INTO settings (name, value, updated_at) VALUES ('MELETE_DOWNLOADS', 'on', 0)",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let wanted_since = async |at: i64| {
+        sqlx::query("UPDATE wanted_books SET added_at = ? WHERE id = 4")
+            .bind(at)
+            .execute(&pool)
+            .await
+            .unwrap();
+        book(&pool).await.message.unwrap()
+    };
+    assert_eq!(
+        wanted_since(unix_now() - 30).await,
+        "searching for it now",
+        "its search is kept only once every indexer has answered"
+    );
+    assert_eq!(
+        wanted_since(unix_now() - 3600).await,
+        "waiting for its first search"
+    );
+}

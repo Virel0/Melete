@@ -5,6 +5,7 @@
 // one of these is chosen there.
 
 import { askedSaid } from "/web/approved-at-once.js";
+import { followAsked } from "/web/asked-now.js";
 import { field, form } from "/web/forms.js";
 import { SignedOut, announce, api, h } from "/web/lib.js";
 import { volumesAsked } from "/web/book-volumes.js";
@@ -94,6 +95,8 @@ export function bookAsking(ctx) {
     const asked = await api("/requests/books", { method: "POST", body });
     if (!ctx.current()) return null;
     announce(said(asked));
+    // How its search goes, under the form.
+    found.replaceChildren(...[followAsked(ctx, asked)].filter(Boolean));
     return said(asked);
   });
   asking.querySelector("button[type=submit]").after(find, findManga);
@@ -158,6 +161,8 @@ function foundRow(ctx, { title, facts, asked, here, body }) {
         announce(said(done));
         actions.replaceChildren(h("a", { class: "badge", href: "#/requests/mine" }, "See your requests"), result);
         result.textContent = said(done);
+        const following = followAsked(ctx, done);
+        if (following) actions.parentElement.append(following);
       } catch (err) {
         if (err instanceof SignedOut) return ctx.signedOut();
         result.textContent = err.message;
