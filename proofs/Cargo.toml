@@ -1,0 +1,14 @@
+# Proofs, with the Kani model checker, of small decisions Melete's safety rests on. Not part of
+# Melete's build: each file under proof is compiled here straight from `src/`, so what's proved
+# is the code that ships. See README.md.
+[package]
+name = "melete-proofs"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
+
+[workspace]

@@ -226,9 +226,7 @@ impl Client {
         if path.len() > 4096
             || path.contains('\\')
             || path.chars().any(char::is_control)
-            || !path
-                .strip_prefix('/')
-                .is_some_and(|s| s.split('/').all(|part| !matches!(part, "" | "." | "..")))
+            || !path.strip_prefix('/').is_some_and(crate::paths::plain)
         {
             return Err(invalid());
         }

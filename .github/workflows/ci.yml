@@ -87,6 +87,11 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+      - name: Watch what the container does
+        # The program just built, in the image people run, started as compose.yaml starts it:
+        # strace and a stand-in for the internet check what docs/PROMISES.md says of it.
+        run: python3 tests/watched/watch.py target/debug/melete
+
       - name: Local AI
         # The local AI's code is built only with its feature (`docs/LOCAL-AI.md`): checked here
         # on its own, its tests with a tiny model, so Melete's own build stays as it is.
@@ -212,6 +217,39 @@ jobs:
 
       - name: Tests
         run: cargo test --locked --features pieria --bin melete -- probe subtitles transcode media_source
+
+  proofs:
+    # What proofs/README.md says is proved, proved again from the code as it is now.
+    name: proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      KANI_VERSION: "0.69.0"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache Kani
+        id: cache-kani
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
+          key: kani-${{ runner.os }}-${{ env.KANI_VERSION }}
+
+      - name: Install Kani
+        run: |
+          [ -x ~/.cargo/bin/cargo-kani ] || cargo install --locked --version "=$KANI_VERSION" kani-verifier
+          cargo kani setup
+
+      - name: Prove
+        run: cargo kani
+        working-directory: proofs
 
   audit:
     name: audit

@@ -5685,6 +5685,7 @@ dependencies = [
  "ipnetwork",
  "lettre",
  "libc",
+ "libfuzzer-sys",
  "liblzma",
  "lindera",
  "lofty",
