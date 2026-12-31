@@ -15,6 +15,8 @@ nothing mocked where the real thing can run:
   vanish, change, are cut short or have odd names, and shares that go away halfway.
 - **Stand-in services.** TMDB, MusicBrainz, indexers, Deluge, an SFTP server, slskd and the rest
   are small servers that answer as the real ones do, errors, timeouts and rate limits included.
+- **The container itself**, started from `compose.yaml` and watched from outside: where it connects,
+  what it writes, what it starts ([`tests/watched`](../tests/watched/watch.py)).
 - **Every route of the API** against its published description, and as people with restricted
   access.
 
@@ -51,6 +53,9 @@ taken from that:
 - **Every service's odd days.** Stand-ins do what the real services were seen or documented to do.
   A service that changes its answers is noticed only when it does: indexers that keep failing raise
   an alert.
+- **What a service leads to.** The watched run answers no request, so an address Melete only learns
+  from an answer (a picture's, say) isn't seen there; the list of addresses covers those from the
+  code.
 - **An outside security review.** There hasn't been one.
 
 Something behaves differently for you? [Open an issue](https://github.com/Virel0/Melete/issues)
