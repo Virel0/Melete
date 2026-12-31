@@ -174,6 +174,10 @@ pub(super) fn account_routes(
         .merge(tunnel_devices::routes(pool.clone(), kept.tunnel.clone()))
         .merge(tunnel_peers::routes(pool.clone(), kept.tunnel.clone()))
         .merge(koreader::routes(pool.clone(), limiter.clone()))
+        .merge(firewall::routes(auth::AppState {
+            pool: pool.clone(),
+            limiter: limiter.clone(),
+        }))
         .merge(oidc::routes(pool.clone(), oidc_client, limiter))
         .merge(local_ai::routes_with(
             pool.clone(),

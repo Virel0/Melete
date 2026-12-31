@@ -156,7 +156,7 @@ impl Client {
             .get(&url)
             .send()
             .await
-            .map_err(|e| anyhow!("the provider didn't answer: {}", e.without_url()))?;
+            .map_err(|e| anyhow!("the provider didn't answer: {}", crate::proxy::said(e)))?;
         let found: Discovery = read_json(answer)
             .await
             .context("the provider's discovery document")?;
@@ -299,7 +299,7 @@ impl Client {
             .form(&form)
             .send()
             .await
-            .map_err(|e| anyhow!("the provider didn't answer: {}", e.without_url()))?;
+            .map_err(|e| anyhow!("the provider didn't answer: {}", crate::proxy::said(e)))?;
         if !answer.status().is_success() {
             // Its error body may echo what was sent; only the status is kept.
             bail!("the provider refused the sign-in ({})", answer.status());
@@ -456,7 +456,7 @@ async fn read_json<T: serde::de::DeserializeOwned>(answer: reqwest::Response) ->
     let bytes = answer
         .bytes()
         .await
-        .map_err(|e| anyhow!("its answer was cut off: {}", e.without_url()))?;
+        .map_err(|e| anyhow!("its answer was cut off: {}", crate::proxy::said(e)))?;
     if bytes.len() > MAX_ANSWER {
         bail!("its answer is too big");
     }

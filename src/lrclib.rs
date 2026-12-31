@@ -104,7 +104,7 @@ impl Client {
             ])
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("LRCLIB: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("LRCLIB: {}", crate::proxy::said(err)))?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(Known::default());
         }
@@ -117,7 +117,7 @@ impl Client {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| anyhow::anyhow!("LRCLIB: {}", err.without_url()))?
+            .map_err(|err| anyhow::anyhow!("LRCLIB: {}", crate::proxy::said(err)))?
         {
             anyhow::ensure!(
                 bytes.len() + chunk.len() <= MAX_BYTES,

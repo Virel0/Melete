@@ -34,6 +34,7 @@ fn requests_are_kept_for_a_day_and_hours_for_a_week() {
     let count = |requests, failed, sent_bytes, answer_bytes| Count {
         requests,
         failed,
+        refused: 0,
         sent_bytes,
         answer_bytes,
     };
