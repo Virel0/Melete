@@ -20,6 +20,7 @@
 //! endings ([`themes`]), so a player can leave alone, the first time, one a user hasn't heard.
 //! Recaps are looked for after them ([`recaps`]).
 
+mod decoding;
 pub mod ending;
 pub mod fingerprint;
 pub mod recaps;
@@ -41,6 +42,7 @@ use sqlx::SqlitePool;
 
 use crate::db::unix_now;
 use crate::jobs::pace::Pace;
+use decoding::{Decoded, audio, decode};
 use fingerprint::{frames, seconds, shared};
 
 /// Episodes shorter than this aren't looked at.
@@ -54,7 +56,6 @@ const INTRO_LENGTH: (f64, f64) = (15.0, 150.0);
 const CREDITS_LENGTH: (f64, f64) = (15.0, 300.0);
 /// Other episodes each one is compared with.
 const PARTNERS: usize = 3;
-const DECODE_TIMEOUT: Duration = Duration::from_secs(300);
 /// The way intros and credits are found, kept with each scan: a file looked at an older way is
 /// looked at again, after files never looked at. 2: a stretch's edges trimmed to where both
 /// episodes' audio is close frame by frame.
@@ -105,26 +106,20 @@ impl Row {
         self.looked_at && self.this_way
     }
 
+    fn path(&self) -> PathBuf {
+        Path::new(&self.root).join(&self.rel_path)
+    }
+
+    /// Whether its file opens now: when it doesn't, as when its drive dropped out, that says
+    /// nothing about the file.
+    async fn opens(&self) -> bool {
+        crate::library::health::opens(&self.path()).await.is_ok()
+    }
+
     /// Looked at before, the way it was done then: what was found is still served meanwhile.
     fn outdated(&self) -> bool {
         self.looked_at && !self.this_way
     }
-}
-
-/// An episode's fingerprints: of its opening and, from `credits_from` seconds, of its end.
-struct Prints {
-    intro: Vec<u32>,
-    credits: Vec<u32>,
-    credits_from: f64,
-    duration: f64,
-}
-
-enum Decoded {
-    Prints(Prints),
-    /// ffmpeg couldn't read its audio: kept as this version's answer.
-    Failed(String),
-    /// Ran out of time (a slow share, say): tried again next run.
-    Later,
 }
 
 /// As [`run_both`], for what matching episodes found.
@@ -284,6 +279,10 @@ async fn look_through(
                 themes::excerpt(&mine.credits, mine.credits_from, a),
             )
         });
+        // Its neighbours may have gone unread because the drive dropped out meanwhile.
+        if intro.is_none() && credits.is_none() && !row.opens().await {
+            continue;
+        }
         let told = record(
             pool,
             row,
@@ -429,73 +428,6 @@ async fn record(
     }
     tx.commit().await?;
     Ok((told[0], told[1]))
-}
-
-/// An episode's opening and end, fingerprinted.
-async fn decode(ffmpeg: &Path, row: &Row) -> Decoded {
-    let path = Path::new(&row.root).join(&row.rel_path);
-    let opening = (row.duration * INTRO_SHARE).min(INTRO_MOST);
-    let end = (row.duration * CREDITS_SHARE).min(CREDITS_MOST);
-    let credits_from = (row.duration - end).max(opening);
-    let intro = match audio(ffmpeg, &path, 0.0, opening).await {
-        Ok(Some(samples)) => fingerprint::fingerprint(&samples),
-        Ok(None) => return Decoded::Later,
-        Err(why) => return Decoded::Failed(why),
-    };
-    let credits = match audio(ffmpeg, &path, credits_from, row.duration - credits_from).await {
-        Ok(Some(samples)) => fingerprint::fingerprint(&samples),
-        Ok(None) => return Decoded::Later,
-        Err(why) => return Decoded::Failed(why),
-    };
-    Decoded::Prints(Prints {
-        intro,
-        credits,
-        credits_from,
-        duration: row.duration,
-    })
-}
-
-/// `length` seconds of a file's first audio track from `start`, mono at the fingerprints'
-/// rate; `None` when it took too long, `Err` with ffmpeg's word when it couldn't be read.
-async fn audio(
-    ffmpeg: &Path,
-    path: &PathBuf,
-    start: f64,
-    length: f64,
-) -> Result<Option<Vec<f32>>, String> {
-    let child = crate::transcode::background(ffmpeg)
-        .args(["-nostdin", "-hide_banner", "-loglevel", "error"])
-        .args(["-ss", &format!("{start:.3}"), "-t", &format!("{length:.3}")])
-        .arg("-i")
-        .arg(path)
-        .args(["-map", "0:a:0", "-vn", "-sn", "-dn", "-ac", "1"])
-        .args(["-ar", &fingerprint::RATE.to_string()])
-        .args(["-f", "s16le", "pipe:1"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .map_err(|err| format!("ffmpeg didn't start: {err}"))?;
-    let Ok(out) = tokio::time::timeout(DECODE_TIMEOUT, child.wait_with_output()).await else {
-        return Ok(None);
-    };
-    let out = out.map_err(|err| format!("ffmpeg failed: {err}"))?;
-    if !out.status.success() {
-        return Err(String::from_utf8_lossy(&out.stderr)
-            .trim()
-            .chars()
-            .take(200)
-            .collect());
-    }
-    Ok(Some(
-        out.stdout
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .map(|pair| f32::from(i16::from_le_bytes(*pair)) / 32768.0)
-            .collect(),
-    ))
 }
 
 #[cfg(test)]

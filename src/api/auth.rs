@@ -381,10 +381,10 @@ fn session_cookie(headers: &HeaderMap) -> Option<&str> {
 /// can go unused; `Secure` when the page was loaded over https (a plain-http cookie marked
 /// `Secure` would never be sent back).
 fn cookie(token: Option<&str>, headers: &HeaderMap) -> String {
-    let https = headers
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|origin| origin.starts_with("https://"));
+    let said = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
+    // Browsers leave the origin out of a plain read, so the web UI says it there itself.
+    let https = said(header::ORIGIN).is_some_and(|origin| origin.starts_with("https://"))
+        || said(header::HeaderName::from_static(WEB_HEADER)) == Some("https");
     cookie_for(token, https)
 }
 

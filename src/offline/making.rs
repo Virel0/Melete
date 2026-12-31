@@ -32,6 +32,12 @@ pub struct Tools {
 /// Makes copies as they're asked for while the setting is on, and sweeps expired ones, for
 /// as long as the server runs.
 pub async fn work(pool: SqlitePool, tools: Tools) {
+    if let Err(err) = start_over(&pool).await {
+        tracing::warn!(
+            error = format!("{err:#}"),
+            "couldn't put back the offline copy a restart stopped"
+        );
+    }
     let mut swept: Option<Instant> = None;
     crate::tasks::scheduled("offline-copies", TICK);
     loop {
@@ -64,6 +70,16 @@ pub async fn work(pool: SqlitePool, tools: Tools) {
         }
         tokio::time::sleep(TICK).await;
     }
+}
+
+/// Puts back in the queue what was being made when the server stopped: nobody is making it now.
+pub(super) async fn start_over(pool: &SqlitePool) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE offline_copies SET status = 'queued', progress = 0 WHERE status = 'making'",
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Whether a copy may start now: live conversions take no more than half the slots.
@@ -260,6 +276,8 @@ async fn run(
         .kill_on_drop(true)
         .spawn()
         .context("starting ffmpeg")?;
+    // Read as it comes: ffmpeg stops at a full pipe, and a damaged file gives it a lot to say.
+    let said = tokio::spawn(last_said(child.stderr.take().context("ffmpeg's log")?));
     let mut lines = BufReader::new(child.stdout.take().context("ffmpeg's output")?).lines();
     let mut noted = Instant::now();
     while let Some(line) = lines.next_line().await? {
@@ -281,18 +299,33 @@ async fn run(
             anyhow::bail!("the copy was deleted while it was being made");
         }
     }
-    let output = child.wait_with_output().await?;
-    if !output.status.success() {
-        let log = String::from_utf8_lossy(&output.stderr);
-        let last = log
-            .lines()
-            .rev()
-            .find(|l| !l.trim().is_empty())
-            .unwrap_or("ffmpeg failed");
+    let status = child.wait().await?;
+    if !status.success() {
+        let last = said.await.unwrap_or_default();
+        let last = last.unwrap_or_else(|| "ffmpeg failed".into());
         anyhow::bail!(
             "ffmpeg couldn't convert the file: {}",
             last.chars().take(200).collect::<String>()
         );
     }
     Ok(())
+}
+
+/// The last thing ffmpeg says in its log, read to its end.
+async fn last_said(log: tokio::process::ChildStderr) -> Option<String> {
+    let mut log = BufReader::new(log);
+    let mut last = None;
+    let mut line = Vec::new();
+    while log
+        .read_until(b'\n', &mut line)
+        .await
+        .is_ok_and(|read| read > 0)
+    {
+        let said = String::from_utf8_lossy(&line);
+        if !said.trim().is_empty() {
+            last = Some(said.trim().to_owned());
+        }
+        line.clear();
+    }
+    last
 }
