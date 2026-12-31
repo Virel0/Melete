@@ -14,7 +14,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
-use tower_http::services::ServeFile;
 
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_playback};
@@ -349,10 +348,7 @@ async fn stream(
         }
         None => resolve(&root, &rel_path).await?,
     };
-    let mut response = ServeFile::new(path)
-        .try_call(request)
-        .await?
-        .map(axum::body::Body::new);
+    let mut response = super::serving::file(path, request).await?;
     if response.status().is_success() {
         response.headers_mut().insert(
             header::CONTENT_TYPE,

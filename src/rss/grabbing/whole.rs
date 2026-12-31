@@ -15,6 +15,7 @@ pub(crate) async fn grab_whole_show(
     search_id: i64,
     grabbed: &mut Vec<Grabbed>,
 ) -> anyhow::Result<Said> {
+    let _choosing = CHOOSING.lock().await;
     let mut said = Said::default();
     let Some(wanted) = search::load_wanted(pool, target).await? else {
         return Ok(said);

@@ -2,11 +2,9 @@
 //! with byte ranges so a download can resume, and its cover and pages as the reader apps get
 //! them. Only for editions the reading key's person may see, and only files a catalogue lists.
 
-use axum::body::Body;
 use axum::extract::{Path as UrlPath, Query, Request, State};
 use axum::http::{HeaderValue, header};
 use axum::response::Response;
-use tower_http::services::ServeFile;
 
 use super::super::super::ApiError;
 use super::super::super::auth::Reader;
@@ -29,7 +27,7 @@ pub(in crate::api::books) async fn download(
         return Err(not_found());
     };
     let path = super::super::super::playback::resolve(&edition.root, &edition.rel_path).await?;
-    let mut response = ServeFile::new(path).try_call(request).await?.map(Body::new);
+    let mut response = crate::api::serving::file(path, request).await?;
     if response.status().is_success() {
         let headers = response.headers_mut();
         headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(media_type));

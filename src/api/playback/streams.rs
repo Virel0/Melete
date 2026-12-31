@@ -125,8 +125,7 @@ pub(super) async fn stream(
         within_limit(limit, stored_bitrate(&pool, file_id).await?)?;
     }
     let path = resolve(&root, &rel_path).await?;
-    let response = ServeFile::new(path).try_call(request).await?;
-    Ok(response.map(Body::new))
+    Ok(super::super::serving::file(path, request).await?)
 }
 
 /// The lower of two limits, either of which may be missing.
