@@ -209,8 +209,13 @@ pub async fn find_pending(pool: &SqlitePool, ffmpeg: &Path) -> anyhow::Result<Fo
     Ok(found)
 }
 
+/// Whether a file opens now; when it doesn't, its drive dropped out, which says nothing about it.
+async fn opens(path: &Path) -> bool {
+    crate::library::health::opens(path).await.is_ok()
+}
+
 /// The recap found in `row`, or why its audio couldn't be read; `None` when it ran out of time
-/// and is tried again next pass.
+/// or its drive dropped out, and is tried again next pass.
 async fn look_at(
     pool: &SqlitePool,
     ffmpeg: &Path,
@@ -230,11 +235,15 @@ async fn look_at(
     let intro = named.or(super::sourced(pool, row.id)
         .await?
         .and_then(|found| found.0));
+    let path = Path::new(&row.root).join(&row.rel_path);
     for e in earlier {
         if let Entry::Vacant(entry) = prints.entry(e.id) {
             let Some(print) = whole(pool, ffmpeg, e).await? else {
                 return Ok(None);
             };
+            if print.is_none() && !opens(&path).await {
+                return Ok(None);
+            }
             entry.insert(print);
         }
     }
@@ -242,12 +251,12 @@ async fn look_at(
         .iter()
         .filter_map(|e| prints[&e.id].as_ref())
         .collect();
-    let path = Path::new(&row.root).join(&row.rel_path);
     let mut best: Option<(Segment, f64)> = None;
     for (stretch, after_intro) in stretches(intro, row.duration) {
         let print = match audio(ffmpeg, &path, stretch.start, length(stretch)).await {
             Ok(Some(samples)) => fingerprint::fingerprint(&samples),
             Ok(None) => return Ok(None),
+            Err(_) if !opens(&path).await => return Ok(None),
             Err(why) => return Ok(Some(Err(why))),
         };
         let mut found = clips(&print, stretch.start, &theirs);

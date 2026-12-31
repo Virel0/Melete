@@ -136,6 +136,10 @@ pub async fn find_pending(pool: &SqlitePool, ffmpeg: &Path) -> anyhow::Result<Fo
                 Err(why) => failed = Some(why),
             }
         }
+        // A drive that dropped out says nothing about the file: tried again next run.
+        if failed.is_some() && crate::library::health::opens(&path).await.is_err() {
+            continue;
+        }
         let credits = match &failed {
             Some(why) => {
                 tracing::warn!(rel_path = row.rel_path, why, "couldn't read a file's end");

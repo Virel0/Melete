@@ -408,6 +408,24 @@ async fn progress_resumes_then_finishes_once_per_viewing() {
     );
 }
 
+/// A player asks for another link when the quality changes: it's still one viewing.
+#[tokio::test]
+async fn a_viewing_through_two_links_counts_once() {
+    let f = fixture().await;
+    stream_url(&f, 1).await;
+    stream_url(&f, 1).await;
+    let end = json!({ "position_seconds": 950.0, "duration_seconds": 1000.0 });
+    for _ in 0..3 {
+        let body = Some(end.clone());
+        let (_, p) = send(&f, "PUT", "/api/v1/files/1/progress", body).await;
+        assert_eq!(p["play_count"], 1);
+    }
+    // Changed again in the credits.
+    stream_url(&f, 1).await;
+    let (_, p) = send(&f, "PUT", "/api/v1/files/1/progress", Some(end)).await;
+    assert_eq!(p["play_count"], 1);
+}
+
 #[tokio::test]
 async fn playing_without_a_stream_link_counts_if_not_yet_watched() {
     let f = fixture().await;

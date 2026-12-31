@@ -19,7 +19,7 @@ pub struct Plan {
     pub video: i64,
     /// Decode on the GPU too, keeping frames there.
     pub gpu_decode: bool,
-    /// Scale to this height; `None` keeps the source's.
+    /// Scale to this height, an even one; `None` keeps the source's.
     pub height: Option<i64>,
     /// HDR source, tone-mapped to SDR: always for H.264; for HEVC and AV1 only when burning
     /// subtitles in or for Dolby Vision without an HDR10 or HLG picture to keep (profile 5).
@@ -177,7 +177,13 @@ fn make_plan(
         .into_iter()
         .flatten()
         .min()
-        .filter(|max| *max < source_height);
+        .filter(|max| *max < source_height)
+        // Encoders take even sizes only: an odd picture loses a line.
+        .or(
+            (codec != VideoCodec::Copy && (source_height % 2 != 0 || source_width % 2 != 0))
+                .then_some(source_height),
+        )
+        .map(|height| (height & !1).max(2));
     let out_height = height.unwrap_or(source_height);
     let default_bitrate = default_bitrate(out_height);
     let bitrate = settings
