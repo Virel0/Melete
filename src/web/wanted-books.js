@@ -85,7 +85,7 @@ export async function wantedBooks(ctx) {
 
 // A comic's Chapters button: under its row, from which chapter on they're wanted before a volume
 // has them, and whether those Melete downloaded go to the trash once one does.
-function chaptersButton(ctx, c, under) {
+export function chaptersButton(ctx, c, under) {
   const button = h("button", { type: "button", class: "quiet", "aria-expanded": "false", "aria-label": `Chapters: ${c.title}` }, "Chapters");
   const path = `/wanted/comics/${c.id}/chapters`;
   const open = async () => {

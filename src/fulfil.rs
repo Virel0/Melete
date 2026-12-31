@@ -3,7 +3,8 @@
 //! up in an RSS sync. A movie is searched for; a series season by season (the one asked for,
 //! or every monitored one); an album and a song like the Wanted page's searches; a whole
 //! artist gets a whole-artist run. What's on disk or on its way is left alone, and nothing is
-//! grabbed while downloads are off. Runs go one at a time, after approval, in the background.
+//! grabbed while downloads are off. Runs go one at a time, after approval, in the background;
+//! books and comics have a turn of their own, so one asked for never waits behind a whole show.
 
 use std::sync::Arc;
 
@@ -20,6 +21,18 @@ use crate::{
 /// Runs go one after another: they share the indexers and slskd. A song's doesn't wait its
 /// turn: it's one quick Soulseek search, and a track never waits behind album work.
 static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// Books', audiobooks' and comics' runs, one after another too: each is one search, and a whole
+/// show's season by season, or an artist's, can take an hour.
+static BOOKS_RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// The turn a request of this kind waits for; none for a song.
+async fn turn(kind: &str) -> Option<tokio::sync::MutexGuard<'static, ()>> {
+    match kind {
+        "song" => None,
+        "book" | "audiobook" | "comic" => Some(BOOKS_RUNNING.lock().await),
+        _ => Some(RUNNING.lock().await),
+    }
+}
 
 /// What fetching needs from outside.
 #[derive(Clone, Default)]
@@ -64,18 +77,13 @@ struct Approved {
 pub fn start(pool: &SqlitePool, sources: &Sources, request_id: i64) {
     let (pool, sources) = (pool.clone(), sources.clone());
     tokio::spawn(async move {
-        let song: bool = sqlx::query_scalar("SELECT kind = 'song' FROM requests WHERE id = ?")
+        let kind: Option<String> = sqlx::query_scalar("SELECT kind FROM requests WHERE id = ?")
             .bind(request_id)
             .fetch_optional(&pool)
             .await
             .ok()
-            .flatten()
-            .unwrap_or(false);
-        let _turn = if song {
-            None
-        } else {
-            Some(RUNNING.lock().await)
-        };
+            .flatten();
+        let _turn = turn(kind.as_deref().unwrap_or_default()).await;
         match run(&pool, &sources, request_id).await {
             Ok(fetched) => tracing::info!(
                 request = request_id,
@@ -851,6 +859,20 @@ mod tests {
         .await;
         assert!(searched.is_ok(), "the song's search waited for the turn");
         assert_eq!(seen.lock().unwrap().texts, ["Radiohead Creep"]);
+    }
+
+    #[tokio::test]
+    async fn a_book_never_waits_behind_a_whole_show_or_album() {
+        // Another fetch holds the turn, a whole show's say, for the whole test.
+        let _show = RUNNING.lock().await;
+        let soon = std::time::Duration::from_secs(5);
+        for kind in ["book", "audiobook", "comic"] {
+            let turn = tokio::time::timeout(soon, turn(kind)).await;
+            assert!(turn.is_ok_and(|t| t.is_some()), "{kind} waited for it");
+        }
+        // They share the indexers, so one goes at a time.
+        let _book = turn("book").await;
+        assert!(BOOKS_RUNNING.try_lock().is_err());
     }
 
     /// Creep wanted, on OK Computer, with Radiohead known on MusicBrainz.

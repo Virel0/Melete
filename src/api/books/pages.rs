@@ -22,6 +22,7 @@ mod aloud;
 mod art;
 mod cache;
 mod draw;
+mod finished;
 mod listen;
 mod marks;
 mod moods;
@@ -34,6 +35,7 @@ mod whole;
 pub(super) use aloud::{chapter as read_along_chapter, recordings as read_along};
 pub(super) use art::illustrations;
 use cache::Tally;
+pub(super) use finished::mark as mark_read;
 pub(super) use listen::{audio, play, stream};
 #[cfg(test)]
 pub(super) use marks::{KEPT_DELETED_MS, MOST_DELETED, MOST_IN_EDITION, MOST_MARKS};
