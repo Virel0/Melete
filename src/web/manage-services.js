@@ -141,6 +141,7 @@ export const SERVICES = [
           { key: "tasks", name: "Tasks" },
           { key: "activity", name: "Searches and downloads" },
           { key: "tunnel", name: "Tunnel" },
+          { key: "firewall", name: "Firewall" },
         ],
       },
       {

@@ -7,7 +7,7 @@ use super::*;
 pub struct MissingSearch {
     /// The run's row id.
     pub id: i64,
-    /// "movies", "series" or "albums".
+    /// "movies", "series", "albums", "books" or "songs".
     pub area: String,
     /// "missing", or "cutoff_unmet" for upgrades of files below their profile's cutoff.
     pub goal: String,

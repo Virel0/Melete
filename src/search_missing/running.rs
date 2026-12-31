@@ -1,6 +1,7 @@
 //! A run: one search at a time at the pace, leaving out indexers that reach their limit.
 
 use super::*;
+use crate::soulseek_downloads::{For, failed_users};
 
 /// Whether an indexer's answer says it has reached its limit: HTTP 429, or a Torznab error
 /// about a limit (codes 500 and 501 are the request and download limits).
@@ -100,11 +101,12 @@ pub(super) async fn run(
         pipeline: sources.pipeline.clone(),
     };
     let grabbing = match area {
+        Area::Songs => music.slskd.is_some(),
         Area::Albums | Area::Books => music.pipeline.is_some() || music.slskd.is_some(),
         _ => sources.pipeline.is_some(),
     };
     let mut counts = Counts::default();
-    if !grabbing {
+    if !grabbing && area != Area::Songs {
         counts.note(
             "downloads are off (MELETE_DOWNLOADS): results are kept, nothing is grabbed".into(),
         );
@@ -125,6 +127,9 @@ pub(super) async fn run(
             counts.done += 1;
             record(pool, id, &counts, None).await?;
             continue;
+        }
+        if let Some(why) = soulseek_away(area, &music).await {
+            return Ok(Ended::Stopped(format!("{why}; {}", counts.summary(total))));
         }
         record(pool, id, &counts, Some(&name)).await?;
         let searched = search_item(pool, &client, sources, &music, &item, &skipped).await?;
@@ -179,6 +184,21 @@ pub(super) async fn run(
         leave_out_limited(pool, id, search_id, &mut counts, &mut skipped, &mut limited).await?;
     }
     Ok(Ended::Done(counts.summary(total)))
+}
+
+/// Why no song can be searched for now: they're on Soulseek alone, through slskd.
+async fn soulseek_away(area: Area, music: &artist_search::Sources) -> Option<String> {
+    if area != Area::Songs {
+        return None;
+    }
+    match &music.slskd {
+        None => Some("songs are searched for on Soulseek, and slskd isn't set up".into()),
+        Some(slskd) => slskd
+            .ensure_signed_in()
+            .await
+            .err()
+            .map(|e| format!("{e:#}")),
+    }
 }
 
 /// After a missing season's search grabbed nothing: its missing episodes, each searched for
@@ -236,6 +256,10 @@ async fn search_item(
             let slskd = music.slskd.as_deref();
             book_search::search_skipping(pool, client, slskd, *target, skipped).await?
         }
+        (Item::Song { id, .. }, _) => match music.slskd.as_deref() {
+            Some(slskd) => crate::song_search::search(pool, slskd, *id).await?,
+            None => Err(Refused::NotWanted),
+        },
         (Item::Show { .. }, Some(target)) => {
             let tmdb = sources.tmdb.as_deref();
             search::search_whole_show(pool, client, tmdb, target, skipped).await?
@@ -265,6 +289,15 @@ async fn grab_item(
         }
         (Item::Book { .. }, ..) if grabbing => {
             book_search::grab_best(pool, music, search_id, &mut grabbed).await?;
+        }
+        (Item::Song { id, .. }, ..) if grabbing => {
+            // Not from who a download of it failed with already.
+            let whose = For {
+                song: Some(*id),
+                ..For::default()
+            };
+            let avoid = failed_users(pool, &whose).await?;
+            artist_search::grab_best_except(pool, music, search_id, &avoid, &mut grabbed).await?;
         }
         (Item::Show { .. }, Some(target), Some(pipeline)) => {
             said = crate::rss::grab_whole_show(pool, pipeline, target, search_id, &mut grabbed)

@@ -12,7 +12,8 @@ use std::sync::{LazyLock, Mutex, MutexGuard};
 use serde::Serialize;
 
 use crate::db::unix_now;
-use crate::proxy::Service;
+use crate::firewall;
+use crate::proxy::{Service, Unreachable};
 
 pub mod blank;
 
@@ -44,6 +45,9 @@ pub enum Purpose {
     LeakCheck,
     /// The proxy's Test.
     ProxyTest,
+    /// The proxy itself, for whatever goes through it: a permission of the firewall's, never a
+    /// request's own purpose.
+    Proxy,
     /// The old Jellyfin server, during an import.
     Jellyfin,
 }
@@ -63,6 +67,7 @@ impl Purpose {
             Purpose::Vpn => "vpn",
             Purpose::LeakCheck => "leak_check",
             Purpose::ProxyTest => "proxy_test",
+            Purpose::Proxy => "proxy",
             Purpose::Jellyfin => "jellyfin",
         }
     }
@@ -81,6 +86,7 @@ impl Purpose {
             Purpose::Vpn => "Gluetun",
             Purpose::LeakCheck => "Check for leaks",
             Purpose::ProxyTest => "Proxy test",
+            Purpose::Proxy => "Proxy",
             Purpose::Jellyfin => "Old Jellyfin server",
         }
     }
@@ -95,6 +101,8 @@ pub enum Outcome {
     Answered,
     /// It couldn't be sent, or no answer came.
     Failed,
+    /// The firewall refused it, or where a redirect led.
+    Refused,
 }
 
 /// A part of a request that may have been left out.
@@ -141,6 +149,8 @@ pub struct Sent {
 pub struct Count {
     pub requests: u64,
     pub failed: u64,
+    /// Those the firewall refused before they left, not among `requests`.
+    pub refused: u64,
     /// Bytes of bodies sent, and of answers as they said.
     pub sent_bytes: u64,
     pub answer_bytes: u64,
@@ -162,7 +172,7 @@ pub struct Log {
 }
 
 impl Log {
-    /// Notes one that's about to leave; its number, to say later how it ended.
+    /// Notes one that's about to leave, or was refused; its number, to say later how it ended.
     fn leaving(&mut self, purpose: Purpose, mut sent: Sent, now: i64) -> u64 {
         self.forget(now);
         self.next += 1;
@@ -173,8 +183,12 @@ impl Log {
             .hours
             .entry((now.div_euclid(3600), purpose))
             .or_default();
-        count.requests += 1;
-        count.sent_bytes += sent.body_bytes.unwrap_or(0);
+        if sent.outcome == Outcome::Refused {
+            count.refused += 1;
+        } else {
+            count.requests += 1;
+            count.sent_bytes += sent.body_bytes.unwrap_or(0);
+        }
         self.sent.push_back(sent);
         self.next
     }
@@ -186,6 +200,8 @@ impl Log {
         };
         let sent = &mut self.sent[at];
         sent.outcome = match end.status {
+            // Where a redirect led.
+            _ if sent.outcome == Outcome::Refused => Outcome::Refused,
             Some(_) => Outcome::Answered,
             None if end.connected => Outcome::Answered,
             None => Outcome::Failed,
@@ -194,7 +210,7 @@ impl Log {
         sent.answer_bytes = end.answer_bytes;
         sent.took_ms = Some(end.took_ms);
         let hour = sent.at.div_euclid(3600);
-        let failed = sent.outcome == Outcome::Failed;
+        let failed = sent.outcome != Outcome::Answered;
         if let Some(count) = self.hours.get_mut(&(hour, purpose)) {
             count.failed += u64::from(failed);
             count.answer_bytes += end.answer_bytes.unwrap_or(0);
@@ -263,14 +279,30 @@ tokio::task_local! {
 }
 
 /// Notes that the request being sent was sent on to `url`.
-pub fn sent_on(url: &reqwest::Url) {
-    let _ = SENDING.try_with(|(id, purpose)| {
-        let host = blank::host(*purpose, url.host_str().unwrap_or_default());
-        let mut log = lock();
-        if let Ok(at) = log.sent.binary_search_by_key(id, |sent| sent.id) {
-            log.sent[at].redirected_to.push(host);
+///
+/// # Errors
+///
+/// When the firewall doesn't allow it for what the request is for.
+pub fn sent_on(url: &reqwest::Url) -> Result<(), Unreachable> {
+    let sending = SENDING.try_with(|sending| *sending);
+    let Ok((id, purpose)) = sending else {
+        // Nothing says what it's for, so nothing says it's allowed.
+        return match firewall::rules().on {
+            true => Err(Unreachable::NotAllowed),
+            false => Ok(()),
+        };
+    };
+    let to = url.host_str().unwrap_or_default();
+    let allowed = firewall::check(purpose, to);
+    let mut log = lock();
+    if let Ok(at) = log.sent.binary_search_by_key(&id, |sent| sent.id) {
+        let sent = &mut log.sent[at];
+        sent.redirected_to.push(blank::host(purpose, to));
+        if allowed.is_err() {
+            sent.outcome = Outcome::Refused;
         }
-    });
+    }
+    allowed
 }
 
 /// One that has left, to say how it ended. Dropped before that (the asker gave up, or its own
@@ -336,10 +368,49 @@ impl Drop for Leaving {
 
 /// Notes a request about to be sent.
 pub fn request(purpose: Purpose, proxied: bool, request: &reqwest::Request) -> Leaving {
-    let url = request.url();
-    let body = request.body().and_then(reqwest::Body::as_bytes);
-    Leaving::new(
-        purpose,
+    Leaving::new(purpose, Sent::of(purpose, proxied, request))
+}
+
+/// Notes a request the firewall refused.
+pub fn refused(purpose: Purpose, proxied: bool, request: &reqwest::Request) {
+    let sent = Sent {
+        outcome: Outcome::Refused,
+        ..Sent::of(purpose, proxied, request)
+    };
+    lock().leaving(purpose, sent, unix_now());
+}
+
+/// Notes a connection about to be made for what isn't HTTP.
+pub fn connection(
+    purpose: Purpose,
+    proxied: bool,
+    method: &'static str,
+    host: &str,
+    port: u16,
+) -> Leaving {
+    Leaving::new(purpose, Sent::to(proxied, method, host, port))
+}
+
+/// Notes a connection the firewall refused.
+pub fn refused_connection(
+    purpose: Purpose,
+    proxied: bool,
+    method: &'static str,
+    host: &str,
+    port: u16,
+) {
+    let sent = Sent {
+        outcome: Outcome::Refused,
+        ..Sent::to(proxied, method, host, port)
+    };
+    lock().leaving(purpose, sent, unix_now());
+}
+
+impl Sent {
+    /// `request` as it's kept.
+    fn of(purpose: Purpose, proxied: bool, request: &reqwest::Request) -> Sent {
+        let url = request.url();
+        let body = request.body().and_then(reqwest::Body::as_bytes);
         Sent {
             method: request.method().to_string(),
             host: blank::host(purpose, url.host_str().unwrap_or_default()),
@@ -353,30 +424,19 @@ pub fn request(purpose: Purpose, proxied: bool, request: &reqwest::Request) -> L
             },
             body: body.and_then(|body| blank::body(purpose, body)),
             ..Sent::blank(proxied)
-        },
-    )
-}
+        }
+    }
 
-/// Notes a connection about to be made for what isn't HTTP.
-pub fn connection(
-    purpose: Purpose,
-    proxied: bool,
-    method: &'static str,
-    host: &str,
-    port: u16,
-) -> Leaving {
-    Leaving::new(
-        purpose,
+    /// A connection of what isn't HTTP, as it's kept.
+    fn to(proxied: bool, method: &str, host: &str, port: u16) -> Sent {
         Sent {
             method: method.to_owned(),
             host: host.to_owned(),
             port: Some(port),
             ..Sent::blank(proxied)
-        },
-    )
-}
+        }
+    }
 
-impl Sent {
     fn blank(proxied: bool) -> Sent {
         Sent {
             id: 0,
@@ -417,7 +477,13 @@ impl Purpose {
             Purpose::Vpn,
             Purpose::LeakCheck,
             Purpose::ProxyTest,
+            Purpose::Proxy,
             Purpose::Jellyfin,
         ])
+    }
+
+    /// The purpose `key` names.
+    pub fn of(key: &str) -> Option<Purpose> {
+        Purpose::all().find(|purpose| purpose.key() == key)
     }
 }

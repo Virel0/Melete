@@ -19,6 +19,7 @@ use crate::db::unix_now;
 use crate::library::tags::is_mbid;
 use crate::music_profiles;
 use crate::song_search::{WANTED_SONG, WantedSong};
+use crate::soulseek_again::{self, Soon};
 
 /// The wanted song routes, for admins only.
 pub fn routes(pool: SqlitePool) -> Router {
@@ -28,6 +29,7 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/wanted/songs", get(list).post(add))
+        .route("/api/v1/wanted/songs/searching", get(searching))
         .route("/api/v1/wanted/songs/{id}", delete(remove))
         .route("/api/v1/wanted/songs/{id}/youtube", post(youtube))
         .route_layer(middleware::from_fn_with_state(auth, require_admin))
@@ -41,6 +43,11 @@ async fn list(State(pool): State<SqlitePool>) -> Result<Json<Vec<WantedSong>>, A
     .fetch_all(&pool)
     .await?;
     Ok(Json(songs))
+}
+
+/// When songs are searched for next, and how many wait.
+async fn searching(State(pool): State<SqlitePool>) -> Result<Json<Soon>, ApiError> {
+    Ok(Json(soulseek_again::soon(&pool).await?))
 }
 
 #[derive(Deserialize)]

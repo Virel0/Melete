@@ -212,3 +212,57 @@ fn coming_out_at_home_is_told_at_once() {
         Some(Change::Back { since: 200 })
     );
 }
+
+#[test]
+fn slskd_waiting_for_an_address_the_tunnel_never_had_is_told_of() {
+    // Without slskd waiting for it, a tunnel that never had one may be set not to look it up.
+    let mut watched = Watched::default();
+    for now in 0..6 {
+        assert_eq!(watched.take(no_address(true), now * 100), None);
+    }
+    assert!(watched.no_address && watched.findings(600).is_empty());
+    // slskd is away or signed out meanwhile.
+    watched.slskd_waits = true;
+    assert_eq!(watched.take(no_address(true), 600), None);
+    assert_eq!(watched.take(no_address(true), 700), None);
+    let told = watched.take(no_address(true), 800).unwrap();
+    let Change::Down { why, how } = &told else {
+        panic!("{told:?}")
+    };
+    assert_eq!(*how, How::NoAddress);
+    assert_eq!(
+        why,
+        "slskd is waiting for the VPN: Gluetun is running but doesn't know its public address. Restart the VPN."
+    );
+    let alert = crate::alerts::Alert::vpn(&told, 800);
+    assert_eq!(alert.title, "Soulseek is waiting for the VPN");
+    assert!(alert.message.contains("Restart the VPN."));
+    assert!(watched.findings(900)[0].message.contains(SLSKD_WAITS));
+    // Restarted, and it knows its address: back.
+    assert_eq!(
+        watched.take(up("Sweden", None), 1000),
+        Some(Change::Back { since: 600 })
+    );
+    assert!(!watched.no_address);
+}
+
+#[tokio::test]
+async fn slskd_is_away_when_it_doesnt_answer_or_isnt_signed_in() {
+    assert!(!slskd_away(None).await.unwrap());
+    let (_, seen) = crate::slskd::testing::start(serde_json::json!([]), 1).await;
+    let at = |url: String, key: &str| crate::config::Slskd {
+        url,
+        api_key: crate::config::Secret::for_tests(key),
+        downloads: None,
+    };
+    let base = seen.lock().unwrap().base.clone();
+    let slskd = at(base.clone(), crate::slskd::testing::KEY);
+    assert!(!slskd_away(Some(&slskd)).await.unwrap());
+    seen.lock().unwrap().signed_out = true;
+    assert!(slskd_away(Some(&slskd)).await.unwrap());
+    // One that turns the key away is up.
+    assert!(!slskd_away(Some(&at(base, "wrong"))).await.unwrap());
+    // Nothing listens there.
+    let nobody = at("http://127.0.0.1:1".into(), crate::slskd::testing::KEY);
+    assert!(slskd_away(Some(&nobody)).await.unwrap());
+}

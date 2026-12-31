@@ -132,7 +132,7 @@ impl Client {
             .bearer_auth(self.key.expose())
             .send()
             .await
-            .map_err(|e| Failure::Other(format!("no answer ({})", e.without_url())))?;
+            .map_err(|e| Failure::Other(format!("no answer ({})", crate::proxy::said(e))))?;
         status(answer.status())
     }
 
@@ -195,7 +195,7 @@ impl Client {
             .json(&body)
             .send()
             .await
-            .map_err(|e| Failure::Other(format!("no answer ({})", e.without_url())))?;
+            .map_err(|e| Failure::Other(format!("no answer ({})", crate::proxy::said(e))))?;
         if answer.status() == reqwest::StatusCode::BAD_REQUEST {
             return Err(Refused::Request);
         }
@@ -355,7 +355,7 @@ async fn read(answer: reqwest::Response) -> anyhow::Result<Vec<u8>> {
     let bytes = answer
         .bytes()
         .await
-        .map_err(|e| anyhow!("its answer was cut off ({})", e.without_url()))?;
+        .map_err(|e| anyhow!("its answer was cut off ({})", crate::proxy::said(e)))?;
     if bytes.len() > MAX_ANSWER {
         bail!("its answer is too big");
     }
