@@ -25,6 +25,7 @@ mod found;
 mod removing;
 mod retiring;
 mod trash;
+mod unrecorded;
 mod wrong;
 mod wrong_volumes;
 
@@ -36,6 +37,7 @@ pub use found::{FoundMoved, trash_found};
 pub use removing::*;
 pub use retiring::*;
 pub use trash::*;
+pub use unrecorded::record_unrecorded;
 pub use wrong::*;
 pub use wrong_volumes::*;
 

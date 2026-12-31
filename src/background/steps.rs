@@ -173,10 +173,31 @@ pub(super) async fn settle_upgrades(pool: &sqlx::SqlitePool) {
             "couldn't move the books replaced by better ones to the trash"
         ),
     }
+    record_forgotten(pool).await;
     match upgrades::purge(pool).await {
         Ok(deleted) if deleted > 0 => tracing::info!(deleted, "emptied the trash of old files"),
         Ok(_) => {}
         Err(err) => tracing::warn!(error = format!("{err:#}"), "couldn't empty the trash"),
+    }
+}
+
+/// Lists what's in the trash folders without a record, once after a start and then once a day.
+async fn record_forgotten(pool: &sqlx::SqlitePool) {
+    static LAST: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let now = crate::db::unix_now();
+    if now - LAST.load(std::sync::atomic::Ordering::Relaxed) < 24 * 3600 {
+        return;
+    }
+    LAST.store(now, std::sync::atomic::Ordering::Relaxed);
+    match upgrades::record_unrecorded(pool).await {
+        Ok(files) if files > 0 => {
+            tracing::info!(files, "listed files found in the trash without a record")
+        }
+        Ok(_) => {}
+        Err(err) => tracing::warn!(
+            error = format!("{err:#}"),
+            "couldn't look for files in the trash without a record"
+        ),
     }
 }
 

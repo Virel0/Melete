@@ -6038,7 +6038,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Library files replaced by upgrades, waiting to be deleted",
-        "description": "A file an upgrade replaced is moved to its library's .melete-trash folder once the upgrade is in the library, scanned and probed, and plays about as long; it's deleted from there after 30 days. Newest first.",
+        "description": "A file an upgrade replaced is moved to its library's .melete-trash folder once the upgrade is in the library, scanned and probed, and plays about as long; it's deleted from there after 30 days. A file that has been in the folder for a day without a record is listed too, and deleted 30 days after it was found. Newest first.",
         "responses": {
           "200": {
             "description": "OK",
@@ -23950,8 +23950,8 @@
             "description": "The file that replaced it, relative to the library's folder; empty for a wrong file."
           },
           "reason": {
-            "enum": ["upgrade", "wrong", "removed"],
-            "description": "upgrade: replaced by a better release. wrong: set aside by an admin as the wrong file for its title (POST /api/v1/files/{id}/wrong); its history says set_aside, not upgraded. removed: one of the files of a title removed on the Make room page (POST /api/v1/admin/make-room/delete), or a file an admin picked from those that don't look right (POST /api/v1/admin/library-findings/trash). Kept open: an app should show a reason it doesn't know plainly."
+            "enum": ["upgrade", "wrong", "removed", "unrecorded"],
+            "description": "upgrade: replaced by a better release. wrong: set aside by an admin as the wrong file for its title (POST /api/v1/files/{id}/wrong); its history says set_aside, not upgraded. removed: one of the files of a title removed on the Make room page (POST /api/v1/admin/make-room/delete), or a file an admin picked from those that don't look right (POST /api/v1/admin/library-findings/trash). unrecorded: found in the library's trash folder with nothing recorded about it (a move that was cut off, or a file put there by hand); trashed_at is when it was found, and rel_path is worked out from where it is. Kept open: an app should show a reason it doesn't know plainly."
           },
           "trashed_at": {"type": "integer", "description": "Unix seconds."},
           "delete_after": {

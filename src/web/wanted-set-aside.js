@@ -163,7 +163,7 @@ export async function trash(ctx) {
         "div",
         {},
         h("span", { class: "path" }, t.rel_path),
-        h("p", { class: "note" }, `${library(t.library_id)}, ${size(t.size)}. ${{ wrong: "Set aside as the wrong file", removed: "Removed by hand or by Make room" }[t.reason] ?? `Replaced by ${t.replaced_by}`} on ${when(t.trashed_at)}.`),
+        h("p", { class: "note" }, `${library(t.library_id)}, ${size(t.size)}. ${{ wrong: "Set aside as the wrong file", removed: "Removed by hand or by Make room", unrecorded: "Found in the trash folder without a record" }[t.reason] ?? `Replaced by ${t.replaced_by}`} on ${when(t.trashed_at)}.`),
         h("p", { class: "note" }, days ? `Deleted in ${plural(days, "day", "days")}.` : "Deleted at the next clean-up."),
       ),
       actions,
@@ -210,7 +210,7 @@ export async function trash(ctx) {
   return [
     group(
       only ? "Replaced files" : "Trash",
-      h("p", { class: "note" }, `Files an upgrade replaced or an admin removed, kept in each library's .melete-trash folder for 30 days, then deleted. Delete one now${only ? "" : ", or empty the trash,"} to free the space sooner.`),
+      h("p", { class: "note" }, `Files an upgrade replaced or an admin removed, kept in each library's .melete-trash folder for 30 days, then deleted. Anything else in that folder is listed after a day and deleted 30 days later too. Delete one now${only ? "" : ", or empty the trash,"} to free the space sooner.`),
       all.length && !only ? emptyActions : null,
       progress,
       all.length ? h("ul", { class: "rows" }, rows) : h("p", { class: "status" }, "Nothing in the trash."),
