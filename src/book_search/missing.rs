@@ -196,7 +196,7 @@ pub async fn on_disk(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> 
 /// Whether a comic has a wanted volume no comics library has (while how many volumes it has
 /// isn't known, whether no library has any volume it wants), or a chapter wanted before its
 /// volume.
-fn comic_missing(wanted: &Wanted, count: Option<i64>) -> bool {
+pub fn comic_missing(wanted: &Wanted, count: Option<i64>) -> bool {
     if wanted.chapters.as_ref().is_some_and(Chapters::missing) {
         return true;
     }

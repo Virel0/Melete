@@ -18048,6 +18048,64 @@
         }
       }
     },
+    "/api/v1/manage/books/titles": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Every comic series, book and audiobook held or wanted",
+        "description": "What the books, audiobooks and comics libraries hold and what's on the wanted list as one list: a wanted title a library has is one title with it. Each says where it stands and, for a comic, how many of its wanted volumes aren't here. Read from Melete's own database; nothing leaves the server.",
+        "parameters": [
+          {"name": "show", "in": "query", "required": false, "description": "Only these; everything when left out. `unmonitored` is titles on the wanted list that aren't looked for, `wanted` everything on it, `problems` titles with a file Melete can't open.", "schema": {"type": "string", "enum": ["in_library", "downloading", "missing", "unmonitored", "wanted", "problems"]}},
+          {"name": "kind", "in": "query", "required": false, "description": "`comics` is comics and manga.", "schema": {"type": "string", "enum": ["books", "comics", "audiobooks"]}},
+          {"name": "library", "in": "query", "required": false, "description": "Only titles in this library, by its name, and those that will go there.", "schema": {"type": "string"}},
+          {"name": "q", "in": "query", "required": false, "description": "Words found in a title or an author's name, in either case.", "schema": {"type": "string"}},
+          {"name": "sort", "in": "query", "required": false, "description": "`newest` is by when a scan first found a title's newest file, `size` the largest first.", "schema": {"type": "string", "enum": ["title", "author", "newest", "size"], "default": "title"}},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 200, "default": 50}},
+          {"name": "offset", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 0, "default": 0}}
+        ],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ManagedBookTitles"}}}},
+          "400": {"description": "A filter or an order that isn't one of those", "content": {"text/plain": {"schema": {"type": "string"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/manage/books/titles/{id}": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "One comic series, book or audiobook, held or wanted",
+        "description": "With its files, the wanted volumes that aren't here and how looking for it is going. A title keeps answering to the id it had while it was only wanted.",
+        "parameters": [{"name": "id", "in": "path", "required": true, "description": "The title's `id` from the list.", "schema": {"type": "string"}}],
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ManagedBookWhole"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "404": {"description": "It isn't in a library or on the wanted list", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
+    "/api/v1/manage/books/selection": {
+      "post": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Look for several wanted books, stop looking, or take them off the list",
+        "description": "`monitor` looks for them again, `unmonitor` keeps them on the wanted list without looking, and `remove` takes them off it. Nothing in a library is touched. Ones that aren't on the list are left out.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ManagedBookSelection"}}}},
+        "responses": {
+          "200": {"description": "How many changed", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ManagedBooksChanged"}}}},
+          "400": {"description": "None, or more than 500", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
     "/api/v1/books/uploads": {"get": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "read", "summary": "Whether you may add book files", "description": "Whether you may add book and comic files of your own (admins always may; anyone else once an admin lets them), which files are taken, how large, and the books and comics libraries you may see to put them in.", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadOptions"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}}}, "post": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Send a book or comic file", "description": "The body is the file itself; `name` says its kind by its extension. Nothing goes into a library yet: the file is opened on the server to see that it's what its name says, can be read and isn't copy protected, and the answer is what it says about itself, or else what its name does, for you to put right. Add it with `POST /api/v1/books/uploads/{id}`. A file nobody adds is deleted after an hour, and one whose sending stops isn't kept. Five of yours may wait at once.", "parameters": [{"name": "name", "in": "query", "required": true, "description": "The file's name with its extension, such as `Title.epub`.", "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/octet-stream": {"schema": {"type": "string", "format": "binary"}}}}, "responses": {"200": {"description": "What the file is", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUpload"}}}}, "400": {"description": "Not a kind of file that's taken, or one that's empty, damaged, locked or not what its name says", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "An admin hasn't let you add files", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "413": {"description": "Larger than `max_bytes`", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "429": {"description": "Five of yours wait already", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "507": {"description": "Not enough room on the server", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/books/uploads/{id}": {"post": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Add a sent file to a library", "description": "Puts the file in the library as `Author/Title/Title.epub` among books or `Series/Volume 03.cbz` among comics, in the series' own folder when the library has some of it. A file that's there is never replaced, and a book or volume a library you may see already has isn't added again. The library is scanned at once; the book shows when that's done. When it can't be added the file goes on waiting, so you can put the details right.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The file's id, from sending it.", "schema": {"type": "string"}}], "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadDetails"}}}}, "responses": {"200": {"description": "Added", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookUploadAdded"}}}}, "400": {"description": "The title and author (for a book) or the series (for a comic) are missing, the volume isn't a number, or the library doesn't take this kind of file", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"description": "An admin hasn't let you add files", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "404": {"description": "No such file of yours waits", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "409": {"description": "The library has it already, isn't responding, or can't be written to", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}, "507": {"description": "Not enough room in the library", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}, "delete": {"tags": ["Books"], "x-melete-access": "user", "x-melete-scope": "full", "summary": "Drop a sent file", "description": "Deletes a file you sent that hasn't been added.", "parameters": [{"name": "id", "in": "path", "required": true, "description": "The file's id, from sending it.", "schema": {"type": "string"}}], "responses": {"204": {"description": "Deleted"}, "401": {"$ref": "#/components/responses/Unauthorized"}, "404": {"description": "No such file of yours waits", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}}}},
     "/api/v1/books/uploads/people": {"get": {"tags": ["Books"], "x-melete-access": "admin", "x-melete-scope": "full", "summary": "Who may add book files", "description": "Everyone who isn't an admin, and whether they may add book and comic files. Nobody may until an admin lets them; admins always may.", "responses": {"200": {"description": "OK", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookUploadPerson"}}}}}, "401": {"$ref": "#/components/responses/Unauthorized"}, "403": {"$ref": "#/components/responses/Forbidden"}}}},
@@ -30511,6 +30569,75 @@
           "size": {"type": "integer"},
           "problem": {"type": ["string", "null"], "description": "Why Melete can't open it, in plain words."}
         }
+      },
+      "ManagedBookTitles": {
+        "type": "object",
+        "required": ["total", "counts", "items"],
+        "properties": {
+          "total": {"type": "integer", "description": "How many titles match, whatever the page."},
+          "counts": {
+            "type": "object",
+            "description": "How many titles of the kind and library asked for there are of each, whatever `show` and `q` say.",
+            "required": ["all", "in_library", "downloading", "missing", "unmonitored", "wanted", "problems"],
+            "properties": {
+              "all": {"type": "integer"},
+              "in_library": {"type": "integer"},
+              "downloading": {"type": "integer"},
+              "missing": {"type": "integer"},
+              "unmonitored": {"type": "integer"},
+              "wanted": {"type": "integer"},
+              "problems": {"type": "integer"}
+            }
+          },
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/ManagedBookTitle"}}
+        }
+      },
+      "ManagedBookTitle": {
+        "type": "object",
+        "required": ["id", "kind", "title", "author", "state", "monitored", "wanted_book_id", "wanted_comic_id", "files", "size", "problems", "volumes", "missing", "cover", "wanted_cover", "libraries"],
+        "properties": {
+          "id": {"type": "string", "description": "Names it here, such as `s12`."},
+          "kind": {"type": "string", "enum": ["book", "comic", "manga", "audiobook"]},
+          "title": {"type": "string", "description": "A comic's series when it has one, else the work's title."},
+          "author": {"type": ["string", "null"]},
+          "state": {"type": "string", "enum": ["in_library", "downloading", "missing", "unmonitored"], "description": "`in_library`: all that's wanted of it is here, or it's here and not on the wanted list. `missing`: looked for, and not all here. `unmonitored`: on the list, not all here and not looked for."},
+          "monitored": {"type": ["boolean", "null"], "description": "Whether it's looked for; null when it isn't on the wanted list."},
+          "wanted_book_id": {"type": ["integer", "null"], "description": "A book's or audiobook's id on the wanted list."},
+          "wanted_comic_id": {"type": ["integer", "null"], "description": "A comic's id on the wanted list."},
+          "files": {"type": "integer", "description": "How many files it has here."},
+          "size": {"type": "integer", "description": "All its files' bytes."},
+          "problems": {"type": "integer", "description": "How many of its files Melete can't open."},
+          "volumes": {"type": "integer", "description": "How many volumes of a comic series are here."},
+          "missing": {"type": ["integer", "null"], "description": "How many wanted volumes of a comic aren't here; null when it isn't known how many it has, or it isn't a wanted comic."},
+          "cover": {"type": ["integer", "null"], "description": "An edition whose `cover.jpg` stands for it."},
+          "wanted_cover": {"type": "boolean", "description": "Whether `GET /api/v1/wanted/books/{id}/cover` has one."},
+          "libraries": {"type": "array", "items": {"type": "string"}, "description": "The libraries it's in, or the one it goes to while it isn't here, by name."}
+        }
+      },
+      "ManagedBookWhole": {
+        "type": "object",
+        "required": ["title", "files", "missing_volumes", "progress"],
+        "properties": {
+          "title": {"$ref": "#/components/schemas/ManagedBookTitle"},
+          "files": {"type": "array", "description": "In the series' order, then by path.", "items": {"$ref": "#/components/schemas/ManagedBookFile"}},
+          "missing_volumes": {"type": "array", "items": {"type": "string"}, "description": "The wanted volumes that aren't here, in order; at most 500."},
+          "progress": {"oneOf": [{"$ref": "#/components/schemas/WantedProgress"}, {"type": "null"}], "description": "How looking for it is going, with how the last search went; null when it isn't on the wanted list."}
+        }
+      },
+      "ManagedBookSelection": {
+        "type": "object",
+        "required": ["action", "books", "comics"],
+        "properties": {
+          "action": {"type": "string", "enum": ["monitor", "unmonitor", "remove"]},
+          "books": {"type": "array", "items": {"type": "integer"}, "description": "Books and audiobooks, by `wanted_book_id`."},
+          "comics": {"type": "array", "items": {"type": "integer"}, "description": "Comics, by `wanted_comic_id`."}
+        },
+        "additionalProperties": false
+      },
+      "ManagedBooksChanged": {
+        "type": "object",
+        "required": ["changed"],
+        "properties": {"changed": {"type": "integer", "description": "How many weren't so already."}}
       },
       "BookUploadLibrary": {"type": "object", "description": "A library files may go in.", "required": ["id", "name", "kind"], "properties": {"id": {"type": "integer"}, "name": {"type": "string", "description": "Its name."}, "kind": {"type": "string", "description": "What it holds.", "enum": ["books", "comics"]}}, "additionalProperties": false},
       "BookUploadOptions": {"type": "object", "description": "What you may add.", "required": ["allowed", "max_bytes", "formats", "libraries"], "properties": {"allowed": {"type": "boolean", "description": "Whether you may add files."}, "max_bytes": {"type": "integer", "description": "The largest file taken."}, "formats": {"type": "array", "items": {"type": "string", "enum": ["epub", "pdf", "cbz", "cbr", "cb7"]}, "description": "The file extensions taken; `cbr` and `cb7` only where the server can unpack them."}, "libraries": {"type": "array", "items": {"$ref": "#/components/schemas/BookUploadLibrary"}}}, "additionalProperties": false},
