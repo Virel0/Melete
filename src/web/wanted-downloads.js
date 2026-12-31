@@ -451,7 +451,7 @@ export function previewPanel(ctx) {
           const buffer = previewBuffer(ctx, video, path, request.signal, revoke, downloading, file.mime, stream);
           active.observe = buffer.observeDownload;
           active.observe(active.latest);
-          if (stream) panel.append(watchPieces(video, path, request.signal, current));
+          if (stream) panel.append(watchPieces(video, path, request.signal, current, buffer.observePiece));
           video.src = `/api/v1${path}`;
           panel.append(buffer.readiness, buffer.panel, video);
           video.focus();

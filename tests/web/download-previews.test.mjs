@@ -34,12 +34,17 @@ function page(reply = () => new Response(null), Hls) {
     return new Promise((resolve, reject) => calls.push({ path, ...options, resolve, reject }));
   }
   let leave;
-  const timers = new Map(), network = new EventTarget(), checks = [];
+  const timers = new Map(), network = new EventTarget(), checks = [], sources = [];
   let next = 0, now = 0;
   const controller = Hls ? source.replace("import(HLS_MODULE)", "moduleStub") : source;
   const render = runInNewContext(controller + "\npreviewPanel", {
     api, SignedOut, h, AbortController, clock: String, mse: null, moduleStub: Promise.resolve({ default: Hls }),
     document: { activeElement: null }, performance: { now: () => now },
+    EventSource: class {
+      constructor() { sources.push(this); }
+      close() {}
+      send(data) { this.onmessage({ data }); }
+    },
     addEventListener: network.addEventListener.bind(network),
     announce(text) { events.push(text); },
     fetch(url, opts) { checks.push([url, opts]); return reply(url, opts); },
@@ -58,7 +63,7 @@ function page(reply = () => new Response(null), Hls) {
     signedOut: () => events.push("signedOut"),
     onLeave: (fn) => { leave = fn; },
   });
-  return { ...preview, leave, calls, events, checks, timers, fireAfter, elapsed(ms) { now += ms; }, online: () => network.dispatchEvent(new Event("online")) };
+  return { ...preview, leave, calls, events, checks, sources, timers, fireAfter, elapsed(ms) { now += ms; }, online: () => network.dispatchEvent(new Event("online")) };
 }
 
 test("a refresh never starts a preview and a file needs an explicit choice", async () => {
@@ -1685,5 +1690,172 @@ test("a failed check cannot be mistaken for a failed reopening", async () => {
     p.video.fail(4);
     await p.fireAfter(45000);
     assert.equal(p.checks.length, 6);
+  }
+});
+
+async function failedWatchSeek(reply, signal = "waiting") {
+  const p = await playing(reply, "stream");
+  await p.video.play();
+  p.video.advance(3);
+  p.video.seeking = true;
+  p.video.currentTime = 75;
+  p.video.fire("seeking");
+  p.video.fail();
+  if (signal) p.sources[0].send(signal);
+  return p;
+}
+
+test("a failed watch seek can wait on its own missing piece before reopening", async () => {
+  const p = await failedWatchSeek((_, opts) =>
+    opts.headers["X-Melete-Check-Gap"] ? pendingIndex() : new Response(null));
+  await p.fireAfter(2000);
+  assert.equal(p.events.includes("load"), false);
+  const [url, options] = p.checks[0];
+  assert.equal(url, "/api/v1/watch/" + item.id);
+  assert.equal(options.method, "HEAD");
+  assert.deepEqual(Object.entries(options.headers), [["X-Melete-Check-Gap", "1"]]);
+  assert.match(p.notice.textContent, /Retry 2 of 6 in 4 s/);
+  await p.fireAfter(4000);
+  assert.equal(p.events.includes("load"), false);
+  assert.equal(p.checks[1][1].headers["X-Melete-Check-Gap"], "1");
+  await p.fireAfter(8000);
+  assert.deepEqual(Object.entries(p.checks[2][1].headers), []);
+  assert.equal(p.events.filter(e => e === "load").length, 1);
+  p.video.fire("loadedmetadata");
+  assert.equal(p.video.currentTime, 75);
+  p.video.fail();
+  for (const ms of [16000, 30000, 45000]) {
+    await p.fireAfter(ms);
+    p.video.fail();
+  }
+  assert.equal(p.checks.length, 6);
+  assert.equal(p.events.filter(e => e === "load").length, 4);
+  assert.equal(p.retry.hidden, false);
+});
+
+test("a new seek, lost advice or a recovery drops the pending seek hint", async () => {
+  for (const action of ["new", "lost", "recovered", "expired", "silent"]) {
+    const p = await failedWatchSeek(undefined, action === "silent" ? null : "waiting");
+    if (action === "new") {
+      p.video.currentTime = 24;
+      p.video.fire("seeking");
+      p.video.fail();
+    }
+    if (action === "lost") p.sources[0].onerror();
+    if (action === "recovered") p.sources[0].send("recovered");
+    if (action === "expired") await p.fireAfter(12000);
+    await p.fireAfter(2000);
+    assert.deepEqual(Object.entries(p.checks[0][1].headers), []);
+  }
+});
+
+test("a seek check honors a longer server wait, revoked access and cancellation", async () => {
+  for (const action of ["backoff", "denied", "stop", "new", "leave"]) {
+    let finish;
+    const p = await failedWatchSeek(() => new Promise(resolve => { finish = resolve; }));
+    await p.fireAfter(2000);
+    const options = p.checks[0][1];
+    assert.equal(options.headers["X-Melete-Check-Gap"], "1");
+    if (action === "new") {
+      p.video.currentTime = 91;
+      p.video.fire("seeking");
+    }
+    if (action === "stop") p.stop.fire("click");
+    if (action === "leave") p.leave();
+    finish(action === "denied" ? new Response(null, { status: 401 }) :
+      action === "backoff" ? new Response(null, { status: 503, headers: { "Retry-After": "13" } }) :
+      pendingIndex());
+    await tick();
+    assert.equal(options.signal.aborted, ["stop", "new", "leave"].includes(action));
+    assert.equal([...p.timers.values()].some(t => t.ms === 2000), false);
+    if (action === "backoff") assert.match(p.notice.textContent, /in 13 s/);
+    if (action === "denied") assert.equal(p.events.at(-1), "signedOut");
+    if (action !== "denied" && action !== "leave") assert.equal(p.events.includes("load"), false);
+  }
+});
+
+test("the second seek probe obeys revocation, server backoff and timeout", async () => {
+  for (const action of ["denied", "backoff", "timeout", "ready", "lost"]) {
+    let n = 0;
+    const p = await failedWatchSeek((_, { signal }) => {
+      if (++n === 1) return pendingIndex();
+      if (action === "denied") return new Response(null, { status: 403 });
+      if (action === "backoff") return new Response(null, { status: 503, headers: { "Retry-After": "22" } });
+      if (action === "timeout") return new Promise((_, reject) => signal.addEventListener("abort", reject));
+      return new Response(null);
+    });
+    await p.fireAfter(2000);
+    if (action === "lost") p.sources[0].onerror();
+    await p.fireAfter(4000);
+    assert.equal(p.checks[1][1].headers["X-Melete-Check-Gap"], action === "lost" ? undefined : "1");
+    if (action === "timeout") {
+      await p.fireAfter(15000);
+      assert.match(p.notice.textContent, /in 8 s/);
+    }
+    if (action === "denied") assert.equal(p.panel.hidden, true);
+    if (action === "backoff") assert.match(p.notice.textContent, /in 22 s/);
+    if (action === "ready" || action === "lost") {
+      assert.equal(p.events.filter(e => e === "load").length, 1);
+      p.video.fail();
+      assert.match(p.notice.textContent, /in 8 s/);
+    }
+  }
+});
+
+test("a late waiting notice cannot hold a buffered or superseding seek", async () => {
+  for (const action of ["buffered", "superseded", "both"]) {
+    const p = await playing((_, opts) =>
+      opts.headers["X-Melete-Check-Gap"] ? pendingIndex() : new Response(null), "stream");
+    await p.video.play();
+    p.video.fire("playing");
+    p.video.advance(7.5);
+    p.video.buffered = { length: 1, start: () => 0, end: () => 12 };
+    p.video.seeking = true;
+    if (action !== "buffered") {
+      p.video.currentTime = 380;
+      p.video.fire("seeking");
+      p.elapsed(358);
+    }
+    const target = action === "superseded" ? 420 : 6.5;
+    p.video.currentTime = target;
+    p.video.fire("seeking");
+    p.elapsed(2100);
+    p.video.fail();
+    p.sources[0].send("waiting");
+    await p.fireAfter(2000);
+    assert.deepEqual(Object.entries(p.checks[0][1].headers), []);
+    assert.equal(p.events.filter(e => e === "load").length, 1);
+    p.video.fire("loadedmetadata");
+    assert.equal(p.video.currentTime, target);
+  }
+});
+
+test("a slow pending seek check leaves the second attempt for an ordinary reopen", async () => {
+  for (const elapsed of [999, 1000, 1780]) {
+    let finish;
+    const p = await failedWatchSeek((_, options) => options.headers["X-Melete-Check-Gap"]
+      ? new Promise(resolve => { finish = resolve; }) : new Response(null));
+    await p.fireAfter(2000);
+    p.elapsed(elapsed);
+    finish(pendingIndex());
+    await tick();
+    assert.match(p.notice.textContent, /Retry 2 of 6 in 4 s/);
+    await p.fireAfter(4000);
+    const slow = elapsed >= 1000;
+    assert.equal(p.checks[1][1].headers["X-Melete-Check-Gap"], slow ? undefined : "1");
+    assert.equal(p.events.includes("load"), slow);
+    if (!slow) {
+      p.stop.fire("click");
+      continue;
+    }
+    p.video.fire("loadedmetadata");
+    assert.equal(p.video.currentTime, 75);
+    p.video.fail();
+    for (const ms of [8000, 16000, 30000, 45000]) {
+      await p.fireAfter(ms);
+      p.video.fail();
+    }
+    assert.equal(p.checks.length, 6);
+    assert.equal(p.retry.hidden, false);
   }
 });

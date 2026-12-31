@@ -9,8 +9,7 @@ use axum::{
     Extension,
     extract::Request,
     http::{HeaderValue, header},
-    response::IntoResponse,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -440,6 +439,7 @@ pub(super) async fn play(
         }
         let pending = pending.map_err(|_| failed(Stage::Handshake))?;
         let preview = video.mapping.is_none() && ranges::early_prefix(method, headers, video.size);
+        let watch = ranges::long_watch(reading, &selection.origin, headers, video.size);
         let connection = if preview {
             #[cfg(feature = "pieria")]
             let grouped = conversion
@@ -448,6 +448,8 @@ pub(super) async fn play(
             #[cfg(not(feature = "pieria"))]
             let grouped = false;
             pending.preview(grouped).await
+        } else if watch {
+            pending.watch().await
         } else {
             pending.stream().await
         };
@@ -470,9 +472,9 @@ pub(super) async fn play(
         )
         .await
         .map_err(|_| failed(Stage::Open))?;
-        Ok::<_, ApiError>(Some((file, mime, preview.then_some(connection))))
+        Ok::<_, ApiError>(Some((file, mime, (preview || watch).then_some(connection))))
     };
-    let Some((file, mime, preview)) = tokio::time::timeout(Duration::from_secs(30), open)
+    let Some((file, mime, queued)) = tokio::time::timeout(Duration::from_secs(30), open)
         .await
         .map_err(|_| failed(Stage::OpenTimeout))??
     else {
@@ -487,10 +489,9 @@ pub(super) async fn play(
     }
     let response = ranges::serve(request, file, mime, permit).await;
     login.check().await?;
-    // A queued SFTP request ages while earlier replies are still in flight.
-    // Give those reads room for a stall only after a successful prefix.
-    // The HTTP read cap and the lease checks around each chunk still apply.
-    if let Some(connection) = preview
+    // Queued SFTP reads age behind earlier replies. Allow a longer wait
+    // only after a successful prefix. HTTP limits and lease checks still apply.
+    if let Some(connection) = queued
         && response.status().is_success()
     {
         connection.sftp.set_timeout(20);

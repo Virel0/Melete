@@ -18,7 +18,8 @@ const WRITE_LIMIT: Duration = Duration::from_secs(60);
 /// How long making sure a copied file reached the disk may take.
 const SYNC_LIMIT: Duration = Duration::from_secs(10 * 60);
 
-/// Copies every file of the plan under its hidden part name, checks each is what its name says
+/// Looks inside a movie's or episode's videos while they're still on the download server
+/// ([`ahead`]), then copies every file of the plan under its hidden part name, checks each is what its name says
 /// (unless `anyway`) and a movie's or episode's running time when `check` is given, and only then
 /// puts the files in place: a download that fails a check leaves nothing in the library. Answers
 /// what was left out.
@@ -44,6 +45,9 @@ pub(super) async fn copy_all(
         .connect()
         .await
         .map_err(|err| Stop::Retry(err.to_string()))?;
+    if let Some(check) = check.filter(|_| placed.is_empty()) {
+        ahead::look(pool, &connection, id, plan, check).await?;
+    }
     make_dirs(pool, id, &plan.root, &plan.dir).await?;
     let mut tracker = Tracker::new(pool, id, &plan.files);
     let copied = tracker.progress();
@@ -386,7 +390,10 @@ fn seedbox_error(err: impl std::fmt::Display) -> Stop {
 }
 
 /// Checks the file on the seedbox is a regular file of the size Deluge reported.
-async fn check_remote(sftp: &russh_sftp::client::SftpSession, file: &Planned) -> Result<(), Stop> {
+pub(super) async fn check_remote(
+    sftp: &russh_sftp::client::SftpSession,
+    file: &Planned,
+) -> Result<(), Stop> {
     let remote = sftp
         .symlink_metadata(file.remote.clone())
         .await
