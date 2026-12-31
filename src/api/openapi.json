@@ -28818,6 +28818,7 @@
               "downloads_failed",
               "downloads_held",
               "follow_failed",
+              "files_vanished",
               "files_missing",
               "files_unparsed",
               "library_findings",

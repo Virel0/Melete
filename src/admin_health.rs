@@ -46,7 +46,7 @@ pub struct Finding {
     pub level: Level,
     /// Stable, for apps to act on: no_indexers, indexers_all_off, indexers_off,
     /// indexer_failed, indexer_limited, indexer_closed, requests_waiting, downloads_failed, downloads_held, follow_failed,
-    /// files_missing, files_unparsed, library_findings, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
+    /// files_vanished, files_missing, files_unparsed, library_findings, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
     /// disk_nearly_full, tmdb_off, tmdb_refused, tmdb_failing, titles_unmatched,
     /// runtime_checks_failed, requests_no_profile, movies_high_frame_rate,
     /// anime_unstyled_subtitles, proxy_down, library_unreachable, proxy_way_opens_household,

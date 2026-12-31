@@ -87,8 +87,9 @@ async fn scan_noting(
 ) -> anyhow::Result<ScanReport> {
     let root = library.path.clone();
     let folders = progress.folders();
+    let apart = super::walk::within(pool, library).await?;
     let walk = tokio::task::spawn_blocking(move || {
-        super::walk::walk_from(&root, Media::Audio, None, &folders)
+        super::walk::walk_from(&root, &apart, Media::Audio, None, &folders)
     });
     let walked = progress
         .walking(
