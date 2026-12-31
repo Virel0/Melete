@@ -90,6 +90,14 @@ test("a series is a collection in order, its unnumbered books last and never sai
   assert.deepEqual(nextUp(books, placesOf({ 2: [1, 5], 3: [1, 6] })), []);
 });
 
+test("one author spelled several ways is still one author of a collection", () => {
+  const by = (...names) => collectionOf({ name: "Tides", entries: names.map((n, i) => book(i, `Tide ${i}`, n, "Tides")) }, new Map()).author;
+  assert.equal(by("Rowe, A. B.", "A.B. Rowe", "A. B. Rowe"), "A.B. Rowe");
+  assert.equal(by("Rowe, A.", null), "Rowe, A.");
+  assert.equal(by("A. Rowe", "B. Rowe"), "Several authors");
+  assert.equal(by(null), null);
+});
+
 test("suggestions are unread titles by authors you've read, leaving out what's shown already", () => {
   const places = placesOf({ 1: [1, 9] });
   const titles = titlesOf(library, places);

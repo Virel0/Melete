@@ -100,11 +100,17 @@ export function bookSeries(library) {
     .map((s) => ({ ...s, entries: s.entries.sort((a, b) => (a.number === null) - (b.number === null)) }));
 }
 
+// An author's name as compared, whichever way round and spaced it's written: "Rowling, J.K." is
+// "J. K. Rowling".
+const authorKey = (name) => (name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [name]).sort().join(" ");
+
 // A series of books as a title to show and open, by its first book's cover and page.
 export function collectionOf({ name, entries }, places) {
   const read = entries.filter((e) => readingOf(e, places) === "read").length;
-  const authors = [...new Set(entries.map((e) => e.author).filter(Boolean))];
-  return { name, entries, read, author: authors.length === 1 ? authors[0] : authors.length ? "Several authors" : null };
+  // The first spelling the right way round is the one shown.
+  const names = entries.map((e) => e.author).filter(Boolean);
+  const several = new Set(names.map(authorKey)).size > 1;
+  return { name, entries, read, author: several ? "Several authors" : names.find((n) => !n.includes(",")) ?? names[0] ?? null };
 }
 
 // Next in the series you've read some of: the first not read after the last one read, for a
