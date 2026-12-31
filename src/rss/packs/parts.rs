@@ -38,8 +38,9 @@ pub(in crate::rss) async fn part_kind(
 ) -> anyhow::Result<Result<Kind, String>> {
     let downloads: Vec<ForSeason> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT title, {UNSETTLED} AS unsettled, placed FROM downloads d
-         WHERE wanted_series_id = ?1 AND {} AND state <> 'failed'",
+         WHERE wanted_series_id = ?1 AND {} AND {}",
         crate::downloads::brings_season("d", "?2"),
+        crate::downloads::IN_THE_WAY,
     )))
     .bind(wanted_series_id)
     .bind(season)
@@ -123,6 +124,51 @@ async fn brought(
     episodes.sort_unstable();
     episodes.dedup();
     Ok(episodes)
+}
+
+/// A video a download put in the library: its season, first episode and last, as numbered here.
+type PlacedVideo = (Option<i64>, Option<i64>, Option<i64>);
+
+/// The episodes of `season` a settled download taken for all of it brought, `placed` where it put
+/// its files; None when that can't be told: a video of it isn't known here any more by the name
+/// it was given, or has no episode, or (unless it's of `several` seasons) is of another season.
+pub(in crate::rss) async fn brought_whole(
+    pool: &SqlitePool,
+    season: i64,
+    several: bool,
+    placed: &str,
+) -> anyhow::Result<Option<Vec<i64>>> {
+    let names: Vec<String> = serde_json::from_str(placed)?;
+    let videos = names
+        .iter()
+        .filter(|n| crate::transfer::has_extension(n, crate::transfer::VIDEO))
+        .count();
+    // Each path looked up by its library and name: joined the other way, the whole library is read
+    // for each file.
+    let known: Vec<PlacedVideo> = sqlx::query_as(
+        "SELECT f.season, f.episode, f.episode_end
+         FROM json_each(?) p CROSS JOIN libraries l CROSS JOIN media_files f
+         WHERE substr(p.value, 1, length(l.path) + 1) = l.path || '/'
+           AND f.library_id = l.id AND f.rel_path = substr(p.value, length(l.path) + 2)",
+    )
+    .bind(placed)
+    .fetch_all(pool)
+    .await?;
+    if known.len() < videos {
+        return Ok(None);
+    }
+    let mut episodes = Vec::new();
+    for (of, first, last) in known {
+        let (Some(of), Some(first)) = (of, first) else {
+            return Ok(None);
+        };
+        if of == season {
+            episodes.extend(first..=last.unwrap_or(first));
+        } else if !several {
+            return Ok(None);
+        }
+    }
+    Ok((!episodes.is_empty()).then_some(episodes))
 }
 
 /// A pack's part narrowed to the episodes in `own`; None when it takes none of them.

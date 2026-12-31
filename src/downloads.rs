@@ -53,6 +53,12 @@ pub fn brings_season(d: &str, season: &str) -> String {
     )
 }
 
+/// SQL: whether a `downloads` row stands in the way of fetching what it was for again: it's on its
+/// way or was brought in, and what it brought wasn't removed since (an admin removing the title to
+/// make room).
+pub(crate) const IN_THE_WAY: &str =
+    "(state <> 'failed' AND NOT (state = 'imported' AND removed_at IS NOT NULL))";
+
 /// SQL: the episodes of `season` download row `d` was taken for, as a JSON array; NULL for the
 /// whole season. For the season it was grabbed for, its own `episodes`; for another of a pack
 /// of several seasons, that season's in `seasons`.
@@ -182,6 +188,8 @@ pub enum Refused {
     NoLink,
     /// Already downloaded or downloading: that download's id.
     Already(i64),
+    /// It was tried before and failed, with nothing left to bring home: that download's id.
+    FailedBefore(i64),
     /// The indexer's link didn't give a torrent.
     Fetch(String),
     /// Deluge refused it or couldn't be reached: why.
@@ -206,6 +214,10 @@ impl std::fmt::Display for Refused {
             Refused::NotAccepted(why) => write!(f, "it was turned down: {why}"),
             Refused::NoLink => f.write_str("the indexer gave no download link"),
             Refused::Already(id) => write!(f, "it's already download {id}"),
+            Refused::FailedBefore(id) => write!(
+                f,
+                "it's download {id}, which failed; take that off the list to grab it again"
+            ),
             Refused::Fetch(why) => write!(f, "couldn't get the torrent: {why}"),
             Refused::Deluge(why) => f.write_str(why),
             Refused::Soulseek => {

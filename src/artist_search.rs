@@ -323,6 +323,7 @@ pub(crate) async fn grab_best_except(
                 refused @ (Refused::Fetch(_)
                 | Refused::Deluge(_)
                 | Refused::NoLink
+                | Refused::FailedBefore(_)
                 | Refused::Blocklisted
                 | Refused::NotAccepted(_)
                 | Refused::Slskd(_)

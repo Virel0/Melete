@@ -7,6 +7,7 @@ use sqlx::SqlitePool;
 
 mod anime_subtitles;
 mod disks;
+mod downloads;
 mod frame_rates;
 mod library_files;
 mod matching;
@@ -15,6 +16,7 @@ mod rss_failures;
 
 use anime_subtitles::*;
 use disks::*;
+use downloads::*;
 use frame_rates::*;
 use library_files::*;
 use matching::*;
@@ -45,7 +47,8 @@ pub struct Finding {
     /// How much it matters.
     pub level: Level,
     /// Stable, for apps to act on: no_indexers, indexers_all_off, indexers_off,
-    /// indexer_failed, indexer_limited, indexer_closed, requests_waiting, downloads_failed, downloads_held, follow_failed,
+    /// indexer_failed, indexer_limited, indexer_closed, requests_waiting, downloads_failed, downloads_held,
+    /// downloads_stopped, follow_failed,
     /// files_vanished, files_missing, files_unparsed, library_findings, backup_failed, backup_old, gpu_unavailable, opensubtitles_used_up,
     /// disk_nearly_full, tmdb_off, tmdb_refused, tmdb_failing, titles_unmatched,
     /// runtime_checks_failed, requests_no_profile, movies_high_frame_rate,
@@ -118,6 +121,7 @@ pub async fn check(pool: &SqlitePool) -> anyhow::Result<Health> {
     requests_waiting(pool, &mut found).await?;
     downloads_failed(pool, &mut found).await?;
     downloads_held(pool, &mut found).await?;
+    downloads_stopped(pool, &mut found).await?;
     follows_failed(pool, &mut found).await?;
     library_files(pool, &mut found).await?;
     library_findings(pool, &mut found).await?;
@@ -249,80 +253,6 @@ async fn requests_waiting(pool: &SqlitePool, found: &mut Found) -> anyhow::Resul
         }
     }
     Ok(())
-}
-
-/// Downloads that failed, by the service of what they were for: a series' under Anime when the
-/// managed lists and history place it there (wanted as anime, or its folder's library has the
-/// anime category). One superseded by another download that brought its item in isn't counted.
-async fn downloads_failed(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
-    let failed = format!(
-        "d.state = 'failed' AND {} IS NULL",
-        crate::downloads::superseded_by("d")
-    );
-    for (area, failed) in downloads_by_area(pool, &failed).await? {
-        if failed > 0 {
-            found.add(
-                area,
-                Level::Problem,
-                "downloads_failed",
-                format!("{} failed.", plural(failed, "download", "downloads")),
-                failed,
-                None,
-            );
-        }
-    }
-    Ok(())
-}
-
-/// Downloads that wait for an admin because of what's in them (`transfer::contents`).
-async fn downloads_held(pool: &SqlitePool, found: &mut Found) -> anyhow::Result<()> {
-    for (area, held) in downloads_by_area(pool, "d.held IS NOT NULL").await? {
-        if held > 0 {
-            found.add(
-                area,
-                Level::Waiting,
-                "downloads_held",
-                format!(
-                    "{} held because of what's in {}: import or {} {}.",
-                    plural(held, "download is", "downloads are"),
-                    if held == 1 { "it" } else { "them" },
-                    if area == "books" { "refuse" } else { "block" },
-                    if held == 1 { "it" } else { "them" },
-                ),
-                held,
-                None,
-            );
-        }
-    }
-    Ok(())
-}
-
-/// How many downloads `which` (a condition on `downloads d`) fits, in each area downloads are
-/// listed in.
-async fn downloads_by_area(
-    pool: &SqlitePool,
-    which: &str,
-) -> sqlx::Result<[(&'static str, i64); 5]> {
-    let (movies, series, anime, music, books): (i64, i64, i64, i64, i64) =
-        sqlx::query_as(sqlx::AssertSqlSafe(format!(
-            "SELECT count(d.wanted_movie_id),
-                count(CASE WHEN t.service = 'series' THEN 1 END),
-                count(CASE WHEN t.service = 'anime' THEN 1 END),
-                count(d.wanted_album_id) + count(d.wanted_song_id),
-                count(d.wanted_book_id) + count(d.wanted_comic_id)
-         FROM downloads d
-         LEFT JOIN title_event_titles t ON t.kind = 'series' AND t.wanted_id = d.wanted_series_id
-         WHERE {which}"
-        )))
-        .fetch_one(pool)
-        .await?;
-    Ok([
-        ("movies", movies),
-        ("series", series),
-        ("anime", anime),
-        ("music", music),
-        ("books", books),
-    ])
 }
 
 /// Followed artists whose last look for new albums failed; it's tried again the next day.
@@ -660,6 +590,30 @@ mod tests {
                 .map(|f| f.code)
                 .collect::<Vec<_>>(),
             ["indexers_all_off"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_torrent_deluge_stopped_with_an_error_is_a_problem() {
+        let pool = db::open_in_memory().await;
+        sqlx::query(
+            "INSERT INTO wanted_movies (id, tmdb_id, title, monitored, source, added_at)
+                 VALUES (1, 5, 'Dune', 1, 'manual', 0);
+             INSERT INTO downloads (infohash, title, wanted_movie_id, decision, state, message,
+                 added_at, updated_at)
+             VALUES ('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Dune', 1, '{}', 'downloading',
+                     'Deluge: No space left on device', 0, 0),
+                    ('bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'Dune 2', 1, '{}', 'downloading',
+                     'Downloading', 0, 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let health = check(&pool).await.unwrap();
+        let movies = of(&health, "movies");
+        assert_eq!(
+            movies.iter().map(|f| (f.code, f.count)).collect::<Vec<_>>(),
+            [("downloads_stopped", 1)]
         );
     }
 

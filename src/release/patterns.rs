@@ -27,29 +27,38 @@ macro_rules! tokens {
 }
 
 pub(super) const CH: &str = r"(?:[\s.]?[1-9][\s.][01])?";
+/// A source written against the resolution ("BD1080p", "[Bluray720p]").
+const ON: &str = r"(?:blu-?ray|bd|web-?dl|web-?rip|web|hdtv|hd|uhd)?";
+/// Subtitles, in the languages names say it in.
+const SUBTITLED: &str = r"(?:soft|hard)?-?sub(?:s|bed|titles?|titled)?|napisy|titulky|subtitulad[oa]s?|subt[ií]tulos|legendas|legendad[oa]s?|untertitel|sottotitoli";
+/// Streaming services named with a picture size ("AmazonHD", "NetflixUHD").
+const SERVICE: &str = r"(?:amazon|netflix|itunes|disney|hbomax|maxdome|web)(?:sd|hd|uhd)";
 
 tokens! {
     // Strong: these end a title wherever they appear.
-    R2160 = r"2160p|3840x2160";
-    R1080 = r"1080[pi]|1920x1080";
-    R720 = r"720p|1280x720";
-    R576 = r"576[pi]";
-    R480 = r"480[pi]|640x480";
-    REMUX = r"remux|bdremux";
-    BLURAY = r"blu-?ray|bdrip|brrip|bd25|bd50|bd66|bd100|uhd-?bluray";
-    WEBRIP = r"web-?rip";
-    WEBDL = r"web-?dl";
+    R2160 = &format!(r"{ON}2160p|3840x2160");
+    R1080 = &format!(r"{ON}1080[pi]|1920x1080|1440p|4kto1080p");
+    R720 = &format!(r"{ON}720p|1280x720|960p");
+    R576 = &format!(r"{ON}576[pi]");
+    R480 = &format!(r"{ON}480[pi]|640x480|848x480|360p|540p");
+    REMUX = r"(?:bd|uhd)?-?remux";
+    BLURAY = r"(?:m|uhd-?)?blu[\s._-]?ray(?:\d{3,4}p)?|bdrip|brrip|bdmux|bdlight|bdfull|bdiso|uhd-?bd(?:rip)?|uhd2bd|bd-?(?:25|50|66|100)|hd[\s._-]?dvd|hd-?dvdrip";
+    WEBRIP = r"web-?rip|webmux|web-?dl-?rip";
+    WEBDL = &format!(r"web-?dl|{SERVICE}");
     HDTV = r"hdtv|pdtv|dsr|tvrip|sdtv";
-    DVDRIP = r"dvd-?rip|dvd5|dvd9|dvdr";
-    CAMRIP = r"hdcam|camrip|hqcam|hd-?cam";
-    TELESYNCS = r"telesync|hd-?ts";
-    TELECINES = r"telecine|hd-?tc";
-    SCREENERS = r"dvdscr|screener";
+    DVDRIP = r"dvd-?rip|(?:\dx?)?dvd[59]|m?dvd-?r";
+    CAMRIP = r"hd-?cam(?:-?rip)?|cam-?rip|hq-?cam|new-?cam";
+    TELESYNCS = r"telesynch?|h[dq]-?ts(?:-?rip)?|ts-?rip|p(?:re)?-?dvd(?:-?rip)?";
+    TELECINES = r"telecine|hd-?tc(?:-?rip)?|tc-?rip";
+    SCREENERS = r"(?:dvd|bd|web|hd)-?scr|(?:dvd-?)?screener";
     H264 = r"x264|h[\s.]?264|avc";
     H265 = r"x265|h[\s.]?265|hevc";
+    // Named in letters, which a group's name may be too ("720p.HDTV.x264-FHD").
+    FHD = r"fhd";
     // Weak: only once the title is over.
     R4K = r"4k|uhd";
-    BD = r"bd";
+    BDRIP = r"bdrip|brrip";
+    BD = r"bd(?:\d{3,4}p)?";
     WEB = r"web|amzn|nf|dsnp|hmax|max|atvp|pcok|hulu|itunes|cr|stan|it";
     DVD = r"dvd|ntsc|pal";
     CAM = r"cam";
@@ -58,10 +67,12 @@ tokens! {
     SCREENER = r"scr";
     HDRIP = r"hdrip";
     COMPLETE = r"complete";
-    DISC_SIZE = r"bd25|bd50|bd66|bd100";
-    DVD_DISC = r"dvd-?r|dvd5|dvd9";
+    DISC_SIZE = r"bd-?(?:25|50|66|100)";
+    DVD_DISC = r"m?dvd-?r|(?:\dx?)?dvd[59]";
     DISC_CODEC = r"avc|vc-?1|mpeg-?2";
-    ISO = r"iso";
+    ISO = r"iso|bdiso|bdfull";
+    UNTOUCHED = r"untouched";
+    ENCODER = r"x26[45]";
     DOLBY_VISION = r"dv|dovi|dolby[\s._-]?vision";
     HDR10_PLUS = r"hdr10\+|hdr10plus|hdr10p";
     HDR10 = r"hdr10|hdr";
@@ -83,34 +94,42 @@ tokens! {
     PCM = &format!(r"l?pcm{CH}");
     MP3 = r"mp3";
     DUAL_AUDIO = r"dual[\s._-]?audio|dual";
-    DUAL_LANGUAGE = r"(?:german|french|italian|spanish)[\s._-]dl|dl[\s._-]audio";
+    DUAL_LANGUAGE = r"(?:german|french|italian|spanish)(?:[\s._-](?:dubbed|synced|e?ac3d?|ddp?(?:\d{2})?|dts(?:hd|d)?|truehd|atmos|opus|aac|\d)){0,5}[\s._-]dl|dl[\s._-]audio";
     MULTI_SUBS = r"multi[\s._-]?subs?|multisubs?|multiple[\s._-]?subtitles?";
     MULTI = r"multi|multi[\s._-]?audio";
     VOSTFR = r"vostfr|subfrench|subfr";
     HARDSUB = r"hardsubs?|hc|hardcoded|hardcoded[\s._-]?subs?|korsubs?";
-    DUB = r"english[\s._-]?dub(?:bed)?|eng[\s._-]?dub|dub(?:bed)?";
+    ENGLISH_DUB = r"english[\s._-]?dub(?:bed)?|eng[\s._-]?dub";
+    DUB = r"dub(?:bed)?";
+    LANGUAGE_WORD = &format!(r"multi-?subs?|{SUBTITLED}|dub(?:bed)?|audio|dl|multi|lek");
 }
 
 /// Languages by name, as (pattern, ISO 639-1): every language Radarr and Sonarr know, by full
 /// name and the tags scene names use. Regional variants come before their language, and a
 /// match is taken out before the next is looked for, so "POR-BR" isn't Portuguese as well.
 pub(super) const LANGUAGE_NAMES: &[(&str, &str)] = &[
-    (r"english|eng", "en"),
+    (r"english|eng|ingl[eé]s|ing", "en"),
     (r"japanese|jpn|jap|jp", "ja"),
-    (r"french|truefrench|vff|vfq|vf2|vfi", "fr"),
-    (r"german|ger|deutsch", "de"),
+    (r"french|truefrench|vff|vfq|vf2|vfi|vf|fra|fre", "fr"),
+    (r"german|ger|deutsch|swiss[\s._-]?german", "de"),
     (r"brazilian|pt[\s._-]?br|por[\s._-]?br|dublado", "pt-br"),
     (r"latino|spa[\s._-]la|es[\s._-]la|latam", "es-419"),
-    (r"spanish|spa|esp|castellano", "es"),
+    (r"spanish|spa|esp|castellano|español", "es"),
     (r"italian|ita", "it"),
     (r"korean|kor", "ko"),
-    (r"chinese|chi|chs|cht|mandarin|cantonese", "zh"),
+    (
+        r"chinese|chi|chs|cht|mandarin|cantonese|国语(?:音轨|配音)?|國語|粤语|粵語",
+        "zh",
+    ),
     (r"russian|rus", "ru"),
     (r"portuguese|por", "pt"),
     (r"hindi|hin", "hi"),
     (r"flemish", "nl-be"),
     (r"dutch|nld", "nl"),
-    (r"polish|pldub|pol", "pl"),
+    (
+        r"polish|(?:pl[\s._-]?(?:dub|lek)|(?:dub|lek)[\s._-]?pl)|pol",
+        "pl",
+    ),
     (r"swedish|swe", "sv"),
     (r"danish", "da"),
     (r"norwegian|nor", "no"),
@@ -118,10 +137,10 @@ pub(super) const LANGUAGE_NAMES: &[(&str, &str)] = &[
     (r"icelandic", "is"),
     (r"turkish", "tr"),
     (r"greek", "el"),
-    (r"hungarian|hun", "hu"),
-    (r"hebrew|heb", "he"),
+    (r"hungarian|hun(?:[\s._-]?dub(?:bed)?)?", "hu"),
+    (r"hebrew|heb(?:[\s._-]?dub(?:bed)?)?", "he"),
     (r"lithuanian", "lt"),
-    (r"latvian", "lv"),
+    (r"latvian|lav", "lv"),
     (r"estonian", "et"),
     (r"czech|cze", "cs"),
     (r"slovak", "sk"),
@@ -129,8 +148,8 @@ pub(super) const LANGUAGE_NAMES: &[(&str, &str)] = &[
     (r"croatian|hrv", "hr"),
     (r"serbian|srb", "sr"),
     (r"bosnian", "bs"),
-    (r"bulgarian|bgaudio", "bg"),
-    (r"romanian|rum", "ro"),
+    (r"bulgarian|bg[\s._-]?audio", "bg"),
+    (r"romanian|rum|ro[\s._-]?dub(?:bed)?", "ro"),
     (r"ukrainian|ukr", "uk"),
     (r"arabic|ara", "ar"),
     (r"persian|farsi", "fa"),
@@ -147,11 +166,70 @@ pub(super) const LANGUAGE_NAMES: &[(&str, &str)] = &[
     (r"albanian", "sq"),
     (r"afrikaans", "af"),
     (r"georgian", "ka"),
-    (r"mongolian", "mn"),
-    (r"romansh", "rm"),
+    (r"mongolian|khalkha", "mn"),
+    (r"romans(?:h|ch)|rumantsch", "rm"),
     (r"tagalog|filipino", "tl"),
     (r"urdu", "ur"),
-    (r"catalan", "ca"),
+    (r"catal[aà]n?|catalán|cat", "ca"),
+    (r"irish|gaeilge", "ga"),
+    (r"gujarati", "gu"),
+    (r"punjabi", "pa"),
+    (r"azerbaijani", "az"),
+    (r"uzbek", "uz"),
+];
+
+/// Languages by their country's or ISO 639-1 code, which only counts in capitals and among the
+/// tags: "it", "no" and "nl" mean too much else.
+pub(super) const LANGUAGE_CODES: &[(&str, &str)] = &[
+    ("EN", "en"),
+    ("FR", "fr"),
+    ("ES", "es"),
+    ("DE", "de"),
+    ("JA", "ja"),
+    ("RU", "ru"),
+    ("PL", "pl"),
+    ("CZ", "cs"),
+    ("SK", "sk"),
+    ("HU", "hu"),
+    ("RO", "ro"),
+    ("BG", "bg"),
+    ("LT", "lt"),
+    ("LV", "lv"),
+    ("UA", "uk"),
+    ("KA", "ka"),
+];
+/// "[Subs: English, French]".
+pub(super) static SUBTITLE_BRACKET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"(?i)[\[(]\s*(?:{SUBTITLED})[\s:._-][^\])]*[\])]"))
+        .expect("a valid pattern")
+});
+/// Codes listed as subtitles: "EN+ES Subs", "SUB-PL", "Subs: EN FR DE", "ENSub". Not "WEB-DL
+/// Subs", whose "DL" is no code.
+pub(super) static CODES_OF_SUBTITLES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"\b(?:(?:(?:[A-CE-Z][A-Z]|D[A-KM-Z])[\s._+,/-]+)+(?i:{SUBTITLED})|[A-Z]{{2}}(?i:subs?|subbed)|(?i:{SUBTITLED}):?[\s._-]?[A-Z]{{2}}(?:[\s._+,/-]+[A-Z]{{2}})*)\b",
+    ))
+    .expect("a valid pattern")
+});
+/// "DTS-ES", a sound format rather than Spanish.
+pub(super) static DTS_ES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bdts(?:[\s._-]?hd)?(?:[\s._-]?ma)?[\s._-]es\b").expect("a valid pattern")
+});
+/// What a name ends with after its last dash, and a site: "-GROUP", "-[SITE.LT]", "-GROUP[site.ru]".
+pub(super) static LAST_DASH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"-(?:\[[^\]]*\]|[^\s\-.]+)$|(?:-[^\s\-.\[]+)?\s?\[[^\s\]]+\.[A-Za-z]{2,}\]$")
+        .expect("a valid pattern")
+});
+/// A language's whole name, which counts as a tag in any case where a title can't be.
+pub(super) static LANGUAGE_NAME: LazyLock<Regex> = LazyLock::new(|| {
+    let names: Vec<&str> = LANGUAGE_NAMES.iter().map(|(names, _)| *names).collect();
+    Regex::new(&format!(r"(?i)^(?:\dx)?(?:{})$", names.join("|"))).expect("a valid pattern")
+});
+/// Words an episode's name puts before a language it's about: "The German", "Pardon My French".
+pub(super) const ABOUT_A_LANGUAGE: &[&str] = &[
+    "the", "a", "an", "my", "your", "his", "her", "our", "their", "in", "of", "to", "from", "for",
+    "and", "with", "speak", "speaking", "learning", "good", "going", "double", "half", "nail",
+    "country", "easy", "dawn", "pad",
 ];
 
 /// Each language as audio, and as subtitles ("Eng Subs", "Sub ITA", "SUBBED.ENG").
@@ -160,12 +238,16 @@ pub(super) static LANGUAGES: LazyLock<Vec<(Regex, Regex, &'static str)>> = LazyL
         .iter()
         .map(|(names, code)| {
             let subtitle = format!(
-                r"(?:{names})[\s._-]?(?:subs?|subbed|subtitles?)|(?:subs?|subbed|subtitles?)[\s._-]?(?:{names})|(?:{names})subs?"
+                r"(?:{names})[\s._-]?(?:hc[\s._-])?(?:{SUBTITLED})|(?:{SUBTITLED}):?[\s._-]?(?:en[\s._-])?(?:{names})|(?:{names})subs?"
             );
-            (token(names), token(&subtitle), *code)
+            (token(&format!(r"(?:\dx)?(?:{names})")), token(&subtitle), *code)
         })
         .collect()
 });
+
+/// Brackets and what's in them.
+pub(super) static BRACKETS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\[[^\]]*\]|\([^)]*\)").expect("a valid pattern"));
 
 // Every pattern from here on is a literal, and the tests read names with each of them, so
 // none of the `expect`s below can fire.
@@ -373,17 +455,32 @@ pub(super) const NOT_GROUPS: &[&str] = &[
     "dl", "rip", "hd", "ma", "x264", "x265", "h264", "h265", "hevc", "avc", "web", "audio", "subs",
     "sub", "dub", "remux", "hdr", "dv", "atmos", "uhd", "bluray", "1080p", "2160p", "720p",
 ];
-/// Usenet posters' suffixes after the real group.
-pub(super) const POSTER_SUFFIXES: &[&str] = &[
-    "obfuscated",
-    "xpost",
-    "scrambled",
-    "postbot",
-    "rakuv",
-    "sample",
-];
+/// What reposters add after the real group.
+pub(super) static REPOSTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)-(?:obfuscat(?:ed|ion)|xpost|scrambled|postbot|rakuv[a-z0-9]*|sample|asrequested|alternativetorequested|buymore|chamele0n|gerov|z0ids3n|whiterev|altezachen|4p|4planet|nzbgeek|rp|repackpost|pre|\d)$",
+    )
+    .expect("a valid pattern")
+});
 /// Groups whose name has a dash in it.
-pub(super) const DASHED_GROUPS: &[&str] = &["D-Z0N3"];
+pub(super) static DASHED_GROUP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|[-.\s])(D-Z0N3|Erai-raws|Fight-BB|Blu-bits|DX-TV|FTW-HS|VH-PROD)$")
+        .expect("a valid pattern")
+});
+/// Collectives that sign after their encoder: "(… Tigole) [QxR]".
+pub(super) static COLLECTIVE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)[\s.\[(](QxR|TAoE|UTR|SEV|HDO)[\])]*$").expect("a valid pattern")
+});
+/// "[Softsubs (Group)]", which names the group of a name that starts with its title.
+pub(super) static SOFTSUBS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\[softsubs \(([^()]+)\)\]").expect("a valid pattern"));
+/// A last word that says something else than who made the release.
+pub(super) static NO_ENCODER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^(?:[\d.]+|.*\d(?:bits?|p|i|fps|[gm]i?b|ch)|bits?|x26[45]|h26[45]|hevc|avc|av1|vc-?1|xvid|sdr|hdr.*|dv|dovi|hlg|remux|hybrid|aac.*|e?ac-?3|ddp?.*|dts.*|flac|opus|truehd|atmos|l?pcm|ma|multi|dual|audio|e?-?subs?|multi-?subs?|web.*|blu-?ray|bd.*|hdtv|dvd.*|uhd|raw|batch|complete|proper|repack\d?|v\d|mkv|mp4|avi|dub(?:bed)?|uncensored|uncut|extended|remastered|imax|amzn|nf|dsnp|hmax|atvp|pcok|hulu|itunes|cr|[gm]i?b|subtitle[sd]?|softsubs?|hardsubs?)$",
+    )
+    .expect("a valid pattern")
+});
 /// A digit that isn't one of 0 to 9.
 pub(super) static OTHER_DIGIT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\p{Nd}--0-9]$").expect("a valid pattern"));

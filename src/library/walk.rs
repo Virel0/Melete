@@ -68,10 +68,12 @@ pub(super) fn walk_from(
         if apart.contains(&dir) {
             continue;
         }
-        let entries: Vec<fs::DirEntry> = fs::read_dir(&dir)
+        let mut entries: Vec<fs::DirEntry> = fs::read_dir(&dir)
             .with_context(|| format!("reading {}", dir.display()))?
             .collect::<Result<_, _>>()
             .with_context(|| format!("reading {}", dir.display()))?;
+        // Disks list them in any order; by name, two scans of the same files go alike.
+        entries.sort_unstable_by_key(fs::DirEntry::file_name);
         folders.fetch_add(1, Ordering::Relaxed);
         if depth > 0
             && entries

@@ -2,44 +2,97 @@
 
 use super::*;
 
-/// "-GROUP" at the end, ignoring a trailing "[site]" tag and Usenet poster suffixes.
+/// The group a name ends with: "-GROUP", ignoring a trailing "[site]" tag, what reposters add
+/// and a language, or the encoder that signs inside the brackets of its tags ("(1080p … Tigole)").
 pub(super) fn suffix_group(rest: &str) -> Option<String> {
-    let mut trimmed = rest.trim_end();
+    let whole = rest.trim_end().trim_end_matches('-');
+    if let Some(caps) = SOFTSUBS
+        .captures(whole)
+        .or_else(|| COLLECTIVE.captures(whole))
+    {
+        return Some(caps[1].to_owned());
+    }
+    let mut trimmed = whole;
     // "-[YTS.MX]" is the group; "[TGx]" and "(eztv)" after it are the site.
     if let Some(i) = trimmed.rfind(['[', '('])
         && trimmed.ends_with([']', ')'])
     {
-        if trimmed[..i].ends_with('-') {
+        let site = trimmed[..i].trim_end_matches('-').ends_with(']');
+        if trimmed[..i].ends_with('-') && !site {
             let group = &trimmed[i + 1..trimmed.len() - 1];
             return (!group.is_empty() && group.len() <= 32).then(|| group.to_owned());
         }
+        if let Some(encoder) = encoder(&trimmed[i + 1..trimmed.len() - 1]) {
+            return Some(encoder);
+        }
         trimmed = trimmed[..i].trim_end();
-    }
-    while let Some((before, last)) = trimmed.rsplit_once('-') {
-        if POSTER_SUFFIXES.contains(&last.to_ascii_lowercase().as_str()) {
-            trimmed = before;
-        } else {
-            break;
+        if site {
+            trimmed = trimmed.trim_end_matches('-');
+            trimmed = trimmed
+                .rfind('[')
+                .map_or(trimmed, |i| trimmed[..i].trim_end());
         }
     }
-    if let Some(dashed) = DASHED_GROUPS
-        .iter()
-        .find(|g| trimmed.ends_with(&format!("-{g}")))
-    {
-        return Some((*dashed).to_owned());
+    dashed_group(trimmed)
+}
+
+/// The group after the last dash.
+fn dashed_group(name: &str) -> Option<String> {
+    let mut trimmed = name;
+    while let Some(found) = REPOSTER.find(trimmed) {
+        trimmed = &trimmed[..found.start()];
     }
-    let (_, group) = trimmed.rsplit_once('-')?;
-    let plain = !group.is_empty()
-        && group.len() <= 32
-        && group
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.');
-    let first_part = group
-        .split('.')
+    if let Some((before, last)) = trimmed.rsplit_once([' ', '_', '.'])
+        && last.len() > 3
+        && LANGUAGE_NAME.is_match(last)
+        && before
+            .rsplit_once('-')
+            .is_some_and(|(_, group)| is_group(group))
+    {
+        trimmed = before;
+    }
+    if let Some(caps) = DASHED_GROUP.captures(trimmed) {
+        return Some(caps[1].to_owned());
+    }
+    let (before, group) = trimmed.rsplit_once('-')?;
+    // "DTS-X" and "DTS-ES" are sound formats.
+    let sound = before.to_ascii_lowercase().ends_with("dts")
+        && matches!(first_part(group).as_str(), "x" | "es");
+    let group = group.strip_prefix(' ').unwrap_or(group);
+    let spaced = trimmed.len() - group.len() > before.len() + 1;
+    // "x265 - GROUP" is a group only among the tags; elsewhere it's an episode's name.
+    if sound || (spaced && first_strong(before, 0).is_none()) {
+        return None;
+    }
+    let known = NO_ENCODER.is_match(group) || LANGUAGE_NAME.is_match(group);
+    (is_group(group) && !(spaced && known)).then(|| group.to_owned())
+}
+
+/// Whether a word after a dash can be a group.
+fn is_group(word: &str) -> bool {
+    !word.is_empty()
+        && word.len() <= 32
+        && word
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+        && !NOT_GROUPS.contains(&first_part(word).as_str())
+}
+
+/// A word up to its first dot, in lower case.
+fn first_part(word: &str) -> String {
+    word.split('.')
         .next()
         .unwrap_or_default()
-        .to_ascii_lowercase();
-    (plain && !NOT_GROUPS.contains(&first_part.as_str())).then(|| group.to_owned())
+        .to_ascii_lowercase()
+}
+
+/// Who signs last inside the brackets of a name's tags: "1080p BluRay x265 10bit Tigole",
+/// "… English - HONE".
+fn encoder(tags: &str) -> Option<String> {
+    first_strong(tags, 0)?;
+    let (before, last) = tags.trim_end().rsplit_once([' ', '-'])?;
+    let known = NO_ENCODER.is_match(last) || LANGUAGE_NAME.is_match(last);
+    (!before.is_empty() && is_group(last) && !known).then(|| last.to_owned())
 }
 
 pub(super) fn clean_title(raw: &str) -> String {

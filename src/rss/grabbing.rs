@@ -3,9 +3,11 @@
 
 use super::*;
 
+mod occupied;
 mod order;
 mod parts;
 mod whole;
+pub(in crate::rss) use occupied::{UNSETTLED, occupied};
 pub(in crate::rss) use order::{accepted, dual_audio_first, fewer_seasons_first};
 use parts::Parts;
 pub(crate) use whole::grab_whole_show;
@@ -181,6 +183,7 @@ pub(super) async fn grab_first(
                 refused @ (Refused::Fetch(_)
                 | Refused::Deluge(_)
                 | Refused::NoLink
+                | Refused::FailedBefore(_)
                 | Refused::Blocklisted
                 | Refused::NotAccepted(_)),
             ) => (None, Some(refused.to_string()), true),
@@ -237,6 +240,7 @@ pub(super) async fn grab_album(
                 refused @ (Refused::Fetch(_)
                 | Refused::Deluge(_)
                 | Refused::NoLink
+                | Refused::FailedBefore(_)
                 | Refused::Blocklisted
                 | Refused::NotAccepted(_)),
             ) => (None, Some(refused.to_string()), true),
@@ -254,112 +258,6 @@ pub(super) async fn grab_album(
         }
     }
     Ok(())
-}
-
-/// What's where a release would go: the movie, the episodes it covers, or the whole season
-/// for a pack. Files count in the wanted title's adopted folder and in any other folder known
-/// by the title's ids.
-pub(super) struct Occupied {
-    pub(super) files: i64,
-    /// Downloads for it that haven't failed.
-    pub(super) downloads: i64,
-    /// Of those, ones an upgrade must wait for: still on the way, or imported and not settled
-    /// (an upgrade whose old file hasn't been dealt with, or a new file not scanned yet).
-    pub(super) unsettled: i64,
-}
-
-/// Downloads an upgrade waits for, as a condition on `downloads`.
-pub(super) const UNSETTLED: &str = "(state IN ('downloading', 'completed', 'transferring')
-    OR (state = 'imported' AND replaces <> '[]' AND retired_at IS NULL)
-    OR (state = 'imported' AND replaces = '[]'
-        AND updated_at >= coalesce((SELECT min(last_scan_at) FROM libraries), 0)))";
-
-pub(super) async fn occupied(
-    pool: &SqlitePool,
-    target: Target,
-    wanted: &Wanted,
-    release: &Release,
-) -> anyhow::Result<Occupied> {
-    Ok(match target {
-        Target::Movie(id) => {
-            let files: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM media_files f JOIN movies m ON m.id = f.movie_id
-                 WHERE f.missing_since IS NULL
-                   AND (m.id = ? OR m.match_tmdb_id = ? OR m.arr_tmdb_id = ? OR m.tmdb_id = ?)",
-            )
-            .bind(wanted.movie_id)
-            .bind(wanted.tmdb_id)
-            .bind(wanted.tmdb_id)
-            .bind(wanted.tmdb_id)
-            .fetch_one(pool)
-            .await?;
-            let (downloads, unsettled): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT count(*), coalesce(sum({UNSETTLED}), 0) FROM downloads
-                 WHERE wanted_movie_id = ? AND state <> 'failed'"
-            )))
-            .bind(id)
-            .fetch_one(pool)
-            .await?;
-            Occupied {
-                files,
-                downloads,
-                unsettled,
-            }
-        }
-        Target::Series { id, season, .. } => {
-            // The episodes it covers; a season pack covers them all.
-            let (pack, first, last) = match &release.episodes {
-                Episodes::Standard { episodes, .. } => (
-                    false,
-                    episodes.iter().min().copied().unwrap_or(0),
-                    episodes.iter().max().copied().unwrap_or(0),
-                ),
-                _ => (true, i64::MIN, i64::MAX),
-            };
-            let files: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM media_files f JOIN series s ON s.id = f.series_id
-                 WHERE f.season = ? AND f.missing_since IS NULL
-                   AND f.episode <= ? AND coalesce(f.episode_end, f.episode) >= ?
-                   AND (s.id = ? OR s.match_tmdb_id = ? OR s.arr_tmdb_id = ? OR s.tmdb_id = ?
-                        OR s.arr_tvdb_id = ? OR s.tvdb_id = ?)",
-            )
-            .bind(season)
-            .bind(last)
-            .bind(first)
-            .bind(wanted.series_id)
-            .bind(wanted.tmdb_id)
-            .bind(wanted.tmdb_id)
-            .bind(wanted.tmdb_id)
-            .bind(wanted.tvdb_id)
-            .bind(wanted.tvdb_id)
-            .fetch_one(pool)
-            .await?;
-            let (episode, episodes) = (
-                crate::downloads::episode_in_season("d", "?2"),
-                crate::downloads::episodes_for_season("d", "?2"),
-            );
-            let (downloads, unsettled): (i64, i64) = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT count(*), coalesce(sum({UNSETTLED}), 0) FROM downloads d
-                 WHERE wanted_series_id = ?1 AND {} AND state <> 'failed'
-                   AND (?3 OR {episode} BETWEEN ?4 AND ?5
-                        OR ({episode} IS NULL AND ({episodes} IS NULL OR EXISTS (
-                                SELECT 1 FROM json_each({episodes}) WHERE value BETWEEN ?4 AND ?5))))",
-                crate::downloads::brings_season("d", "?2"),
-            )))
-            .bind(id)
-            .bind(season)
-            .bind(pack)
-            .bind(first)
-            .bind(last)
-            .fetch_one(pool)
-            .await?;
-            Occupied {
-                files,
-                downloads,
-                unsettled,
-            }
-        }
-    })
 }
 
 /// A release as parsed, a series' one numbered from the first episode renumbered by the order

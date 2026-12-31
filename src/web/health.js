@@ -27,6 +27,7 @@ const WHERE = {
   requests_waiting: (area) => (area === "requests" ? "#/admin/requests/decide" : `#/admin/${area}/decide`),
   downloads_failed: (area) => `#/admin/${area}/activity`,
   downloads_held: (area) => `#/admin/${area}/activity`,
+  downloads_stopped: (area) => `#/admin/${area}/activity`,
   follow_failed: () => "#/admin/music",
   files_vanished: () => "#/admin/system/libraries",
   files_missing: () => "#/admin/system/libraries",

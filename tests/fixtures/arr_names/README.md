@@ -1,8 +1,8 @@
 # Release names from Sonarr and Radarr
 
 Sonarr and Radarr have spent years collecting release names their readers got wrong. These are
-the names in their tests of episodes, seasons, titles and years, and what Melete reads in each
-(`src/release/arr_names.rs` checks them).
+the names in their tests, and what Melete reads in each (`src/release/arr_names.rs` checks
+them).
 
 - `same.tsv`: names Melete reads the way they do.
 - `differs.tsv`: names it reads another way on purpose: their reading, then the reason.
@@ -10,6 +10,9 @@ the names in their tests of episodes, seasons, titles and years, and what Melete
 Each row is a name, then the title, year and episodes Melete reads. `S1 E1-2` is episodes of a
 season, `S1-3` whole seasons, `S1 part 2` part of a season, `#5` an episode counted through the
 whole show, and `-` nothing.
+
+- `tags_same.tsv` and `tags_differs.tsv`: the same for a name's quality, the languages heard and
+  the group. Each row is a name, which of the three it's about and what Melete reads.
 
 | Reason | Why |
 |---|---|
@@ -32,6 +35,25 @@ whole show, and `-` nothing.
 | `group` | A second group or a site before the title stays part of it |
 | `number` | The same episode in another numbering, or both numbers kept |
 | `before` | A language before the year stays in the title ("The Good German 2006") |
+
+And for the tags:
+
+| Reason | Why |
+|---|---|
+| `noresolution` | No resolution in the name: Melete doesn't guess one for a stream or a file's extension, and a Blu-ray counts as 1080p |
+| `sd` | A broadcast with no resolution is standard definition |
+| `broadcast` | Melete has no separate quality for an untouched broadcast |
+| `noepisode` | With no episode or year, what comes before the first clear tag is the title |
+| `disc` | A disc's own video with no encoder named is a whole disc |
+| `sdtv` | 540p with no source is standard definition television |
+| `words` | No tag is clear enough to end the title, or the word isn't one Melete knows |
+| `subs` | Those languages, or the fansub group that wrote in them, are its subtitles, not its sound |
+| `short` | "Lat", "Tel" and "Geo" may be other words |
+| `cat` | "Subs" after the last language makes only that one a subtitle: the others may be dubs |
+| `lone` | Which word is the group isn't clear, so none is read |
+| `spaces` | A group's name with spaces in it isn't read whole |
+| `any` | Any encoder signed there is read, not only known ones |
+| `site` | After the tags in brackets, "[YTS.MX]" may be the site |
 
 ## Credit
 

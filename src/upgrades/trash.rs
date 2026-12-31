@@ -331,7 +331,7 @@ pub async fn restore(pool: &SqlitePool, id: i64) -> anyhow::Result<Result<(), No
             "its path isn't a plain one inside the library".into(),
         )));
     };
-    let pool_after = pool.clone();
+    let (pool_after, restored_to) = (pool.clone(), to.clone());
     let settled = health::settle(
         &from.clone(),
         TRASH_LIMIT,
@@ -352,11 +352,22 @@ pub async fn restore(pool: &SqlitePool, id: i64) -> anyhow::Result<Result<(), No
             if let Err(why) = moved {
                 return Ok(Err(NotRestored::Failed(why)));
             }
+            let mut tx = crate::db::write(&pool_after).await?;
             sqlx::query("UPDATE trashed_files SET restored_at = ? WHERE id = ?")
                 .bind(unix_now())
                 .bind(id)
-                .execute(&pool_after)
+                .execute(&mut *tx)
                 .await?;
+            // Back where it was: what brought it home counts as having done so again, before a
+            // scan has seen it.
+            sqlx::query(
+                "UPDATE downloads SET removed_at = NULL WHERE removed_at IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM json_each(placed) WHERE value = ?)",
+            )
+            .bind(restored_to.to_string_lossy())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
             crate::jobs::request_rescan();
             Ok::<_, sqlx::Error>(Ok(()))
         },

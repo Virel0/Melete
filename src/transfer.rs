@@ -80,7 +80,7 @@ const MAX_ATTEMPTS: i64 = 12;
 
 /// What's fetched: videos and subtitles. Samples, screenshots and info files stay behind, as
 /// a cron-based sync script would leave them.
-const VIDEO: &[&str] = &[
+pub(crate) const VIDEO: &[&str] = &[
     "mkv", "mp4", "m4v", "avi", "ts", "m2ts", "mov", "wmv", "webm", "mpg", "mpeg",
 ];
 const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "vtt", "sup"];
@@ -397,6 +397,7 @@ pub(crate) async fn finish(
             }
             sqlx::query(
                 "UPDATE downloads SET state = 'imported', destination = ?, attempts = 0, next_attempt_at = NULL,
+                     removed_at = NULL,
                      message = ?, updated_at = ?
                  WHERE id = ?",
             )
