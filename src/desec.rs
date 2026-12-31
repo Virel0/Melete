@@ -57,7 +57,7 @@ fn quoted(value: &str) -> String {
 impl Client {
     /// deSEC's API at `base` (its own, [`API`], but for tests), with `token`.
     pub fn new(base: &str, token: Secret) -> anyhow::Result<Client> {
-        let http = crate::proxy::Http::through(false, |b| {
+        let http = crate::proxy::Http::through(crate::outgoing::Purpose::DnsRecords, false, |b| {
             b.timeout(Duration::from_secs(20))
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(concat!("melete/", env!("CARGO_PKG_VERSION")))
@@ -73,7 +73,7 @@ impl Client {
     /// answer, or why there was none, in words without the token.
     async fn send(
         &self,
-        make: impl Fn(&crate::proxy::Http) -> reqwest::RequestBuilder,
+        make: impl Fn(&crate::proxy::Http) -> crate::proxy::Request,
     ) -> anyhow::Result<reqwest::Response> {
         for _ in 0..THROTTLED_TRIES {
             let answer = make(&self.http)

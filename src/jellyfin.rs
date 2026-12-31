@@ -131,12 +131,13 @@ impl Client {
         let mut authorization = HeaderValue::from_str(&format!("MediaBrowser Token=\"{key}\""))
             .map_err(|_| anyhow::anyhow!("the Jellyfin API key given isn't one"))?;
         authorization.set_sensitive(true);
-        let http = crate::proxy::Http::through(false, move |b| {
-            b.timeout(timeout)
-                .connect_timeout(CONNECT_TIMEOUT.min(timeout))
-                .redirect(reqwest::redirect::Policy::none())
-                .user_agent(concat!("melete/", env!("CARGO_PKG_VERSION")))
-        })?;
+        let http =
+            crate::proxy::Http::through(crate::outgoing::Purpose::Jellyfin, false, move |b| {
+                b.timeout(timeout)
+                    .connect_timeout(CONNECT_TIMEOUT.min(timeout))
+                    .redirect(reqwest::redirect::Policy::none())
+                    .user_agent(concat!("melete/", env!("CARGO_PKG_VERSION")))
+            })?;
         Ok(Self {
             http,
             base,

@@ -202,15 +202,11 @@ impl Client {
         let http = |service, source: Source| {
             crate::proxy::Http::new(service, move |b| {
                 b.timeout(TIMEOUT)
-                    .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                        if attempt.previous().len() >= 3 {
-                            attempt.error("too many redirects")
-                        } else if source.owns(attempt.url()) {
-                            attempt.follow()
-                        } else {
-                            attempt.error("redirected off the service's own hosts")
-                        }
-                    }))
+                    .redirect(crate::proxy::redirects(
+                        2,
+                        "redirected off the service's own hosts",
+                        move |url| source.owns(url),
+                    ))
                     .user_agent(concat!("Melete/", env!("CARGO_PKG_VERSION")))
             })
         };

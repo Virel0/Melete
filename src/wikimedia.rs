@@ -221,14 +221,8 @@ impl Client {
     /// hosts over https, as the real client's are.
     pub fn with_bases(wikidata: String, commons: String, any_host: bool) -> anyhow::Result<Self> {
         let policy = move || {
-            reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
-                    attempt.error("too many redirects")
-                } else if any_host || allowed(attempt.url()) {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirected somewhere other than Wikimedia")
-                }
+            crate::proxy::redirects(4, "redirected somewhere other than Wikimedia", move |url| {
+                any_host || allowed(url)
             })
         };
         let http = crate::proxy::Http::new(crate::proxy::Service::Wikimedia, move |b| {

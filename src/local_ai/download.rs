@@ -139,15 +139,8 @@ impl Client {
         let policy_source = source.clone();
         let policy = move || {
             let source = policy_source.clone();
-            reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
-                    attempt.error("too many redirects")
-                } else if source.allows(attempt.url()) {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirected to a host that isn't GitHub's")
-                }
-            })
+            let elsewhere = "redirected to a host that isn't GitHub's";
+            crate::proxy::redirects(4, elsewhere, move |url| source.allows(url))
         };
         let https_only = source.https_only;
         let http = crate::proxy::Http::new(crate::proxy::Service::Models, move |b| {

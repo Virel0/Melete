@@ -6,7 +6,7 @@
 
 use std::sync::Mutex;
 
-use reqwest::{IntoUrl, Method, RequestBuilder};
+use reqwest::{IntoUrl, Method};
 
 use super::*;
 
@@ -14,7 +14,24 @@ use super::*;
 #[derive(Clone, Copy)]
 enum Way {
     Service(Service),
-    Through(bool),
+    Through(Purpose, bool),
+}
+
+impl Way {
+    fn purpose(self) -> Purpose {
+        match self {
+            Way::Service(service) => Purpose::Service(service),
+            Way::Through(purpose, _) => purpose,
+        }
+    }
+
+    /// Whether it goes through the proxy under `setup`.
+    fn proxied(self, setup: &Setup) -> bool {
+        match self {
+            Way::Service(service) => setup.uses(service),
+            Way::Through(_, through) => through,
+        }
+    }
 }
 
 type Configure = dyn Fn(reqwest::ClientBuilder) -> reqwest::ClientBuilder + Send + Sync;
@@ -46,17 +63,18 @@ impl Http {
         Self::made(Way::Service(service), Box::new(configure))
     }
 
-    /// A client that goes through the proxy when `through` is true, for what has a choice of its
-    /// own rather than one switch.
+    /// A client for `purpose` that goes through the proxy when `through` is true, for what has a
+    /// choice of its own rather than one switch.
     ///
     /// # Errors
     ///
     /// As [`Http::new`].
     pub fn through(
+        purpose: Purpose,
         through: bool,
         configure: impl Fn(reqwest::ClientBuilder) -> reqwest::ClientBuilder + Send + Sync + 'static,
     ) -> anyhow::Result<Http> {
-        Self::made(Way::Through(through), Box::new(configure))
+        Self::made(Way::Through(purpose, through), Box::new(configure))
     }
 
     fn made(way: Way, configure: Box<Configure>) -> anyhow::Result<Http> {
@@ -71,40 +89,43 @@ impl Http {
         })))
     }
 
-    /// The client for the setup in use now, made again when it changed.
-    fn client(&self) -> reqwest::Client {
+    /// The client for the setup in use now, made again when it changed; and whether it goes
+    /// through the proxy.
+    fn client(&self) -> (reqwest::Client, bool) {
         let applied = current();
+        let proxied = self.0.way.proxied(&applied.setup);
         let mut made = self.0.made.lock().unwrap_or_else(|e| e.into_inner());
         if !Arc::ptr_eq(&made.0, &applied) {
             let client = make(&applied, self.0.way, &self.0.configure)
                 .unwrap_or_else(|_| self.0.refusing.clone());
             *made = (applied, client);
         }
-        made.1.clone()
+        (made.1.clone(), proxied)
     }
 
-    pub fn request<U: IntoUrl>(&self, method: Method, url: U) -> RequestBuilder {
-        self.client().request(method, url)
+    pub fn request<U: IntoUrl>(&self, method: Method, url: U) -> Request {
+        let (client, proxied) = self.client();
+        Request {
+            purpose: self.0.way.purpose(),
+            proxied,
+            builder: client.request(method, url),
+        }
     }
 
-    pub fn get<U: IntoUrl>(&self, url: U) -> RequestBuilder {
-        self.client().get(url)
+    pub fn get<U: IntoUrl>(&self, url: U) -> Request {
+        self.request(Method::GET, url)
     }
 
-    pub fn post<U: IntoUrl>(&self, url: U) -> RequestBuilder {
-        self.client().post(url)
+    pub fn post<U: IntoUrl>(&self, url: U) -> Request {
+        self.request(Method::POST, url)
     }
 
-    pub fn delete<U: IntoUrl>(&self, url: U) -> RequestBuilder {
-        self.client().delete(url)
+    pub fn delete<U: IntoUrl>(&self, url: U) -> Request {
+        self.request(Method::DELETE, url)
     }
 }
 
 /// The client `way` makes under `applied`.
 fn make(applied: &Applied, way: Way, configure: &Configure) -> anyhow::Result<reqwest::Client> {
-    let through = match way {
-        Way::Service(service) => applied.setup.uses(service),
-        Way::Through(through) => through,
-    };
-    Ok(route(applied, through, configure(bare()))?.build()?)
+    Ok(route(applied, way.proxied(&applied.setup), configure(bare()))?.build()?)
 }

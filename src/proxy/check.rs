@@ -25,7 +25,12 @@ pub async fn test(proxy: &Proxy, echo: &str) -> Result<String, String> {
                 .build()?)
         })
         .map_err(|_| format!("{} can't be used as a proxy.", proxy.address()))?;
-    let answer = match http.get(echo).send().await {
+    let request = Request {
+        purpose: Purpose::ProxyTest,
+        proxied: true,
+        builder: http.get(echo),
+    };
+    let answer = match request.send().await {
         Ok(answer) => answer,
         Err(err) => {
             return Err(match watch::unreachable_in(&err) {

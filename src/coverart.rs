@@ -51,15 +51,11 @@ impl Client {
     /// `any_host` lets tests redirect to a plain-http fake.
     pub fn with_base(base: String, any_host: bool) -> anyhow::Result<Self> {
         let policy = move || {
-            reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
-                    attempt.error("too many redirects")
-                } else if any_host || allowed(attempt.url()) {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirected somewhere other than archive.org")
-                }
-            })
+            crate::proxy::redirects(
+                4,
+                "redirected somewhere other than archive.org",
+                move |url| any_host || allowed(url),
+            )
         };
         let http = crate::proxy::Http::new(crate::proxy::Service::CoverArt, move |b| {
             b.timeout(Duration::from_secs(30))

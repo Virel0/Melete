@@ -14020,6 +14020,46 @@
         }
       }
     },
+    "/api/v1/admin/outgoing": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "What Melete sent outside itself lately",
+        "description": "Every request Melete's own HTTP clients made, and each connection to the download server (SFTP), to the mail server for alerts, and to a nameserver during a certificate's DNS challenge, newest first: the last 2,000 of the last day. Kept in memory only, so a restart forgets them. Whatever could be a secret is left out before it's kept: a parameter's or a header's value is null unless its name is known to hold none, `…` stands for what was left out of a path, for a parameter's name that isn't known and for the webhook's host, and a body's text is given only for translation, MangaUpdates, IMDb's lists and the alerts' webhook. What's asked of an AI or of ListenBrainz isn't shown, since it can say what someone watched or listened to. A request and the redirects it follows are one: `redirected_to` names the hosts they led to. The headers every request of a client has (User-Agent, Host) aren't listed. Answered with Cache-Control: no-store. Not among them: names looked up, what commands run in the container send (`melete import`), the WireGuard tunnel's own traffic with the devices that joined it, and what other programs send (Deluge, slskd, Gluetun, FlareSolverr).",
+        "parameters": [
+          {"name": "purpose", "in": "query", "required": false, "description": "Only this purpose's: a key from GET /api/v1/admin/outgoing/hours.", "schema": {"type": "string"}},
+          {"name": "before", "in": "query", "required": false, "description": "Only those before this id, for the next page.", "schema": {"type": "integer", "minimum": 0}},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 500, "default": 100}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Outgoing"}}}
+          },
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
+    "/api/v1/admin/outgoing/hours": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "How much Melete sent outside itself, by the hour",
+        "description": "For each hour of the last week with any, oldest first: how many requests each purpose had, how many of them failed, and how many bytes their bodies and answers held as far as they said. Counted in memory since the server started (`since`). `purposes` names every purpose there is.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/OutgoingHours"}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/admin/local-ai": {
       "get": {
         "tags": ["Admin"],
@@ -28794,6 +28834,74 @@
         "type": "object",
         "required": ["areas"],
         "properties": {"areas": {"type": "array", "items": {"$ref": "#/components/schemas/AdminHealthArea"}}}
+      },
+      "Outgoing": {
+        "type": "object",
+        "required": ["requests"],
+        "properties": {"requests": {"type": "array", "items": {"$ref": "#/components/schemas/OutgoingRequest"}}}
+      },
+      "OutgoingRequest": {
+        "type": "object",
+        "required": ["id", "at", "purpose", "method", "host", "port", "proxied", "path", "query", "headers", "body_bytes", "body", "outcome", "status", "answer_bytes", "redirected_to", "took_ms"],
+        "properties": {
+          "id": {"type": "integer"},
+          "at": {"type": "integer", "description": "When it left, in Unix seconds."},
+          "purpose": {"type": "string", "description": "What it was for: a key from GET /api/v1/admin/outgoing/hours."},
+          "method": {"type": "string", "description": "The HTTP method; SFTP, SMTP or DNS for a connection that isn't HTTP."},
+          "host": {"type": "string"},
+          "port": {"type": ["integer", "null"]},
+          "proxied": {"type": "boolean", "description": "Whether it goes through the proxy."},
+          "path": {"type": "string", "description": "`…` stands for parts left out; empty for a connection that isn't HTTP."},
+          "query": {"type": "array", "items": {"$ref": "#/components/schemas/OutgoingPart"}},
+          "headers": {"type": "array", "items": {"$ref": "#/components/schemas/OutgoingPart"}},
+          "body_bytes": {"type": ["integer", "null"], "description": "Null when it isn't known beforehand, and for a connection that isn't HTTP."},
+          "body": {"type": ["string", "null"], "description": "The body as JSON text, at most 4,000 characters; null when it's left out or there is none."},
+          "outcome": {"enum": ["waiting", "answered", "failed"], "description": "failed: it couldn't be sent, or no answer came in time. Any answer counts as answered."},
+          "status": {"type": ["integer", "null"], "description": "The answer's HTTP status."},
+          "answer_bytes": {"type": ["integer", "null"], "description": "How large the answer said it is; null when it didn't."},
+          "redirected_to": {"type": "array", "items": {"type": "string"}, "description": "The hosts redirects led to, one after the other; empty without any."},
+          "took_ms": {"type": ["integer", "null"], "description": "Until the answer began."}
+        }
+      },
+      "OutgoingPart": {
+        "type": "object",
+        "required": ["name", "value"],
+        "properties": {
+          "name": {"type": "string"},
+          "value": {"type": ["string", "null"], "description": "Null when it was left out."}
+        }
+      },
+      "OutgoingHours": {
+        "type": "object",
+        "required": ["since", "purposes", "hours"],
+        "properties": {
+          "since": {"type": "integer", "description": "When this server started counting, in Unix seconds."},
+          "purposes": {"type": "array", "items": {"type": "object", "required": ["key", "name"], "properties": {"key": {"type": "string"}, "name": {"type": "string"}}}},
+          "hours": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["at", "purposes"],
+              "properties": {
+                "at": {"type": "integer", "description": "The hour's start, in Unix seconds."},
+                "purposes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": ["purpose", "requests", "failed", "sent_bytes", "answer_bytes"],
+                    "properties": {
+                      "purpose": {"type": "string"},
+                      "requests": {"type": "integer"},
+                      "failed": {"type": "integer"},
+                      "sent_bytes": {"type": "integer"},
+                      "answer_bytes": {"type": "integer"}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       },
       "AdminHealthArea": {
         "type": "object",

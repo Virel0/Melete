@@ -7,6 +7,7 @@ use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 use super::Alert;
 use crate::config::Email;
+use crate::outgoing::{self, Purpose};
 
 /// The email for `alert`, from and to the addresses set up.
 pub(super) fn message(mail: &Email, alert: &Alert) -> Result<Message, String> {
@@ -44,10 +45,9 @@ pub(super) async fn send(mail: &Email, alert: &Alert) -> Result<(), String> {
     if let Some((user, password)) = &mail.login {
         relay = relay.credentials(Credentials::new(user.clone(), password.expose().to_owned()));
     }
-    relay
-        .build()
-        .send(message)
-        .await
-        .map(|_| ())
-        .map_err(|err| err.to_string())
+    // Always direct: an alert has no switch of its own for the proxy.
+    let leaving = outgoing::connection(Purpose::Email, false, "SMTP", &mail.host, mail.port);
+    let sent = relay.build().send(message).await;
+    leaving.connected(sent.is_ok());
+    sent.map(|_| ()).map_err(|err| err.to_string())
 }

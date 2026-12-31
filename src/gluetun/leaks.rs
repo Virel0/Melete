@@ -116,7 +116,7 @@ pub(super) fn same_household(a: IpAddr, b: IpAddr) -> bool {
 /// When an HTTP client can't be made.
 pub async fn check(asked: &Asked, shown: Option<&str>) -> anyhow::Result<Report> {
     let client = |through| {
-        Http::through(through, |b| {
+        Http::through(crate::outgoing::Purpose::LeakCheck, through, |b| {
             b.timeout(LIMIT)
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(concat!("melete/", env!("CARGO_PKG_VERSION")))

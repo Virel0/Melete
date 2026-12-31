@@ -196,15 +196,11 @@ impl Client {
     /// Fails only when the HTTP client can't be built.
     pub fn with_bases(labs: String, api: String, any_host: bool) -> anyhow::Result<Self> {
         let policy = move || {
-            reqwest::redirect::Policy::custom(move |attempt| {
-                if attempt.previous().len() >= 5 {
-                    attempt.error("too many redirects")
-                } else if any_host || allowed(attempt.url()) {
-                    attempt.follow()
-                } else {
-                    attempt.error("redirected somewhere other than ListenBrainz")
-                }
-            })
+            crate::proxy::redirects(
+                4,
+                "redirected somewhere other than ListenBrainz",
+                move |url| any_host || allowed(url),
+            )
         };
         let http = crate::proxy::Http::new(crate::proxy::Service::ListenBrainz, move |b| {
             b.timeout(Duration::from_secs(30))
