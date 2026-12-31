@@ -6,6 +6,7 @@
 // would take and replace is shown first, and nothing is replaced until that's confirmed.
 
 import { confirmInline, when } from "/web/forms.js";
+import { counted, kindOf, why } from "/web/indexer-outcome.js";
 import { SignedOut, announce, api, h, number, plural, size } from "/web/lib.js";
 import { stateLabel } from "/web/page-parts.js";
 import { streamActions } from "/web/watch-only.js";
@@ -67,13 +68,15 @@ export async function searchAndGrab(ctx, ask, said) {
 
 // How the indexers answered: a sentence, and each one's outcome in a line of its own.
 function outcomes(search) {
-  const answered = search.indexers.filter((i) => !i.error);
-  const failedOnes = search.indexers.filter((i) => i.error);
   const sentence = search.indexers.length
-    ? `${plural(search.indexers.length, "indexer", "indexers")} asked: ${number.format(answered.length)} answered with ${plural(search.releases.length, "result", "results")}${failedOnes.length ? `, ${number.format(failedOnes.length)} failed` : ""}.`
+    ? counted(search.indexers, search.releases.length, plural)
     : "No indexer was asked.";
   const each = [
-    ...search.indexers.map((i) => (i.error ? stateLabel("failed", `${i.name}: ${i.error}`) : stateLabel("have", `${i.name}: ${plural(i.results, "result", "results")}`))),
+    ...search.indexers.map((i) => {
+      const kind = kindOf(i);
+      if (kind === "answered") return stateLabel("have", `${i.name}: ${plural(i.results, "result", "results")}`);
+      return stateLabel(kind === "failed" ? "failed" : "off", `${i.name}: ${why(i)}`);
+    }),
     search.soulseek ? (search.soulseek.error ? stateLabel("failed", `Soulseek: ${search.soulseek.error}`) : stateLabel("have", `Soulseek: ${plural(search.soulseek.results, "result", "results")}`)) : null,
   ].filter(Boolean);
   return { sentence, each };

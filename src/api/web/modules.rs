@@ -4,7 +4,7 @@ macro_rules! scripts {
 }
 
 /// The page's modules, by the name they're served under in `/web/`.
-pub(super) const MODULES: [(&str, &str); 247] = scripts! {
+pub(super) const MODULES: [(&str, &str); 248] = scripts! {
     "app.js",
     "books.js",
     "book-adding.js",
@@ -22,6 +22,7 @@ pub(super) const MODULES: [(&str, &str); 247] = scripts! {
     "manage-parts.js",
     "manage-collections.js",
     "indexers.js",
+    "indexer-outcome.js",
     "release-try.js",
     "system-status.js",
     "system-upkeep.js",

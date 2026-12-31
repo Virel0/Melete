@@ -414,6 +414,7 @@ pub(crate) async fn decide_all<'a>(
                     None
                 }
                 Look::Kept(None) => Some(reason),
+                Look::KeptFor(why) => Some(why),
                 Look::Kept(Some(note)) => Some(format!("{reason} ({note})")),
             };
         }

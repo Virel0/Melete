@@ -710,6 +710,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_batch_short_of_the_latest_season_is_taken_before_smaller_packs_and_episodes() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        // As of a show still airing: the batch stops before the season under way (3), and there
+        // are a pack of one season and single episodes of the ones it holds.
+        let batch = "[Group] Some Anime (01-47+Movies+Specials) [BD+CR] [1080p][Batch]";
+        let feed = [
+            "[Other] Some Anime S01 [BD 1080p]",
+            "[Subs] Some Anime - 25 [1080p]",
+            "[Subs] Some Anime - 26 [1080p]",
+            batch,
+            "[Subs] Some Anime - 48 [1080p]",
+        ];
+        let pipeline = all_of_some_anime_missing(&pool, &feed).await;
+        let run = start_show(&pool, sources(Some(pipeline)), Goal::Missing, 1, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!(run.state, "done", "{run:?}");
+        let downloads: Vec<(String, i64, Option<String>)> =
+            sqlx::query_as("SELECT title, season, seasons FROM downloads ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(downloads[0].0, batch, "{downloads:?}");
+        assert!(downloads[0].2.as_ref().unwrap().contains("\"2\""));
+        // Nothing else for the seasons it holds; season 3 is searched for on its own.
+        assert!(
+            downloads[1..].iter().all(|(_, season, _)| *season == 3),
+            "{downloads:?}"
+        );
+        let asked = searched(&pool).await;
+        assert_eq!(asked[..2], [(1, None), (3, None)]);
+    }
+
+    #[tokio::test]
     async fn with_no_pack_of_the_whole_show_its_first_seasons_search_takes_a_season_pack() {
         let pool = setup().await;
         let who = admin(&pool).await;
