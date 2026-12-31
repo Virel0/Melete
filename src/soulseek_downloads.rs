@@ -6,7 +6,7 @@
 //!
 //! slskd is asked first whether it shares anything; Melete won't use it if it does. A download
 //! that fails stays recorded as failed, so its id (and its folder) is never reused, and the next
-//! source for its album or song is tried ([`next_source`]).
+//! source for its album or song is tried ([`next_source`]), as when nothing comes of it ([`waiting`]).
 
 use std::time::Duration;
 
@@ -19,11 +19,15 @@ use crate::slskd::{self, Transfer, Wanted};
 use crate::soulseek::Source;
 
 mod next_source;
+mod waiting;
 
-pub(crate) use next_source::failed_users;
+pub(crate) use next_source::{For, failed_users};
 
 /// How often slskd is asked about downloads in progress.
 const FOLLOW_EVERY: Duration = Duration::from_secs(30);
+
+/// What a download says while slskd is being asked for its files.
+const ASKING: &str = "asking slskd for it";
 
 /// What a Soulseek download keeps: whom it's from, and its parts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -118,6 +122,10 @@ pub async fn grab(
     if let Err(err) = slskd.ensure_not_sharing().await {
         return Ok(Err(Refused::Slskd(format!("{err:#}"))));
     }
+    // Known before anything is recorded, so it isn't held against the user it's from.
+    if let Err(err) = slskd.ensure_signed_in().await {
+        return Ok(Err(Refused::Slskd(format!("{err:#}"))));
+    }
     let stored = batches(&source, grouped)?;
     let size: i64 = source.files.iter().map(|f| f.size).sum();
     let id = insert_download(pool, &row, &stored, size).await?;
@@ -201,8 +209,7 @@ async fn insert_download(
         "INSERT INTO downloads (source, soulseek, title, wanted_album_id, wanted_song_id,
              wanted_book_id, wanted_comic_id, decision, search_id, state, size, message,
              added_at, updated_at)
-         VALUES ('soulseek', ?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, 'asking slskd for it', ?,
-             ?)
+         VALUES ('soulseek', ?, ?, ?, ?, ?, ?, ?, ?, 'downloading', ?, ?, ?, ?)
          ON CONFLICT DO NOTHING
          RETURNING id",
     )
@@ -215,6 +222,7 @@ async fn insert_download(
     .bind(&row.decision)
     .bind(row.search_id)
     .bind(size)
+    .bind(ASKING)
     .bind(now)
     .bind(now)
     .fetch_optional(pool)
@@ -275,14 +283,22 @@ async fn enqueue(
     Ok(Ok(()))
 }
 
-/// Stops whatever slskd is still fetching for a download; what can't be stopped is left.
-async fn cancel(slskd: &slskd::Client, stored: &Stored) {
+/// Stops whatever slskd is still fetching for a download; what can't be stopped is left. Whether
+/// all of it was stopped.
+async fn cancel(slskd: &slskd::Client, stored: &Stored) -> bool {
+    let mut stopped = true;
     for part in &stored.parts {
-        let Ok(Some(transfers)) = slskd.batch(&part.batch).await else {
-            continue;
+        let transfers = match slskd.batch(&part.batch).await {
+            Ok(Some(transfers)) => transfers,
+            Ok(None) => continue,
+            Err(_) => {
+                stopped = false;
+                continue;
+            }
         };
         for transfer in transfers.iter().filter(|t| !t.state.contains("Completed")) {
             if let Err(err) = slskd.cancel(&stored.username, &transfer.id).await {
+                stopped = false;
                 tracing::warn!(
                     error = format!("{err:#}"),
                     "couldn't cancel a Soulseek file"
@@ -290,6 +306,7 @@ async fn cancel(slskd: &slskd::Client, stored: &Stored) {
             }
         }
     }
+    stopped
 }
 
 /// Follows Soulseek downloads for as long as the server runs.
@@ -366,11 +383,16 @@ fn standing(expected: usize, transfers: &[Transfer]) -> Standing {
 /// with a file that failed failed, grabbing the next source for those. Returns how many it
 /// asked about.
 pub async fn refresh(pool: &SqlitePool, slskd: &slskd::Client) -> anyhow::Result<usize> {
+    // slskd doesn't know all the parts of one it's still being asked for.
     let rows: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT id, soulseek FROM downloads WHERE source = 'soulseek' AND state = 'downloading'",
+        "SELECT id, soulseek FROM downloads WHERE source = 'soulseek' AND state = 'downloading'
+           AND (message IS NOT ? OR added_at <= ?)",
     )
+    .bind(ASKING)
+    .bind(unix_now() - waiting::ASKING_FOR)
     .fetch_all(pool)
     .await?;
+    let signed_in = !rows.is_empty() && slskd.status().await.is_ok_and(|s| s.signed_in);
     for (id, stored) in &rows {
         let stored: Stored = serde_json::from_str(stored)?;
         let expected: usize = stored.parts.iter().map(|p| p.files.len()).sum();
@@ -382,7 +404,7 @@ pub async fn refresh(pool: &SqlitePool, slskd: &slskd::Client) -> anyhow::Result
                 None => forgotten = true,
             }
         }
-        let standing = if forgotten {
+        let mut standing = if forgotten {
             Standing::Failed {
                 why: "slskd no longer knows part of it".into(),
                 cause: next_source::LOST,
@@ -391,6 +413,14 @@ pub async fn refresh(pool: &SqlitePool, slskd: &slskd::Client) -> anyhow::Result
             standing(expected, &transfers)
         };
         let now = unix_now();
+        if let Standing::Going { progress, .. } = standing
+            && let Some((why, cause)) =
+                waiting::given_up(pool, *id, progress, signed_in, now).await?
+            // One slskd can't be told to stop could still come, beside the next source's.
+            && cancel(slskd, &stored).await
+        {
+            standing = Standing::Failed { why, cause };
+        }
         match standing {
             Standing::Done => {
                 sqlx::query(

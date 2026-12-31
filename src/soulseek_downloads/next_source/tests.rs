@@ -286,3 +286,187 @@ async fn a_song_slskd_lost_gets_the_next_source_too() {
         .unwrap();
     assert_eq!(progress.message, Some(format!("{note}: queued with slskd")));
 }
+
+/// Sets download `id` back `hours` without anything having come of it, followed until now.
+async fn wait(pool: &SqlitePool, id: i64, hours: i64) {
+    sqlx::query("UPDATE downloads SET added_at = ?, progress_at = NULL WHERE id = ?")
+        .bind(unix_now() - hours * 3600)
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn one_nothing_comes_of_makes_way_for_the_next_source_after_a_day() {
+    let pool = fixture(&["alice", "bob"]).await;
+    let (slskd, seen) = testing::start(serde_json::json!([]), 1).await;
+    grab(&pool, &slskd, 10).await.unwrap().unwrap();
+    wait(&pool, 1, 23).await;
+    refresh(&pool, &slskd).await.unwrap();
+    assert_eq!(downloads(&pool).await.len(), 1);
+    // One slskd can't be told to stop isn't left behind.
+    wait(&pool, 1, 25).await;
+    seen.lock().unwrap().cancels_fail = true;
+    refresh(&pool, &slskd).await.unwrap();
+    assert_eq!(downloads(&pool).await.len(), 1);
+    seen.lock().unwrap().cancels_fail = false;
+    refresh(&pool, &slskd).await.unwrap();
+    let now = downloads(&pool).await;
+    assert_eq!((now[0].1.as_str(), now[1].0.as_str()), ("failed", "bob"));
+    assert!(
+        now[0].2.starts_with("nothing of it came for 25 hours"),
+        "{now:?}"
+    );
+
+    // Bob is the last: he's waited for three days.
+    wait(&pool, 2, 71).await;
+    refresh(&pool, &slskd).await.unwrap();
+    assert_eq!(downloads(&pool).await[1].1, "downloading");
+    wait(&pool, 2, 73).await;
+    refresh(&pool, &slskd).await.unwrap();
+    assert_eq!(downloads(&pool).await[1].1, "failed");
+}
+
+/// Each pass slskd is signed out for moves the wait on, however short of a day it is.
+#[tokio::test]
+async fn time_slskd_was_signed_out_isnt_waiting() {
+    let pool = fixture(&["alice", "bob"]).await;
+    let (slskd, seen) = testing::start(serde_json::json!([]), 1).await;
+    grab(&pool, &slskd, 10).await.unwrap().unwrap();
+    wait(&pool, 1, 23).await;
+    let unseen = async |minutes: i64| {
+        sqlx::query("UPDATE downloads SET updated_at = ?")
+            .bind(unix_now() - minutes * 60)
+            .execute(&pool)
+            .await
+            .unwrap();
+    };
+    let waited = async || {
+        let at: i64 = sqlx::query_scalar("SELECT coalesce(progress_at, added_at) FROM downloads")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        (unix_now() - at + 30) / 60
+    };
+    seen.lock().unwrap().signed_out = true;
+    for _ in 0..3 {
+        unseen(8).await;
+        refresh(&pool, &slskd).await.unwrap();
+    }
+    assert_eq!(waited().await, 23 * 60 - 3 * 8);
+    seen.lock().unwrap().signed_out = false;
+    unseen(8).await;
+    refresh(&pool, &slskd).await.unwrap();
+    assert_eq!(waited().await, 23 * 60 - 3 * 8);
+}
+
+/// Some of it came: from before that was kept, it counts from now; after, three days go by.
+#[tokio::test]
+async fn one_partly_here_is_waited_for_longer() {
+    let pool = fixture(&["alice", "bob"]).await;
+    let (slskd, seen) = testing::start(serde_json::json!([]), 1).await;
+    grab(&pool, &slskd, 10).await.unwrap().unwrap();
+    seen.lock().unwrap().transfer_state = "InProgress".into();
+    refresh(&pool, &slskd).await.unwrap();
+    wait(&pool, 1, 100).await;
+    refresh(&pool, &slskd).await.unwrap();
+    assert_eq!(downloads(&pool).await.len(), 1, "not known when it came");
+    // The clock was set back.
+    let came = async |hours: i64| {
+        sqlx::query("UPDATE downloads SET progress_at = ? WHERE id = 1")
+            .bind(unix_now() - hours * 3600)
+            .execute(&pool)
+            .await
+            .unwrap();
+        refresh(&pool, &slskd).await.unwrap();
+    };
+    came(-500).await;
+    let at: i64 = sqlx::query_scalar("SELECT progress_at FROM downloads")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert!(at <= unix_now());
+    came(71).await;
+    assert_eq!(downloads(&pool).await.len(), 1);
+    came(73).await;
+    let now = downloads(&pool).await;
+    assert_eq!((now[0].1.as_str(), now[1].0.as_str()), ("failed", "bob"));
+}
+
+/// A book's failed users are passed over too.
+#[tokio::test]
+async fn a_book_moves_on_to_another_user() {
+    let pool = fixture(&["alice", "bob"]).await;
+    let whose = For {
+        book: Some(3),
+        ..For::default()
+    };
+    sqlx::raw_sql(
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO downloads (source, soulseek, title, wanted_book_id, decision, state,
+             added_at, updated_at)
+         VALUES ('soulseek', '{\"username\": \"alice\"}', 'Dune', 3, '{}', 'failed', 0, 0);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let failed = failed_users(&pool, &whose).await.unwrap();
+    assert_eq!(failed, HashSet::from(["alice".to_owned()]));
+}
+
+#[tokio::test]
+async fn time_melete_was_off_or_files_were_coming_isnt_waiting() {
+    let pool = fixture(&["alice", "bob"]).await;
+    let (slskd, seen) = testing::start(serde_json::json!([]), 1).await;
+    grab(&pool, &slskd, 10).await.unwrap().unwrap();
+    wait(&pool, 1, 30).await;
+    sqlx::query("UPDATE downloads SET updated_at = ?")
+        .bind(unix_now() - 20 * 3600)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        refresh(&pool, &slskd).await.unwrap();
+    }
+    assert_eq!(
+        downloads(&pool).await[0].1,
+        "downloading",
+        "10 hours waited"
+    );
+    wait(&pool, 1, 30).await;
+    seen.lock().unwrap().transfer_state = "InProgress".into();
+    for _ in 0..2 {
+        refresh(&pool, &slskd).await.unwrap();
+    }
+    assert_eq!(downloads(&pool).await[0].1, "downloading");
+}
+
+#[tokio::test]
+async fn a_signed_out_slskd_isnt_held_against_the_user() {
+    let pool = fixture(&["alice", "bob"]).await;
+    let (slskd, seen) = testing::start(serde_json::json!([]), 1).await;
+    seen.lock().unwrap().signed_out = true;
+    let refused = grab(&pool, &slskd, 10).await.unwrap().unwrap_err();
+    assert!(refused.to_string().contains("isn't signed in"), "{refused}");
+    assert!(downloads(&pool).await.is_empty());
+}
+
+/// slskd is asked for a big album part by part, while downloads are followed.
+#[tokio::test]
+async fn one_slskd_is_still_being_asked_for_isnt_lost() {
+    let pool = fixture(&["alice"]).await;
+    let (slskd, seen) = testing::start(serde_json::json!([]), 1).await;
+    grab(&pool, &slskd, 10).await.unwrap().unwrap();
+    seen.lock().unwrap().forgotten = true;
+    sqlx::query("UPDATE downloads SET message = ?")
+        .bind(ASKING)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(refresh(&pool, &slskd).await.unwrap(), 0);
+    // Melete stopped halfway: looked at after all.
+    wait(&pool, 1, 1).await;
+    refresh(&pool, &slskd).await.unwrap();
+    assert_eq!(downloads(&pool).await[0].1, "failed");
+}
