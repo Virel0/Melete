@@ -14,7 +14,7 @@ const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 // Whether there's nothing new to say yet: approved, and its first search is still going.
 export function stillSearching(request) {
   const p = request.progress;
-  return request.state === "approved" && p?.step === "searching" && /^(searching for it now|waiting for its first search)/.test(p.message ?? "");
+  return request.state === "approved" && p?.step === "searching" && /(searching for it now|waiting for its first search)/.test(p.message ?? "");
 }
 
 // A box that follows `asked` (a request as it was answered), or null when there's nothing to

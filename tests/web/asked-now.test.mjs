@@ -10,7 +10,7 @@ const { stillSearching } = await import(`data:text/javascript,${encodeURICompone
 test("a request is followed until its first search is over", () => {
   const asked = (state, step, message) => ({ state, progress: step && { step, message } });
   assert.equal(stillSearching(asked("approved", "searching", "searching for it now")), true);
-  assert.equal(stillSearching(asked("approved", "searching", "1 volume is here; searching for it now")), false, "some of it is here: said at once");
+  assert.equal(stillSearching(asked("approved", "searching", "1 volume is here; searching for it now")), true, "some of a series is here");
   assert.equal(stillSearching(asked("approved", "searching", "searched, and nothing was found; looking out for a release")), false);
   assert.equal(stillSearching(asked("approved", "downloading", null)), false);
   assert.equal(stillSearching(asked("requested", null)), false, "an admin decides first");
