@@ -1,7 +1,7 @@
 import { HLS_MODULE, mse } from "/web/player-choice.js";
 import { announce, clock, h } from "/web/lib.js";
 import { previewPace, refillPlan, retryPlan, secondsAhead, watchReadiness } from "/web/preview-readiness.js";
-import { checkPreview } from "/web/preview-index.js";
+import { checkPreview, waitForReopen } from "/web/preview-index.js";
 
 // No progress reports or persisted position. The browser owns the media
 // buffer. Reopen its current source only after a failure or a prolonged stall.
@@ -21,6 +21,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     attempts = deferred = reopens = 0;
     expedited = progressed = false;
   }
+  let early, slowSeek = false;
   let timer, checking, scheduled = false, generation = 0;
   const current = () => !signal.aborted && ctx.current();
   const on = (event, fn) => video.addEventListener(event, fn, { signal });
@@ -106,6 +107,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   }
   function cancel() {
     release();
+    clearTimeout(early);
     if (timer != null) clearTimeout(timer);
     timer = reconnect = null;
     checking?.abort();
@@ -152,7 +154,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
   }
   // Only inspect an active MP4 before metadata arrives. Once a likely
   // index is pending, keep the same URL and check just that range.
-  async function check(firstByte, tail) {
+  async function check(firstByte, tail, advance) {
     if (!current() || !wanted) return;
     attempts++;
     show(`Checking video at ${clock(position)}…`);
@@ -163,27 +165,30 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
       !video.readyState && !video.seeking && (attempts === 1 || firstByte);
     // A seek loses the old gap. Fresh advice and a failed jump can
     // mark the first check. Only a confirmed wait can mark the second.
-    const seekGap = attempts === seekCheck && missing && video.error?.code === 2;
+    const seekGap = advance > 0 || attempts === seekCheck && missing && video.error?.code === 2;
     const started = performance.now();
     let result = { status: 0, tail };
     try {
       // Reserve the later attempts for ordinary reopens.
       const gap = stream && played && since != null && !video.seeking && !restore && attempts <= 2;
-      result = await checkPreview(path, job.signal, firstByte, inspect, tail, gap || seekGap);
+      result = await checkPreview(path, job.signal, firstByte, inspect, tail, gap || seekGap, advance);
     } catch { /* A timeout or offline connection costs one attempt. */ }
     finally { clearTimeout(timeout); }
+    if (result.retryMedia) await waitForReopen(job.signal, Math.max(advance, result.minimum));
     if (checking !== job || !current() || !wanted) return;
     checking = null;
     scheduled = false;
     const { status, minimum } = result;
-    // A seek keeps the normal retry schedule and never earns extra checks.
+    // Seek deferrals never earn extra checks.
     if (result.deferred && !seekGap) deferred++;
     // Two slow probes could spend another full retry interval just
     // checking. Reserve the next attempt for an ordinary reopen instead.
     seekCheck = seekGap && result.deferred && attempts === 1 &&
       performance.now() - started < 1000 ? 2 : 0;
+    if (attempts === 1) slowSeek = seekGap && result.deferred && !seekCheck;
     if ([401, 403, 404, 409, 410].includes(status)) return revoke(status);
-    if (status === 200 || status === 206) {
+    if (status === 200 || status === 206 || result.retryMedia) {
+      missing = false;
       reopens++;
       return reload();
     }
@@ -200,13 +205,19 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     const reason = disconnected ? "No reply from the server"
       : tail ? "Waiting for MP4 metadata" : "Waiting for video";
     show(`${reason} at ${clock(position)}. Retry ${attempts + 1} of ${limit} in ${delay} s.`);
-    const run = () => {
+    const run = (advance = 0) => {
       if (timer !== id) return;
       clearTimeout(id);
       timer = reconnect = null;
-      check(firstByte, tail);
+      check(firstByte, tail, advance);
     };
     const id = timer = setTimeout(run, delay * 1000);
+    // After a slow gap confirmation, the first reopen was ordinary. Use
+    // the spare probe only if that reopen generates a new waiting notice.
+    if (attempts === 2 && slowSeek && reopens === 1 && !restore &&
+        video.error?.code === 2 && !minimum) {
+      early = setTimeout(() => { if (missing) run(delay - 2); }, 2000);
+    }
     // A browser's online event says nothing about the server. It can
     // advance one long wait after a transport failure, never a server
     // backoff, and still costs a normal authenticated check.
@@ -237,6 +248,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
       cancel();
       show();
     }
+    slowSeek = false;
     seekCheck = 0;
     since ??= video.currentTime;
     // A reload can emit 'playing' and fail again immediately. That must
@@ -282,6 +294,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     seekCheck = stream && moved && played && wanted && !video.error &&
       since != null && !attempts && !secondsAhead(video) ? 1 : 0;
     if (moved) {
+      slowSeek = false;
       deferred = 0;
       progressed = false;
     }
@@ -310,6 +323,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     meter();
   });
   function paused() {
+    slowSeek = false;
     generation++;
     wanted = false;
     resetPlayback();

@@ -1859,3 +1859,136 @@ test("a slow pending seek check leaves the second attempt for an ordinary reopen
     assert.equal(p.retry.hidden, false);
   }
 });
+
+async function missedReopen(next = () => new Response(null)) {
+  let finish;
+  let n = 0;
+  const p = await failedWatchSeek(() => ++n === 1 ? new Promise(resolve => { finish = resolve; }) : next(n));
+  await p.fireAfter(2000);
+  p.elapsed(1780);
+  finish(pendingIndex());
+  await tick();
+  await p.fireAfter(4000);
+  p.video.fire("loadedmetadata");
+  p.video.fire("seeking");
+  return p;
+}
+
+test("fresh advice after a failed reopen advances one check without extending retries", async () => {
+  const p = await missedReopen();
+  p.video.fail();
+  p.sources[0].send("waiting");
+  await p.fireAfter(2000);
+  assert.equal(p.checks.length, 3);
+  const [url, options] = p.checks.at(-1);
+  assert.equal(url, "/api/v1/watch/" + item.id);
+  assert.equal(options.method, "HEAD");
+  assert.deepEqual(Object.entries(options.headers), [["X-Melete-Check-Gap", "1"]]);
+  assert.equal(p.events.filter(e => e === "load").length, 2);
+  assert.equal([...p.timers.values()].some(t => t.ms === 8000), false);
+  for (const delay of [16000, 30000, 45000]) {
+    p.video.fire("loadedmetadata");
+    assert.equal(p.video.currentTime, 75);
+    p.video.fire("seeking");
+    p.video.fail();
+    p.sources[0].send("waiting");
+    await p.fireAfter(delay);
+    assert.deepEqual(Object.entries(p.checks.at(-1)[1].headers), []);
+  }
+  p.video.fail();
+  assert.equal(p.checks.length, 6);
+  assert.equal(p.retry.hidden, false);
+});
+
+function pendingGap() {
+  return new Response(null, { status: 503, headers: { "Retry-After": "2", "Accept-Ranges": "bytes" } });
+}
+
+test("a pending early check waits out the saved time, even after a slow reply", async () => {
+  for (const action of ["wait", "stop", "seek", "leave"]) {
+    let finish;
+    const p = await missedReopen(n => n === 3 ? new Promise(resolve => { finish = resolve; }) : new Response(null));
+    p.video.fail();
+    p.sources[0].send("waiting");
+    await p.fireAfter(2000);
+    p.elapsed(12000);
+    finish(pendingGap());
+    await tick();
+    assert.equal([...p.timers.values()].some(t => t.ms === 15000), false);
+    assert.equal(p.events.filter(e => e === "load").length, 1);
+    if (action === "wait") {
+      await p.fireAfter(6000);
+      assert.equal(p.events.filter(e => e === "load").length, 2);
+      p.video.fire("loadedmetadata");
+      assert.equal(p.video.currentTime, 75);
+      p.video.fail();
+      assert.match(p.notice.textContent, /Retry 4 of 6 in 16 s/);
+    } else {
+      if (action === "leave") p.leave();
+      if (action === "stop") p.stop.fire("click");
+      if (action === "seek") {
+        p.video.currentTime = 60;
+        p.video.fire("seeking");
+      }
+      await tick();
+      assert.ok(p.checks.at(-1)[1].signal.aborted);
+      assert.equal([...p.timers.values()].some(t => t.ms === 6000), false);
+      assert.equal(p.events.filter(e => e === "play").length, 2);
+    }
+    assert.equal(p.checks.length, 3);
+  }
+});
+
+test("an early gap check cannot authorize a reload on other errors or override backoff", async () => {
+  for (const action of ["generic", "denied", "backoff", "timeout", "pause"]) {
+    const p = await missedReopen(n => {
+      if (n !== 3) return new Response(null);
+      if (action === "denied") return new Response(null, { status: 401 });
+      if (action === "generic") return pendingIndex();
+      if (action === "backoff") {
+        return new Response(null, { status: 503, headers: { "Retry-After": "31", "Accept-Ranges": "bytes" } });
+      }
+      return new Promise((_, reject) => p.checks.at(-1)[1].signal.addEventListener("abort", reject));
+    });
+    p.video.fail();
+    p.sources[0].send("waiting");
+    await p.fireAfter(2000);
+    assert.equal(p.checks.length, 3);
+    if (action === "denied") assert.equal(p.panel.hidden, true);
+    if (action === "backoff") assert.match(p.notice.textContent, /in 31 s/);
+    if (action === "pause") {
+      p.video.error = null;
+      p.video.pause();
+      await tick();
+      assert.equal(p.checks.at(-1)[1].signal.aborted, true);
+    }
+    if (action === "timeout") await p.fireAfter(15000);
+    if (action === "timeout" || action === "generic") assert.match(p.notice.textContent, /in 16 s/);
+    assert.equal(p.events.filter(e => e === "play").length, 2);
+    assert.equal([...p.timers.values()].some(t => t.ms === 6000), false);
+  }
+});
+
+test("the first seek's notice, lost advice and a new jump cannot advance the third check", async () => {
+  for (const action of ["silent", "lost", "recovered", "jump", "moving", "stop"]) {
+    const p = await missedReopen();
+    if (action === "jump") {
+      p.video.currentTime = 80;
+      p.video.fire("seeking");
+    }
+    if (action === "moving") { p.video.seeking = false; p.video.fire("playing"); }
+    p.video.fail();
+    if (action !== "silent") p.sources[0].send("waiting");
+    if (action === "lost") p.sources[0].onerror();
+    if (action === "recovered") p.sources[0].send("recovered");
+    if (action === "stop") {
+      p.stop.fire("click");
+      assert.equal([...p.timers.values()].some(t => [2000, 8000].includes(t.ms)), false);
+      continue;
+    }
+    if ([...p.timers.values()].some(t => t.ms === 2000)) await p.fireAfter(2000);
+    assert.equal(p.checks.length, 2);
+    await p.fireAfter(8000);
+    assert.deepEqual(Object.entries(p.checks.at(-1)[1].headers), []);
+  }
+});
