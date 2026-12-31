@@ -951,6 +951,12 @@ mod tests {
             (now.state.as_str(), now.message.as_deref()),
             ("downloading", Some("Deluge: Move storage failed"))
         );
+        // Finished, but still being moved: where its files are isn't settled yet.
+        let moving = testing::status("Some.Movie", "Moving", 100.0, true);
+        fake.lock().unwrap().torrents.insert(v2.into(), moving);
+        refresh(&pool, &p.deluge).await.unwrap();
+        let now = get(&pool, download.id).await.unwrap().unwrap();
+        assert_eq!(now.state, "downloading");
         // Grabbing it again is refused, by Deluge's hash.
         let again = grab(&pool, &p.deluge, &p.fetcher, ids[0]).await.unwrap();
         assert_eq!(again, Err(Refused::Already(download.id)));

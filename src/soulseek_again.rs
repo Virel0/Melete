@@ -17,6 +17,7 @@ use sqlx::SqlitePool;
 use crate::artist_search::{self, Sources};
 use crate::db::unix_now;
 use crate::progress::Step;
+use crate::soulseek_downloads::{For, failed_users};
 
 /// How long after a song's or album's last search or download it's searched for again.
 pub const AFTER: i64 = 86_400;
@@ -77,11 +78,25 @@ pub async fn run(pool: &SqlitePool, sources: &Sources, now: i64) -> anyhow::Resu
         let (search, avoid) = match again {
             Again::Song(id) => (
                 crate::song_search::search(pool, slskd, id).await?,
-                crate::soulseek_downloads::failed_users(pool, None, Some(id)).await?,
+                failed_users(
+                    pool,
+                    &For {
+                        song: Some(id),
+                        ..For::default()
+                    },
+                )
+                .await?,
             ),
             Again::Album(id) => (
                 crate::album_search::search(pool, &client, Some(slskd), id).await?,
-                crate::soulseek_downloads::failed_users(pool, Some(id), None).await?,
+                failed_users(
+                    pool,
+                    &For {
+                        album: Some(id),
+                        ..For::default()
+                    },
+                )
+                .await?,
             ),
         };
         match search {

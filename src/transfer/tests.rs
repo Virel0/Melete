@@ -701,6 +701,28 @@ async fn a_part_file_that_is_a_link_is_refused_and_never_written_through() {
 }
 
 #[tokio::test]
+async fn a_part_file_longer_than_the_file_starts_over() {
+    let r = rig().await;
+    let movie = data(300_000, 5);
+    let files = r.seed(&[("Some.Movie.2024.mkv", movie.clone())]);
+    let wanted = r.want_movie(None).await;
+    let id = r
+        .download(Some(wanted), None, "/home/user/Completed", &files)
+        .await;
+    // Nothing the seedbox's file could have left: longer than it, and none of its bytes.
+    let dir = r.local.path().join("movies/Some Movie (2024)");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join(format!(".Some.Movie.2024.mkv.{id}.melete-part")),
+        vec![0xEE; 400_000],
+    )
+    .unwrap();
+    transfer(&r.pool, &r.seedbox, None, id).await.unwrap();
+    assert_eq!(r.state(id).await.0, "imported");
+    assert!(std::fs::read(dir.join("Some.Movie.2024.mkv")).unwrap() == movie);
+}
+
+#[tokio::test]
 async fn loose_movies_unmounted_libraries_and_giving_up() {
     let r = rig().await;
     // A movie adopted as a loose file in the library root: the new file goes beside it.

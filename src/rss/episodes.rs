@@ -33,6 +33,7 @@ pub(super) async fn one_by_one(
     .fetch_all(pool)
     .await?;
     let mut took = Vec::new();
+    let mut unreachable = 0;
     for (release_id, title, decision) in results {
         let decision: serde_json::Value = serde_json::from_str(&decision)?;
         if !downloads::single_episodes_only(&decision) {
@@ -70,7 +71,12 @@ pub(super) async fn one_by_one(
                 took.extend(episodes);
                 (Some(download.id), None)
             }
-            Err(refused) => (None, Some(refused.to_string())),
+            Err(refused) => {
+                if matches!(refused, Refused::Fetch(_) | Refused::Deluge(_)) {
+                    unreachable += 1;
+                }
+                (None, Some(refused.to_string()))
+            }
         };
         grabbed.push(Grabbed {
             release_id,
@@ -79,7 +85,8 @@ pub(super) async fn one_by_one(
             download_id,
             refused,
         });
-        if missing.is_empty() {
+        // An indexer or Deluge that's down would keep every other grab waiting for each result.
+        if missing.is_empty() || unreachable >= GRAB_TRIES {
             break;
         }
     }

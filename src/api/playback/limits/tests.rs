@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 
+use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::http::{Request as HttpRequest, header};
 use http_body_util::BodyExt;

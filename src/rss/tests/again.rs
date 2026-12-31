@@ -243,3 +243,29 @@ async fn waiting_for_room_doesnt_count_as_a_try() {
     let again = later::again(&pool, 0, &failed, now).await.unwrap();
     assert_eq!(again, [NEXT]);
 }
+
+/// A sync and a request run side by side; each found another release of the same film.
+#[tokio::test]
+async fn two_searches_at_once_fetch_a_film_once() {
+    let pool = setup().await;
+    let dune = Target::Movie(want_dune(&pool).await);
+    let feed = indexer(&pool, "[2000]").await;
+    let client = torznab::Client::new().unwrap();
+    let mut searches = Vec::new();
+    for release in [BEST, NEXT] {
+        feed.lock().unwrap().0 = releases(&[(release, "")]);
+        let id = search::search(&pool, &client, None, dune).await.unwrap();
+        searches.push(id.unwrap());
+    }
+    let (url, fake) = testing::start().await;
+    let pipeline = pipeline(&url);
+    let (mut a, mut b) = (Vec::new(), Vec::new());
+    let (first, second) = tokio::join!(
+        grab_for(&pool, &pipeline, dune, searches[0], &mut a),
+        grab_for(&pool, &pipeline, dune, searches[1], &mut b),
+    );
+    first.unwrap();
+    second.unwrap();
+    assert_eq!(a.len() + b.len(), 1, "{a:?} {b:?}");
+    assert_eq!(fake.lock().unwrap().torrents.len(), 1);
+}

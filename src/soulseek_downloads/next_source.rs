@@ -34,13 +34,37 @@ pub(super) fn cause(state: &str) -> &'static str {
 /// What happened when slskd no longer knows a download's batch.
 pub(super) const LOST: &str = "slskd lost track of the last one";
 
+/// What a download is for: one of these.
+#[derive(Default, sqlx::FromRow)]
+pub(crate) struct For {
+    #[sqlx(rename = "wanted_album_id")]
+    pub(crate) album: Option<i64>,
+    #[sqlx(rename = "wanted_song_id")]
+    pub(crate) song: Option<i64>,
+    #[sqlx(rename = "wanted_book_id")]
+    pub(crate) book: Option<i64>,
+    #[sqlx(rename = "wanted_comic_id")]
+    pub(crate) comic: Option<i64>,
+}
+
+/// A download's search, and what it's for.
 #[derive(sqlx::FromRow)]
 struct Failed {
     search_id: Option<i64>,
-    wanted_album_id: Option<i64>,
-    wanted_song_id: Option<i64>,
-    wanted_book_id: Option<i64>,
-    wanted_comic_id: Option<i64>,
+    username: String,
+    #[sqlx(flatten)]
+    whose: For,
+}
+
+async fn load(pool: &SqlitePool, id: i64) -> sqlx::Result<Failed> {
+    sqlx::query_as(
+        "SELECT search_id, json_extract(soulseek, '$.username') AS username, wanted_album_id,
+             wanted_song_id, wanted_book_id, wanted_comic_id
+         FROM downloads WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_one(pool)
+    .await
 }
 
 /// What's been used up: the search's Soulseek downloads, and the users the album or song has
@@ -88,17 +112,11 @@ async fn next(
     id: i64,
     cause: &str,
 ) -> anyhow::Result<Option<String>> {
-    let failed: Failed = sqlx::query_as(
-        "SELECT search_id, wanted_album_id, wanted_song_id, wanted_book_id, wanted_comic_id
-         FROM downloads WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_one(pool)
-    .await?;
+    let failed = load(pool, id).await?;
     let Some(search_id) = failed.search_id else {
         return Ok(None);
     };
-    if !needed(pool, &failed).await? {
+    if !needed(pool, &failed.whose).await? {
         return Ok(None);
     }
     let soulseek: Vec<(i64, String)> = artist_search::best_first(pool, search_id)
@@ -106,10 +124,13 @@ async fn next(
         .into_iter()
         .filter_map(|(release_id, _, user)| Some((release_id, user?)))
         .collect();
-    let mut used = used_up(pool, &failed, search_id).await?;
+    let mut used = used_up(pool, &failed.whose, search_id).await?;
     // The search's one Soulseek result failed: there was never another to try.
     if used.tries <= 1 && soulseek.len() <= 1 {
         return Ok(None);
+    }
+    if let Err(err) = slskd.ensure_signed_in().await {
+        return Ok(Some(format!("no other source was tried: {err:#}")));
     }
     for (release_id, user) in soulseek {
         if used.tries >= TRIES {
@@ -142,7 +163,7 @@ async fn next(
                     why = refused.to_string(),
                     "couldn't grab a next Soulseek source"
                 );
-                used = used_up(pool, &failed, search_id).await?;
+                used = used_up(pool, &failed.whose, search_id).await?;
             }
         }
     }
@@ -153,10 +174,26 @@ async fn next(
     }))
 }
 
+/// Whether download `id`, still under way, has another source to make way for: its search has a
+/// try left and an accepted result from a user who hasn't failed it.
+pub(super) async fn another(pool: &SqlitePool, id: i64) -> anyhow::Result<bool> {
+    let own = load(pool, id).await?;
+    let Some(search_id) = own.search_id else {
+        return Ok(false);
+    };
+    let failed = failed_users(pool, &own.whose).await?;
+    let sources = artist_search::best_first(pool, search_id).await?;
+    let left = sources
+        .into_iter()
+        .filter_map(|(_, _, user)| user)
+        .any(|user| user != own.username && !failed.contains(&user));
+    Ok(left && tries(pool, search_id).await? < TRIES)
+}
+
 /// Whether the album, song, book or comic still wants a download: wanted, monitored (an album and its
 /// artist), and neither on disk nor on its way.
-async fn needed(pool: &SqlitePool, failed: &Failed) -> anyhow::Result<bool> {
-    match (failed.wanted_album_id, failed.wanted_song_id) {
+async fn needed(pool: &SqlitePool, whose: &For) -> anyhow::Result<bool> {
+    match (whose.album, whose.song) {
         (Some(album), _) => {
             let monitored: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM wanted_albums w
@@ -170,7 +207,7 @@ async fn needed(pool: &SqlitePool, failed: &Failed) -> anyhow::Result<bool> {
         }
         (None, Some(song)) => Ok(!song_search::taken(pool, song).await?),
         (None, None) => {
-            let target = match (failed.wanted_book_id, failed.wanted_comic_id) {
+            let target = match (whose.book, whose.comic) {
                 (Some(book), _) => book_search::Target::Book(book),
                 (None, Some(comic)) => book_search::Target::Comic(comic),
                 (None, None) => return Ok(false),
@@ -181,32 +218,33 @@ async fn needed(pool: &SqlitePool, failed: &Failed) -> anyhow::Result<bool> {
 }
 
 /// What the search and its album or song have used up so far.
-async fn used_up(pool: &SqlitePool, failed: &Failed, search_id: i64) -> sqlx::Result<Used> {
-    let tries: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM downloads WHERE source = 'soulseek' AND search_id = ?",
-    )
-    .bind(search_id)
-    .fetch_one(pool)
-    .await?;
+async fn used_up(pool: &SqlitePool, whose: &For, search_id: i64) -> sqlx::Result<Used> {
     Ok(Used {
-        tries,
-        users: failed_users(pool, failed.wanted_album_id, failed.wanted_song_id).await?,
+        tries: tries(pool, search_id).await?,
+        users: failed_users(pool, whose).await?,
     })
 }
 
-/// The Soulseek users a download of the album or song has failed with, from any search.
-pub(crate) async fn failed_users(
-    pool: &SqlitePool,
-    album: Option<i64>,
-    song: Option<i64>,
-) -> sqlx::Result<HashSet<String>> {
+/// How many Soulseek downloads the search has had.
+async fn tries(pool: &SqlitePool, search_id: i64) -> sqlx::Result<i64> {
+    sqlx::query_scalar("SELECT count(*) FROM downloads WHERE source = 'soulseek' AND search_id = ?")
+        .bind(search_id)
+        .fetch_one(pool)
+        .await
+}
+
+/// The Soulseek users a download of the same thing has failed with, from any search.
+pub(crate) async fn failed_users(pool: &SqlitePool, whose: &For) -> sqlx::Result<HashSet<String>> {
     let users: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT json_extract(soulseek, '$.username') FROM downloads
          WHERE source = 'soulseek' AND state = 'failed'
-           AND (wanted_album_id = ? OR wanted_song_id = ?)",
+           AND (wanted_album_id = ? OR wanted_song_id = ? OR wanted_book_id = ?
+                OR wanted_comic_id = ?)",
     )
-    .bind(album)
-    .bind(song)
+    .bind(whose.album)
+    .bind(whose.song)
+    .bind(whose.book)
+    .bind(whose.comic)
     .fetch_all(pool)
     .await?;
     Ok(users.into_iter().collect())

@@ -92,6 +92,9 @@ impl SearchState {
     }
 }
 
+/// Said when slskd can't reach Soulseek.
+const SIGNED_OUT: &str = "slskd isn't signed in to Soulseek; is its VPN up?";
+
 impl Client {
     /// A client for the slskd at `base` (its address, without `/api/v0`), using the API key `key`.
     ///
@@ -153,7 +156,7 @@ impl Client {
             }
             // Its answer while it isn't signed in, as when it's waiting for the VPN.
             reqwest::StatusCode::CONFLICT => {
-                anyhow::bail!("slskd isn't signed in to Soulseek; is its VPN up?")
+                anyhow::bail!(SIGNED_OUT)
             }
             status => anyhow::bail!("slskd answered {status}"),
         };
@@ -306,6 +309,12 @@ impl Client {
         })
     }
 
+    /// Fails unless slskd is signed in to Soulseek.
+    pub async fn ensure_signed_in(&self) -> anyhow::Result<()> {
+        anyhow::ensure!(self.status().await?.signed_in, SIGNED_OUT);
+        Ok(())
+    }
+
     /// Fails unless slskd shares nothing: nothing is ever shared from this server. Its list of
     /// shares is readable with a ReadWrite key.
     pub async fn ensure_not_sharing(&self) -> anyhow::Result<()> {
@@ -360,14 +369,14 @@ impl Client {
         };
         let status = response.status();
         if status == reqwest::StatusCode::CONFLICT {
-            anyhow::bail!("slskd isn't signed in to Soulseek; is its VPN up?");
+            anyhow::bail!(SIGNED_OUT);
         }
         if !status.is_success() {
             // slskd says why as a JSON string ("User x appears to be offline").
             let why: Option<String> = read(response).await.ok();
             match why {
                 Some(why) if why.contains("must be connected and logged in") => {
-                    anyhow::bail!("slskd isn't signed in to Soulseek; is its VPN up?")
+                    anyhow::bail!(SIGNED_OUT)
                 }
                 Some(why) => anyhow::bail!("slskd couldn't queue it: {why}"),
                 None => anyhow::bail!("slskd answered {status}"),
@@ -530,6 +539,8 @@ pub mod testing {
         pub transfer_state: String,
         /// Batches it no longer knows.
         pub forgotten: bool,
+        /// Whether it fails to cancel a transfer.
+        pub cancels_fail: bool,
         /// "username/transfer id" of each transfer cancelled.
         pub cancelled: Vec<String>,
     }
@@ -749,7 +760,11 @@ pub mod testing {
                 "/api/v0/transfers/downloads/{username}/{id}",
                 axum::routing::delete(
                     |State(fake): State<Fake>, Path((username, id)): Path<(String, String)>| async move {
-                        fake.seen.lock().unwrap().cancelled.push(format!("{username}/{id}"));
+                        let mut seen = fake.seen.lock().unwrap();
+                        if seen.cancels_fail {
+                            return StatusCode::INTERNAL_SERVER_ERROR;
+                        }
+                        seen.cancelled.push(format!("{username}/{id}"));
                         StatusCode::NO_CONTENT
                     },
                 ),
