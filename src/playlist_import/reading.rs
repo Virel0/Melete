@@ -126,6 +126,6 @@ pub(super) fn length_ms(text: &str) -> Option<i64> {
         return (ms > 0).then_some(ms);
     }
     let (m, s) = text.split_once(':')?;
-    let (m, s) = (m.parse::<i64>().ok()?, s.parse::<i64>().ok()?);
-    (s < 60 && (m, s) != (0, 0)).then_some((m * 60 + s) * 1000)
+    let (m, s) = (m.parse::<u32>().ok()?, s.parse::<u32>().ok()?);
+    (s < 60 && (m, s) != (0, 0)).then_some((i64::from(m) * 60 + i64::from(s)) * 1000)
 }

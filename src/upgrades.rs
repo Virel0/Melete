@@ -7,12 +7,13 @@
 //! Only files recorded at grab time are ever moved, only when unchanged since, only regular
 //! files inside their library, and never over anything: the move fails rather than replace.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::db::unix_now;
+use crate::paths::inside;
 use crate::release::{self, Episodes};
 use crate::search::{self, Target};
 
@@ -161,13 +162,6 @@ async fn episodes_in(
         .zip(last)
         .filter(|_| s == season)
         .map(|(f, l)| (*f, *l)))
-}
-
-/// A path inside a library, as stored: relative, with no way out of it.
-fn inside(root: &Path, rel_path: &str) -> Option<PathBuf> {
-    let rel = Path::new(rel_path);
-    let plain = rel.components().all(|c| matches!(c, Component::Normal(_)));
-    (plain && !rel_path.is_empty()).then(|| root.join(rel))
 }
 
 /// Whether two durations are the same cut: within 2%, or 30 seconds for short episodes.

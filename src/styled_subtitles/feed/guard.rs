@@ -15,20 +15,7 @@ use std::sync::Arc;
 use reqwest::Url;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
-/// Whether `ip` is off limits to attachments: this machine, a private network, link-local,
-/// unique-local, shared address space (100.64.0.0/10) or unspecified, also when mapped into
-/// IPv6.
-pub fn off_limits(ip: IpAddr) -> bool {
-    let ip = ip.to_canonical();
-    let shared = match ip {
-        IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            a == 100 && b & 0xc0 == 64
-        }
-        IpAddr::V6(_) => false,
-    };
-    crate::proxy::addresses::local(ip) || ip.is_unspecified() || shared
-}
+pub use crate::proxy::addresses::off_limits;
 
 /// Whether `url`'s host is written as an address, or names this machine: never an attachment's.
 pub fn literal_or_local(url: &Url) -> bool {

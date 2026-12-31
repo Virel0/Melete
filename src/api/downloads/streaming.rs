@@ -140,7 +140,7 @@ fn valid(path: &str) -> bool {
         && !crate::deluge::streaming::reserved(path)
         && !path.chars().any(char::is_control)
         && !path.contains('\\')
-        && path.split('/').all(|s| !matches!(s, "" | "." | ".."))
+        && crate::paths::plain(path)
 }
 
 fn map_files(

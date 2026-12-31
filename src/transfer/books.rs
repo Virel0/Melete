@@ -283,15 +283,10 @@ async fn plan(
 /// Refuses a list naming a file outside the torrent's folder.
 pub(crate) fn odd_paths(files: &[TorrentFile]) -> Result<(), Stop> {
     for file in files {
-        let parts: Vec<&str> = file.path.split('/').collect();
         if crate::deluge::streaming::reserved(&file.path) {
             return Err(Stop::Fail("this folder is reserved for streaming".into()));
         }
-        if file.path.starts_with('/')
-            || parts
-                .iter()
-                .any(|p| p.is_empty() || *p == "." || *p == "..")
-        {
+        if !crate::paths::plain(&file.path) {
             return Err(Stop::Fail(format!(
                 "Deluge lists a file with an odd path: {:?}",
                 file.path

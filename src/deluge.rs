@@ -20,6 +20,7 @@ use crate::config::Secret;
 pub(crate) mod folders;
 pub(crate) mod streaming;
 
+mod bencode;
 mod labels;
 mod magnets;
 mod status;
@@ -402,8 +403,8 @@ pub fn torrent_hash(torrent: &[u8]) -> Option<String> {
     }
     let mut at = 1;
     while torrent.get(at)? != &b'e' {
-        let (key, after_key) = bencode_string(torrent, at)?;
-        let end = bencode_skip(torrent, after_key)?;
+        let (key, after_key) = bencode::string(torrent, at)?;
+        let end = bencode::skip(torrent, after_key)?;
         if key == b"info" {
             let digest = sha1::Sha1::digest(&torrent[after_key..end]);
             return Some(digest.iter().map(|b| format!("{b:02x}")).collect());
@@ -411,43 +412,6 @@ pub fn torrent_hash(torrent: &[u8]) -> Option<String> {
         at = end;
     }
     None
-}
-
-/// A bencoded string at `at`: its bytes and where it ends.
-fn bencode_string(data: &[u8], at: usize) -> Option<(&[u8], usize)> {
-    let colon = at + data.get(at..)?.iter().position(|b| *b == b':')?;
-    let len: usize = std::str::from_utf8(&data[at..colon]).ok()?.parse().ok()?;
-    let end = colon.checked_add(1)?.checked_add(len)?;
-    Some((data.get(colon + 1..end)?, end))
-}
-
-/// Where the bencoded value at `at` ends. Nesting is bounded so a hostile file can't recurse
-/// without end.
-fn bencode_skip(data: &[u8], at: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut at = at;
-    loop {
-        match *data.get(at)? {
-            b'i' => at += data.get(at..)?.iter().position(|b| *b == b'e')? + 1,
-            b'l' | b'd' => {
-                depth += 1;
-                if depth > 64 {
-                    return None;
-                }
-                at += 1;
-                continue;
-            }
-            b'e' => {
-                depth = depth.checked_sub(1)?;
-                at += 1;
-            }
-            b'0'..=b'9' => at = bencode_string(data, at)?.1,
-            _ => return None,
-        }
-        if depth == 0 {
-            return Some(at);
-        }
-    }
 }
 
 /// A fake Deluge web UI for tests, answering as Deluge 2.2 does (shapes recorded from it).

@@ -5,6 +5,12 @@
 // split long functions into named steps, and say with `expect` why a value can't be missing.
 #![deny(clippy::too_many_lines, clippy::unwrap_used)]
 #![cfg_attr(test, allow(clippy::too_many_lines, clippy::unwrap_used))]
+// As a fuzzer (`src/fuzz.rs`) the start is libFuzzer's, and the server's own isn't used.
+#![cfg_attr(feature = "fuzzing", no_main)]
+#![cfg_attr(
+    feature = "fuzzing",
+    allow(dead_code, reason = "only the readers are run")
+)]
 
 mod access;
 mod acme;
@@ -55,6 +61,8 @@ mod flaresolverr;
 mod follow;
 mod for_you;
 mod fulfil;
+#[cfg(any(test, feature = "fuzzing"))]
+mod fuzz;
 mod gluetun;
 mod healthcheck;
 mod history;
@@ -100,6 +108,7 @@ mod outgoing;
 mod own_history;
 mod own_service;
 mod party;
+mod paths;
 mod picture_listings;
 mod playlist_import;
 mod plays;

@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 
+pub use crate::paths::safe_name;
+
 /// Most entries an archive may list: a long manga volume has a few hundred pages, an EPUB a
 /// few thousand files at most.
 pub const MOST_ENTRIES: u64 = 20_000;
@@ -252,26 +254,6 @@ fn refuse_overlaps(zip: &zip::ZipArchive<BufReader<Shared>>) -> anyhow::Result<(
     Ok(())
 }
 
-/// `name` as a path inside the archive, or None when it would leave it or isn't a file: no
-/// absolute paths, no `..`, no backslashes or NULs, no folders.
-pub fn safe_name(name: &str) -> Option<String> {
-    if name.is_empty() || name.ends_with('/') || name.contains(['\\', '\0']) {
-        return None;
-    }
-    if name.starts_with('/') {
-        return None;
-    }
-    let mut parts = Vec::new();
-    for part in name.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => return None,
-            part => parts.push(part),
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
-}
-
 /// Reads the archive's end record (and ZIP64's, when there is one) and refuses an archive
 /// whose directory lists too many entries or is too large to read. The record checked must be
 /// the one the ZIP reader then uses: the last in the file, whole and consistent (its comment
@@ -365,7 +347,7 @@ fn size_up(file: &mut (impl Read + Seek)) -> anyhow::Result<()> {
     Ok(())
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fuzzing"))]
 pub(crate) mod testing {
     use std::io::Write;
     use std::path::Path;
@@ -373,16 +355,16 @@ pub(crate) mod testing {
     /// Writes a ZIP at `path` holding `files` (name, contents), deflated.
     pub(crate) fn zip(path: &Path, files: &[(&str, &[u8])]) {
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).unwrap();
+            std::fs::create_dir_all(parent).expect("a folder");
         }
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(path).expect("a file"));
         let options = zip::write::SimpleFileOptions::default()
             .compression_method(zip::CompressionMethod::Deflated);
         for (name, contents) in files {
-            zip.start_file(*name, options).unwrap();
-            zip.write_all(contents).unwrap();
+            zip.start_file(*name, options).expect("a name");
+            zip.write_all(contents).expect("room for it");
         }
-        zip.finish().unwrap();
+        zip.finish().expect("room for it");
     }
 }
 

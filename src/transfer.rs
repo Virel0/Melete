@@ -41,7 +41,7 @@ mod comics;
 pub(crate) mod contents;
 mod copies;
 mod copy;
-mod destination;
+pub(crate) mod destination;
 mod extras;
 mod identity;
 mod names;

@@ -362,6 +362,14 @@ impl MediaSource for Verified {
     }
 }
 
+/// Reads `data` as a torrent accepted for streaming, for `fuzz`.
+#[cfg(any(test, feature = "fuzzing"))]
+pub(crate) fn fed(data: &[u8], hash: &str) {
+    if let Some(manifest) = Manifest::parse(data, hash) {
+        assert!(manifest.count() > 0);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
