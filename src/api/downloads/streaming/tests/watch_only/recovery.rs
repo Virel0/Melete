@@ -1,6 +1,7 @@
 mod adjacent;
 mod gap;
 mod health;
+mod playhead;
 mod viewers;
 use super::*;
 
