@@ -47,9 +47,11 @@ pub(super) async fn store(
         ignored,
     )
     .await?;
+    let (tables, at) = (["music_tracks"], (generation, now));
+    let kept = crate::library::vanished::keep(&mut tx, library, at, &tables, report.added).await?;
     report.newly_missing = mark_tracks_missing(&mut tx, library, now, generation).await?;
 
-    store_albums(&mut tx, library, artwork, generation, &mut report).await?;
+    store_albums(&mut tx, library, artwork, (generation, kept), &mut report).await?;
     merge_named_artists(&mut tx).await?;
     sqlx::query(
         "UPDATE music_albums SET missing_since = ?
@@ -212,7 +214,7 @@ async fn store_albums(
     tx: &mut sqlx::SqliteConnection,
     library: &Library,
     artwork: &HashMap<String, Artwork>,
-    generation: i64,
+    at: (i64, bool),
     report: &mut ScanReport,
 ) -> anyhow::Result<()> {
     // Albums are worked out afresh from every present track, so a retagged file moves.
@@ -230,19 +232,20 @@ async fn store_albums(
         groups.entry(key).or_default().push(track);
     }
     for (key, members) in &groups {
-        upsert_album(&mut *tx, library, key, members, artwork, generation).await?;
+        upsert_album(&mut *tx, library, key, members, artwork, at).await?;
     }
     Ok(())
 }
 
-/// Stores one album worked out from its tracks, with its artist, and links the tracks to it.
+/// Stores one album worked out from its tracks, with its artist, and links the tracks to it. When
+/// the scan `kept` tracks it didn't find, an album keeps the pictures it had too.
 async fn upsert_album(
     tx: &mut sqlx::SqliteConnection,
     library: &Library,
     key: &str,
     members: &[&TrackFacts],
     artwork: &HashMap<String, Artwork>,
-    generation: i64,
+    (generation, kept): (i64, bool),
 ) -> anyhow::Result<()> {
     let album = album_of(members);
     let artist_id = upsert_artist(&mut *tx, &album).await?;
@@ -250,15 +253,16 @@ async fn upsert_album(
         "INSERT INTO music_albums (library_id, key, title, artist_id, artist_name, year, folder,
                  compilation, mb_release_id, mb_release_group_id, seen_generation, cover_file,
                  motion_file, artist_file)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT (library_id, key) DO UPDATE SET
                  title = excluded.title, artist_id = excluded.artist_id,
                  artist_name = excluded.artist_name, year = excluded.year, folder = excluded.folder,
                  compilation = excluded.compilation, mb_release_id = excluded.mb_release_id,
                  mb_release_group_id = excluded.mb_release_group_id,
                  seen_generation = excluded.seen_generation, missing_since = NULL,
-                 cover_file = excluded.cover_file, motion_file = excluded.motion_file,
-                 artist_file = excluded.artist_file
+                 cover_file = coalesce(excluded.cover_file, iif(?15, cover_file, NULL)),
+                 motion_file = coalesce(excluded.motion_file, iif(?15, motion_file, NULL)),
+                 artist_file = coalesce(excluded.artist_file, iif(?15, artist_file, NULL))
              RETURNING id",
     )
     .bind(library.id)
@@ -275,6 +279,7 @@ async fn upsert_album(
     .bind(artwork.get(&album.folder).and_then(|a| a.cover.as_deref()))
     .bind(artwork.get(&album.folder).and_then(|a| a.motion.as_deref()))
     .bind(artwork.get(&album.folder).and_then(|a| a.artist.as_deref()))
+    .bind(kept)
     .fetch_one(&mut *tx)
     .await?;
     for track in members {

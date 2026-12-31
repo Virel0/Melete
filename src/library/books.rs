@@ -220,8 +220,10 @@ async fn scan_noting(
         _ => Media::Books,
     };
     let folders = progress.folders();
-    let walk =
-        tokio::task::spawn_blocking(move || super::walk::walk_from(&root, media, None, &folders));
+    let apart = super::walk::within(pool, library).await?;
+    let walk = tokio::task::spawn_blocking(move || {
+        super::walk::walk_from(&root, &apart, media, None, &folders)
+    });
     let walked = progress
         .walking(
             super::progress::TICK,

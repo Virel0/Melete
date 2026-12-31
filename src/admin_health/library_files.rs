@@ -26,6 +26,26 @@ pub(super) async fn library_files(pool: &SqlitePool, found: &mut Found) -> anyho
     )
     .fetch_all(pool)
     .await?;
+    for (id, name, vanished) in sqlx::query_as::<_, (i64, String, i64)>(
+        "SELECT id, name, vanished_files FROM libraries
+         WHERE vanished_since IS NOT NULL AND configured = 1 ORDER BY name",
+    )
+    .fetch_all(pool)
+    .await?
+    {
+        found.add(
+            "system",
+            Level::Problem,
+            "files_vanished",
+            format!(
+                "{name}: {vanished} of its files weren't there at the last scan. If one of its disks \
+                 is missing, bring it back and scan again. If you removed them, they're taken off \
+                 the list after a day."
+            ),
+            vanished,
+            Some(id),
+        );
+    }
     for (id, name, missing, unparsed) in libraries {
         if missing > 0 {
             found.add(
