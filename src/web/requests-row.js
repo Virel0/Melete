@@ -3,7 +3,7 @@
 // one asks for, and putting a song asked for in a playlist, where it waits until it arrives.
 
 import { confirmInline, when } from "/web/forms.js";
-import { SignedOut, api, h, metaRow, plural, seasonName } from "/web/lib.js";
+import { SignedOut, api, h, inSentence, metaRow, plural, seasonName } from "/web/lib.js";
 import { stepBar } from "/web/progress.js";
 import { art } from "/web/cards.js";
 import { ago } from "/web/manage-parts.js";
@@ -113,6 +113,7 @@ function seasonComplete(s) {
 
 // One season: its name, where it stands, how much is here, and asking for it when nobody has.
 function seasonItem(ctx, r, s, waiting) {
+  const name = s.name ?? seasonName(s.season);
   const label =
     s.step === "downloading" && s.percent !== null
       ? `Downloading, ${Math.round(s.percent)}%`
@@ -126,7 +127,7 @@ function seasonItem(ctx, r, s, waiting) {
     actions.append(h("span", { class: "note" }, "You asked; waiting for an admin."));
   } else if (!s.monitored && !seasonComplete(s)) {
     const said = h("span", { class: "note", role: "status" });
-    const button = h("button", { type: "button", class: "quiet" }, `Ask for ${seasonName(s.season).toLowerCase()}`);
+    const button = h("button", { type: "button", class: "quiet" }, `Ask for ${inSentence(name)}`);
     button.addEventListener("click", async () => {
       button.disabled = true;
       said.textContent = "Asking…";
@@ -134,8 +135,8 @@ function seasonItem(ctx, r, s, waiting) {
         const asked = await api("/requests", { method: "POST", body: { kind: "series", tmdb_id: r.tmdb_id, season: s.season } });
         const message =
           asked.state === "approved"
-            ? `Asked for ${seasonName(s.season).toLowerCase()} of ${r.title}; it's being looked for.`
-            : `Asked for ${seasonName(s.season).toLowerCase()} of ${r.title}. An admin will decide.`;
+            ? `Asked for ${inSentence(name)} of ${r.title}; it's being looked for.`
+            : `Asked for ${inSentence(name)} of ${r.title}. An admin will decide.`;
         ctx.reload(message);
       } catch (err) {
         if (err instanceof SignedOut) return ctx.signedOut();
@@ -148,10 +149,10 @@ function seasonItem(ctx, r, s, waiting) {
   return h(
     "li",
     {},
-    h("span", { class: "season-name" }, seasonName(s.season)),
+    h("span", { class: "season-name" }, name),
     h("span", { class: `badge${s.step === "failed" || s.dead ? " state-failed" : ""}`, title: s.dead ? "What was found has no seeders, so nothing will come of it; it's still looked out for." : null }, label),
     s.step === "downloading" && s.percent !== null
-      ? h("progress", { max: 100, value: s.percent, "aria-label": `${seasonName(s.season)}: ${Math.round(s.percent)}% downloaded` })
+      ? h("progress", { max: 100, value: s.percent, "aria-label": `${name}: ${Math.round(s.percent)}% downloaded` })
       : null,
     episodeCount(s) ? h("span", { class: "note" }, episodeCount(s)) : null,
     actions,

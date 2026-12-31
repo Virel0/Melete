@@ -5,7 +5,7 @@
 // the id a wanted entry's, or "f" and a folder's for a title in the library that isn't wanted.
 
 import { confirmInline, when } from "/web/forms.js";
-import { SignedOut, announce, api, h, size } from "/web/lib.js";
+import { SignedOut, announce, api, h, seasonNamer, size } from "/web/lib.js";
 import { emptyState, placeholders, stateLabel } from "/web/page-parts.js";
 import { KINDS, fileRows, monitorSwitch, profileOrPicker, profilesFor, stateOf } from "/web/manage-parts.js";
 import { searchAndChoose, searchAndGrab } from "/web/manage-search.js";
@@ -54,7 +54,7 @@ export async function titlePage(ctx) {
     movies ? filesPart(v) : null,
     activityPart(v),
     runtimePart(v),
-    t.wanted ? historyPart(ctx, key, t.wanted_id) : null,
+    t.wanted ? historyPart(ctx, key, t.wanted_id, movies ? undefined : seasonNamer(folder)) : null,
   ];
 }
 
