@@ -1362,3 +1362,70 @@ async fn me_says_whether_the_user_sees_every_music_library() {
 }
 
 mod shown_once;
+
+/// While the firewall is on, no session alone makes or takes over an admin, whose password would
+/// let it change the firewall.
+#[tokio::test]
+async fn with_the_firewall_on_admins_are_made_only_with_the_callers_password() {
+    let (pool, app) = setup().await;
+    let admin = login_as(&app, "admin", "admin-password").await;
+    let ids: Vec<(i64, String)> = sqlx::query_as("SELECT id, username FROM users")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    let id = |name: &str| ids.iter().find(|(_, n)| n == name).unwrap().0;
+    let viewer = format!("/api/v1/users/{}", id("viewer"));
+    let reset = format!("{viewer}/password");
+    let secret = auth::generate_password().unwrap();
+    let new = |yours: Option<&str>| json!({ "username": "second", "password": secret, "is_admin": true, "your_password": yours });
+    let raised = |yours: Option<&str>| json!({ "username": "viewer", "is_admin": true, "your_password": yours });
+    crate::firewall::testing::allowing(&[], async {
+        let ask = |method: &'static str, uri: String, body: Option<Value>| {
+            let (app, admin) = (&app, &admin);
+            async move { send(app, method, &uri, Some(admin), body).await }
+        };
+        for (method, uri, body) in [
+            ("POST", "/api/v1/users", new(None)),
+            ("PUT", viewer.as_str(), raised(None)),
+        ] {
+            let (status, said) = ask(method, uri.into(), Some(body)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{uri}");
+            assert_eq!(said["reason"], "password_needed");
+        }
+        let wrong = ask("PUT", viewer.clone(), Some(raised(Some(&secret)))).await;
+        assert_eq!(wrong.0, StatusCode::FORBIDDEN);
+        // Someone who's no admin: renamed, and given a password, without asking.
+        let same = json!({ "username": "viewer", "is_admin": false });
+        assert_eq!(
+            ask("PUT", viewer.clone(), Some(same)).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(ask("POST", reset.clone(), None).await.0, StatusCode::OK);
+
+        let right = Some("admin-password");
+        let made = ask("POST", "/api/v1/users".into(), Some(new(right))).await;
+        assert_eq!(made.0, StatusCode::CREATED);
+        let made = ask("PUT", viewer.clone(), Some(raised(right))).await;
+        assert_eq!(made.0, StatusCode::OK);
+        // An admin now, so their password isn't given out without asking.
+        let (status, said) = ask("POST", reset.clone(), None).await;
+        assert_eq!(
+            (status, &said["reason"]),
+            (StatusCode::FORBIDDEN, &json!("password_needed"))
+        );
+        let given = ask(
+            "POST",
+            reset.clone(),
+            Some(json!({ "your_password": right })),
+        )
+        .await;
+        assert_eq!(given.0, StatusCode::OK);
+        // Renaming one that's an admin already gives nothing away.
+        let renamed = json!({ "username": "watcher", "is_admin": true });
+        assert_eq!(
+            ask("PUT", viewer.clone(), Some(renamed)).await.0,
+            StatusCode::OK
+        );
+    })
+    .await;
+}

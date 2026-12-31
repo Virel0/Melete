@@ -312,6 +312,13 @@ async fn rules_that_cant_be_read_stop_the_start() {
         .await
         .unwrap();
     assert!(alone(load(&pool)).await.is_err());
+    // Turned off from the container, it starts again.
+    let off = Change {
+        on: Some(false),
+        ..Change::default()
+    };
+    alone(change(&pool, off)).await.unwrap();
+    alone(load(&pool)).await.unwrap();
 }
 
 /// The addresses in the first column of the table in `docs/OUTSIDE-ADDRESSES.md`, which

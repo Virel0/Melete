@@ -401,7 +401,7 @@ impl Client {
         most: usize,
         who: &str,
     ) -> anyhow::Result<(Vec<u8>, String)> {
-        let failed = |err: reqwest::Error| anyhow::anyhow!("{who}: {}", err.without_url());
+        let failed = |err: reqwest::Error| anyhow::anyhow!("{who}: {}", crate::proxy::said(err));
         let mut tries = 0;
         let mut response = loop {
             self.turn().await?;

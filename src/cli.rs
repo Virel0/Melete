@@ -106,6 +106,11 @@ async fn proxy_setup_from(
     crate::proxy::Setup::from_lookup(&crate::settings::lookup(&stored, env))
 }
 
+/// Whether this is `melete firewall off`, which has to work when the rules can't be read.
+pub(crate) fn turns_the_firewall_off(args: &[String]) -> bool {
+    matches!(args, [firewall, off] if firewall == "firewall" && off == "off")
+}
+
 /// Account commands, run inside the container: `docker exec melete melete user add <name> --admin`.
 pub(crate) async fn run_command(pool: &sqlx::SqlitePool, args: &[String]) -> anyhow::Result<()> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();

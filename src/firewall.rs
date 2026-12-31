@@ -3,7 +3,8 @@
 //! kept in memory for the admin to allow. Off unless turned on.
 //!
 //! It holds wherever Melete opens a connection of its own: every request of the HTTP clients in
-//! [`crate::proxy`] and every redirect they follow, the proxy itself, the download server's SFTP,
+//! [`crate::proxy`] and every redirect they follow, the proxy itself (Melete's own setting's or
+//! the environment's), the download server's SFTP,
 //! the alerts' mail server, and the nameservers asked during a certificate's DNS challenge. The
 //! rules are read when Melete starts, before it can contact anything, and a failure to read them
 //! stops it there.
@@ -256,10 +257,13 @@ async fn save(pool: SqlitePool, change: Change, to: InUse) -> sqlx::Result<()> {
     let _one = CHANGING.lock().await;
     let mut tx = pool.begin().await?;
     if let Some(on) = change.on {
-        sqlx::query("UPDATE firewall SET enabled = ? WHERE id = 1")
-            .bind(on)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query(
+            "INSERT INTO firewall (id, enabled) VALUES (1, ?)
+             ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled",
+        )
+        .bind(on)
+        .execute(&mut *tx)
+        .await?;
     }
     for (purpose, host) in &change.forbid {
         let all = *purpose == Purpose::Webhook;

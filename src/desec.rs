@@ -198,12 +198,14 @@ pub async fn wait_served(
     let deadline = tokio::time::Instant::now() + within.unwrap_or(SERVED_WITHIN);
     for server in servers {
         let host = server.rsplit_once(':').map_or(server.as_str(), |(h, _)| h);
-        crate::firewall::check(crate::outgoing::Purpose::Nameserver, host)?;
+        let allowed = || crate::firewall::check(crate::outgoing::Purpose::Nameserver, host);
+        allowed()?;
         let address = tokio::net::lookup_host(server.as_str())
             .await?
             .next()
             .ok_or_else(|| anyhow::anyhow!("{server} has no address"))?;
         loop {
+            allowed()?;
             let found = dns::txt(address, name).await.unwrap_or_default();
             if values.iter().all(|v| found.contains(v)) {
                 break;

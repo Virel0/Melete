@@ -99,6 +99,10 @@ impl Request {
         } = self;
         let (client, request) = builder.build_split();
         let request = request?;
+        let proxy = match proxied {
+            true => proxy,
+            false => super::environments(request.url(), |name| std::env::var(name).ok()),
+        };
         if !allowed(purpose, request.url(), proxy.as_deref()) {
             outgoing::refused(purpose, proxied, &request);
             return match &*REFUSING {
