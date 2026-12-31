@@ -345,17 +345,7 @@ impl Seedbox {
     /// folder for finished torrents, which is all Melete may fetch from.
     pub fn sftp_path(&self, deluge_path: &str) -> Option<String> {
         let (deluge, sftp) = (&self.settings.deluge_dir, &self.settings.sftp_dir);
-        let rest = deluge_path
-            .trim_end_matches('/')
-            .strip_prefix(deluge.as_str())?;
-        if !(rest.is_empty() || rest.starts_with('/')) || rest.split('/').any(|part| part == "..") {
-            return None;
-        }
-        Some(match sftp.as_str() {
-            "/" if rest.is_empty() => "/".to_owned(),
-            "/" => rest.to_owned(),
-            _ => format!("{sftp}{rest}"),
-        })
+        crate::paths::moved(deluge_path, deluge, sftp)
     }
 
     /// Connects, signs in, lists the folder for finished torrents, and checks that the

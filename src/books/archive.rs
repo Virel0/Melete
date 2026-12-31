@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 
+pub use crate::paths::safe_name;
+
 /// Most entries an archive may list: a long manga volume has a few hundred pages, an EPUB a
 /// few thousand files at most.
 pub const MOST_ENTRIES: u64 = 20_000;
@@ -250,26 +252,6 @@ fn refuse_overlaps(zip: &zip::ZipArchive<BufReader<Shared>>) -> anyhow::Result<(
         }
     }
     Ok(())
-}
-
-/// `name` as a path inside the archive, or None when it would leave it or isn't a file: no
-/// absolute paths, no `..`, no backslashes or NULs, no folders.
-pub fn safe_name(name: &str) -> Option<String> {
-    if name.is_empty() || name.ends_with('/') || name.contains(['\\', '\0']) {
-        return None;
-    }
-    if name.starts_with('/') {
-        return None;
-    }
-    let mut parts = Vec::new();
-    for part in name.split('/') {
-        match part {
-            "" | "." => {}
-            ".." => return None,
-            part => parts.push(part),
-        }
-    }
-    (!parts.is_empty()).then(|| parts.join("/"))
 }
 
 /// Reads the archive's end record (and ZIP64's, when there is one) and refuses an archive
