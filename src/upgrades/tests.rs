@@ -251,6 +251,54 @@ async fn trashes_what_a_confirmed_upgrade_replaced() {
     assert!(list(&lib.pool).await.unwrap().is_empty());
 }
 
+/// A "2160p" that is a 720p file never takes the place of a real 1080p one; a smaller release
+/// grabbed on purpose does.
+#[tokio::test]
+async fn a_smaller_picture_than_its_name_says_keeps_the_old_file() {
+    for (title, new, trashed) in [
+        ("Dune.2024.2160p.WEB-DL-GRP", (1280, 720), 0),
+        ("Dune.2024.720p.WEB-DL-GRP", (1280, 720), 1),
+        ("Dune.2024.2160p.WEB-DL-GRP", (3840, 1600), 1),
+        // No better than the old one, but no worse either.
+        ("Dune.2024.2160p.WEB-DL-GRP", (1920, 1080), 1),
+    ] {
+        let lib = library().await;
+        let size = async |id: i64, (width, height): (i64, i64)| {
+            sqlx::query(
+                "UPDATE media_probes SET info = json_set(info, '$.video',
+                     json_array(json_object('width', ?, 'height', ?))) WHERE file_id = ?",
+            )
+            .bind(width)
+            .bind(height)
+            .bind(id)
+            .execute(&lib.pool)
+            .await
+            .unwrap();
+        };
+        let old = file(&lib, "Dune (2024)/old.mkv", None, Some(166.0)).await;
+        size(old, (1920, 800)).await;
+        let replaces = replaced_by(&lib.pool, Some(1), None, None, "x")
+            .await
+            .unwrap();
+        let download = imported(&lib, &replaces, &["Dune (2024)/new.mkv"], 0).await;
+        sqlx::query("UPDATE downloads SET title = ? WHERE id = ?")
+            .bind(title)
+            .bind(download)
+            .execute(&lib.pool)
+            .await
+            .unwrap();
+        let id = file(&lib, "Dune (2024)/new.mkv", None, Some(166.5)).await;
+        size(id, new).await;
+        let report = retire(&lib.pool).await.unwrap();
+        assert_eq!(
+            (report.trashed, report.kept),
+            (trashed, 1 - trashed),
+            "{title} {new:?}"
+        );
+        assert_eq!(lib.root.join("Dune (2024)/old.mkv").exists(), trashed == 0);
+    }
+}
+
 #[tokio::test]
 async fn anything_unclear_keeps_the_old_file() {
     let lib = library().await;

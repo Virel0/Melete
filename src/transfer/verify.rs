@@ -11,9 +11,11 @@ use std::collections::HashMap;
 #[cfg(all(feature = "pieria", target_os = "linux"))]
 pub(super) mod audio;
 mod inspection;
+mod named;
 
 use super::*;
 use crate::release::{self, Episodes};
+use named::{another_episode, episodes_of};
 
 /// How long a download's videos should run, from TMDB's runtimes.
 #[derive(Debug, Clone, PartialEq)]
@@ -353,6 +355,10 @@ fn episode_matches(
             episodes: episodes.clone(),
         };
     }
+    // Alone, and named as another episode than the release: which of the two it is can't be told.
+    if only && let Some(why) = another_episode(name, &parsed, release) {
+        return Err(Stop::NotTheTitle(why));
+    }
     let Some(episodes) = episodes_of(&parsed, release, season, only) else {
         if only {
             return Ok(false);
@@ -381,34 +387,6 @@ fn episode_matches(
         running_time(seconds),
         running_time(expected)
     )))
-}
-
-/// The season's episodes a video holds: by its own name, or the release's when it's the only
-/// video and its name says none.
-fn episodes_of<'a>(
-    parsed: &'a Episodes,
-    release: &'a Episodes,
-    season: i64,
-    only: bool,
-) -> Option<&'a [i64]> {
-    match (parsed, release) {
-        (
-            Episodes::Standard {
-                season: s,
-                episodes,
-            },
-            _,
-        ) if *s == season => Some(episodes.as_slice()),
-        (
-            Episodes::None,
-            Episodes::Standard {
-                season: s,
-                episodes,
-            },
-        ) if *s == season && only => Some(episodes.as_slice()),
-        _ => None,
-    }
-    .filter(|e| !e.is_empty())
 }
 
 /// Checks the copied videos run as long as the title, answering the few of a pack's set aside.
@@ -602,6 +580,39 @@ mod tests {
                  is can't be told, so it can't be checked"
             )))
         );
+    }
+
+    #[test]
+    fn a_lone_video_named_as_another_episode_is_held_back() {
+        let runtimes: HashMap<i64, f64> = [(5, 24.0 * MIN), (6, 24.0 * MIN)].into();
+        let judged = |file: &str, release: &str| {
+            let release = release::parse(release).episodes;
+            episodes_match(
+                &[(file, 24.0 * MIN)],
+                1,
+                &runtimes,
+                &release,
+                &HashMap::new(),
+            )
+        };
+        for (file, release) in [
+            ("Show.S01E06.mkv", "Show.S01E05.1080p-GRP"),
+            ("Show.S02E05.mkv", "Show.S01E05.1080p-GRP"),
+        ] {
+            let held = judged(file, release);
+            assert!(
+                matches!(held, Err(Stop::NotTheTitle(_))),
+                "{file}: {held:?}"
+            );
+        }
+        for (file, release) in [
+            ("Show.S01E05.mkv", "Show.S01E05.1080p-GRP"),
+            ("Show.S01E05.mkv", "Show.S01E05E06.1080p-GRP"),
+            ("Show.S01E06.mkv", "Show.S01.1080p-GRP"),
+            ("a8f7d9e0.mkv", "Show.S01E05.1080p-GRP"),
+        ] {
+            assert_eq!(judged(file, release), Ok(()), "{file}");
+        }
     }
 
     #[test]
