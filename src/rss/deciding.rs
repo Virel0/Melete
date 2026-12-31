@@ -34,7 +34,9 @@ pub(super) async fn decide_titles(
             search::decide_all(pool, tmdb, wanted, &profile, *target, &items, true).await?;
         for ((_, _, decision), (_, _, why)) in decided.iter_mut().zip(releases) {
             if let Some(why) = why {
-                decision.rejections.insert(0, why.clone());
+                if !decision.rejections.contains(why) {
+                    decision.rejections.insert(0, why.clone());
+                }
                 decision.accepted = false;
             }
         }

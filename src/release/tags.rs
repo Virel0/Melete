@@ -307,8 +307,20 @@ pub(super) fn version(tags: &str, episodes: &Episodes, rest: &str) -> Option<u8>
 
 /// PROPER, REPACK and RERIP, with REPACK2 counting two.
 pub(super) fn propers(tags: &str) -> u8 {
+    counted(tags, |_| true)
+}
+
+/// REPACK and RERIP alone, counted the same way.
+pub(super) fn repacks(tags: &str) -> u8 {
+    counted(tags, |word| {
+        !word.to_ascii_lowercase().starts_with("proper")
+    })
+}
+
+fn counted(tags: &str, counts: impl Fn(&str) -> bool) -> u8 {
     let total: u32 = tags
         .split(is_separator)
+        .filter(|w| counts(w))
         .filter_map(|w| PROPER_WORD.captures(w))
         .map(|c| c.get(1).and_then(|n| n.as_str().parse().ok()).unwrap_or(1))
         .sum();

@@ -322,7 +322,7 @@ async fn evaluate(
                 formats,
                 score,
             };
-            Some((file, parsed.proper))
+            Some((file, parsed))
         }
         None => None,
     };
@@ -335,9 +335,11 @@ async fn evaluate(
         &request.indexer_flags,
         original,
     );
-    let on_disk = existing.as_ref().map(|(file, proper)| Existing {
+    let on_disk = existing.as_ref().map(|(file, parsed)| Existing {
         quality: file.quality.clone(),
-        proper: *proper,
+        proper: parsed.proper,
+        repacks: parsed.repacks,
+        group: parsed.group.clone(),
         score: file.score,
         languages: None,
     });
