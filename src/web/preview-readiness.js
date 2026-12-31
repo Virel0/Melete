@@ -32,29 +32,38 @@ export function retryPlan({ played, tail, attempts, deferred, progressed, reopen
 // Compare new playable media with media consumed, so a bitrate change
 // affects the next refill without sending a playhead or estimating file size.
 export function refillPlan() {
-  let sample, extra = 0, stalls = 0;
+  let sample, extra = 0, stalls = 0, reserve = 0;
   function clear() {
     sample = null;
-    extra = stalls = 0;
+    extra = stalls = reserve = 0;
   }
   function observe(time, ahead, played, speed) {
     if (!Number.isFinite(speed) || speed <= 0) return clear();
     if (played >= 20 * speed) stalls = 0;
+    let pace;
     if (sample) {
       const consumed = time - sample.time;
       if (consumed < 2 * speed) return;
       const ratio = (time + ahead - sample.edge) / consumed;
       extra = ratio <= 0.5 ? 2 : ratio < 0.9 ? 1 : 0;
+      // A shared link may still deliver steadily below playback speed.
+      // Only after two such windows budget the shortfall until twenty
+      // seconds of smooth play resets the stall count. Use the faster
+      // window so a temporary dip or a missing piece cannot set the goal.
+      if (ratio > 0 && ratio < 0.9) pace = ratio;
+      reserve = pace && sample.pace ? Math.ceil(20 * (1 - Math.max(pace, sample.pace))) : 0;
     }
-    sample = { time, edge: time + ahead };
+    sample = { time, edge: time + ahead, pace };
   }
   function target(ahead) {
     if (!sample) return {};
-    const seconds = Math.min(9, 3 + 2 * stalls + extra);
+    const normal = 3 + 2 * stalls + extra;
+    const seconds = Math.min(9, Math.max(normal, reserve));
+    const extend = stalls > 0 || reserve > normal;
     stalls = Math.min(3, stalls + 1);
     sample = null;
-    extra = 0;
-    return { seconds, growth: stalls > 1 ? refillGrowth(ahead) : null };
+    extra = reserve = 0;
+    return { seconds, growth: extend ? refillGrowth(ahead, stalls === 1 ? normal : null) : null };
   }
   return { observe, target, clear };
 }
@@ -64,15 +73,19 @@ export function refillPlan() {
 // can suffice. Two quick advances may be part of the same late piece.
 // Ask for enough new video to cover the wait up to that burst. Freeze
 // the goal there so a slow connection need not chase a moving target.
-function refillGrowth(initial) {
+function refillGrowth(initial, ordinary) {
   const start = performance.now();
-  let best = initial, advanced = -Infinity, fast = 0, waitAtBurst;
+  let best = initial, advanced = -Infinity, fast = 0, waitAtBurst, surplus;
   function recovered(ahead, speed) {
     const gain = (ahead - best) / speed;
     if (gain < 0.25) return false;
     const now = performance.now();
     const elapsed = (now - advanced) / 1000;
     if (elapsed >= 2) waitAtBurst = null;
+    // The shared link can clear during a first refill. Once the original
+    // goal is met, two continuous seconds outpacing playback suffice.
+    if (elapsed >= 2 || gain <= elapsed) surplus = now;
+    if (ordinary && now - surplus >= 2000 && ahead >= Math.ceil(ordinary * speed)) return true;
     fast = gain >= Math.max(0.4, 1.25 * elapsed) ? fast + 1 : 0;
     advanced = now;
     best = ahead;
