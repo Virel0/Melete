@@ -190,33 +190,6 @@ fn years(text: &str) -> Vec<(usize, i64)> {
     found
 }
 
-/// The words of `text` written like scene tags: nearly all capitals ("FRENCH", "MULTi",
-/// "iNTERNAL"), or starting with a digit ("4K", "10bit"). "The", "Cam" and "Dual" don't pass.
-/// Bracketed words pass whatever their case, since fansubs tag "(English Dub)", and so do
-/// propers and "German DL", which scene names write in mixed case.
-fn tag_like_words(text: &str) -> String {
-    static BRACKETED: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\[[^\]]*\]|\([^)]*\)").expect("a valid pattern"));
-    let scene_case = |word: &str| {
-        let letters = word.chars().filter(char::is_ascii_alphabetic).count();
-        let capitals = word.chars().filter(char::is_ascii_uppercase).count();
-        word.starts_with(|c: char| c.is_ascii_digit())
-            || (capitals >= 2 && capitals * 4 >= letters * 3)
-            || PROPER_WORD.is_match(word)
-    };
-    let unbracketed = BRACKETED.replace_all(text, " ");
-    let words = unbracketed
-        .split(is_separator)
-        .filter(|word| scene_case(word));
-    let bracketed = BRACKETED.find_iter(text).map(|m| m.as_str());
-    let dual_language = DUAL_LANGUAGE.find_iter(&unbracketed).map(|m| m.as_str());
-    words
-        .chain(bracketed)
-        .chain(dual_language)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// The first strong marker in `text` at or after `from`.
 fn first_strong(text: &str, from: usize) -> Option<usize> {
     let strong = [
@@ -225,6 +198,7 @@ fn first_strong(text: &str, from: usize) -> Option<usize> {
         &*R720,
         &*R576,
         &*R480,
+        &*FHD,
         &*REMUX,
         &*BLURAY,
         &*WEBRIP,
@@ -265,13 +239,15 @@ pub fn parse(name: &str) -> Release {
     edition_in_title(&mut title, year, &episodes);
     pack_word_in_title(&mut title, &episodes);
 
-    let tags = tag_text(&rest, title_part, episode_span);
+    let tags = tag_text(&rest, title_part, episode_span, &episodes);
     let has = |r: &Regex| r.is_match(&tags);
 
-    let resolution = resolution(&has);
     let (remux, source, disc) = source_and_disc(&tags, &has);
 
     let video_codec = video_codec(&has);
+    // A rip of a Blu-ray that names no resolution, or is in XviD, is standard definition.
+    let small = has(&BDRIP) && video_codec != Some("h265") || video_codec == Some("xvid");
+    let resolution = resolution(&has).or((source == Some(Source::Bluray) && small).then_some(480));
     let audio_codec = audio_codec(&has);
     let audio_channels = audio_channels(&tags);
 
@@ -419,18 +395,23 @@ fn season_in_title(title: &mut String, episodes: &mut Episodes, named: &str) {
 }
 
 /// The text the tags are read from.
-fn tag_text(rest: &str, title_part: &str, episode_span: Option<(usize, usize)>) -> String {
+fn tag_text(
+    rest: &str,
+    title_part: &str,
+    episode_span: Option<(usize, usize)>,
+    episodes: &Episodes,
+) -> String {
     // Tags: everything from the first strong marker after the title (and its episode marker),
     // plus the tag-like words before it.
     let after_title = title_part.len().max(episode_span.map_or(0, |(_, end)| end));
     let region_start = first_strong(rest, after_title).unwrap_or(rest.len());
-    let zone = rest
-        .get(title_part.len()..region_start.max(title_part.len()))
-        .unwrap_or("");
+    let region_start = region_start.max(after_title);
+    let before = &rest[title_part.len()..after_title];
     format!(
-        "{} {}",
-        tag_like_words(zone),
-        &rest[region_start.max(title_part.len())..]
+        "{} {} {}",
+        tag_like_words(before),
+        zone_tags(&rest[after_title..region_start], episodes),
+        &rest[region_start..]
     )
 }
 
