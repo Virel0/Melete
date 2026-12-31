@@ -277,11 +277,12 @@ async fn a_new_password_takes_back_a_code_approved_and_not_collected() {
     let viewer = bearer(&app, "viewer", &password).await;
     let (code, secret) = start(&app).await;
     approve(&app, &viewer, &code).await;
-    auth::set_password(&pool, 2, "a-new-password".into(), None)
+    let changed = auth::generate_password().unwrap();
+    auth::set_password(&pool, 2, changed.clone(), None)
         .await
         .unwrap();
     // The new sign-in may get the id the old session had.
-    bearer(&app, "viewer", "a-new-password").await;
+    bearer(&app, "viewer", &changed).await;
     let (status, headers, _) = send(&app, POLL, &WEB, json!({ "secret": secret })).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert!(!headers.contains_key(header::SET_COOKIE));

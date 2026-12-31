@@ -257,8 +257,9 @@ async fn lockout_is_per_device_on_a_private_network() {
 /// Browsers send no origin with a plain read, so the page says it's on https itself.
 #[tokio::test]
 async fn a_cookie_set_again_over_https_stays_secure() {
-    let (_, app) = setup().await;
-    let token = login_as(&app, "viewer", "viewer-password").await;
+    let (pool, app) = setup().await;
+    let (_, password) = auth::testing::user_with_password(&pool, "browser", false).await;
+    let token = login_as(&app, "browser", &password).await;
     let cookie = format!("melete_session={token}");
     for (web, secure) in [("https", true), ("1", false)] {
         let headers = [("cookie", cookie.as_str()), (WEB_HEADER, web)];
