@@ -160,14 +160,14 @@ impl Client {
             .map_err(|err| {
                 format!(
                     "FlareSolverr didn't answer at that address ({}). Check it's running and the address is as Melete reaches it.",
-                    err.without_url()
+                    crate::proxy::said(err)
                 )
             })?;
         let failed = !response.status().is_success();
         let body: Value = response
             .json()
             .await
-            .map_err(|err| format!("FlareSolverr's answer: {}", err.without_url()))?;
+            .map_err(|err| format!("FlareSolverr's answer: {}", crate::proxy::said(err)))?;
         if body["status"] == "ok" && body["sessions"].is_array() {
             let version = body["version"]
                 .as_str()
@@ -185,6 +185,11 @@ impl Client {
 
     /// The HTML of a page, as a browser gets it.
     pub async fn get(&self, url: &str) -> Result<String, String> {
+        // FlareSolverr would fetch it, but for Melete: a page the firewall refuses isn't asked for.
+        let page = reqwest::Url::parse(url).ok();
+        let host = page.as_ref().and_then(|u| u.host_str()).unwrap_or_default();
+        crate::firewall::check(crate::outgoing::Purpose::Indexers, host)
+            .map_err(|refused| refused.to_string())?;
         let mut request = json!({ "cmd": "request.get", "url": url, "maxTimeout": MAX_TIMEOUT_MS });
         if let Some(proxy) = self.proxy_field().await? {
             request["proxy"] = proxy;
@@ -195,11 +200,11 @@ impl Client {
             .json(&request)
             .send()
             .await
-            .map_err(|err| format!("FlareSolverr: {}", err.without_url()))?;
+            .map_err(|err| format!("FlareSolverr: {}", crate::proxy::said(err)))?;
         let body: Value = response
             .json()
             .await
-            .map_err(|err| format!("FlareSolverr's answer: {}", err.without_url()))?;
+            .map_err(|err| format!("FlareSolverr's answer: {}", crate::proxy::said(err)))?;
         if body["status"] != "ok" {
             let message = body["message"].as_str().unwrap_or("no reason given");
             return Err(format!(

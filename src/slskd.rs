@@ -480,7 +480,7 @@ fn turned_down(status: reqwest::StatusCode, asked: &str) -> anyhow::Error {
 
 /// A request that didn't get an answer, without its URL.
 fn failed(err: reqwest::Error) -> anyhow::Error {
-    anyhow::anyhow!("slskd: {}", err.without_url())
+    anyhow::anyhow!("slskd: {}", crate::proxy::said(err))
 }
 
 async fn read<T: serde::de::DeserializeOwned>(

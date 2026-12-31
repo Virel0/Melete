@@ -56,7 +56,7 @@ impl Client {
             .query(&[("default", "false")])
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("Open Library's covers: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("Open Library's covers: {}", crate::proxy::said(err)))?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -69,7 +69,7 @@ impl Client {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| anyhow::anyhow!("Open Library's covers: {}", err.without_url()))?
+            .map_err(|err| anyhow::anyhow!("Open Library's covers: {}", crate::proxy::said(err)))?
         {
             if bytes.len() + chunk.len() > MAX_COVER {
                 return Ok(None);

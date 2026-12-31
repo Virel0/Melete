@@ -85,7 +85,7 @@ impl Client {
             .get(&url)
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("Cover Art Archive: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("Cover Art Archive: {}", crate::proxy::said(err)))?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(Fetched::None);
         }
@@ -108,7 +108,7 @@ impl Client {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| anyhow::anyhow!("Cover Art Archive: {}", err.without_url()))?
+            .map_err(|err| anyhow::anyhow!("Cover Art Archive: {}", crate::proxy::said(err)))?
         {
             anyhow::ensure!(
                 bytes.len() + chunk.len() <= MAX_BYTES,

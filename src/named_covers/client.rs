@@ -333,7 +333,7 @@ impl Client {
         most: usize,
     ) -> anyhow::Result<Vec<u8>> {
         let who = source.as_str();
-        let failed = |err: reqwest::Error| anyhow::anyhow!("{who}: {}", err.without_url());
+        let failed = |err: reqwest::Error| anyhow::anyhow!("{who}: {}", crate::proxy::said(err));
         let mut response = self.http(source).get(url).send().await.map_err(failed)?;
         anyhow::ensure!(
             response.status().is_success(),

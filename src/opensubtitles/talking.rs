@@ -61,11 +61,12 @@ fn unix_time(text: &str) -> Option<i64> {
 /// Reads an answer's body, refusing one over [`MAX_ANSWER`].
 async fn body(mut answer: reqwest::Response) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = answer
-        .chunk()
-        .await
-        .map_err(|e| Failure::Other(format!("its answer was cut off ({})", e.without_url())))?
-    {
+    while let Some(chunk) = answer.chunk().await.map_err(|e| {
+        Failure::Other(format!(
+            "its answer was cut off ({})",
+            crate::proxy::said(e)
+        ))
+    })? {
         if bytes.len() + chunk.len() > MAX_ANSWER {
             return Err(Failure::Other("its answer was too big".into()));
         }
@@ -75,7 +76,7 @@ async fn body(mut answer: reqwest::Response) -> Result<Vec<u8>, Failure> {
 }
 
 fn no_answer(e: reqwest::Error) -> Failure {
-    Failure::Other(format!("no answer ({})", e.without_url()))
+    Failure::Other(format!("no answer ({})", crate::proxy::said(e)))
 }
 
 impl Client {
