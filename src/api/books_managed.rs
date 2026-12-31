@@ -7,13 +7,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router, middleware};
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use super::ApiError;
 use super::auth::{AppState, require_admin};
+
+mod titles;
 
 /// Titles given at once, and the most.
 const PAGE: i64 = 50;
@@ -27,6 +29,9 @@ pub fn routes(pool: SqlitePool) -> Router {
     };
     Router::new()
         .route("/api/v1/manage/books", get(managed))
+        .route("/api/v1/manage/books/titles", get(titles::list))
+        .route("/api/v1/manage/books/titles/{id}", get(titles::one))
+        .route("/api/v1/manage/books/selection", post(titles::change))
         .route(
             "/api/v1/manage/books/editions/{id}/moods",
             put(super::books::put_moods),

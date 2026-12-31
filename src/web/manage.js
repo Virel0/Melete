@@ -12,6 +12,7 @@ import { artistPage } from "/web/manage-artist.js";
 import { albumPage } from "/web/manage-album.js";
 
 import { booksLibrary } from "/web/books-library.js";
+import { bookPage } from "/web/manage-book.js";
 import { calendarFor, cutoffFor, missingFor } from "/web/manage-activity.js";
 
 const VIDEO = { library: libraryPage, title: titlePage, calendar: calendarFor, missing: missingFor, cutoff: cutoffFor };
@@ -21,7 +22,7 @@ export const MANAGE = {
   series: VIDEO,
   anime: VIDEO,
   music: { library: libraryPage, artist: artistPage, album: albumPage, calendar: calendarFor, missing: missingFor },
-  books: { library: booksLibrary },
+  books: { library: booksLibrary, title: bookPage },
 };
 
 // Draws `page` for `place` ({ service, item }) with what it needs: the address's query
