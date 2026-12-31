@@ -34,6 +34,7 @@ use crate::seedbox::{Connection, Seedbox};
 pub const CHECKING: &str = "checking it's the right title by its running time";
 
 mod again;
+mod ahead;
 mod albums;
 mod books;
 mod cleanup;
