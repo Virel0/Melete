@@ -48,6 +48,8 @@ struct Pending {
     seen_by: Vec<i64>,
     /// The user who approved it, once someone has.
     approved_by: Option<i64>,
+    /// The session or key they approved it with, by its token's hash: ids are used again.
+    approved_with: Option<Vec<u8>>,
     /// Who it says is signing in, when it's shown to them without its code being typed
     /// ([`QuickConnect::offer`]).
     offered_to: Option<i64>,
@@ -117,6 +119,15 @@ pub fn address_group(address: &str) -> String {
         }
         Ok(ip) => ip.to_string(),
         Err(_) => address.to_owned(),
+    }
+}
+
+/// The address wrong sign-ins count for: its [`address_group`], except on a private network,
+/// where every device is in the same /64 and one's old password would lock the others out.
+pub fn lockout_group(address: &str) -> String {
+    match address.parse() {
+        Ok(ip) if crate::proxy::addresses::local(ip) => address.to_owned(),
+        _ => address_group(address),
     }
 }
 
@@ -193,6 +204,7 @@ impl QuickConnect {
                 expires: now + LIFETIME,
                 seen_by: Vec::new(),
                 approved_by: None,
+                approved_with: None,
                 offered_to: None,
                 asked_at: crate::db::unix_now(),
             },
@@ -239,14 +251,29 @@ impl QuickConnect {
         })
     }
 
-    /// Approves the code as `user_id`, answering the device's name; None when no code waiting
-    /// is that one, or this user hasn't looked it up. A code already approved can't be
-    /// approved again, by anyone.
-    pub fn approve(&self, code: &str, user_id: i64) -> Option<String> {
+    /// Approves the code as `user_id`, signed in with `session` (its token's hash), answering the
+    /// device's name; None when no code waiting is that one, or this user hasn't looked it up. A
+    /// code already approved can't be approved again, by anyone.
+    pub fn approve_with(&self, code: &str, user_id: i64, session: Vec<u8>) -> Option<String> {
+        self.approving(code, (user_id, Some(session)), Instant::now())
+    }
+
+    #[cfg(test)]
+    fn approve(&self, code: &str, user_id: i64) -> Option<String> {
         self.approve_at(code, user_id, Instant::now())
     }
 
+    #[cfg(test)]
     fn approve_at(&self, code: &str, user_id: i64, now: Instant) -> Option<String> {
+        self.approving(code, (user_id, None), now)
+    }
+
+    fn approving(
+        &self,
+        code: &str,
+        (user_id, session): (i64, Option<Vec<u8>>),
+        now: Instant,
+    ) -> Option<String> {
         let code = normalize(code)?;
         let mut pending = self.pending.lock().expect("no holder panics");
         let entry = pending.values_mut().find(|p| {
@@ -256,35 +283,50 @@ impl QuickConnect {
                 && p.seen_by.contains(&user_id)
         })?;
         entry.approved_by = Some(user_id);
+        entry.approved_with = session;
         Some(entry.device_name.clone())
     }
 
-    /// What the device holding `secret` gets now. An approved code is handed over once and
-    /// removed in the same step, so two askers can't both get a session.
-    pub fn poll(&self, secret: &str) -> Poll {
+    /// What the device holding `secret` gets now, and for an approved code the session or key it
+    /// was approved with, for the caller to check that it still signs in: signing out, or a new
+    /// password, takes back what it approved. An approved code is handed over once and removed in
+    /// the same step, so two askers can't both get a session.
+    pub fn collect(&self, secret: &str) -> (Poll, Option<Vec<u8>>) {
+        self.collect_at(secret, Instant::now())
+    }
+
+    #[cfg(test)]
+    fn poll(&self, secret: &str) -> Poll {
         self.poll_at(secret, Instant::now())
     }
 
+    #[cfg(test)]
     fn poll_at(&self, secret: &str, now: Instant) -> Poll {
+        self.collect_at(secret, now).0
+    }
+
+    fn collect_at(&self, secret: &str, now: Instant) -> (Poll, Option<Vec<u8>>) {
         if !secret.starts_with(SECRET_PREFIX) {
-            return Poll::Unknown;
+            return (Poll::Unknown, None);
         }
         let key = crate::auth::token_hash(secret);
         let mut pending = self.pending.lock().expect("no holder panics");
         let Entry::Occupied(entry) = pending.entry(key) else {
-            return Poll::Unknown;
+            return (Poll::Unknown, None);
         };
         if entry.get().expires <= now {
             entry.remove();
-            return Poll::Unknown;
+            return (Poll::Unknown, None);
         }
         let Some(user_id) = entry.get().approved_by else {
-            return Poll::Waiting;
+            return (Poll::Waiting, None);
         };
-        Poll::Approved {
+        let gone = entry.remove();
+        let approved = Poll::Approved {
             user_id,
-            device_name: entry.remove().device_name,
-        }
+            device_name: gone.device_name,
+        };
+        (approved, gone.approved_with)
     }
 }
 

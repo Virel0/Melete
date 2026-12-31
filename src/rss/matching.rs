@@ -50,31 +50,6 @@ pub(super) fn target_for(title: Title, release: &Release) -> Option<Target> {
     }
 }
 
-/// Why the indexer's ids say a release is another title.
-pub(super) fn other_ids(item: &torznab::Item, wanted: &Wanted) -> Option<String> {
-    let imdb = |id: &str| {
-        id.trim_start_matches("tt")
-            .trim_start_matches('0')
-            .to_owned()
-    };
-    if let (Some(given), Some(own)) = (&item.imdb_id, &wanted.imdb_id)
-        && imdb(given) != imdb(own)
-    {
-        return Some(format!("the indexer says it's IMDb tt{given}, not {own}"));
-    }
-    if let (Some(given), Some(own)) = (item.tvdb_id, wanted.tvdb_id)
-        && given != own
-    {
-        return Some(format!("the indexer says it's TVDB {given}, not {own}"));
-    }
-    if let (Some(given), Some(own)) = (item.tmdb_id, wanted.tmdb_id)
-        && given != own
-    {
-        return Some(format!("the indexer says it's TMDB {given}, not {own}"));
-    }
-    None
-}
-
 /// Why a season or episode isn't wanted: Sonarr's season and episode choices.
 pub(super) async fn unmonitored(
     pool: &SqlitePool,
@@ -188,24 +163,25 @@ pub(super) async fn group_by_title<'a>(
             continue;
         }
         let fitting = fitting(pool, candidates, &parsed, &named).await?;
-        // One giving several names fits every title that has any of them.
+        // One giving several names fits every title that has any of them; the indexer's ids rule
+        // some out.
         let fits_fully = fitting
             .iter()
             .filter(|(n, target, judged)| {
-                named.len() > 1
-                    || search::mismatch(judged, &candidates[*n].wanted, *target).is_none()
+                let wanted = &candidates[*n].wanted;
+                search::other_title(item, wanted).is_none()
+                    && (named.len() > 1 || search::mismatch(judged, wanted, *target).is_none())
             })
             .count();
         for (n, target, judged) in fitting {
             let candidate = &candidates[n];
-            let mut why = if fits_fully > 1 {
-                Some(format!(
+            let mut why = search::other_title(item, &candidate.wanted);
+            if why.is_none() && fits_fully > 1 {
+                why = Some(format!(
                     "it could be any of {fits_fully} wanted titles named {:?}",
                     parsed.title
-                ))
-            } else {
-                other_ids(item, &candidate.wanted)
-            };
+                ));
+            }
             if why.is_none() {
                 why = unmonitored(pool, target, &judged).await?;
             }

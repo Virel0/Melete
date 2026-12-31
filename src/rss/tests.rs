@@ -239,10 +239,21 @@ async fn a_release_fitting_two_wanted_titles_is_refused() {
     feed.lock().unwrap().0 = releases(&[
         ("Doctor.Who.S01E01.1080p.WEB.H264-GRP", ""),
         ("Doctor.Who.2005.S01E02.1080p.WEB.H264-GRP", ""),
+        (
+            "Doctor.Who.S01E03.1080p.WEB.H264-GRP",
+            r#"<torznab:attr name="tvdbid" value="78804"/>"#,
+        ),
     ]);
     let client = torznab::Client::new().unwrap();
     let view = sync(&pool, &client, None, None).await.unwrap().unwrap();
     let verdicts = verdicts(&pool, &view).await;
+    // The indexer's id says which of the two it is.
+    let settled: Vec<bool> = verdicts
+        .iter()
+        .filter(|(t, ..)| t.contains("S01E03"))
+        .map(|(_, accepted, _)| *accepted)
+        .collect();
+    assert_eq!(settled, [false, true], "{verdicts:?}");
     let undated: Vec<_> = verdicts
         .iter()
         .filter(|(t, ..)| t.starts_with("Doctor.Who.S01E01"))

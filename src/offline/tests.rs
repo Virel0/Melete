@@ -283,3 +283,64 @@ async fn copies_are_deleted_when_their_time_is_up() {
     assert!(!video_path(&root, 1).exists() && !subtitle_path(&root, 1, "s2").exists());
     assert!(video_path(&root, 2).exists());
 }
+
+/// A program standing in for ffmpeg: a shell script.
+fn script(dir: &Path, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("ffmpeg");
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+#[tokio::test]
+async fn a_copy_ffmpeg_has_a_lot_to_say_about_is_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = library(dir.path()).await;
+    turn_on(&pool).await;
+    // Far more than a pipe holds.
+    let talkative = "head -c 300000 /dev/zero | tr '\\0' 'x' >&2\nexec ffmpeg \"$@\"";
+    let ffmpeg = script(dir.path(), talkative);
+    let tools = tools(dir.path(), ffmpeg, Hardware::Software);
+    let id = create(&pool, 1, 1, "{}", &[], 1).await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(60), make_next(&pool, &tools))
+        .await
+        .expect("it doesn't hang")
+        .unwrap();
+    let copy = get(&pool, 1, id).await.unwrap().unwrap();
+    assert_eq!(copy.status, "ready", "{copy:?}");
+}
+
+#[tokio::test]
+async fn a_copy_ffmpeg_cant_make_says_its_last_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = library(dir.path()).await;
+    turn_on(&pool).await;
+    let ffmpeg = script(
+        dir.path(),
+        "echo first >&2; echo 'the last word' >&2; exit 1",
+    );
+    let tools = tools(dir.path(), ffmpeg, Hardware::Software);
+    let id = create(&pool, 1, 1, "{}", &[], 1).await.unwrap();
+    make_next(&pool, &tools).await.unwrap();
+    let copy = get(&pool, 1, id).await.unwrap().unwrap();
+    assert_eq!(copy.status, "failed");
+    assert!(
+        copy.error.clone().unwrap().contains("the last word"),
+        "{copy:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_copy_a_restart_stopped_is_made_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = library(dir.path()).await;
+    let id = create(&pool, 1, 1, "{}", &[], 1).await.unwrap();
+    sqlx::query("UPDATE offline_copies SET status = 'making', progress = 0.4")
+        .execute(&pool)
+        .await
+        .unwrap();
+    making::start_over(&pool).await.unwrap();
+    let copy = get(&pool, 1, id).await.unwrap().unwrap();
+    assert_eq!((copy.status.as_str(), copy.progress), ("queued", 0.0));
+}

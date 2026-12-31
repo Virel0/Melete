@@ -59,6 +59,29 @@ fn plan_defaults_follow_the_source() {
     assert!(!software.gpu_decode);
 }
 
+/// Encoders refuse a picture with an odd side, as some old files have.
+#[test]
+fn an_odd_picture_is_made_even() {
+    let sized = |width: i64, height: i64| {
+        let mut odd = info("h264", height, "yuv420p", None);
+        odd.video[0].width = Some(width);
+        plan_for(&odd, Settings::default(), Hardware::Software).height
+    };
+    assert_eq!(
+        sized(853, 480),
+        Some(480),
+        "scaled to an even width beside it"
+    );
+    assert_eq!(sized(640, 361), Some(360));
+    assert_eq!(sized(640, 360), None);
+    let asked = Settings {
+        max_height: Some(481),
+        ..Settings::default()
+    };
+    let hd = info("h264", 1080, "yuv420p", None);
+    assert_eq!(plan_for(&hd, asked, Hardware::Software).height, Some(480));
+}
+
 #[test]
 fn plan_applies_settings() {
     let source = info("h264", 2160, "yuv420p", None);

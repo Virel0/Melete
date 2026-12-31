@@ -20,6 +20,7 @@ pub mod tags;
 mod title_files;
 pub mod twice;
 pub mod unparsed;
+mod vanished;
 mod walk;
 pub mod watch;
 
@@ -48,15 +49,17 @@ pub async fn ask_scan_of(pool: &SqlitePool, dir: &std::path::Path) -> sqlx::Resu
 }
 
 /// The library `dir` is in, by id, and its title folder there (none for a music, books or comics
-/// library, which is scanned whole); `None` when it's in no library.
+/// library, which is scanned whole); `None` when it's in no library. In a library inside another,
+/// it's the inner one.
 async fn locate(
     pool: &SqlitePool,
     dir: &std::path::Path,
 ) -> sqlx::Result<Option<(i64, Option<String>)>> {
-    let libraries: Vec<(i64, String, String)> =
-        sqlx::query_as("SELECT id, kind, path FROM libraries")
-            .fetch_all(pool)
-            .await?;
+    let libraries: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT id, kind, path FROM libraries ORDER BY configured DESC, length(path) DESC, id",
+    )
+    .fetch_all(pool)
+    .await?;
     Ok(libraries.into_iter().find_map(|(id, kind, path)| {
         let rest = dir.strip_prefix(&path).ok()?;
         let folder = rest
@@ -235,6 +238,11 @@ pub async fn sync_config(
             path: config.path.clone(),
         });
     }
+    let ids: Vec<i64> = libraries.iter().map(|l| l.id).collect();
+    sqlx::query("UPDATE libraries SET configured = id IN (SELECT value FROM json_each(?))")
+        .bind(serde_json::to_string(&ids)?)
+        .execute(pool)
+        .await?;
     Ok(libraries)
 }
 

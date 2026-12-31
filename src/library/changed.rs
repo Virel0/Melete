@@ -79,7 +79,7 @@ async fn look_at(pool: &SqlitePool, library: &Library) -> Result<Changed, String
     let Some(last) = last else {
         return Ok(Changed::Nothing);
     };
-    let known: HashSet<String> = match library.kind {
+    let mut known: HashSet<String> = match library.kind {
         kind if !kind.is_video() => HashSet::new(),
         kind => {
             let table = if kind == LibraryKind::Movies {
@@ -98,6 +98,14 @@ async fn look_at(pool: &SqlitePool, library: &Library) -> Result<Changed, String
             .collect()
         }
     };
+    // Another library's folder in this one is no new title of it.
+    let apart = super::walk::within(pool, library)
+        .await
+        .map_err(|err| err.to_string())?;
+    known.extend(apart.iter().filter_map(|path| {
+        let top = path.strip_prefix(&library.path).ok()?.iter().next()?;
+        top.to_str().map(str::to_owned)
+    }));
     let (root, kind) = (library.path.clone(), library.kind);
     health::within(&library.path, LIMIT, move || {
         changed(&root, kind, last - SLACK, &known)
@@ -146,8 +154,8 @@ pub(super) fn changed(
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
-        // Hidden names (the trash, unfinished copies) are never titles.
-        if name.starts_with('.') {
+        // Hidden names (the trash, unfinished copies) and a file server's own are never titles.
+        if name.starts_with('.') || super::odd::set_apart(&name) {
             continue;
         }
         let new = kind.is_video() && !known.contains(&name);

@@ -296,3 +296,31 @@ async fn previews_that_cant_be_made_at_a_new_width_keep_the_old_ones() {
         "not tried at that width again"
     );
 }
+
+/// A drive that drops out says nothing about its files: they're made once it's back.
+#[tokio::test]
+async fn a_file_that_doesnt_open_is_left_for_the_next_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = keyframed_clip(dir.path(), 5);
+    let pool = library(dir.path(), &clip).await;
+    turn_on(&pool).await;
+    let root = dir.path().join("trickplay");
+    let away = dir.path().join("away");
+    std::fs::rename(&clip, &away).unwrap();
+    let ffmpeg = Path::new("ffmpeg");
+    assert_eq!(
+        make_pending(&pool, ffmpeg, &root).await.unwrap(),
+        Report::default()
+    );
+    std::fs::rename(&away, &clip).unwrap();
+    assert_eq!(make_pending(&pool, ffmpeg, &root).await.unwrap().made, 1);
+}
+
+/// One library's drive being gone doesn't keep the others waiting.
+#[test]
+fn a_library_whose_files_dont_open_is_left_out_of_the_run() {
+    let mut later = Later::default();
+    later.libraries.insert("/media/tv".into(), MOST_LATER);
+    later.libraries.insert("/media/films".into(), 1);
+    assert_eq!(later.away(), ["/media/tv"]);
+}

@@ -204,7 +204,7 @@ async fn part_taking(
         wanted,
         season,
         rank: decision["rank"].as_i64(),
-        proper: release.proper,
+        release,
         score: decision["score"].as_i64().unwrap_or(i64::MIN),
         quality: decision["quality"].as_str().unwrap_or_default().to_owned(),
         languages: serde_json::from_value(decision["languages"].clone()).unwrap_or_default(),
@@ -286,7 +286,7 @@ struct Judged<'a> {
     wanted: &'a Wanted,
     season: i64,
     rank: Option<i64>,
-    proper: u8,
+    release: &'a Release,
     score: i64,
     quality: String,
     languages: Vec<String>,
@@ -330,7 +330,7 @@ impl Judged<'_> {
         let key = Some((self.season, e, e));
         let offer = crate::profiles::decide::Offer {
             rank: self.rank,
-            proper: self.proper,
+            release: self.release,
             score: self.score,
             quality: &self.quality,
             languages: &self.languages,
