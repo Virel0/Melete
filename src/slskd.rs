@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::config::Secret;
 
+mod words;
+
+pub use words::TurnedDown;
+use words::{failed, signed_out, turned_down};
+
 /// slskd waits this long after the last response before calling a search done, in
 /// milliseconds: slskd passes `searchTimeout` as it is to its Soulseek library, which counts
 /// milliseconds, though slskd's own API docs say seconds.
@@ -92,9 +97,6 @@ impl SearchState {
     }
 }
 
-/// Said when slskd can't reach Soulseek.
-const SIGNED_OUT: &str = "slskd isn't signed in to Soulseek; is its VPN up?";
-
 impl Client {
     /// A client for the slskd at `base` (its address, without `/api/v0`), using the API key `key`.
     ///
@@ -155,9 +157,7 @@ impl Client {
                 anyhow::bail!("slskd is busy with another search; try again shortly")
             }
             // Its answer while it isn't signed in, as when it's waiting for the VPN.
-            reqwest::StatusCode::CONFLICT => {
-                anyhow::bail!(SIGNED_OUT)
-            }
+            reqwest::StatusCode::CONFLICT => return Err(signed_out()),
             status => anyhow::bail!("slskd answered {status}"),
         };
         // Only an id slskd made: it goes into URLs.
@@ -311,7 +311,9 @@ impl Client {
 
     /// Fails unless slskd is signed in to Soulseek.
     pub async fn ensure_signed_in(&self) -> anyhow::Result<()> {
-        anyhow::ensure!(self.status().await?.signed_in, SIGNED_OUT);
+        if !self.status().await?.signed_in {
+            return Err(signed_out());
+        }
         Ok(())
     }
 
@@ -369,14 +371,14 @@ impl Client {
         };
         let status = response.status();
         if status == reqwest::StatusCode::CONFLICT {
-            anyhow::bail!(SIGNED_OUT);
+            return Err(signed_out());
         }
         if !status.is_success() {
             // slskd says why as a JSON string ("User x appears to be offline").
             let why: Option<String> = read(response).await.ok();
             match why {
                 Some(why) if why.contains("must be connected and logged in") => {
-                    anyhow::bail!(SIGNED_OUT)
+                    return Err(signed_out());
                 }
                 Some(why) => anyhow::bail!("slskd couldn't queue it: {why}"),
                 None => anyhow::bail!("slskd answered {status}"),
@@ -449,38 +451,6 @@ pub struct Status {
     pub version: Option<String>,
     /// Whether it's signed in to the Soulseek network.
     pub signed_in: bool,
-}
-
-/// slskd answered but turned the key away: one it doesn't know, or one whose role is too low.
-/// Says which, and the role the key needs.
-#[derive(Debug)]
-pub struct TurnedDown(String);
-
-impl std::fmt::Display for TurnedDown {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for TurnedDown {}
-
-/// Why slskd didn't do what Melete asked (`asked`), in words an admin can act on.
-fn turned_down(status: reqwest::StatusCode, asked: &str) -> anyhow::Error {
-    match status {
-        reqwest::StatusCode::UNAUTHORIZED => {
-            TurnedDown(format!("slskd refused the API key ({status})")).into()
-        }
-        reqwest::StatusCode::FORBIDDEN => TurnedDown(format!(
-            "slskd won't let this key {asked} ({status}); Melete's key needs slskd's ReadWrite role"
-        ))
-        .into(),
-        status => anyhow::anyhow!("slskd answered {status} when asked to {asked}"),
-    }
-}
-
-/// A request that didn't get an answer, without its URL.
-fn failed(err: reqwest::Error) -> anyhow::Error {
-    anyhow::anyhow!("slskd: {}", crate::proxy::said(err))
 }
 
 async fn read<T: serde::de::DeserializeOwned>(

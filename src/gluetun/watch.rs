@@ -2,7 +2,9 @@
 //! tunnel is, the way an admin opening its page does, and nothing else is asked. Down for
 //! several checks in a row, or not answering, is a problem under System and an alert, and so is
 //! coming back an alert; a change of country and a forwarded port that's gone are notes. One an
-//! admin stopped from Melete is left alone, since they know.
+//! admin stopped from Melete is left alone, since they know. One that runs without knowing its
+//! public address may be set not to look it up, so that's a problem only while slskd, which
+//! waits for that address before it signs in, is away or signed out.
 //!
 //! Once a check for leaks ([`super::leaks`]) has found the household's own address, a tunnel that
 //! comes out there is a problem at once.
@@ -26,6 +28,8 @@ pub const EVERY: Duration = Duration::from_secs(180);
 /// How many checks in a row must go wrong before it counts: a tunnel that reconnects, or a
 /// container that restarts, is back sooner.
 const IN_A_ROW: u32 = 3;
+/// What's said while slskd waits for a tunnel that doesn't know its public address.
+pub const SLSKD_WAITS: &str = "slskd is waiting for the VPN: Gluetun is running but doesn't know its public address. Restart the VPN";
 /// How long a change of country is worth a note.
 const MOVED_FOR: i64 = 24 * 3600;
 
@@ -40,6 +44,10 @@ struct Watched {
     wrong: Option<(u32, i64)>,
     /// Whether it came out at the household's own address at the latest check.
     exposed: bool,
+    /// Whether it ran without a public address at the latest check, and whether slskd was away
+    /// or signed out then.
+    no_address: bool,
+    slskd_waits: bool,
     /// Whether an admin stopped it from Melete.
     stopped_here: bool,
     /// The country last seen, and the latest move from one to another.
@@ -63,6 +71,8 @@ pub enum How {
     Unknown,
     /// It's up, and comes out at the household's own address.
     Exposed,
+    /// It runs without knowing its public address, and slskd waits for that.
+    NoAddress,
 }
 
 /// The VPN going down or coming back, for admins to be told.
@@ -103,6 +113,8 @@ impl Watched {
     /// Takes in what a check found; answers whether the VPN went down or came back with it.
     fn take(&mut self, found: Result<State, Trouble>, now: i64) -> Option<Change> {
         let exposed = self.comes_out_at_home(&found);
+        self.no_address = matches!(&found, Ok(s) if s.running && s.public_ip.is_none());
+        let waits = self.no_address && self.slskd_waits;
         let why = match &found {
             Err(trouble) => Some(trouble.to_string()),
             Ok(_) if exposed => Some(
@@ -112,6 +124,7 @@ impl Watched {
             // They know, and starting it again is theirs to do.
             Ok(state) if !state.running && self.stopped_here => None,
             Ok(state) if !state.running => Some("It's stopped.".to_owned()),
+            Ok(_) if waits => Some(format!("{SLSKD_WAITS}.")),
             // Gluetun says its VPN runs while it's still trying to connect, but has no address
             // for it then. One that never had one may be set not to look it up.
             Ok(state) if state.public_ip.is_none() && self.had_address => {
@@ -128,6 +141,7 @@ impl Watched {
             let how = match &found {
                 Err(_) => How::Unknown,
                 Ok(_) if exposed => How::Exposed,
+                Ok(_) if waits => How::NoAddress,
                 Ok(_) => How::Down,
             };
             // One already told of as down is told of again when it's worse than that.
@@ -273,6 +287,11 @@ pub fn checked() -> Checked {
         })
 }
 
+/// Whether the tunnel ran without knowing its public address at the latest check.
+pub fn without_address() -> bool {
+    watched().no_address
+}
+
 /// What System says of the VPN: problems, then notes.
 pub fn findings() -> Vec<Finding> {
     watched().findings(unix_now())
@@ -281,11 +300,14 @@ pub fn findings() -> Vec<Finding> {
 /// Asks how the VPN is as the settings now stand, once, and takes it in; nothing without it set
 /// up.
 async fn check(pool: &SqlitePool, known: &Mutex<Watched>) -> anyhow::Result<Option<Change>> {
-    let Some(vpn) = crate::settings::load(pool).await?.vpn else {
+    let settings = crate::settings::load(pool).await?;
+    let Some(vpn) = settings.vpn else {
         *known.lock().unwrap_or_else(PoisonError::into_inner) = Watched::default();
         return Ok(None);
     };
     let found = Client::new(&vpn.url, vpn.key.clone())?.state().await;
+    let unknown = matches!(&found, Ok(s) if s.running && s.public_ip.is_none());
+    let slskd_waits = unknown && slskd_away(settings.slskd.as_ref()).await?;
     let mut watched = known.lock().unwrap_or_else(PoisonError::into_inner);
     if watched.base != vpn.url {
         *watched = Watched {
@@ -294,7 +316,19 @@ async fn check(pool: &SqlitePool, known: &Mutex<Watched>) -> anyhow::Result<Opti
             ..Watched::default()
         };
     }
+    watched.slskd_waits = slskd_waits;
     Ok(watched.take(found, unix_now()))
+}
+
+/// Whether slskd is set up but doesn't answer, or answers and isn't signed in to Soulseek. One
+/// that turns the key away is up, and that's told of elsewhere.
+async fn slskd_away(slskd: Option<&crate::config::Slskd>) -> anyhow::Result<bool> {
+    let Some(slskd) = slskd else { return Ok(false) };
+    let client = crate::slskd::Client::new(&slskd.url, slskd.api_key.clone())?;
+    Ok(match client.status().await {
+        Ok(status) => !status.signed_in,
+        Err(err) => !err.is::<crate::slskd::TurnedDown>(),
+    })
 }
 
 /// Checks the VPN every few minutes for as long as the server runs, and tells admins when it

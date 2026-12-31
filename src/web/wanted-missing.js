@@ -1,5 +1,5 @@
-// "Search all missing" for wanted movies, series, albums and books: starting a run, following it while
-// it runs, and stopping it.
+// "Search all missing" for wanted movies, series, albums, songs and books: starting a run,
+// following it while it runs, and stopping it.
 
 import { when } from "/web/forms.js";
 import { SignedOut, announce, api, h, number, plural } from "/web/lib.js";
@@ -10,6 +10,7 @@ const MISSING = {
   series: { what: "every monitored season still missing episodes, with nothing on its way", noun: "seasons" },
   albums: { what: "every monitored album of a monitored artist that isn't on disk or downloading", noun: "albums" },
   books: { what: "every monitored book, audiobook and comic series still missing, with nothing on its way", noun: "books" },
+  songs: { what: "every wanted song that isn't in the library or on its way", noun: "songs", where: "on Soulseek, one at a time and at most four a minute; it stops when slskd is away" },
 };
 
 // "Message" as a sentence: a capital first, a full stop last.
@@ -101,9 +102,8 @@ export function searchMissing(ctx, area, latest, show = null) {
   start.addEventListener("click", async () => {
     start.disabled = true;
     try {
-      run = show
-        ? await api(`/wanted/series/${show.id}/missing-search`, { method: "POST" })
-        : await api("/missing-searches", { method: "POST", body: { area } });
+      const own = show ? `/wanted/series/${show.id}/missing-search` : area === "songs" ? "/wanted/songs/missing-search" : null;
+      run = own ? await api(own, { method: "POST" }) : await api("/missing-searches", { method: "POST", body: { area } });
       draw();
       announce(show ? `Searching for everything ${show.title} is missing` : `Searching for every missing one of the ${about.noun}`);
       stop.focus();
@@ -133,7 +133,7 @@ export function searchMissing(ctx, area, latest, show = null) {
   return h(
     "div",
     { class: "missing-search" },
-    h("p", { class: "note" }, `Searches for ${about.what}, one at a time and at most four a minute, so no indexer is asked too often; it stops if an indexer says it has reached its limit. When downloads are on, the best result of each is grabbed.`),
+    h("p", { class: "note" }, `Searches for ${about.what}, ${about.where ?? "one at a time and at most four a minute, so no indexer is asked too often; it stops if an indexer says it has reached its limit"}. When downloads are on, the best result of each is grabbed.`),
     said,
     h("div", { class: "row-actions" }, start, stop),
   );

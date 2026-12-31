@@ -33,6 +33,7 @@ pub fn routes(pool: SqlitePool, sources: Sources) -> Router {
         .route("/api/v1/missing-searches/{id}", get(one))
         .route("/api/v1/missing-searches/{id}/stop", post(stop))
         .route("/api/v1/cutoff-searches", post(below_cutoff))
+        .route("/api/v1/wanted/songs/missing-search", post(missing_songs))
         .route(
             "/api/v1/wanted/series/{id}/missing-search",
             post(show_missing),
@@ -62,6 +63,14 @@ async fn missing(
         return Err(ApiError::new(StatusCode::BAD_REQUEST, AREAS));
     };
     start(state, current, area, Goal::Missing).await
+}
+
+/// Starts a run for every wanted song that's missing, on Soulseek.
+async fn missing_songs(
+    state: State<RunState>,
+    current: Extension<CurrentUser>,
+) -> Result<(StatusCode, Json<MissingSearch>), ApiError> {
+    start(state, current, Area::Songs, Goal::Missing).await
 }
 
 /// Starts a run for upgrades of what's below its cutoff in an area; music isn't upgraded.
@@ -220,6 +229,29 @@ mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    #[tokio::test]
+    async fn songs_are_searched_for_by_a_request_of_their_own() {
+        let pool = db::open_in_memory().await;
+        let admin = crate::auth::testing::user(&pool, "admin", true).await;
+        let (_, token) = auth::issue_token(&pool, admin.id, TokenKind::Session, "t")
+            .await
+            .unwrap();
+        let sources = Sources {
+            tmdb: None,
+            slskd: None,
+            pipeline: None,
+            pace: Duration::ZERO,
+        };
+        let app = routes(pool, sources);
+        let path = "/api/v1/wanted/songs/missing-search";
+        let (status, run) = send(&app, "POST", path, &token, None).await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{run}");
+        assert_eq!(
+            (&run["area"], &run["goal"]),
+            (&json!("songs"), &json!("missing"))
+        );
     }
 
     #[tokio::test]

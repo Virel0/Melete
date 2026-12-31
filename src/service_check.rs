@@ -223,6 +223,9 @@ async fn slskd_answers(settings: &crate::config::Slskd) -> anyhow::Result<Checke
             Ok(()) if signed_in => {
                 ok("slskd answered, is signed in to Soulseek, and shares nothing.")
             }
+            Ok(()) if crate::gluetun::watch::without_address() => {
+                wrong(format!("{}.", crate::gluetun::watch::SLSKD_WAITS))
+            }
             Ok(()) => wrong(
                 "slskd answered and shares nothing, but isn't signed in to Soulseek: check its Soulseek account and the VPN.",
             ),
