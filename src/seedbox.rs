@@ -170,11 +170,10 @@ const READS_AHEAD: usize = (WINDOW as usize).div_ceil(255 * 1024);
 const STREAM_READS: usize = 8;
 
 fn ssh_config() -> Arc<client::Config> {
-    Arc::new(client::Config {
-        inactivity_timeout: Some(Duration::from_secs(120)),
-        window_size: WINDOW,
-        ..client::Config::default()
-    })
+    let mut config = client::Config::default();
+    config.inactivity_timeout = Some(Duration::from_secs(120));
+    config.window_size = WINDOW;
+    Arc::new(config)
 }
 
 /// The SFTP session's settings: [`READS_AHEAD`] reads at once.
@@ -519,13 +518,12 @@ pub mod testing {
     async fn serve(root: &Path, bind: &str, preferred: russh::Preferred, accepts: &str) -> Running {
         let key = host_key(7);
         let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
-        let config = Arc::new(russh::server::Config {
-            keys: vec![key],
-            auth_rejection_time: std::time::Duration::from_millis(10),
-            auth_rejection_time_initial: Some(std::time::Duration::ZERO),
-            preferred,
-            ..Default::default()
-        });
+        let mut config = russh::server::Config::default();
+        config.keys = vec![key];
+        config.auth_rejection_time = std::time::Duration::from_millis(10);
+        config.auth_rejection_time_initial = Some(std::time::Duration::ZERO);
+        config.preferred = preferred;
+        let config = Arc::new(config);
         let passwords = Arc::new(Mutex::new(Vec::new()));
         let first_read = Arc::new(AtomicU32::new(0));
         let delay_next_ms = Arc::new(AtomicU32::new(0));
