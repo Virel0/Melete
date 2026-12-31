@@ -313,3 +313,58 @@ impl Segment {
         peak
     }
 }
+
+#[tokio::test]
+async fn only_long_watch_ranges_use_smaller_sftp_packets() {
+    use std::sync::atomic::Ordering;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("Completed");
+    std::fs::create_dir(&root).unwrap();
+    let pool = db::open_in_memory().await;
+    let (app, fake, server, _, _) = setup(dir.path(), &pool).await;
+    let admin = login(&pool, "alice", true).await;
+    let mut data = vec![1; 8 * MIB + 17];
+    let torrent = grids::single(&data, "clip.mp4", MIB);
+    let hash = publish_torrent(&pool, 7, torrent, false).await;
+    let ticket = json_response(request(&app, "POST", START, &admin).await).await;
+    let path = format!("{LIST}/{}", ticket["id"].as_str().unwrap());
+    let file = place(&root, &fake, &hash, "clip.mp4");
+    std::fs::write(&file, &data).unwrap();
+    fake.lock().unwrap().torrents.get_mut(&hash).unwrap()["files"][0]["size"] = json!(data.len());
+    let files = json_response(call(&app, &path, &admin, None).await).await;
+    let watch = format!(
+        "/api/v1/watch/{}",
+        files["items"][0]["id"].as_str().unwrap()
+    );
+    // One byte less than 8 MiB keeps the ordinary queue on the same ticket.
+    for (start, long) in [(18, false), (17, true)] {
+        server.first_read.store(0, Ordering::Relaxed);
+        let range = format!("bytes={start}-");
+        let response = call(&app, &watch, &admin, Some(&range)).await;
+        assert_eq!(response.status(), 206);
+        let requested = server.first_read.load(Ordering::Relaxed);
+        if long {
+            assert_eq!(requested, 128 * 1024);
+        } else {
+            assert!(requested > 128 * 1024);
+        }
+        let frame = response
+            .into_body()
+            .frame()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data()
+            .unwrap();
+        assert_eq!(
+            frame.as_ref(),
+            &data[start..start + crate::media_source::MAX_READ]
+        );
+    }
+    // A bad last byte of the first piece still withholds the entire response.
+    data[MIB - 1] = 0;
+    std::fs::write(file, data).unwrap();
+    let waiting = call(&app, &watch, &admin, Some("bytes=17-")).await;
+    assert_eq!(waiting.status(), 503);
+    assert!(bytes(waiting).await.is_empty());
+}
