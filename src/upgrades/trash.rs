@@ -279,8 +279,9 @@ pub struct Trashed {
     /// The file that replaced it, relative to the library's folder; empty for a file set aside
     /// as the wrong one.
     pub replaced_by: String,
-    /// Why it's in the trash: "upgrade", replaced by a better release, or "wrong", set aside by
-    /// an admin as the wrong file for its title.
+    /// Why it's in the trash: "upgrade", replaced by a better release; "wrong", set aside by an
+    /// admin as the wrong file for its title; "removed", by an admin or Make room; or
+    /// "unrecorded", found in the trash folder with nothing to say why.
     pub reason: String,
     /// When it went to the trash, in Unix seconds.
     pub trashed_at: i64,
@@ -291,8 +292,9 @@ pub struct Trashed {
 /// Files in the trash now, newest first.
 pub async fn list(pool: &SqlitePool) -> anyhow::Result<Vec<Trashed>> {
     Ok(sqlx::query_as(
-        "SELECT id, library_id, rel_path, trash_path, size, download_id, replaced_by, reason,
-             trashed_at, trashed_at + ? AS delete_after
+        "SELECT id, library_id, rel_path, trash_path, size, download_id, replaced_by,
+             iif(unrecorded, 'unrecorded', reason) AS reason, trashed_at,
+             trashed_at + ? AS delete_after
          FROM trashed_files WHERE deleted_at IS NULL AND restored_at IS NULL
          ORDER BY trashed_at DESC, id DESC",
     )

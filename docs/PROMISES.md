@@ -34,6 +34,9 @@ of its library, can be put back from the Trash page, and is deleted after 30 day
 4. A manga chapter a downloaded volume contains, or a book a better download replaces: both off by
    default, and only for files Melete downloaded itself that haven't changed since.
 
+A file you put in `.melete-trash` yourself is treated the same: Melete lists what it finds there
+without a record, once it has been there a day, and deletes it 30 days after finding it.
+
 **A download is never imported as something it isn't sure of.** When the name, the ids or the
 running time don't fit one title only, it's held for an admin.
 
