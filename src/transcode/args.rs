@@ -113,9 +113,17 @@ pub fn ffmpeg_args_for(
     args
 }
 
+/// Two half-pictures made one whole, at the same rate of frames, in those marked as such: a film
+/// between interlaced programmes, or stored as if interlaced, is left alone. On the processor
+/// whatever the encoder: such pictures are small and old, and one way does for every chip.
+const DEINTERLACE: &str = "bwdif=mode=send_frame:deint=interlaced";
+
 /// The video filters: upload to the GPU, scaling, tone mapping and the pixel format.
 pub(super) fn video_filters(plan: &Plan, hw: Hardware, abilities: Abilities) -> Vec<String> {
     let mut filters: Vec<String> = Vec::new();
+    if plan.deinterlace {
+        filters.push(DEINTERLACE.into());
+    }
     match hw {
         Hardware::Nvenc => {
             if !plan.gpu_decode {
@@ -396,6 +404,9 @@ pub(super) fn burn_graph(
     start: i64,
 ) -> String {
     let mut before: Vec<String> = Vec::new();
+    if plan.deinterlace {
+        before.push(DEINTERLACE.into());
+    }
     let encoder_format = match hw {
         Hardware::Nvenc => {
             let gpu = cuda_scale_and_tonemap(plan);
