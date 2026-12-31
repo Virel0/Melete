@@ -60,6 +60,8 @@ fn feed(data: &[u8]) {
     let _ = crate::torznab::parse_caps(answer);
     let _ = crate::torznab::parse_apibay(answer);
     let _ = crate::torznab::parse_uindex(answer, 1_800_000_000);
+    let _ = crate::torznab::parse_ebookbay(answer);
+    let _ = crate::torznab::parse_archive(answer);
 }
 
 /// A subtitle file, and the fonts and script of a styled one.
