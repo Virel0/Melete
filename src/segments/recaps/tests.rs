@@ -273,3 +273,16 @@ fn unrelated_audio_gives_no_clips() {
         Vec::new()
     );
 }
+
+/// A drive that drops out says nothing about its files: they're listened to once it's back.
+#[tokio::test]
+async fn an_episode_that_doesnt_open_is_left_for_the_next_run() {
+    let s = show(None).await;
+    let at = |name: &str| s._dir.path().join(name);
+    std::fs::rename(at("S01E03.wav"), at("away")).unwrap();
+    let found = find_pending(&s.pool, Path::new("ffmpeg")).await.unwrap();
+    assert_eq!((found.scanned, found.failed), (3, 0));
+    std::fs::rename(at("away"), at("S01E03.wav")).unwrap();
+    let found = find_pending(&s.pool, Path::new("ffmpeg")).await.unwrap();
+    assert_eq!((found.scanned, found.recaps, found.failed), (1, 1, 0));
+}

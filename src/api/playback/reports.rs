@@ -74,7 +74,7 @@ pub(super) async fn report_progress(
     // another device in between isn't written back over.
     let progress: Progress = if finished {
         let (first_count, increment, without_link) =
-            match count_viewing(&pool, current.token_id, file_id, now).await? {
+            match count_viewing(&pool, current.token_id, file_id, &stored, now).await? {
                 Viewing::Counted => (1, 1, false),
                 Viewing::AlreadyCounted => (0, 0, false),
                 // Played without asking for a stream link (a downloaded copy, say): count it
@@ -198,17 +198,28 @@ pub(super) enum Viewing {
     NoLink,
 }
 
+/// Counts a play that reached the end, from where it was `stored` before.
 pub(super) async fn count_viewing(
     pool: &SqlitePool,
     token_id: i64,
     file_id: i64,
+    stored: &Progress,
     now: i64,
 ) -> Result<Viewing, ApiError> {
+    let counted: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM play_sessions
+             WHERE token_id = ? AND file_id = ? AND expires_at > ? AND counted = 1)",
+    )
+    .bind(token_id)
+    .bind(file_id)
+    .bind(now)
+    .fetch_one(pool)
+    .await?;
+    // Every link of the file, not only the last: a player asks for another when the quality
+    // changes, and one viewing is counted once.
     let marked = sqlx::query(
-        "UPDATE play_sessions SET counted = 1 WHERE id = (
-             SELECT id FROM play_sessions
-             WHERE token_id = ? AND file_id = ? AND expires_at > ? AND counted = 0
-             ORDER BY id DESC LIMIT 1)",
+        "UPDATE play_sessions SET counted = 1
+         WHERE token_id = ? AND file_id = ? AND expires_at > ? AND counted = 0",
     )
     .bind(token_id)
     .bind(file_id)
@@ -216,7 +227,11 @@ pub(super) async fn count_viewing(
     .execute(pool)
     .await?
     .rows_affected();
-    if marked == 1 {
+    // Another link asked for past 90%: nothing was played since the viewing that counted.
+    if counted && stored.position_seconds <= 0.0 {
+        return Ok(Viewing::AlreadyCounted);
+    }
+    if marked > 0 {
         return Ok(Viewing::Counted);
     }
     let has_link: bool = sqlx::query_scalar(

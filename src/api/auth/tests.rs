@@ -206,6 +206,68 @@ async fn lockout_is_per_address_and_spares_password_changes() {
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
 
+/// A client has a whole IPv6 /64 to itself: another address in it is no fresh start.
+#[tokio::test]
+async fn lockout_counts_an_ipv6_network_as_one_address() {
+    let (_, app) = setup().await;
+    let tried = async |from: &str, password: &str| {
+        let body = json!({ "username": "viewer", "password": password, "device_name": "x" });
+        let uri = "/api/v1/auth/login";
+        send_from(&app, Some(from), "POST", uri, None, Some(body))
+            .await
+            .0
+    };
+    for n in 1..=5 {
+        let from = format!("[2001:db8:1:2::{n}]");
+        assert_eq!(tried(&from, "guess").await, StatusCode::UNAUTHORIZED);
+    }
+    assert_eq!(
+        tried("[2001:db8:1:2:a:b:c:d]", "viewer-password").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        tried("[2001:db8:1:3::1]", "viewer-password").await,
+        StatusCode::OK,
+        "another network"
+    );
+}
+
+/// Every device at home is in one IPv6 network, and one's old password mustn't lock out the rest.
+#[tokio::test]
+async fn lockout_is_per_device_on_a_private_network() {
+    let (_, app) = setup().await;
+    let tried = async |from: &str, password: &str| {
+        let body = json!({ "username": "viewer", "password": password, "device_name": "x" });
+        let uri = "/api/v1/auth/login";
+        send_from(&app, Some(from), "POST", uri, None, Some(body))
+            .await
+            .0
+    };
+    for _ in 1..=5 {
+        tried("[fd00:1:2:3::1]", "old-password").await;
+    }
+    for (from, status) in [
+        ("[fd00:1:2:3::1]", StatusCode::TOO_MANY_REQUESTS),
+        ("[fd00:1:2:3::2]", StatusCode::OK),
+    ] {
+        assert_eq!(tried(from, "viewer-password").await, status, "{from}");
+    }
+}
+
+/// Browsers send no origin with a plain read, so the page says it's on https itself.
+#[tokio::test]
+async fn a_cookie_set_again_over_https_stays_secure() {
+    let (_, app) = setup().await;
+    let token = login_as(&app, "viewer", "viewer-password").await;
+    let cookie = format!("melete_session={token}");
+    for (web, secure) in [("https", true), ("1", false)] {
+        let headers = [("cookie", cookie.as_str()), (WEB_HEADER, web)];
+        let (_, headers, _) = send_raw(&app, "GET", "/api/v1/me", &headers, None).await;
+        let set = headers[header::SET_COOKIE].to_str().unwrap();
+        assert_eq!(set.ends_with("; Secure"), secure, "{web}: {set}");
+    }
+}
+
 #[tokio::test]
 async fn impossible_usernames_are_refused_like_wrong_passwords() {
     let (_, app) = setup().await;
