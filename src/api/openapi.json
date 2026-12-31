@@ -18239,6 +18239,24 @@
         }
       }
     },
+    "/api/v1/books/read": {
+      "put": {
+        "tags": ["Books"],
+        "x-melete-access": "user",
+        "x-melete-scope": "playback",
+        "summary": "Mark books read or not read",
+        "description": "Marks editions read, or not read, by hand: ones you read before they were here, or every volume of a series at once. It moves your place to the end of each, or back to its start, timed now, so your devices follow it like any newer place (an edition whose `totalProgression` is 1 is read, and one at 0 isn't started). It isn't time spent reading: your reading history and stats stay as they are. All are marked or none.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/BookReadMark"}}}},
+        "responses": {
+          "200": {"description": "Your places in them now", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/BookPlace"}}}}},
+          "400": {"description": "No editions, or more than 500", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "404": {"description": "One of them isn't an edition you may see: none was marked", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"}
+        }
+      }
+    },
     "/api/v1/books/editions/{id}/audio/{file}": {
       "get": {
         "tags": ["Books"],
@@ -30803,6 +30821,15 @@
         "properties": {
           "locator": {"$ref": "#/components/schemas/BookLocator"},
           "saved": {"type": "boolean", "description": "Whether the place sent is the one kept; false when a newer one was kept already."}
+        },
+        "additionalProperties": false
+      },
+      "BookReadMark": {
+        "type": "object",
+        "required": ["editions", "read"],
+        "properties": {
+          "editions": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 500, "description": "The editions' ids, as the library lists them."},
+          "read": {"type": "boolean", "description": "True for read, false for not read."}
         },
         "additionalProperties": false
       },

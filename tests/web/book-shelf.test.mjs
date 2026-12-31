@@ -1,0 +1,90 @@
+// What the Books pages work out from the library and your places in it
+// (src/web/book-shelf.js). Run by tests/web_logic.rs: `node --test tests/web/book-shelf.test.mjs`.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const source = readFileSync(new URL("../../src/web/book-shelf.js", import.meta.url), "utf8");
+const { alsoBy, bookSeries, byAuthorsRead, countOf, narrowed, nextUp, openAt, readingOf, titlesOf } = await import(
+  `data:text/javascript,${encodeURIComponent(source)}`
+);
+
+const book = (id, title, author, series = title, number = null) => ({
+  kind: "book", id: String(id), title, series, number, author, authors: author ? [author] : [], library_id: 1,
+});
+const volume = (id, series, number, library_id = 2) => ({
+  kind: "manga", id: String(id), title: `Volume ${number}`, series, number, author: "K. Mori", authors: ["K. Mori"], library_id,
+});
+const library = [
+  volume(11, "Lantern Row", "1"),
+  volume(12, "Lantern Row", "2"),
+  volume(13, "Lantern Row", "c21"),
+  volume(14, "Lantern Row", "1", 3),
+  book(1, "The Low Tide", "A. Rowe", "Tides", "1"),
+  book(2, "The High Tide", "A. Rowe", "Tides", "2"),
+  book(3, "Salt Roads", "A. Rowe"),
+  book(4, "Night Ferry", "B. Lund"),
+  book(5, "Unsigned", null),
+];
+const placesOf = (far) => new Map(Object.entries(far).map(([id, [totalProgression, updated]]) => [id, { edition: id, totalProgression, updated }]));
+const names = (titles) => titles.map((t) => t.name);
+
+test("a comic's volumes are one title, the same series elsewhere another, and each book its own", () => {
+  const titles = titlesOf(library, new Map());
+  assert.deepEqual(names(titles), ["Lantern Row", "Lantern Row", "The Low Tide", "The High Tide", "Salt Roads", "Night Ferry", "Unsigned"]);
+  assert.deepEqual(titles[0].entries.map((e) => e.id), ["11", "12", "13"]);
+  assert.equal(countOf(titles[0], new Map()), "3 volumes and chapters");
+  assert.equal(countOf(titles[4], new Map()), null);
+});
+
+test("a book is read once nearly through it, and back at its start isn't started", () => {
+  const places = placesOf({ 1: [0.95, 5], 2: [0.4, 6], 3: [0, 7] });
+  assert.deepEqual([1, 2, 3, 4].map((id) => readingOf(library.find((e) => e.id === String(id)), places)), ["read", "reading", "unread", "unread"]);
+});
+
+test("a series says how much is read, and opens where you are in it", () => {
+  const partway = placesOf({ 11: [1, 5], 12: [0.5, 9] });
+  const [lantern] = titlesOf(library, partway);
+  assert.equal(lantern.state, "reading");
+  assert.equal(countOf(lantern, partway), "1 of 3 volumes and chapters read");
+  assert.deepEqual([openAt(lantern, partway).entry.id, openAt(lantern, partway).going], ["12", true]);
+
+  const between = placesOf({ 11: [1, 5] });
+  assert.deepEqual(openAt(titlesOf(library, between)[0], between), { entry: library[1], going: false });
+
+  const all = placesOf({ 11: [1, 5], 12: [1, 6], 13: [1, 7] });
+  assert.equal(countOf(titlesOf(library, all)[0], all), "All 3 read");
+  assert.equal(openAt(titlesOf(library, all)[0], all).entry.id, "11");
+});
+
+test("the list narrows by words, kind and whether it's read, and sorts", () => {
+  const places = placesOf({ 1: [1, 50], 4: [0.3, 90] });
+  const titles = titlesOf(library, places);
+  assert.deepEqual(names(narrowed(titles, { q: "rowe tide" })), ["The Low Tide", "The High Tide"]);
+  assert.deepEqual(names(narrowed(titles, { q: "tides" })), ["The Low Tide", "The High Tide"], "by its series");
+  assert.deepEqual(names(narrowed(titles, { kind: "manga" })), ["Lantern Row", "Lantern Row"]);
+  assert.deepEqual(names(narrowed(titles, { show: "read" })), ["The Low Tide"]);
+  assert.deepEqual(names(narrowed(titles, { show: "reading" })), ["Night Ferry"]);
+  assert.deepEqual(names(narrowed(titles, { kind: "book", sort: "author" })), ["The Low Tide", "The High Tide", "Salt Roads", "Night Ferry", "Unsigned"]);
+  assert.deepEqual(names(narrowed(titles, { sort: "read" })).slice(0, 2), ["Night Ferry", "The Low Tide"]);
+  assert.equal(narrowed(titles, { sort: "newest" })[0].entries[0].id, "14");
+});
+
+test("next in a series is the first unread after the last one read, unless one is being read", () => {
+  assert.deepEqual(bookSeries(library).map((s) => s.name), ["Tides"]);
+  assert.deepEqual(nextUp(library, new Map()), []);
+  const places = placesOf({ 11: [1, 5], 1: [1, 9] });
+  assert.deepEqual(nextUp(library, places).map((e) => e.id), ["2", "12"]);
+  assert.deepEqual(nextUp(library, placesOf({ 11: [1, 5], 12: [0.2, 6] })), []);
+  assert.deepEqual(nextUp(library, placesOf({ 2: [1, 5] })), [], "nothing after the last book");
+});
+
+test("suggestions are unread titles by authors you've read, leaving out what's shown already", () => {
+  const places = placesOf({ 1: [1, 9] });
+  const titles = titlesOf(library, places);
+  assert.deepEqual(names(byAuthorsRead(titles)), ["The High Tide", "Salt Roads"]);
+  assert.deepEqual(names(byAuthorsRead(titles, new Set(["2"]))), ["Salt Roads"]);
+  assert.deepEqual(byAuthorsRead(titlesOf(library, new Map())), []);
+  assert.deepEqual(names(alsoBy(titles[4], titles)), ["The Low Tide", "The High Tide"]);
+  assert.deepEqual(alsoBy(titles[6], titles), [], "no author, nothing by them");
+});
