@@ -733,6 +733,38 @@ mod tests {
         assert!(probe(Path::new("ffprobe"), &colon).await.is_ok());
     }
 
+    /// A downloaded "video" can be a playlist in disguise, naming addresses for ffmpeg to open.
+    #[tokio::test]
+    async fn a_playlist_disguised_as_a_video_reaches_no_address() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let there = format!("http://{}/x.ts", listener.local_addr().unwrap());
+        let dir = tempfile::tempdir().unwrap();
+        let secret = make_clip(dir.path());
+        let library = dir.path().join("library");
+        std::fs::create_dir(&library).unwrap();
+        let disguises = [
+            format!("ffconcat version 1.0\nfile '{there}'\n"),
+            format!("ffconcat version 1.0\nfile 'file:{}'\n", secret.display()),
+            format!("#EXTM3U\n#EXT-X-TARGETDURATION:9\n#EXTINF:9,\n{there}\n#EXT-X-ENDLIST\n"),
+            format!(
+                "<?xml version=\"1.0\"?><MPD xmlns=\"urn:mpeg:dash:schema:mpd:2011\" \
+                 type=\"static\"><Period><AdaptationSet><Representation id=\"1\"><BaseURL>{there}\
+                 </BaseURL></Representation></AdaptationSet></Period></MPD>"
+            ),
+        ];
+        for (n, text) in disguises.iter().enumerate() {
+            let file = library.join(format!("Movie {n}.mkv"));
+            std::fs::write(&file, text).unwrap();
+            let read = probe(Path::new("ffprobe"), &file).await;
+            assert!(
+                read.is_err() || read.is_ok_and(|info| info.video.is_empty()),
+                "read as a video: {text}"
+            );
+        }
+        let asked = tokio::time::timeout(std::time::Duration::from_millis(200), listener.accept());
+        assert!(asked.await.is_err(), "it opened the address");
+    }
+
     #[tokio::test]
     async fn broken_files_and_missing_ffprobe_are_told_apart() {
         let dir = tempfile::tempdir().unwrap();

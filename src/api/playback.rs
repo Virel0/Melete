@@ -7,7 +7,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::body::Body;
 use axum::extract::{FromRef, Path, Query, Request, State};
 use axum::http::StatusCode;
 use axum::response::Response;
@@ -16,7 +15,6 @@ use axum::{Extension, Json, Router, middleware};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use tower_http::services::ServeFile;
 
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_playback};

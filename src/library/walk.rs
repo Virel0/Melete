@@ -284,6 +284,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn names_that_arent_text_are_left_out_without_stopping_the_scan() {
+        use std::os::unix::ffi::OsStrExt;
+        let dir = tempfile::tempdir().unwrap();
+        touch(dir.path(), "A (2000)/A.mkv");
+        // Latin-1, as an old computer wrote it.
+        let odd = std::ffi::OsStr::from_bytes(b"Am\xe9lie.mkv");
+        std::fs::write(dir.path().join("A (2000)").join(odd), b"video").unwrap();
+        let folder = std::ffi::OsStr::from_bytes(b"Am\xe9lie (2001)");
+        std::fs::create_dir(dir.path().join(folder)).unwrap();
+        std::fs::write(dir.path().join(folder).join("B.mkv"), b"video").unwrap();
+        touch(dir.path(), "C (2002)/C.mkv");
+        let (pool, library) = library(LibraryKind::Movies, dir.path()).await;
+        scan(&pool, &library).await.unwrap();
+        assert_eq!(
+            present(&pool, "media_files").await,
+            ["A (2000)/A.mkv", "C (2002)/C.mkv"]
+        );
+        assert!(dir.path().join("A (2000)").join(odd).exists());
+    }
+
+    #[tokio::test]
     async fn a_folder_scan_touches_only_that_folder() {
         let dir = tempfile::tempdir().unwrap();
         touch(dir.path(), "A (2000)/A.mkv");

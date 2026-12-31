@@ -13,7 +13,6 @@ use axum::{Extension, Json};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use tower_http::services::ServeFile;
 
 use super::super::super::ApiError;
 use super::super::super::auth::CurrentUser;
@@ -267,10 +266,7 @@ async fn audiobook_part(
 /// Serves the file at `rel_path` in the library at `root` as it is, ranges and all.
 async fn serve(root: &str, rel_path: &str, request: Request) -> Result<Response, ApiError> {
     let path = resolve(root, rel_path).await?;
-    let mut response = ServeFile::new(path)
-        .try_call(request)
-        .await?
-        .map(axum::body::Body::new);
+    let mut response = crate::api::serving::file(path, request).await?;
     if response.status().is_success() {
         response.headers_mut().insert(
             header::CONTENT_TYPE,

@@ -20,6 +20,10 @@ use crate::{slskd, soulseek_downloads, torznab};
 /// Accepted releases tried, best first, for one album.
 const GRAB_TRIES: usize = 3;
 
+/// Held from looking whether an album is taken until its grab is recorded, so an RSS sync and a
+/// request running side by side don't fetch it twice.
+pub(crate) static CHOOSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Runs go one after another: the scheduled ones share slskd and the indexers.
 static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -295,6 +299,19 @@ pub(crate) async fn grab_best_except(
     avoid: &HashSet<String>,
     grabbed: &mut Vec<Grabbed>,
 ) -> anyhow::Result<()> {
+    let _choosing = CHOOSING.lock().await;
+    let album: Option<i64> =
+        sqlx::query_scalar("SELECT wanted_album_id FROM searches WHERE id = ?")
+            .bind(search_id)
+            .fetch_optional(pool)
+            .await?
+            .flatten();
+    // Taken since it was searched for.
+    if let Some(album) = album
+        && album_search::taken(pool, album).await?
+    {
+        return Ok(());
+    }
     let best = best_first(pool, search_id)
         .await?
         .into_iter()
@@ -442,6 +459,35 @@ mod tests {
             ("soulseek", Some(7))
         );
         assert_eq!(seen.lock().unwrap().texts, ["Radiohead OK Computer"]);
+        assert_eq!(seen.lock().unwrap().enqueued.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn two_searches_at_once_fetch_an_album_once() {
+        let (pool, sources, seen) = fixture().await;
+        let client = crate::torznab::Client::new().unwrap();
+        let slskd = sources.slskd.as_deref();
+        let mut searches = Vec::new();
+        for title in ["Radiohead - OK Computer", "Radiohead - OK Computer (1997)"] {
+            let id = album_search::search(&pool, &client, slskd, 7)
+                .await
+                .unwrap();
+            searches.push(id.unwrap());
+            sqlx::query("UPDATE release_decisions SET title = ? WHERE search_id = ?")
+                .bind(title)
+                .bind(searches.last())
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        let (first, second) = tokio::join!(
+            grab_best(&pool, &sources, searches[0], &mut a),
+            grab_best(&pool, &sources, searches[1], &mut b),
+        );
+        first.unwrap();
+        second.unwrap();
+        assert_eq!(a.len() + b.len(), 1, "{a:?} {b:?}");
         assert_eq!(seen.lock().unwrap().enqueued.len(), 1);
     }
 

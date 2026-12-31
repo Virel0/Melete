@@ -187,6 +187,23 @@ mod tests {
     use sqlx::migrate::Migrator;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 
+    /// An older Melete put back on a newer one's database would write to tables it doesn't know.
+    #[tokio::test]
+    async fn a_database_from_a_newer_version_is_refused_and_left_as_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let pool = super::open(dir.path()).await.unwrap();
+        sqlx::query(
+            "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time)
+             VALUES (99990101, 'from a newer version', 1, x'00', 0)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+        let err = format!("{:#}", super::open(dir.path()).await.unwrap_err());
+        assert!(err.contains("99990101"), "{err}");
+    }
+
     #[tokio::test]
     async fn long_running_tests_keep_their_only_in_memory_connection() {
         let pool = super::open_in_memory().await;

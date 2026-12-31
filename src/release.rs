@@ -433,6 +433,31 @@ mod tests {
     }
 
     #[test]
+    fn titles_and_episodes_with_awkward_numbers() {
+        let cases = [
+            (
+                "9-1-1.S07E03.1080p.WEB.H264-GRP",
+                "9-1-1",
+                standard(7, &[3]),
+            ),
+            (
+                "9-1-1.Lone.Star.S04E12.1080p.WEB.H264-GRP",
+                "9-1-1 Lone Star",
+                standard(4, &[12]),
+            ),
+            (
+                "Some.Show.S01E100.1080p.WEB.H264-GRP",
+                "Some Show",
+                standard(1, &[100]),
+            ),
+        ];
+        for (name, title, episodes) in cases {
+            let read = parse(name);
+            assert_eq!((read.title.as_str(), read.episodes), (title, episodes));
+        }
+    }
+
+    #[test]
     fn movies() {
         // (name, (title, year, quality, group))
         type Case<'a> = (&'a str, (&'a str, Option<i64>, &'a str, Option<&'a str>));

@@ -12,6 +12,11 @@ pub(in crate::rss) use order::{accepted, dual_audio_first, fewer_seasons_first};
 use parts::Parts;
 pub(crate) use whole::grab_whole_show;
 
+/// Held from looking at what's on disk or on its way for a title until its grab is recorded: an
+/// RSS sync, a request and a search for what's missing run side by side, and two of them finding
+/// different releases of one movie would otherwise both see nothing there and fetch both.
+static CHOOSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A grab an RSS sync made or tried.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grabbed {
@@ -98,6 +103,7 @@ pub(super) async fn grab_best(
     search_id: i64,
     grabbed: &mut Vec<Grabbed>,
 ) -> anyhow::Result<Said> {
+    let _choosing = CHOOSING.lock().await;
     let mut said = Said::default();
     // Its downloads kept failing the running-time check: nothing more until an admin looks.
     if crate::runtime_checks::stopped(pool, crate::runtime_checks::title_of(target)).await? {
@@ -218,6 +224,7 @@ pub(super) async fn grab_album(
     search_id: i64,
     grabbed: &mut Vec<Grabbed>,
 ) -> anyhow::Result<()> {
+    let _choosing = crate::artist_search::CHOOSING.lock().await;
     if album_search::taken(pool, album_id).await? {
         return Ok(());
     }

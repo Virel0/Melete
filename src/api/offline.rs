@@ -5,7 +5,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use axum::body::Body;
 use axum::extract::{Path, Request, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -14,7 +13,6 @@ use axum::{Extension, Json, Router, middleware};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
-use tower_http::services::ServeFile;
 
 use super::ApiError;
 use super::auth::{AppState, CurrentUser, require_playback};
@@ -343,10 +341,8 @@ async fn download(
     request: Request,
 ) -> Result<Response, ApiError> {
     let id = opened(&state, &token).await?.copy;
-    let response = ServeFile::new(offline::video_path(&state.root, id))
-        .try_call(request)
-        .await?;
-    let mut response = response.map(Body::new);
+    let path = offline::video_path(&state.root, id);
+    let mut response = super::serving::file(path, request).await?;
     let name = format!("attachment; filename=\"melete-{id}.mp4\"");
     if let Ok(value) = name.parse() {
         response
