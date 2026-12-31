@@ -86,8 +86,8 @@ pub async fn require_reader(
             if auth::validate_username(&username).is_err() {
                 return Ok(wrong());
             }
-            let address = signing_in::address(client, peer);
-            let key = format!("reading|{}|{address}", username.to_ascii_lowercase());
+            let from = crate::quick_connect::lockout_group(&signing_in::address(client, peer));
+            let key = format!("reading|{}|{from}", username.to_ascii_lowercase());
             if !state.limiter.begin(&key) {
                 return Err(ApiError::new(
                     StatusCode::TOO_MANY_REQUESTS,

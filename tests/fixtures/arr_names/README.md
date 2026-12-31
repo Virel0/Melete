@@ -1,8 +1,8 @@
-# Release names from Sonarr and Radarr
+# Release names from Sonarr, Radarr and Lidarr
 
-Sonarr and Radarr have spent years collecting release names their readers got wrong. These are
-the names in their tests, and what Melete reads in each (`src/release/arr_names.rs` checks
-them).
+Sonarr, Radarr and Lidarr have spent years collecting release names their readers got wrong.
+These are the names in their tests, and what Melete reads in each (`src/release/arr_names.rs`
+checks them).
 
 - `same.tsv`: names Melete reads the way they do.
 - `differs.tsv`: names it reads another way on purpose: their reading, then the reason.
@@ -55,10 +55,25 @@ And for the tags:
 | `any` | Any encoder signed there is read, not only known ones |
 | `site` | After the tags in brackets, "[YTS.MX]" may be the site |
 
+## Music
+
+`music_same.tsv` and `music_differs.tsv` hold Lidarr's names (`src/music_release/arr_names.rs`
+checks them). Each row is a name, what it's checked for and what Melete reads; for `album`,
+whether the name is that artist's album, which its last two columns give.
+
+| Reason | Why |
+|---|---|
+| `words` | What follows the album's title isn't a word Melete knows, so it may be another album's |
+| `site` | A site's name right after the title is taken for more of it |
+| `noformat` | A name that states neither a format nor a bitrate is "Unknown", not guessed |
+| `signs` | "+" after an artist may mean "and": a title that is only signs counts right after a dash |
+| `future` | Any year from 1900 to 2099 is read |
+
 ## Credit
 
 The names and the readings expected of them come from the tests of
-[Sonarr](https://github.com/Sonarr/Sonarr) at `47a64489a6ae17e73057a2b7b5fb7970b8b16323` and
-[Radarr](https://github.com/Radarr/Radarr) at `ed3c9a2f99dd2aa2f022df502be1a8bacaa77bc9`
+[Sonarr](https://github.com/Sonarr/Sonarr) at `47a64489a6ae17e73057a2b7b5fb7970b8b16323`,
+[Radarr](https://github.com/Radarr/Radarr) at `ed3c9a2f99dd2aa2f022df502be1a8bacaa77bc9` and
+[Lidarr](https://github.com/Lidarr/Lidarr) at `426e03f08d33ca43d1f8c80e08cc02a4f1fada4c`
 (`src/NzbDrone.Core.Test/ParserTests`), © their contributors, under the GNU General Public
 License, version 3.

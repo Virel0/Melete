@@ -73,37 +73,48 @@ pub(super) async fn plan(
         }
         None => (None, Vec::new()),
     };
+    let naming = names::Naming::of(row, &paths);
     let mut planned: Vec<Planned> = Vec::new();
+    // Subtitles by a name others of a pack have too ("2_English.srt"), which no folder says the
+    // episode of.
+    let mut unclear_subtitles: HashSet<String> = HashSet::new();
     for (i, (file, parts)) in paths.iter().enumerate() {
         let (folders, name) = parts.split_at(parts.len() - 1);
         let name = name[0];
+        let wanted = naming.wants(file, parts);
         if kept.as_ref().is_some_and(|kept| !kept.contains(&i)) {
             continue;
         }
         let folder = match shared {
-            None if wanted_file(parts) && is_extra(parts) && film != Some(file.path.as_str()) => {
+            None if wanted && is_extra(parts) && film != Some(file.path.as_str()) => {
                 EXTRAS.to_owned()
             }
-            None if wanted_file(parts) => String::new(),
+            None if wanted => String::new(),
             Some(shared) if is_track(parts) => folders[shared.len()..].join("/"),
             Some(shared) if is_cover(name) && folders == shared => String::new(),
             _ => continue,
         };
+        let name = shared.map_or_else(|| naming.name(parts), |_| name.to_owned());
         if planned.iter().any(|p| p.folder == folder && p.name == name) {
+            if has_extension(&name, SUBTITLES) {
+                unclear_subtitles.insert(name);
+                continue;
+            }
             return Ok(Err(Stop::Fail(format!(
                 "two of its files are named {name}"
             ))));
         }
-        let remote = match remote_dir.as_str() {
-            "/" => format!("/{}", file.path),
-            dir => format!("{dir}/{}", file.path),
-        };
         planned.push(Planned {
-            remote,
+            remote: format!("{}/{}", remote_dir.trim_end_matches('/'), file.path),
             size: u64::try_from(file.size).unwrap_or_default(),
             folder,
-            name: name.to_owned(),
+            name,
         });
+    }
+    // Beside one video the first is as good as any; among several, none can be told to be its.
+    let videos = planned.iter().filter(|p| has_extension(&p.name, VIDEO));
+    if videos.count() > 1 {
+        planned.retain(|p| !unclear_subtitles.contains(&p.name));
     }
     if let Some(stop) = nothing_to_import(row, &planned, shared.is_some(), only.as_ref(), &unclear)
     {
@@ -277,7 +288,16 @@ impl Taken {
         if self.left_out(parts) {
             return None;
         }
-        let named = crate::release::parse(name).episodes;
+        let named = match (crate::release::parse(name).episodes, folders.last()) {
+            // "Subs/Show.S01E01.1080p-GRP/2_English.srt" is that episode's.
+            (Episodes::None, Some(folder)) if has_extension(name, SUBTITLES) => {
+                match crate::release::parse(folder).episodes {
+                    named @ Episodes::Standard { .. } => named,
+                    _ => Episodes::None,
+                }
+            }
+            (named, _) => named,
+        };
         let (named, from_first) = match (copies::season_folder(folders), named) {
             (copies::SeasonFolder::Unnamed, named) => {
                 let from_first = matches!(named, Episodes::Absolute(_));
@@ -438,16 +458,6 @@ pub(crate) fn has_extension(name: &str, extensions: &[&str]) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| extensions.contains(&e.to_ascii_lowercase().as_str()))
-}
-
-/// Videos and subtitles, but not samples or what's in a Sample or Screens folder.
-pub(super) fn wanted_file(parts: &[&str]) -> bool {
-    let name = parts.last().copied().unwrap_or_default();
-    let in_skipped_folder = parts[..parts.len().saturating_sub(1)]
-        .iter()
-        .any(|p| ["sample", "samples", "screens"].contains(&p.to_ascii_lowercase().as_str()));
-    let sample = name.to_ascii_lowercase().contains("sample");
-    (has_extension(name, VIDEO) || has_extension(name, SUBTITLES)) && !in_skipped_folder && !sample
 }
 
 /// An album's track: an audio file, not one in a sample folder, nor a Mac's hidden copy of one

@@ -1,6 +1,8 @@
 //! Making a file's previews with ffmpeg, and the background run that makes them for every file
 //! that needs them.
 
+use std::collections::HashMap;
+
 use super::*;
 
 /// What a run of making previews did.
@@ -126,6 +128,10 @@ pub async fn make(
     Ok(index)
 }
 
+/// Files of a library that don't open before a run leaves the library out: its drive is gone, not
+/// just a file.
+const MOST_LATER: usize = 200;
+
 /// Present videos with a picture, probed in their current version, without previews made from
 /// it, or with previews made at another width than `?1` asks for. One text for counting them
 /// and taking the next, so the two can't drift apart.
@@ -176,6 +182,8 @@ pub async fn make_pending(pool: &SqlitePool, ffmpeg: &Path, root: &Path) -> anyh
         .await?;
     let total = usize::try_from(total).unwrap_or_default();
     let pace = crate::jobs::pace::Pace::start("trickplay", "making seek-bar previews", total);
+    // Files that don't open now, left for the next run.
+    let mut later = Later::default();
     loop {
         crate::transcode::after_viewers().await;
         // Turned off meanwhile: the run stops, and says it stopped before the end.
@@ -189,21 +197,28 @@ pub async fn make_pending(pool: &SqlitePool, ffmpeg: &Path, root: &Path) -> anyh
                  json_extract(p.info, '$.video[0].height') AS height,
                  coalesce(t.size = f.size AND t.modified_at = f.modified_at, 0) AS remake ",
             pending_files!(),
-            " ORDER BY remake, f.id LIMIT 1"
+            " AND f.id NOT IN (SELECT value FROM json_each(?2))
+              AND l.path NOT IN (SELECT value FROM json_each(?3))
+             ORDER BY remake, f.id LIMIT 1"
         ))
         .bind(wide)
+        .bind(serde_json::to_string(&later.files)?)
+        .bind(serde_json::to_string(&later.away())?)
         .fetch_optional(pool)
         .await?;
         let Some(file) = next else {
             pace.finish();
             return Ok(report);
         };
+        let input = Path::new(&file.library).join(&file.rel_path);
         let item = pace.item();
+        if later.doesnt_open(&input, &file).await {
+            continue;
+        }
         let making = root.join(format!(
             ".making-{}-{}-{}",
             file.id, file.size, file.modified_at
         ));
-        let input = Path::new(&file.library).join(&file.rel_path);
         let made = make(ffmpeg, &input, (file.width, file.height), wide, &making).await;
         let error = match made {
             Ok(_) => {
@@ -215,6 +230,9 @@ pub async fn make_pending(pool: &SqlitePool, ffmpeg: &Path, root: &Path) -> anyh
             }
             Err(err) => {
                 let _ = tokio::fs::remove_dir_all(&making).await;
+                if later.doesnt_open(&input, &file).await {
+                    continue;
+                }
                 tracing::warn!(
                     rel_path = file.rel_path,
                     error = format!("{err:#}"),
@@ -227,6 +245,38 @@ pub async fn make_pending(pool: &SqlitePool, ffmpeg: &Path, root: &Path) -> anyh
             }
         };
         record(pool, &file, wide, error).await?;
+    }
+}
+
+/// What's left for the next run.
+#[derive(Default)]
+struct Later {
+    files: Vec<i64>,
+    /// How many of them each library has.
+    libraries: HashMap<String, usize>,
+}
+
+impl Later {
+    /// The libraries left out of the rest of the run.
+    fn away(&self) -> Vec<&str> {
+        let away = self.libraries.iter().filter(|(_, n)| **n >= MOST_LATER);
+        away.map(|(library, _)| library.as_str()).collect()
+    }
+
+    /// Whether a file doesn't open now, which says nothing about its picture (its drive dropped
+    /// out, say): then it's left for the next run.
+    async fn doesnt_open(&mut self, input: &Path, file: &Pending) -> bool {
+        let Err(why) = crate::library::health::opens(input).await else {
+            return false;
+        };
+        tracing::warn!(
+            rel_path = file.rel_path,
+            why,
+            "a file doesn't open; its seek-bar previews wait for the next run"
+        );
+        self.files.push(file.id);
+        *self.libraries.entry(file.library.clone()).or_default() += 1;
+        true
     }
 }
 

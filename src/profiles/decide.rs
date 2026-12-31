@@ -45,6 +45,10 @@ pub struct Existing {
     pub quality: String,
     /// PROPER and REPACK count.
     pub proper: u8,
+    /// Of those, how many REPACK and RERIP.
+    pub repacks: u8,
+    /// Its release group, when its name says.
+    pub group: Option<String>,
     /// Its custom format score under the same profile.
     pub score: i64,
     /// Its audio tracks' languages, when ffprobe named every one ([`super::audio::of_probe`]);
@@ -52,12 +56,28 @@ pub struct Existing {
     pub languages: Option<Vec<String>>,
 }
 
+impl Existing {
+    /// Whether `release` was put right more often than the file. A PROPER is anyone's, but a
+    /// REPACK only its own group's release again: between two groups' it says nothing.
+    fn revision(&self, release: &crate::release::Release) -> Ordering {
+        let same = match (&release.group, &self.group) {
+            (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+            _ => false,
+        };
+        if same {
+            return release.proper.cmp(&self.proper);
+        }
+        let propers = |all: u8, repacks: u8| all.saturating_sub(repacks);
+        propers(release.proper, release.repacks).cmp(&propers(self.proper, self.repacks))
+    }
+}
+
 /// What a release offers against the file it would replace.
 pub struct Offer<'a> {
     /// Its quality's rank in the profile; None when the profile doesn't list it.
     pub rank: Option<i64>,
-    /// PROPER and REPACK count.
-    pub proper: u8,
+    /// What its name says, for whether it's a newer revision than the file.
+    pub release: &'a crate::release::Release,
     /// Its custom format score.
     pub score: i64,
     /// Its quality, by name.
@@ -138,7 +158,7 @@ impl Loaded {
         }
         let offer = Offer {
             rank,
-            proper: facts.release.proper,
+            release: facts.release,
             score,
             quality: &quality,
             languages: &facts.languages,
@@ -174,13 +194,13 @@ impl Loaded {
         {
             return audio.rejection(offer.quality, existing);
         }
-        let (rank, proper, score) = (offer.rank, offer.proper, offer.score);
+        let (rank, score) = (offer.rank, offer.score);
         let profile = &self.profile;
         // Qualities the profile doesn't list rank below all it does.
         let new_rank = rank.unwrap_or(-1);
         let old_rank = self.rank(&existing.quality).unwrap_or(-1);
         let quality = new_rank.cmp(&old_rank);
-        let revision = proper.cmp(&existing.proper);
+        let revision = existing.revision(offer.release);
         // Radarr compares revisions as part of the quality here, so without upgrades not even
         // a PROPER replaces a file. (Not confirmed against Radarr; this is the side that
         // downloads less.)
@@ -300,6 +320,8 @@ mod tests {
             Existing {
                 quality: facts.quality.name.to_owned(),
                 proper: parsed.proper,
+                repacks: parsed.repacks,
+                group: parsed.group.clone(),
                 score: profile.score(&facts).unwrap().1,
                 languages: None,
             }
@@ -411,6 +433,14 @@ mod tests {
             )
             .accepted
         );
+        // A repack is its own group's again: another's file isn't older for it.
+        let repack = "Movie.2023.REPACK.1080p.WEB-DL.DDP5.1.H.264-GRP";
+        let others = web_1080.rsplit_once('-').unwrap().0.to_owned() + "-Other";
+        assert!(decide(&profile, repack, Some(&repack.replace("REPACK.", ""))).accepted);
+        assert!(!decide(&profile, repack, Some(&others)).accepted);
+        // Nor newer: what's left to compare is the score.
+        let d = decide(&profile, web_1080, Some(&repack.replace("GRP", "Other")));
+        assert!(!d.rejections[0].contains("revision"), "{:?}", d.rejections);
         // Same quality, higher score: the file already scores 100, past the upgrade-until
         // score of 0, so the profile stops there.
         let d = decide(&profile, web_2160_dv, Some(web_2160_hdr));

@@ -259,7 +259,7 @@ fn feed(titles: &[&str]) -> String {
     )
 }
 
-async fn setup() -> SqlitePool {
+pub(super) async fn setup() -> SqlitePool {
     let pool = db::open_in_memory().await;
     profiles::save(&pool, App::Radarr, &converted(App::Radarr))
         .await
@@ -1137,7 +1137,7 @@ async fn a_profile_chosen_in_melete_is_used_over_the_arrs() {
 }
 
 /// Frieren as TMDB lists it (28 episodes, then 10), wanted by TVDB id only.
-async fn want_frieren_listed(pool: &SqlitePool, series_id: Option<i64>) -> i64 {
+pub(super) async fn want_frieren_listed(pool: &SqlitePool, series_id: Option<i64>) -> i64 {
     sqlx::query(
             "INSERT INTO tmdb_series (tmdb_id, tvdb_id, name, fetched_at) VALUES (209867, 424536, 'Frieren', 0);
              INSERT INTO tmdb_episodes (series_tmdb_id, season, episode, tmdb_id)

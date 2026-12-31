@@ -119,8 +119,9 @@ async fn scan_video(
     let root = library.path.clone();
     let scope = folder.map(str::to_owned);
     let folders = progress.folders();
+    let apart = walk::within(pool, library).await?;
     let walk = tokio::task::spawn_blocking(move || {
-        walk::walk_from(&root, Media::Video, scope.as_deref(), &folders)
+        walk::walk_from(&root, &apart, Media::Video, scope.as_deref(), &folders)
     });
     let walked = progress
         .walking(TICK, super::health::unless_down(&library.path, walk))
@@ -169,7 +170,7 @@ struct Found<'a> {
 /// Lists video or audio files under `root`, with a count of skipped names.
 #[cfg(test)]
 pub(super) fn walk(root: &Path, media: Media) -> anyhow::Result<(Vec<FoundFile>, usize)> {
-    walk::walk_from(root, media, None, &Default::default()).map(|w| (w.found, w.skipped))
+    walk::walk_from(root, &[], media, None, &Default::default()).map(|w| (w.found, w.skipped))
 }
 
 async fn store(
@@ -253,6 +254,16 @@ async fn store(
         (titles_table, "rel_path"),
     ] {
         walk::keep_ignored(&mut tx, table, column, (library.id, generation), ignored).await?;
+    }
+    // One title folder gone is what it looks like; much of a library gone may not be.
+    if let Some(folder) = scope {
+        super::vanished::keep_in(&mut tx, library, generation, folder).await?;
+    } else {
+        let (tables, at) = (
+            ["media_files", "media_extras", titles_table],
+            (generation, now),
+        );
+        super::vanished::keep(&mut tx, library, at, &tables, report.added).await?;
     }
     extras::record(&mut tx, library, &titles, extras, (generation, now, scope)).await?;
     report.newly_missing = mark_missing(&mut tx, library, now, (generation, scope)).await?;

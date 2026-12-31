@@ -70,13 +70,63 @@ pub async fn issue_scoped(
     name: &str,
     scope: Scope,
 ) -> anyhow::Result<(i64, String)> {
+    let mut tx = crate::db::write(pool).await?;
+    let issued = issue_in(&mut tx, user_id, kind, name, scope).await?;
+    tx.commit().await?;
+    Ok(issued)
+}
+
+/// The hash of a user's token with this id. Ids are used again once their token is gone;
+/// hashes aren't.
+pub async fn hash_of(pool: &SqlitePool, user: i64, token: i64) -> sqlx::Result<Option<Vec<u8>>> {
+    sqlx::query_scalar("SELECT token_hash FROM tokens WHERE id = ? AND user_id = ?")
+        .bind(token)
+        .bind(user)
+        .fetch_optional(pool)
+        .await
+}
+
+/// A session for the device `name`, vouched for by the user's token whose hash is `approver`;
+/// None when that token, or the user, is gone.
+pub async fn issue_for(
+    pool: &SqlitePool,
+    user_id: i64,
+    approver: &[u8],
+    name: &str,
+) -> anyhow::Result<Option<(User, String)>> {
+    // One transaction, so a new password can't end the approver's session in between.
+    let mut tx = crate::db::write(pool).await?;
+    let user: Option<User> = sqlx::query_as(
+        "SELECT u.id, u.username, u.is_admin FROM users u
+         JOIN tokens t ON t.user_id = u.id
+         WHERE u.id = ? AND t.token_hash = ?",
+    )
+    .bind(user_id)
+    .bind(approver)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(user) = user else {
+        return Ok(None);
+    };
+    let (_, token) = issue_in(&mut tx, user.id, TokenKind::Session, name, Scope::Full).await?;
+    tx.commit().await?;
+    Ok(Some((user, token)))
+}
+
+async fn issue_in(
+    conn: &mut sqlx::SqliteConnection,
+    user_id: i64,
+    kind: TokenKind,
+    name: &str,
+    scope: Scope,
+) -> anyhow::Result<(i64, String)> {
     // Sessions that went unused long enough to have expired leave the device list.
     sqlx::query(
         "DELETE FROM tokens WHERE user_id = ? AND kind = 'session' AND coalesce(last_used_at, created_at) < ?",
     )
     .bind(user_id)
     .bind(unix_now() - SESSION_IDLE)
-    .execute(pool)
+    .execute(&mut *conn)
     .await?;
     let token = generate_token()?;
     let id = sqlx::query_scalar(
@@ -89,7 +139,7 @@ pub async fn issue_scoped(
     .bind(token_hash(&token))
     .bind(unix_now())
     .bind(scope.as_str())
-    .fetch_one(pool)
+    .fetch_one(&mut *conn)
     .await
     .context("storing token")?;
     Ok((id, token))

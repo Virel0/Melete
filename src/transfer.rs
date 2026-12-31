@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
@@ -43,10 +44,12 @@ mod copy;
 mod destination;
 mod extras;
 mod identity;
+mod names;
 mod needs;
 mod parts;
 mod picking;
 mod place;
+mod room;
 mod seasons;
 mod tracking;
 mod verify;

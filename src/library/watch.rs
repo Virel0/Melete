@@ -186,7 +186,8 @@ fn add_tree(
             let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
                 continue;
             };
-            if !name.starts_with('.') && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            let hidden = name.starts_with('.') || super::odd::set_apart(&name);
+            if !hidden && entry.file_type().is_ok_and(|t| t.is_dir()) {
                 pending.push(if rel.is_empty() {
                     name
                 } else {
@@ -233,7 +234,8 @@ fn listen(
             } else {
                 format!("{dir}/{}", event.name)
             };
-            if inotify::is_new_folder(&event) && !event.name.starts_with('.') {
+            let hidden = event.name.starts_with('.') || super::odd::set_apart(&event.name);
+            if inotify::is_new_folder(&event) && !hidden {
                 add_tree(&mut inotify, &mut dirs, (n, &library.root), &rel);
             }
             if let Some(ask) = ask_for(library, &dir, &event, &mut made) {
@@ -251,7 +253,8 @@ fn ask_for(
     event: &inotify::Event,
     made: &mut inotify::Made,
 ) -> Option<Ask> {
-    if event.name.is_empty() || event.name.starts_with('.') || !made.counts(event) {
+    let hidden = event.name.starts_with('.') || super::odd::set_apart(&event.name);
+    if event.name.is_empty() || hidden || !made.counts(event) {
         return None;
     }
     let whole = Ask {

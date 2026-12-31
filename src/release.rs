@@ -134,6 +134,9 @@ pub struct Release {
     pub hardcoded_subs: bool,
     /// How many PROPER, REPACK and RERIP (REPACK2 counts 2).
     pub proper: u8,
+    /// Of those, how many REPACK and RERIP: the group's own release again.
+    #[serde(skip)]
+    pub repacks: u8,
     /// Anime re-releases: 2 for "05v2".
     pub version: Option<u8>,
     /// The release group: "[Group]" at the start or "-GROUP" at the end.
@@ -281,6 +284,7 @@ pub fn parse(name: &str) -> Release {
         multi_subs,
         hardcoded_subs: has(&HARDSUB),
         proper: propers(&tags),
+        repacks: repacks(&tags),
         version,
         group: prefix_group.or_else(|| suffix_group(&rest)),
     }

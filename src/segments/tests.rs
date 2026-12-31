@@ -195,6 +195,19 @@ async fn an_unreadable_episode_is_kept_with_why() {
     );
 }
 
+/// A drive that drops out says nothing about its files: they're looked at once it's back.
+#[tokio::test]
+async fn an_episode_that_doesnt_open_is_left_for_the_next_run() {
+    let s = season().await;
+    let (episode, away) = (s._dir.path().join("S01E03.wav"), s._dir.path().join("away"));
+    std::fs::rename(&episode, &away).unwrap();
+    let report = find_pending(&s.pool, Path::new("ffmpeg")).await.unwrap();
+    assert_eq!((report.scanned, report.failed), (2, 0));
+    std::fs::rename(&away, &episode).unwrap();
+    let report = find_pending(&s.pool, Path::new("ffmpeg")).await.unwrap();
+    assert_eq!((report.scanned, report.failed), (1, 0));
+}
+
 /// A show whose first two seasons share an opening and an ending, and whose third has a new
 /// ending and a new opening that changes again halfway through the season.
 async fn three_seasons() -> Season {

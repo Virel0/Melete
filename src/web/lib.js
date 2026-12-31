@@ -11,7 +11,8 @@ export class SignedOut extends Error {}
 // cancels it (an AbortError is thrown). Paths are under /api/v1, except Aoide's own
 // (`/aoide/…`), which sit beside it.
 export async function api(path, { method = "GET", body, keepalive = false, signal } = {}) {
-  const headers = { "X-Melete-Web": "1" };
+  // Over https it says so: a cookie set again on a plain read is then kept to https.
+  const headers = { "X-Melete-Web": globalThis.location?.protocol === "https:" ? "https" : "1" };
   // A file (a Blob) goes as it is, with its own type; anything else as JSON.
   const file = body instanceof Blob;
   if (body !== undefined) headers["Content-Type"] = file ? body.type : "application/json";

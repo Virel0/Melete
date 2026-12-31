@@ -3,8 +3,10 @@
 //! the transcode folder and served with byte ranges like any file, so players can seek; a
 //! track takes a second or two. Ones unused for two days are deleted. The library is only read.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tokio::sync::Semaphore;
@@ -107,6 +109,8 @@ pub struct Converter {
     ffmpeg: PathBuf,
     dir: PathBuf,
     slots: Semaphore,
+    /// One lock per conversion being made, so two devices asking for the same share it.
+    making: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// When old conversions were last looked for, in Unix seconds.
     cleaned_at: AtomicU64,
 }
@@ -118,6 +122,7 @@ impl Converter {
             ffmpeg,
             dir: transcode_dir.join("music"),
             slots: Semaphore::new(SLOTS),
+            making: Mutex::default(),
             cleaned_at: AtomicU64::new(0),
         }
     }
@@ -162,12 +167,17 @@ impl Converter {
             format.extension()
         );
         let path = self.dir.join(&name);
-        if tokio::fs::metadata(&path).await.is_ok() {
-            // Used again: kept another two days.
-            let _ = std::fs::File::options()
-                .append(true)
-                .open(&path)
-                .and_then(|f| f.set_modified(SystemTime::now()));
+        if kept(&path).await {
+            return Ok(name);
+        }
+        let lock = {
+            let mut making = self.making.lock().expect("no holder panics");
+            making.retain(|_, lock| Arc::strong_count(lock) > 1);
+            making.entry(name.clone()).or_default().clone()
+        };
+        let _making = lock.lock().await;
+        // Made while this one waited.
+        if kept(&path).await {
             return Ok(name);
         }
         let _slot = self.slots.acquire().await?;
@@ -244,6 +254,18 @@ impl Converter {
     }
 }
 
+/// Whether the conversion at `path` is there from before; used again, it's kept another two days.
+async fn kept(path: &Path) -> bool {
+    if tokio::fs::metadata(path).await.is_err() {
+        return false;
+    }
+    let _ = std::fs::File::options()
+        .append(true)
+        .open(path)
+        .and_then(|f| f.set_modified(SystemTime::now()));
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,6 +312,30 @@ mod tests {
             .unwrap()
             .count();
         assert_eq!(made, 5, "nothing converted twice, nothing partial left");
+    }
+
+    /// Two devices asking for one track at once: made once, and both get it whole.
+    #[tokio::test]
+    async fn the_same_track_asked_for_twice_at_once_is_converted_once() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let source = tone(dir.path());
+        let runs = dir.path().join("runs");
+        let ffmpeg = dir.path().join("ffmpeg");
+        std::fs::write(
+            &ffmpeg,
+            format!(
+                "#!/bin/sh\necho run >>'{}'\nexec ffmpeg \"$@\"\n",
+                runs.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let converter = Converter::new(ffmpeg, &dir.path().join("transcode"));
+        let ask = || converter.convert(&source, "t1", Format::Flac, None);
+        let (one, two) = tokio::join!(ask(), ask());
+        assert_eq!(one.unwrap(), two.unwrap());
+        assert_eq!(std::fs::read_to_string(&runs).unwrap(), "run\n");
     }
 
     #[tokio::test]

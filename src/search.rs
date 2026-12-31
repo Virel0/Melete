@@ -29,6 +29,7 @@ mod names;
 mod numbering;
 mod on_disk;
 mod shrink;
+mod signs;
 mod storing;
 mod titles;
 mod view;
@@ -42,6 +43,7 @@ pub(crate) use numbering::*;
 use on_disk::*;
 pub(crate) use on_disk::{OnDisk, Read, best_read, cutoff_unmet, file_name, judge_file, on_disk};
 pub use shrink::Shrink;
+pub(crate) use signs::other_title;
 pub(crate) use storing::store;
 pub(crate) use titles::*;
 pub use view::*;
@@ -451,10 +453,20 @@ pub(crate) async fn decide_all<'a>(
             decision.rejections.insert(0, reason);
             decision.accepted = false;
         }
+        // Said beside the name's own mismatch: a single episode in a season search is still taken
+        // when that's all that's wrong with it.
+        if let Some(other) = other_title(item, wanted) {
+            decision.rejections.insert(0, other);
+            decision.accepted = false;
+        }
         if let Some(why) = out
             .as_ref()
             .and_then(|d| refusal(minimum, d, parsed.source))
         {
+            decision.rejections.push(why);
+            decision.accepted = false;
+        }
+        if let Some(why) = signs::unaired(pool, wanted, target, place.flatten()).await? {
             decision.rejections.push(why);
             decision.accepted = false;
         }

@@ -467,7 +467,8 @@ async fn read_body(response: &mut reqwest::Response) -> Result<String, Error> {
         }
         body.extend_from_slice(&chunk);
     }
-    String::from_utf8(body).map_err(|_| Error::Malformed("not UTF-8".into()))
+    // A letter in another encoding costs its own name a letter, not the reply.
+    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 /// How an indexer is reached.
@@ -660,6 +661,25 @@ mod tests {
             Error::Indexer { description, .. } => assert_eq!(description.len(), 200),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// One name written badly costs that name a letter, not every result with it.
+    #[tokio::test]
+    async fn a_badly_written_name_doesnt_lose_the_others() {
+        let xml = "<rss><channel><item><title>Caf&eacute; &#0;1</title></item>
+            <item><title>Bad \u{1}</title></item><item><title>Tom & Jerry</title></item></channel></rss>";
+        let (before, after) = xml.split_once('\u{1}').unwrap();
+        let body = [before.as_bytes(), b"\xe9", after.as_bytes()].concat();
+        let router = axum::Router::new().fallback(move || async move { body });
+        let url = serve(router).await;
+        let good = Endpoint {
+            url: &url,
+            api_key: "good",
+        };
+        let client = Client::new().unwrap();
+        let items = client.search(&good, &[("t", "search")]).await.unwrap();
+        let titles: Vec<&str> = items.iter().map(|i| i.title.as_str()).collect();
+        assert_eq!(titles, ["Caf&eacute; &#0;1", "Bad \u{fffd}", "Tom & Jerry"]);
     }
 
     #[test]

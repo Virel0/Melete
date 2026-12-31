@@ -27,6 +27,9 @@ pub(super) struct Current {
     pub(super) episode_end: Option<i64>,
     pub(super) missing: bool,
     pub(super) duration: Option<f64>,
+    /// The picture's size, in pixels, of its largest video stream.
+    pub(super) width: Option<i64>,
+    pub(super) height: Option<i64>,
     pub(super) probe_failed: bool,
 }
 
@@ -34,6 +37,8 @@ pub(super) const CURRENT: &str =
     "SELECT f.id, f.movie_id, f.series_id, l.path AS root, f.rel_path, f.size, f.modified_at,
         f.season, f.episode, f.episode_end, f.missing_since IS NOT NULL AS missing,
         json_extract(p.info, '$.duration_seconds') AS duration,
+        json_extract(p.info, '$.video[0].width') AS width,
+        json_extract(p.info, '$.video[0].height') AS height,
         coalesce(p.error IS NOT NULL, 0) AS probe_failed
     FROM media_files f JOIN libraries l ON l.id = f.library_id
     LEFT JOIN media_probes p
@@ -239,8 +244,13 @@ async fn retire_checked(
         && now.size == old.size
         && now.modified_at == old.modified_at
         && now.rel_path == old.rel_path;
-    if unchanged && let Err(why) = check_lengths(successor, &now) {
-        return Ok(Err(why));
+    if unchanged {
+        if let Err(why) = check_lengths(successor, &now) {
+            return Ok(Err(why));
+        }
+        if let Some(why) = smaller_than_named(pool, download_id, successor, &now).await? {
+            return Ok(Err(why));
+        }
     }
     let (size, modified) = (old.size, old.modified_at);
     let (next_size, next_modified) = (successor.size, successor.modified_at);
@@ -338,6 +348,43 @@ fn check_lengths(successor: &Current, now: &Current) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Why the old file stays when the new one's picture is smaller than its and than its release's
+/// name says ("2160p" on a 720p file); None when the picture is what was grabbed (a smaller
+/// release taken on purpose says so) or a size isn't known.
+async fn smaller_than_named(
+    pool: &SqlitePool,
+    download_id: i64,
+    successor: &Current,
+    now: &Current,
+) -> anyhow::Result<Option<String>> {
+    let (Some(new), Some(old)) = (lines(successor), lines(now)) else {
+        return Ok(None);
+    };
+    let title: String = sqlx::query_scalar("SELECT title FROM downloads WHERE id = ?")
+        .bind(download_id)
+        .fetch_one(pool)
+        .await?;
+    let named = crate::release::parse(&title).resolution;
+    Ok(named
+        .filter(|named| new < old && new < *named)
+        .map(|named| {
+            format!(
+                "the new file is {new}p, though its release says {named}p, and this one is {old}p"
+            )
+        }))
+}
+
+/// The resolution a file counts as, by its width too: a wide film's picture is lower than its
+/// name ("1080p" is 1920 by 800).
+fn lines(file: &Current) -> Option<i64> {
+    let (width, height) = (file.width?, file.height?);
+    [(2160, 3200), (1080, 1800), (720, 1200), (576, 960)]
+        .into_iter()
+        .find(|(lines, wide)| width >= *wide || height * 10 >= lines * 9)
+        .map(|(lines, _)| lines)
+        .or(Some(480))
 }
 
 /// On disk, moves the replaced file into the trash once both files are as scanned, or

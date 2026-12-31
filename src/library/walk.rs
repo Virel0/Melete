@@ -38,13 +38,14 @@ pub(super) fn is_title_folder(folder: &str) -> bool {
 }
 
 /// Walks the library at `root`, or only its title folder `folder`, raising `folders` for each
-/// folder read, for the scan's progress.
+/// folder read, for the scan's progress. The folders `apart` ([`within`]) aren't read.
 ///
 /// Any unreadable folder fails the whole walk instead of being skipped, because the files
 /// under it would otherwise be recorded as missing. An empty root fails too: that is what
 /// an unmounted share looks like. A title folder that isn't there finds nothing.
 pub(super) fn walk_from(
     root: &Path,
+    apart: &[PathBuf],
     media: Media,
     folder: Option<&str>,
     folders: &AtomicUsize,
@@ -56,16 +57,23 @@ pub(super) fn walk_from(
     let mut walked = Walked::default();
     let mut pending: Vec<(PathBuf, usize, bool)> = match folder {
         None => vec![(root.to_path_buf(), 0, false)],
+        // A file server's own folder holds no title.
+        Some(folder) if odd::set_apart(folder) => Vec::new(),
         Some(folder) if is_title_folder(folder) && root.join(folder).is_dir() => {
             vec![(root.join(folder), 1, false)]
         }
         Some(_) => Vec::new(),
     };
     while let Some((dir, depth, in_extras)) = pending.pop() {
-        let entries: Vec<fs::DirEntry> = fs::read_dir(&dir)
+        if apart.contains(&dir) {
+            continue;
+        }
+        let mut entries: Vec<fs::DirEntry> = fs::read_dir(&dir)
             .with_context(|| format!("reading {}", dir.display()))?
             .collect::<Result<_, _>>()
             .with_context(|| format!("reading {}", dir.display()))?;
+        // Disks list them in any order; by name, two scans of the same files go alike.
+        entries.sort_unstable_by_key(fs::DirEntry::file_name);
         folders.fetch_add(1, Ordering::Relaxed);
         if depth > 0
             && entries
@@ -94,6 +102,29 @@ pub(super) fn walk_from(
     Ok(walked)
 }
 
+/// The folders inside this library's that another library of the same kind of media has (an anime
+/// library in the shows'): what's in them is that one's, not this one's too.
+pub(super) async fn within(
+    db: impl sqlx::SqliteExecutor<'_>,
+    library: &super::Library,
+) -> sqlx::Result<Vec<PathBuf>> {
+    let others: Vec<(String, String)> =
+        sqlx::query_as("SELECT kind, path FROM libraries WHERE id <> ? AND configured = 1")
+            .bind(library.id)
+            .fetch_all(db)
+            .await?;
+    let ours = library.kind.as_str();
+    let video = [super::LibraryKind::Movies, super::LibraryKind::Shows].map(|k| k.as_str());
+    Ok(others
+        .into_iter()
+        .filter(|(kind, _)| {
+            kind == ours || (library.kind.is_video() && video.contains(&kind.as_str()))
+        })
+        .map(|(_, path)| PathBuf::from(path))
+        .filter(|other| *other != library.path && other.starts_with(&library.path))
+        .collect())
+}
+
 /// Looks at one entry of a folder: a folder to walk next, or a file to keep or leave out.
 fn visit(
     root: &Path,
@@ -113,6 +144,10 @@ fn visit(
     }
     let path = entry.path();
     let file_type = entry.file_type()?;
+    // A file server's bin, or another folder of its own: what's in it was thrown away.
+    if file_type.is_dir() && odd::set_apart(name) {
+        return Ok(());
+    }
     let metadata = if file_type.is_dir() {
         // Depth 0 holds the title folders themselves, which may have any name.
         let extras = media == Media::Video && depth > 0 && extras::is_extras_folder(name);
@@ -261,6 +296,77 @@ mod tests {
         let path = root.join(rel);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, b"video").unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_file_servers_bin_and_a_library_inside_this_one_arent_its_titles() {
+        let dir = tempfile::tempdir().unwrap();
+        for rel in [
+            "Show/Season 01/Show.S01E01.mkv",
+            "Show/@eaDir/Show.S01E01.mkv",
+            "#recycle/Old/Old.S01E01.mkv",
+            "$RECYCLE.BIN/Old/Old.S01E01.mkv",
+            "Anime/Second/Second.S01E01.mkv",
+        ] {
+            touch(dir.path(), rel);
+        }
+        let pool = crate::db::open_in_memory().await;
+        let shows = |name: &str, path: std::path::PathBuf| LibraryConfig {
+            name: name.into(),
+            kind: LibraryKind::Shows,
+            path,
+        };
+        let libraries = sync_config(
+            &pool,
+            &[
+                shows("anime", dir.path().join("Anime")),
+                shows("shows", dir.path().to_owned()),
+            ],
+        )
+        .await
+        .unwrap();
+        for library in &libraries {
+            scan(&pool, library).await.unwrap();
+            // Asked for on their own, they still aren't this library's.
+            scan_folder(&pool, library, "Anime").await.unwrap();
+            scan_folder(&pool, library, "#recycle").await.unwrap();
+        }
+        let titles: Vec<(String, String)> = sqlx::query_as(
+            "SELECT l.name, s.rel_path FROM series s JOIN libraries l ON l.id = s.library_id
+             WHERE s.missing_since IS NULL ORDER BY l.name",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            titles,
+            [
+                ("anime".to_owned(), "Second".to_owned()),
+                ("shows".to_owned(), "Show".to_owned())
+            ]
+        );
+        let brought_in = dir.path().join("Anime/Second/Season 01");
+        let asked = super::super::locate(&pool, &brought_in).await.unwrap();
+        assert_eq!(asked, Some((libraries[0].id, Some("Second".to_owned()))));
+        // Taken out of the settings, it hides nothing.
+        let shows = shows("shows", dir.path().to_owned());
+        let shows = sync_config(&pool, &[shows]).await.unwrap().remove(0);
+        scan(&pool, &shows).await.unwrap();
+        let files: Vec<String> = sqlx::query_scalar(
+            "SELECT rel_path FROM media_files WHERE library_id = ? AND missing_since IS NULL
+             ORDER BY rel_path",
+        )
+        .bind(shows.id)
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            files,
+            [
+                "Anime/Second/Second.S01E01.mkv",
+                "Show/Season 01/Show.S01E01.mkv"
+            ]
+        );
     }
 
     async fn library(kind: LibraryKind, root: &Path) -> (sqlx::SqlitePool, Library) {
