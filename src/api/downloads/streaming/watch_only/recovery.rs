@@ -73,15 +73,14 @@ impl Recovery for Support {
     }
 
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
+        Box::pin(async move { self.route(&pieces, None).await })
+    }
+
+    fn prioritize(&self, piece: Missing) -> BoxFuture<'_, ()> {
         Box::pin(async move {
-            let found = self.find(&pieces).await;
-            if found.is_none()
-                && self.schedulable
-                && let [piece] = pieces.as_slice()
-            {
-                let _ = tokio::time::timeout(Duration::from_secs(1), self.hint(piece)).await;
+            if self.schedulable && self.pipeline.deluge.playhead {
+                let _ = tokio::time::timeout(Duration::from_secs(1), self.hint(&piece)).await;
             }
-            found
         })
     }
 
@@ -136,7 +135,7 @@ impl Recovery for Support {
 impl Support {
     async fn hint(&self, missing: &Missing) -> Option<()> {
         let p = self.pipeline.clone();
-        if !p.deluge.playhead {
+        if !self.target.gap.latest_read() {
             return None;
         }
         let shelf = self.shelf.upgrade()?;
@@ -152,7 +151,7 @@ impl Support {
         let owner = {
             let mut tickets = shelf.streams.tickets.lock().expect("stream tickets");
             let t = tickets.get_mut(&key)?;
-            if !Arc::ptr_eq(&t.stream, &target) || t.closed {
+            if !Arc::ptr_eq(&t.stream, &target) || t.closed || t.until <= Instant::now() {
                 return None;
             }
             let owner = match &t.hint {
@@ -188,12 +187,22 @@ impl Support {
             return None;
         }
         login.check().await.ok()?;
+        // Keep the reservation on failure or cancellation. A newer GET
+        // during validation also prevents this old deadline going out.
+        {
+            let mut tickets = state.watch.streams.tickets.lock().expect("stream tickets");
+            let t = tickets.get_mut(&key)?;
+            if t.closed
+                || t.until <= Instant::now()
+                || !Arc::ptr_eq(&t.stream, &target)
+                || !self.target.gap.latest_read()
+            {
+                return None;
+            }
+            t.hint = Some((owner.clone(), Instant::now()));
+        }
         p.deluge.hint(&target, index, piece, &owner).await;
         Some(())
-    }
-
-    async fn find(&self, pieces: &[Missing]) -> Option<Recovered> {
-        self.route(pieces, None).await
     }
 
     async fn route(&self, pieces: &[Missing], preferred: Option<&str>) -> Option<Recovered> {
