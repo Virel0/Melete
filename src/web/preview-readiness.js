@@ -403,10 +403,11 @@ export function previewPace(video, ceiling, signal) {
 // Missing pieces and transport failures need different advice. Only the
 // server can confirm a backup passed verification. Lose the advice rather
 // than reconnecting or interrupting a working video.
-export function watchPieces(video, path, signal, current) {
+export function watchPieces(video, path, signal, current, observePiece) {
   const label = h("span", { role: "status", class: "note", hidden: true });
   let source, timer;
   function clear() {
+    observePiece(false);
     clearTimeout(timer);
     label.textContent = "";
     label.hidden = true;
@@ -426,6 +427,7 @@ export function watchPieces(video, path, signal, current) {
       const text = event.data === "waiting" ? "Waiting for a verified piece."
         : event.data === "recovered" ? "A backup supplied a verified piece." : "";
       if (!text) return;
+      observePiece(event.data === "waiting");
       if (label.textContent !== text) label.textContent = text;
       label.hidden = false;
       clearTimeout(timer);
