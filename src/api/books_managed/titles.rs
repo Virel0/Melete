@@ -2,7 +2,7 @@
 //! where it stands (here, on its way, missing, or not looked for), and changing several wanted
 //! ones at once. A wanted title a library has is one title with it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use axum::extract::Path;
 use axum::extract::rejection::JsonRejection;
@@ -12,6 +12,8 @@ use super::*;
 use crate::book_release;
 use crate::book_search::{self, Target};
 use crate::progress::{self, Progress};
+
+mod shelf;
 
 /// Wanted titles changed at once at most.
 const MOST_CHANGED: usize = 500;
@@ -162,167 +164,15 @@ impl Title {
     }
 }
 
-/// A file present, with the title it's of.
-#[derive(sqlx::FromRow)]
-struct HeldFile {
-    edition: i64,
-    title_id: String,
-    kind: String,
-    title: String,
-    library: String,
-    size: i64,
-    found: i64,
-    volume: Option<f64>,
-    bad: bool,
-    /// Whether its cover can stand for the title.
-    drawn: bool,
-    author: Option<String>,
-    work_id: i64,
-    /// Its series' key, for a comic that has one.
-    series_key: Option<String>,
-}
-
-/// Everything held, by title in the order given, and which title each work and comic series is.
-#[derive(Default)]
-struct Shelf {
-    titles: Vec<Title>,
-    /// A book's or audiobook's title, by its kind and work.
-    works: HashMap<(String, i64), usize>,
-    /// A comic series' title, by its key.
-    series: HashMap<String, usize>,
-}
-
-/// What the libraries hold, as titles.
-async fn held(conn: &mut sqlx::SqliteConnection) -> Result<Shelf, ApiError> {
-    let files: Vec<HeldFile> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "WITH {FILES} SELECT f.edition, replace(replace(replace(replace(f.id, 'books:w', 'b'),
-                 'audiob', 'a'), 'comics:s', 's'), 'comics:w', 'c') AS title_id,
-             f.kind, f.title, f.library, f.size, f.first_seen_generation AS found,
-             iif(f.chapter, NULL, f.series_order) AS volume, f.problem IS NOT NULL AS bad,
-             f.cover IS NOT NULL AND f.problem IS NULL
-                 AND f.format IN ('epub', 'pdf', 'cbz', 'images') AS drawn,
-             (SELECT p.name FROM book_credits c JOIN book_people p ON p.id = c.person_id
-              WHERE c.edition_id = f.edition AND c.role = 'author' ORDER BY c.position LIMIT 1)
-                 AS author,
-             e.work_id, iif(f.kind IN ('comic', 'manga'), s.key, NULL) AS series_key
-         FROM files f JOIN book_editions e ON e.id = f.edition
-         JOIN book_works w ON w.id = e.work_id LEFT JOIN book_series s ON s.id = w.series_id
-         ORDER BY f.chapter, f.series_order IS NULL, f.series_order, f.rel_path"
-    )))
-    .fetch_all(conn)
-    .await?;
-    let mut shelf = Shelf::default();
-    let mut at: HashMap<String, usize> = HashMap::new();
-    let mut volumes: HashMap<usize, Vec<f64>> = HashMap::new();
-    for file in files {
-        let index = *at.entry(file.title_id.clone()).or_insert_with(|| {
-            shelf.titles.push(Title {
-                id: file.title_id.clone(),
-                kind: file.kind.clone(),
-                title: file.title.clone(),
-                author: None,
-                state: Stands::InLibrary,
-                monitored: None,
-                wanted_book_id: None,
-                wanted_comic_id: None,
-                files: 0,
-                size: 0,
-                problems: 0,
-                volumes: 0,
-                missing: None,
-                cover: None,
-                wanted_cover: false,
-                libraries: BTreeSet::new(),
-                newest: 0,
-                lacks: Vec::new(),
-            });
-            shelf.titles.len() - 1
-        });
-        let title = &mut shelf.titles[index];
-        title.files += 1;
-        title.size += file.size;
-        title.problems += usize::from(file.bad);
-        title.newest = title.newest.max(file.found);
-        title.author = title.author.take().or(file.author);
-        title.cover = title.cover.or(file.drawn.then_some(file.edition));
-        title.libraries.insert(file.library);
-        if let Some(volume) = file.volume.filter(|_| file.series_key.is_some()) {
-            let here = volumes.entry(index).or_default();
-            if !here.contains(&volume) {
-                here.push(volume);
-            }
-        }
-        match file.series_key {
-            Some(key) => shelf.series.insert(key, index),
-            None => shelf.works.insert((file.kind, file.work_id), index),
-        };
-    }
-    for (index, here) in volumes {
-        shelf.titles[index].volumes = here.len();
-    }
-    Ok(shelf)
-}
-
-/// A wanted book, audiobook or comic, as it's listed.
-#[derive(sqlx::FromRow)]
-struct WantedRow {
-    id: i64,
-    kind: String,
-    title: String,
-    author: Option<String>,
-    monitored: bool,
-    library: Option<String>,
-    taken: bool,
-    cover: bool,
-    /// A comic's series key.
-    key: String,
-    /// A book's works in a library of its kind, as a JSON array.
-    works: String,
-}
-
-/// Every wanted book and audiobook, then every wanted comic.
-async fn wanted(conn: &mut sqlx::SqliteConnection) -> Result<Vec<WantedRow>, ApiError> {
-    let taken = |column: &str| {
-        format!(
-            "EXISTS (SELECT 1 FROM downloads d WHERE d.{column} = w.id
-                 AND d.state IN ('downloading', 'completed', 'transferring')) AS taken"
-        )
-    };
-    let mut rows: Vec<WantedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT w.id, w.kind, w.title, w.author, w.monitored, l.name AS library, {},
-             EXISTS (SELECT 1 FROM open_library_works o
-                 WHERE o.id = w.ol_work_id AND o.cover_id IS NOT NULL) AS cover, w.key,
-             (SELECT coalesce(json_group_array(id), '[]') FROM (SELECT DISTINCT k.id
-                  FROM book_works k
-                  JOIN book_editions e ON e.work_id = k.id AND e.missing_since IS NULL
-                  JOIN libraries m ON m.id = e.library_id
-                      AND m.kind = iif(w.kind = 'book', 'books', 'audiobooks')
-                  WHERE k.key = w.key OR e.isbn IN
-                      (SELECT isbn FROM wanted_book_isbns WHERE wanted_book_id = w.id)
-                  ORDER BY k.key != w.key, k.id)) AS works
-         FROM wanted_books w LEFT JOIN libraries l ON l.id = w.library_id ORDER BY w.id",
-        taken("wanted_book_id")
-    )))
-    .fetch_all(&mut *conn)
-    .await?;
-    let comics: Vec<WantedRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT w.id, iif(w.manga, 'manga', 'comic') AS kind, w.title, NULL AS author,
-             w.monitored, l.name AS library, {}, 0 AS cover, w.key, '[]' AS works
-         FROM wanted_comics w LEFT JOIN libraries l ON l.id = w.library_id ORDER BY w.id",
-        taken("wanted_comic_id")
-    )))
-    .fetch_all(conn)
-    .await?;
-    rows.extend(comics);
-    Ok(rows)
-}
-
 /// Every title held or wanted.
 async fn everything(pool: &SqlitePool) -> Result<Vec<Title>, ApiError> {
     let (mut shelf, rows) = {
         // One moment for both: a scan may be writing.
         let mut read = pool.begin().await?;
-        (held(&mut read).await?, wanted(&mut read).await?)
+        (
+            shelf::held(&mut read).await?,
+            shelf::wanted(&mut read).await?,
+        )
     };
     for row in rows {
         let comic = row.kind == "comic" || row.kind == "manga";
