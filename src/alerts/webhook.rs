@@ -31,10 +31,7 @@ pub(super) async fn send(hook: &Webhook, alert: &Alert) -> Result<(), String> {
             .header(reqwest::header::CONTENT_TYPE, "text/plain; charset=utf-8")
             .body(alert.message.clone())
     };
-    let answer = request
-        .send()
-        .await
-        .map_err(|err| err.without_url().to_string())?;
+    let answer = request.send().await.map_err(crate::proxy::said)?;
     if answer.status().is_success() {
         Ok(())
     } else {

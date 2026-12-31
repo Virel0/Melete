@@ -2,6 +2,7 @@
 // on demand, and syncing now.
 
 import { group, when } from "/web/forms.js";
+import { kindOf, why } from "/web/indexer-outcome.js";
 import { SignedOut, api, h, plural, seasonName } from "/web/lib.js";
 import { searchResults } from "/web/wanted.js";
 
@@ -15,7 +16,8 @@ export async function rss(ctx) {
     return `${name}, ${s.episode !== null ? `${seasonName(s.season)} episode ${s.episode}` : `${seasonName(s.season)} pack`}`;
   };
   const syncRow = (s) => {
-    const failed = s.indexers.filter((i) => i.error);
+    const failed = s.indexers.filter((i) => i.error && kindOf(i) !== "resting");
+    const resting = s.indexers.filter((i) => kindOf(i) === "resting");
     return h(
       "li",
       {},
@@ -25,6 +27,7 @@ export async function rss(ctx) {
         h("strong", {}, when(s.synced_at)),
         h("p", {}, `${plural(s.new_releases, "new release", "new releases")}, ${plural(s.searches.length, "wanted title", "wanted titles")} named, ${plural(s.grabbed.filter((g) => g.download_id).length, "grab", "grabs")}.`),
         failed.length ? h("p", { class: "error" }, failed.map((i) => `${i.name}: ${i.error}`).join(". ")) : null,
+        resting.length ? h("p", { class: "note" }, `${resting.map((i) => `${i.name}: ${why(i)}`).join(". ")}.`) : null,
         s.grabbed.length
           ? h("ul", { class: "plain" }, s.grabbed.map((g) => h("li", { class: "note" }, `${g.refused ? "Not grabbed" : g.upgrade ? "Grabbed as an upgrade" : "Grabbed"}: ${g.title}${g.refused ? ` (${g.refused})` : ""}`)))
           : null,

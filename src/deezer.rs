@@ -192,7 +192,7 @@ fn plain(words: &str) -> String {
 
 /// Why a request failed, without its address.
 fn failed(err: reqwest::Error) -> anyhow::Error {
-    anyhow::anyhow!("Deezer: {}", err.without_url())
+    anyhow::anyhow!("Deezer: {}", crate::proxy::said(err))
 }
 
 /// What a successful answer says, up to `most` bytes.

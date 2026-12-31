@@ -28,6 +28,7 @@ pub async fn test(proxy: &Proxy, echo: &str) -> Result<String, String> {
     let request = Request {
         purpose: Purpose::ProxyTest,
         proxied: true,
+        proxy: Some(proxy.host.clone()),
         builder: http.get(echo),
     };
     let answer = match request.send().await {
@@ -40,7 +41,8 @@ pub async fn test(proxy: &Proxy, echo: &str) -> Result<String, String> {
                 Some(Unreachable::Through(at)) => format!(
                     "The proxy at {at} answered, but {echo_host} couldn't be reached through it. Check its type, and its username and password if it needs them."
                 ),
-                _ => format!("{echo_host} didn't answer through the proxy in time."),
+                Some(why) => format!("{why}."),
+                None => format!("{echo_host} didn't answer through the proxy in time."),
             });
         }
     };

@@ -1322,6 +1322,53 @@ async fn releases_numbered_from_the_first_episode_count_through_the_order_follow
 }
 
 #[tokio::test]
+async fn a_batch_found_for_one_episode_says_what_it_holds_and_how_to_take_it() {
+    let pool = setup().await;
+    crate::episode_order::testing::some_anime_in_seasons(&pool).await;
+    sqlx::query(
+        "INSERT INTO wanted_series (id, tvdb_id, tmdb_id, title, monitored, series_type,
+             quality_profile, source, added_at, original_language)
+         VALUES (1, 200, 100, 'Some Anime', 1, 'anime', '4K Preferred', 'sonarr', 0, 'en')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let id = 1;
+    indexers(
+        &pool,
+        feed(&["[Group] Some Anime (01-47+Movies+Specials) [BD+CR] [1080p][Batch]"]),
+    )
+    .await;
+    let client = torznab::Client::new().unwrap();
+    for (season, episode, said) in [
+        (
+            1,
+            Some(3),
+            "it's numbered from the first episode: as numbered it's seasons 1, 2, and it's a season \
+             pack; this searched for one episode. Search for the season, or for everything the \
+             show is missing, to take it",
+        ),
+        (
+            3,
+            None,
+            "it's numbered from the first episode: as numbered it's seasons 1, 2, and it doesn't \
+             hold season 3",
+        ),
+    ] {
+        let target = Target::Series {
+            id,
+            season,
+            episode,
+        };
+        let search_id = search(&pool, &client, None, target).await.unwrap().unwrap();
+        let view = get(&pool, search_id).await.unwrap().unwrap();
+        let (_, accepted, why) = &summary(&view)[0];
+        assert!(!accepted);
+        assert_eq!(why[0], said);
+    }
+}
+
+#[tokio::test]
 async fn a_movie_converted_to_a_high_frame_rate_is_turned_down_unless_allowed() {
     let pool = setup().await;
     let id = want_dune(&pool, "4K Preferred").await;
@@ -1477,6 +1524,10 @@ fn packs_across_seasons_are_the_seasons_they_hold_whole() {
     assert_eq!(
         describe_episodes(&Episodes::Seasons(vec![2, 3])),
         "seasons 2, 3"
+    );
+    assert_eq!(
+        describe_episodes(&Episodes::Seasons((1..=20).chain([22]).collect())),
+        "seasons 1–20, 22"
     );
 }
 

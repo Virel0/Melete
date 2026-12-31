@@ -5,7 +5,8 @@
 //! be (indexers, and Soulseek for albums) and, when downloads are on, the best accepted result
 //! is grabbed, as an RSS sync or an approved request does. A season whose search grabbed
 //! nothing (no pack holds its missing episodes yet) has each missing episode searched for next
-//! on its own.
+//! on its own. Wanted songs are searched for on Soulseek alone, and the run stops when slskd is
+//! away or signed out, since every song after would go unanswered too.
 //!
 //! Pacing: a run makes one search at a time, and starts the next no sooner than [`PACE`] after
 //! the last one ended, so each indexer is asked at most once per pace from a run. Indexers
@@ -68,10 +69,13 @@ pub enum Area {
     Albums,
     /// Wanted books, audiobooks and comics.
     Books,
+    /// Wanted songs, on Soulseek.
+    Songs,
 }
 
 impl Area {
-    /// The area named "movies", "series", "albums" or "books"; `None` for any other text.
+    /// The area named "movies", "series", "albums" or "books"; `None` for any other text, and for
+    /// songs, whose runs have a request of their own.
     pub fn parse(text: &str) -> Option<Area> {
         match text {
             "movies" => Some(Area::Movies),
@@ -88,6 +92,7 @@ impl Area {
             Area::Series => "series",
             Area::Albums => "albums",
             Area::Books => "books",
+            Area::Songs => "songs",
         }
     }
 }
@@ -383,6 +388,75 @@ mod tests {
                 .any(|n| n.starts_with("OK Computer by Radiohead: ")),
             "{run:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn searches_soulseek_for_every_missing_song_and_stops_when_slskd_is_away() {
+        let pool = setup().await;
+        let who = admin(&pool).await;
+        let preset = crate::music_profiles::lossless(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (3, 'music', 'music', '/music');
+             INSERT INTO wanted_songs (id, title, artist, library_id, music_profile_id, source,
+                     added_at) VALUES
+                 (2, 'Paranoid Android', 'Radiohead', 3, ?1, 'manual', 1),
+                 (4, 'Airbag', 'Radiohead', 3, ?1, 'manual', 2),
+                 (5, 'Lucky', 'Radiohead', 3, ?1, 'manual', 3);
+             -- Given up on by the hourly searches: this one asks again all the same.
+             INSERT INTO soulseek_again (wanted_song_id, times, last_at) VALUES (2, 3, 0);
+             INSERT INTO downloads (source, soulseek, title, wanted_song_id, decision, state,
+                     added_at, updated_at)
+                 VALUES ('soulseek', '{}', 'x', 5, '{}', 'downloading', 0, 0);",
+        )
+        .bind(preset)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let answers = serde_json::json!([{"username": "bob", "hasFreeUploadSlot": true, "files": [{
+            "filename": "@@bob\\Radiohead\\OK Computer\\02 Paranoid Android.flac",
+            "size": 10, "bitDepth": 16,
+        }]}]);
+        let (slskd, seen) = slskd::testing::start(answers, 1).await;
+        let music = Sources {
+            slskd: Some(Arc::new(slskd)),
+            ..sources(None)
+        };
+        seen.lock().unwrap().signed_out = true;
+        let run = start(&pool, music.clone(), Area::Songs, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!((run.state.as_str(), run.searched), ("stopped", 0));
+        assert!(
+            run.message.as_deref().unwrap().contains("isn't signed in"),
+            "{run:?}"
+        );
+
+        seen.lock().unwrap().signed_out = false;
+        let run = start(&pool, music, Area::Songs, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert_eq!(
+            (run.area.as_str(), run.state.as_str(), run.total),
+            ("songs", "done", 2),
+            "{run:?}"
+        );
+        assert_eq!((run.searched, run.grabbed), (2, 1), "{run:?}");
+        assert_eq!(
+            seen.lock().unwrap().texts,
+            ["Radiohead Airbag", "Radiohead Paranoid Android"]
+        );
+
+        // Without slskd there's nowhere to ask.
+        let run = start(&pool, sources(None), Area::Songs, who)
+            .await
+            .unwrap()
+            .unwrap();
+        let run = finished(&pool, run.id).await;
+        assert!(run.message.unwrap().contains("slskd isn't set up"));
     }
 
     #[tokio::test]

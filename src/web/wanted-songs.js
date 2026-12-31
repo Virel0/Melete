@@ -3,7 +3,9 @@
 
 import { confirmInline, field, form, group, when } from "/web/forms.js";
 import { SignedOut, announce, api, h } from "/web/lib.js";
+import { searchMissing } from "/web/wanted-missing.js";
 import { filteredList, runSearch } from "/web/wanted-music.js";
+import { hourly } from "/web/songs-searching.js";
 
 // "4:23" or "263" to seconds; null when empty; NaN when it's neither.
 function seconds(text) {
@@ -98,7 +100,7 @@ function youtubeButton(song, results) {
 }
 
 export async function wantedSongs(ctx) {
-  const [songs, profiles, libraries] = await Promise.all([api("/wanted/songs"), api("/music/profiles"), api("/libraries")]);
+  const [songs, profiles, libraries, searching, runs] = await Promise.all([api("/wanted/songs"), api("/music/profiles"), api("/libraries"), api("/wanted/songs/searching"), api("/missing-searches")]);
   if (!ctx.current()) return [];
   const music = libraries.filter((l) => l.kind === "music");
 
@@ -151,6 +153,14 @@ export async function wantedSongs(ctx) {
       h("p", { class: "note" }, "Songs are searched for on Soulseek only: torrents come as albums."),
       music.length ? add : h("p", { class: "status" }, "There's no music library to put songs in yet."),
     ),
+    songs.length
+      ? group(
+          "Searching",
+          hourly(searching, when).map((line) => h("p", {}, line)),
+          searching.trouble ? h("p", { class: "error" }, `The latest searches didn't get through: ${searching.trouble}.`) : null,
+          searching.set_up ? searchMissing(ctx, "songs", runs.find((r) => r.area === "songs") ?? null) : null,
+        )
+      : null,
     group(
       "Wanted songs",
       songs.length ? null : h("p", { class: "status" }, "No songs wanted yet."),

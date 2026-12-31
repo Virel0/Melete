@@ -209,3 +209,107 @@ async fn a_song_with_no_search_on_record_is_searched_for_unless_the_library_has_
     .unwrap();
     assert!(run(&pool, &sources, *NOW).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_search_slskd_never_answered_isnt_one_of_its_tries() {
+    let pool = song(AFTER + 1).await;
+    sqlx::query("DELETE FROM searches")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (sources, seen) = sources(&["bob"]).await;
+    // Signed out, as while it waits for the VPN: nothing is asked or counted, however often.
+    seen.lock().unwrap().signed_out = true;
+    for hour in 0..5 {
+        let said = run(&pool, &sources, *NOW + hour * 3600).await.unwrap_err();
+        assert!(
+            said.to_string().contains("isn't signed in to Soulseek"),
+            "{said}"
+        );
+    }
+    assert!(seen.lock().unwrap().texts.is_empty());
+    let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM soulseek_again")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(kept, 0);
+    // A search that failed (its request's own, say) is on record, and isn't an answer either.
+    sqlx::query(
+        "INSERT INTO searches (wanted_song_id, searched_at, indexers, soulseek)
+         VALUES (2, ?, '[]', '{\"results\":0,\"error\":\"slskd: it timed out\"}')",
+    )
+    .bind(*NOW - 60)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Back: searched for at once.
+    seen.lock().unwrap().signed_out = false;
+    assert_eq!(run(&pool, &sources, *NOW).await.unwrap(), [Again::Song(2)]);
+    assert_eq!(grabbed_from(&pool).await, ["bob"]);
+}
+
+#[tokio::test]
+async fn a_song_searched_three_times_is_searched_again_a_month_later() {
+    let pool = song(AFTER + 1).await;
+    sqlx::query("INSERT INTO soulseek_again (wanted_song_id, times, last_at) VALUES (2, 3, ?)")
+        .bind(*NOW - LATER + 60)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (sources, _) = sources(&["bob"]).await;
+    assert!(run(&pool, &sources, *NOW).await.unwrap().is_empty());
+    assert_eq!(
+        run(&pool, &sources, *NOW + 60).await.unwrap(),
+        [Again::Song(2)]
+    );
+    // And one whose searches have been cleared since.
+    let pool = song(AFTER + 1).await;
+    sqlx::query("DELETE FROM searches")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO soulseek_again (wanted_song_id, times, last_at) VALUES (2, 3, ?)")
+        .bind(*NOW - LATER)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(run(&pool, &sources, *NOW).await.unwrap(), [Again::Song(2)]);
+}
+
+#[tokio::test]
+async fn a_long_list_is_gone_through_a_run_at_a_time_and_the_page_says_how_many_wait() {
+    let pool = song(AFTER + 1).await;
+    for id in 100..100 + 2 * FIRST_PER_RUN as i64 {
+        sqlx::query(
+            "INSERT INTO wanted_songs (id, title, artist, library_id, music_profile_id, source,
+                 added_at) SELECT ?1, 'Song ' || ?1, 'Someone', library_id, music_profile_id,
+                 'manual', ?1 FROM wanted_songs WHERE id = 2",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let first = never_searched(&pool, *NOW).await.unwrap();
+    assert_eq!(first.len(), FIRST_PER_RUN);
+    let waiting = soon(&pool).await.unwrap();
+    assert_eq!((waiting.first, waiting.again), (120, 1));
+    assert!(!waiting.set_up);
+    assert_eq!(waiting.next_at, None, "nothing runs without slskd");
+    // Those tried without an answer let the ones never tried go first.
+    for again in &first {
+        let Again::Song(id) = again else { panic!() };
+        sqlx::query(
+            "INSERT INTO searches (wanted_song_id, searched_at, indexers, soulseek)
+             VALUES (?, ?, '[]', '{\"results\":0,\"error\":\"slskd: it timed out\"}')",
+        )
+        .bind(id)
+        .bind(*NOW)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let next = never_searched(&pool, *NOW).await.unwrap();
+    assert_eq!(next.len(), FIRST_PER_RUN);
+    assert!(next.iter().all(|a| !first.contains(a)));
+}

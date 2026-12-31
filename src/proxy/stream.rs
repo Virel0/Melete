@@ -13,7 +13,8 @@ use tokio::net::TcpStream;
 use tower::{Service as _, ServiceExt as _};
 
 use super::*;
-use crate::outgoing;
+use crate::firewall;
+use crate::outgoing::{self, Purpose};
 
 /// A connection, direct or through the proxy.
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -32,7 +33,15 @@ const HANDSHAKE: Duration = Duration::from_secs(20);
 pub async fn connect(service: Service, host: &str, port: u16) -> io::Result<Connection> {
     let applied = current();
     let proxied = applied.setup.uses(service);
-    let leaving = outgoing::connection(Purpose::Service(service), proxied, "SFTP", host, port);
+    let purpose = Purpose::Service(service);
+    let proxy = applied.setup.at.as_ref().filter(|_| proxied);
+    let allowed = firewall::check(purpose, host)
+        .and(proxy.map_or(Ok(()), |p| firewall::check(Purpose::Proxy, &p.host)));
+    if let Err(refused) = allowed {
+        outgoing::refused_connection(purpose, proxied, "SFTP", host, port);
+        return Err(io::Error::other(refused));
+    }
+    let leaving = outgoing::connection(purpose, proxied, "SFTP", host, port);
     let connection = connect_noted(&applied, service, host, port).await;
     leaving.connected(connection.is_ok());
     connection

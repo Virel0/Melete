@@ -184,7 +184,7 @@ impl Client {
             .query(&query)
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("Open Library: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("Open Library: {}", crate::proxy::said(err)))?;
         anyhow::ensure!(
             response.status().is_success(),
             "Open Library answered {}",
@@ -194,7 +194,7 @@ impl Client {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| anyhow::anyhow!("Open Library: {}", err.without_url()))?
+            .map_err(|err| anyhow::anyhow!("Open Library: {}", crate::proxy::said(err)))?
         {
             anyhow::ensure!(
                 bytes.len() + chunk.len() <= MAX_BYTES,

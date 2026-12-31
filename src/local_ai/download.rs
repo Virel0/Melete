@@ -231,7 +231,7 @@ impl Client {
         }
         let mut response = request.send().await.map_err(|err| {
             let last = err.is_redirect() || err.is_builder();
-            let said = anyhow::anyhow!("Helicon's release: {}", err.without_url());
+            let said = anyhow::anyhow!("Helicon's release: {}", crate::proxy::said(err));
             if last {
                 Failed::Final(said)
             } else {
@@ -276,7 +276,7 @@ impl Client {
                     let _ = out.flush();
                     return Err(Failed::Again(anyhow::anyhow!(
                         "Helicon's release: {}",
-                        err.without_url()
+                        crate::proxy::said(err)
                     )));
                 }
             };

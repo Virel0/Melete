@@ -299,6 +299,48 @@ async fn through_the_proxy_a_name_that_leads_to_a_private_address_is_never_asked
 }
 
 #[tokio::test]
+async fn through_the_proxy_a_host_the_firewall_refuses_isnt_even_looked_up() {
+    use crate::outgoing::Purpose;
+    use crate::proxy::{Kind, Service, testing};
+    let fake = start(Setup::default()).await;
+    let (at, seen) = testing::http_proxy("[Script Info]").await;
+    let setup = crate::proxy::Setup {
+        at: Some(testing::proxy(Kind::Http, at)),
+        through: vec![Service::StyledSubtitles],
+    };
+    // Neither name can be looked up, so an error that says so means a lookup was tried.
+    let feed = fake.feed();
+    let get = |host: &str| Url::parse(&format!("http://{host}/attach/plain")).unwrap();
+    let hosts = HashSet::from([
+        origin(&get("refused.example.org")),
+        origin(&get("allowed.example.org")),
+    ]);
+    let allowed = [(
+        Purpose::Service(Service::StyledSubtitles),
+        "allowed.example.org",
+    )];
+    let ((refused, looked_up), _) = testing::with(
+        setup,
+        crate::firewall::testing::allowing(&allowed, async {
+            (
+                feed.download(&get("refused.example.org"), &hosts, 1024)
+                    .await,
+                feed.download(&get("allowed.example.org"), &hosts, 1024)
+                    .await,
+            )
+        }),
+    )
+    .await;
+    let refused = refused.unwrap_err().to_string();
+    assert!(!refused.contains("looked up"), "{refused}");
+    assert!(refused.contains("firewall"), "{refused}");
+    let looked_up = looked_up.unwrap_err().to_string();
+    assert!(looked_up.contains("couldn't be looked up"), "{looked_up}");
+    assert!(seen.lock().unwrap().requests.is_empty());
+    assert!(fake.asked().is_empty());
+}
+
+#[tokio::test]
 async fn a_redirect_to_the_same_host_on_another_port_is_refused() {
     let other = start(Setup {
         files: HashMap::from([("/attach/plain".to_owned(), b"elsewhere".to_vec())]),

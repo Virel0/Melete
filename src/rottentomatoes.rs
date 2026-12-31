@@ -77,14 +77,14 @@ impl Client {
             .get(&target)
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("Rotten Tomatoes: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("Rotten Tomatoes: {}", crate::proxy::said(err)))?;
         let status = response.status();
         anyhow::ensure!(status.is_success(), "Rotten Tomatoes answered {status}");
         let mut body = Vec::new();
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| anyhow::anyhow!("Rotten Tomatoes: {}", err.without_url()))?
+            .map_err(|err| anyhow::anyhow!("Rotten Tomatoes: {}", crate::proxy::said(err)))?
         {
             anyhow::ensure!(
                 body.len() + chunk.len() <= MAX_BYTES,

@@ -476,10 +476,10 @@ outside Melete.
 - The SQLite database: users (passwords hashed with Argon2id; session tokens and API keys stored
   only as SHA-256 hashes), watch progress, play history, likes, playlists, requests, the wanted
   lists, download history, release decisions, diagnostics reports apps send about themselves
-  (anything in them that looks like a secret is removed before it's kept), settings, and the
-  keys and passwords of outside services set from the web UI, indexers' API keys, two-factor
-  secrets and search results' download links, sealed (AES-256-GCM) with the key in
-  `secrets.key`.
+  (anything in them that looks like a secret is removed before it's kept), settings, the addresses
+  the firewall allows, and the keys and passwords of outside services set from the web UI,
+  indexers' API keys, two-factor secrets and search results' download links, sealed (AES-256-GCM)
+  with the key in `secrets.key`.
 - `secrets.key`: the key those secrets are sealed with, readable by Melete's user alone.
 - Caches: artwork, fetched subtitles, seek-bar previews and motion covers.
 - Database backups in `backups/`.

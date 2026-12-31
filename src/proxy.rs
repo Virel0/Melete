@@ -314,6 +314,30 @@ pub fn restore(previous: Arc<Applied>) {
     *APPLIED.write().unwrap_or_else(|e| e.into_inner()) = previous;
 }
 
+/// The host of the proxy the environment sets for `url` (`HTTPS_PROXY`, `HTTP_PROXY`,
+/// `ALL_PROXY`), which reqwest follows for whatever isn't sent through Melete's own. An address
+/// in `NO_PROXY` may go without it; the firewall wants the proxy allowed all the same.
+fn environments(url: &reqwest::Url, env: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let name = format!("{}_proxy", url.scheme());
+    let set = [
+        name.to_uppercase(),
+        name,
+        "ALL_PROXY".into(),
+        "all_proxy".into(),
+    ]
+    .iter()
+    .find_map(|name| env(name).filter(|v| !v.trim().is_empty()))?;
+    let set = set.trim();
+    let address = match set.contains("://") {
+        true => set.to_owned(),
+        false => format!("http://{set}"),
+    };
+    // One that can't be read isn't allowed, whatever is made of it.
+    let read = reqwest::Url::parse(&address).ok();
+    let host = read.as_ref().and_then(|url| url.host_str());
+    Some(host.unwrap_or_default().to_owned())
+}
+
 /// A bare client builder: the one place outside services' clients start, so nothing else may
 /// make one (clippy's `disallowed-methods` and `tests/outside_clients.rs` hold every other file
 /// to that).
@@ -333,16 +357,16 @@ fn route(
         return Ok(configured);
     }
     let Some(proxy) = &applied.setup.at else {
-        return Ok(nowhere(configured));
+        return Ok(nowhere(configured, Unreachable::NoProxy));
     };
     via(configured, proxy, Some(applied.status.clone()))
 }
 
-/// `configured` set to go nowhere: every connection is refused, none made direct.
-fn nowhere(configured: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+/// `configured` set to go nowhere: every connection is refused with `why`, none made direct.
+fn nowhere(configured: reqwest::ClientBuilder, why: Unreachable) -> reqwest::ClientBuilder {
     configured
         .no_proxy()
-        .connector_layer(watch::Watch::refusing())
+        .connector_layer(watch::Watch::refusing(why))
 }
 
 /// `builder` sent through `proxy`, every connection watched, and noted in `status` when given.
