@@ -1,14 +1,27 @@
 //! The title check, which fails closed: comparable titles, episode order and the second look at a
 //! release, and why one isn't the wanted title.
 
+use unicode_normalization::UnicodeNormalization;
+
 use super::*;
 
 /// A title as compared: lower case, accents dropped ("Amélie" is "Amelie"), apostrophes
-/// dropped ("Charlotte's" is "Charlottes"), "&" as "and", other punctuation as spaces, and a
-/// leading "the", "a" or "an" left out.
+/// dropped ("Charlotte's" is "Charlottes"), "&" as "and", joined letters apart ("Æon" is
+/// "Aeon"), other punctuation as spaces, and a leading "the", "a" or "an" left out.
 pub(crate) fn comparable(title: &str) -> String {
-    let folded: String = title.to_lowercase().chars().filter_map(fold).collect();
-    let spaced = folded.replace('&', " and ");
+    // Composed first: "é" may be written as "e" and an accent, as some file systems store it.
+    let folded: String = title.to_lowercase().nfc().filter_map(fold).collect();
+    let mut spaced = String::with_capacity(folded.len());
+    for c in folded.chars() {
+        match c {
+            '&' => spaced.push_str(" and "),
+            'æ' => spaced.push_str("ae"),
+            'œ' => spaced.push_str("oe"),
+            'ß' => spaced.push_str("ss"),
+            'þ' => spaced.push_str("th"),
+            other => spaced.push(other),
+        }
+    }
     let mut words: Vec<&str> = spaced
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
@@ -23,6 +36,8 @@ pub(crate) fn comparable(title: &str) -> String {
 pub(super) fn fold(c: char) -> Option<char> {
     Some(match c {
         '\'' | '’' | '`' => return None,
+        // An accent no letter has a form with.
+        '\u{300}'..='\u{36f}' => return None,
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
         'ç' | 'ć' | 'č' => 'c',
         'ď' | 'đ' => 'd',

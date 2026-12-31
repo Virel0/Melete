@@ -9,6 +9,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 
+#[cfg(test)]
+mod arr_names;
+
 /// Every quality, as Lidarr lists them. A profile can rank only these.
 pub const QUALITIES: &[&str] = &[
     "Unknown",
@@ -75,26 +78,81 @@ fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("only called with the literal patterns below, each valid as written")
 }
 
-static FLAC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bflac\b|webflac"));
+static FLAC: LazyLock<Regex> =
+    LazyLock::new(|| re(r"(?i)\bflac(?:[ -]?(?:16|24)(?:[ -]?bits?)?)?\b|webflac"));
 static ALAC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\balac\b"));
 // Only as a tag: "APE" in capitals or in brackets, not an ape in a title.
 static APE: LazyLock<Regex> = LazyLock::new(|| re(r"\bAPE\b|(?i)[\[(]ape[\])]"));
 static WAVPACK: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bwavpack\b|\bWV\b"));
 static WAV: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bwav\b"));
 static HI_RES: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"(?i)\b24[ -]?bits?\b|\b24[-/ ]?(44|48|88|96|176|192)([.,]\d)?\b|\bhi[- ]?res\b")
+    re(
+        r"(?i)\b(?:flac ?)?24[ -]?bits?(?:\b|\d)|\b(?:flac ?)?24[-/ ]?(44|48|88|96|176|192)([.,]\d)?\b|\bflac24\b|\bflac 24(?:[\])]|\s?-\s?[a-z]|\s*$)|\bhi[- ]?res\b",
+    )
 });
 static MP3: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bmp3\b"));
 static AAC: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(aac|m4a)\b"));
 static OGG: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\b(ogg|vorbis)\b"));
+/// Vorbis's quality, which names seldom give ("OGG Q8", "Ogg/q8").
+static VORBIS_LEVEL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bq(5|6|7|8|9|10)\b"));
+/// Apple's shop sells 256 kbps, whatever else a name says.
+static ITUNES_PLUS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bitunes plus\b"));
 static WMA: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bwma\b"));
 static V0: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bv0\b"));
 static V2: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bv2\b"));
-static BITRATE: LazyLock<Regex> =
-    LazyLock::new(|| re(r"(?i)\b(320|256|224|192|160|128|112|96|80|64)\s?(kbps|kbit|k)?\b"));
+/// A bitrate that says it's one ("192 kbps").
+static STATED_BITRATE: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)\b(320|256|224|192|160|128|112|96|80|64)(?:\s?[-/]\s?\d{2,3})?\s?(?:kbps|kbits?|kb/s|k)\b",
+    )
+});
+/// A number that is a bitrate only right after a format ("MP3 96", "MP3 VBR 192"), and what
+/// follows it, when it counts something else ("MP3 [320 MB]").
+static BITRATE: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)\b(?:mp3|aac|m4a)[^a-z0-9]{1,3}(?:[cv]br[^a-z0-9]{1,3})?(320|256|224|192|160|128|112|96|80|64)\b(\s?(?:[mg]i?b|dpi|tracks?|songs?|x)\b)?",
+    )
+});
+/// Or right before it ("192 MP3", "320 CBR MP3").
+static BITRATE_BEFORE: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)\b(320|256|224|192|160|128|112|96|80|64)[^a-z0-9]{1,3}(?:[cv]br[^a-z0-9]{1,3})?(?:mp3|aac|m4a)\b",
+    )
+});
+/// One a name with a format can give anywhere; a lower one may be the title's ("Now 96"). Again
+/// with what it counts instead.
+static USUAL_BITRATE: LazyLock<Regex> = LazyLock::new(|| {
+    re(r"(?i)\b(320|256|224|192|160|128)\b(\s?(?:[mg]i?b|dpi|tracks?|songs?|x)\b)?")
+});
+/// A bitrate in a name with no format, which must say so in full: "96k" may be a sample rate,
+/// and "64K" a title.
+static LONE_BITRATE: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)\b(?:320|256|224|192|160|128|112|96|80|64)\s?(?:kbps|kbits?|kb/s)\b|\b320k\b|[\[(]320[\])]|[\])] 320\s*$",
+    )
+});
+/// Formats Melete has no quality for, and films, whose bitrate isn't an MP3's.
+static OTHER_FORMAT: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)\b(?:aac|m4a|m4b|ogg|vorbis|wma|opus|e?-?ac-?3|eac3|dts|mpc|musepack|mp2|atrac|atmos|aiff?|dsd\d*|dsf|tta|tak|shn|x26[45]|h ?26[45]|hevc|xvid|divx|(?:dvd|bd|br|web|hd)-?rip|blu-?ray|hdtv|\d{3,4}p)\b",
+    )
+});
+/// What an MP3 was made from ("MP3 320 from FLAC").
+static MADE_FROM: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)\b(?:from|source|transcoded?)\W{1,3}(?:(?:web|cd|a) ?)?flac(?:[ -]?(?:16|24)(?:[ -]?bits?)?)?\b|\bflac(?:[ -]?(?:16|24)(?:[ -]?bits?)?)? source\b",
+    )
+});
 static WEB: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bweb\b|webflac|\bweb-?dl\b"));
 static CD: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bcd\b|\bcdrip\b|\bcdda\b"));
 static VINYL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bvinyl\b|\bvinylrip\b"));
+/// The years a collection covers ("Discography 1990-2020", "(1990-2020)"), none of them its own.
+/// Elsewhere the first may be the title ("1984-2009").
+static YEARS_COVERED: LazyLock<Regex> = LazyLock::new(|| {
+    re(
+        r"(?i)(?:\bdiscogra\w+|\bcollection|\banthology|[\[(])\W{0,3}(?:19|20)\d\d ?[-–] ?(?:19|20)\d\d\b",
+    )
+});
 static YEAR: LazyLock<Regex> =
     LazyLock::new(|| re(r"[\[(]((?:19|20)\d\d)[\])]|\b((?:19|20)\d\d)\b"));
 
@@ -102,12 +160,26 @@ static YEAR: LazyLock<Regex> =
 pub fn parse(name: &str) -> MusicRelease {
     // Scene names separate words with dots and underscores.
     let name = name.replace(['_', '.'], " ");
+    let name = if MP3.is_match(&name) {
+        MADE_FROM.replace_all(&name, " ").into_owned()
+    } else {
+        name
+    };
     let hi_res = HI_RES.is_match(&name);
+    // Last of all the last bare number, since the title may have one of its own ("Now 96 [MP3 320]").
     let bitrate = || {
-        BITRATE
+        STATED_BITRATE
             .captures(&name)
+            .or_else(|| BITRATE.captures(&name).filter(|c| c.get(2).is_none()))
+            .or_else(|| BITRATE_BEFORE.captures(&name))
+            .or_else(|| {
+                let bitrates = USUAL_BITRATE.captures_iter(&name);
+                bitrates.filter(|c| c.get(2).is_none()).last()
+            })
             .and_then(|c| c[1].parse::<u32>().ok())
     };
+    // A bitrate with no format named is an MP3's; a lossless one has none to state.
+    let lossy_only = LONE_BITRATE.is_match(&name) && !OTHER_FORMAT.is_match(&name) && !hi_res;
     let quality = if FLAC.is_match(&name) {
         if hi_res { "FLAC 24bit" } else { "FLAC" }
     } else if ALAC.is_match(&name) {
@@ -118,7 +190,7 @@ pub fn parse(name: &str) -> MusicRelease {
         "WavPack"
     } else if WAV.is_match(&name) {
         "WAV"
-    } else if MP3.is_match(&name) || V0.is_match(&name) || V2.is_match(&name) {
+    } else if MP3.is_match(&name) || V0.is_match(&name) || V2.is_match(&name) || lossy_only {
         if V0.is_match(&name) {
             "MP3-VBR-V0"
         } else if V2.is_match(&name) {
@@ -141,6 +213,7 @@ pub fn parse(name: &str) -> MusicRelease {
         }
     } else if AAC.is_match(&name) {
         match bitrate() {
+            _ if ITUNES_PLUS.is_match(&name) => "AAC-256",
             Some(320) => "AAC-320",
             Some(256) => "AAC-256",
             Some(192) => "AAC-192",
@@ -148,7 +221,18 @@ pub fn parse(name: &str) -> MusicRelease {
         }
     } else if OGG.is_match(&name) {
         // Vorbis names rarely give a level; the lowest is the safe reading.
-        "OGG Vorbis Q5"
+        match VORBIS_LEVEL
+            .captures(&name)
+            .map(|c| c[1].to_owned())
+            .as_deref()
+        {
+            Some("6") => "OGG Vorbis Q6",
+            Some("7") => "OGG Vorbis Q7",
+            Some("8") => "OGG Vorbis Q8",
+            Some("9") => "OGG Vorbis Q9",
+            Some("10") => "OGG Vorbis Q10",
+            _ => "OGG Vorbis Q5",
+        }
     } else if WMA.is_match(&name) {
         "WMA"
     } else {
@@ -164,6 +248,7 @@ pub fn parse(name: &str) -> MusicRelease {
         None
     };
     // A bracketed year first: "(2016)" is the album's, a bare 1999 might be its title.
+    let name = YEARS_COVERED.replace_all(&name, " ");
     let year = YEAR
         .captures_iter(&name)
         .find_map(|c| c.get(1))
