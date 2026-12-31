@@ -109,11 +109,11 @@ fn a_key_is_left_out_wherever_it_stands() {
         Purpose::Service(Service::OpenSubtitles),
         Purpose::Service(Service::Slskd),
     ];
-    for secret in SECRETS {
+    for (which, secret) in SECRETS.iter().enumerate() {
         for purpose in entered {
             for path in [format!("/{secret}"), format!("/api/{secret}/feed.xml")] {
                 let kept = blank::path(purpose, &path);
-                assert!(!kept.contains(secret), "{purpose:?} keeps {kept}");
+                assert!(!kept.contains(secret), "{purpose:?} keeps secret {which}");
             }
         }
         for name in [
