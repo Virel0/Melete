@@ -929,6 +929,48 @@ async fn removing_a_title_moves_all_its_files_to_the_trash_and_back_again() {
     assert!(lib.root.join("Dune (2024)/Subs/en.srt").is_file());
 }
 
+/// Its download no longer says it was brought in already, so it can be asked for again; another
+/// title's does.
+#[tokio::test]
+async fn a_removed_titles_download_doesnt_keep_it_away() {
+    let lib = library().await;
+    file(&lib, "Dune (2024)/Dune.mkv", None, Some(160.0)).await;
+    // The third brought it home too, and its title left the wanted list since.
+    sqlx::query(
+        "INSERT INTO downloads (id, infohash, title, wanted_movie_id, decision, state, placed,
+             added_at, updated_at)
+         VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'Dune', 1, '{}', 'imported',
+                 json_array(?1), 0, 0),
+                (2, 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'Other', NULL, '{}', 'imported',
+                 '[]', 0, 0),
+                (3, 'cccccccccccccccccccccccccccccccccccccccc', 'Dune', NULL, '{}', 'imported',
+                 json_array(?1), 0, 0)",
+    )
+    .bind(lib.root.join("Dune (2024)/Dune.mkv").to_string_lossy())
+    .execute(&lib.pool)
+    .await
+    .unwrap();
+    let removed = async || -> Vec<bool> {
+        sqlx::query_scalar("SELECT removed_at IS NOT NULL FROM downloads ORDER BY id")
+            .fetch_all(&lib.pool)
+            .await
+            .unwrap()
+    };
+    let done = remove_title(&lib.pool, false, 1).await.unwrap().unwrap();
+    assert_eq!(removed().await, [true, false, true]);
+    let kept_here: bool =
+        sqlx::query_scalar("SELECT monitored_here FROM wanted_movies WHERE id = 1")
+            .fetch_one(&lib.pool)
+            .await
+            .unwrap();
+    assert!(kept_here, "an import from Radarr doesn't monitor it again");
+    // Put back, it's here again at once, before any scan.
+    for id in done.trashed {
+        restore(&lib.pool, id).await.unwrap().unwrap();
+    }
+    assert_eq!(removed().await, [false, false, false]);
+}
+
 #[tokio::test]
 async fn nothing_moves_when_a_video_isnt_as_scanned() {
     let lib = library().await;

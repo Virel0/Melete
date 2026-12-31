@@ -2,7 +2,8 @@
 //! (or its one loose file) moved, never over anything, to `.melete-trash/removed-<when>-<title>/`
 //! at the top of its library, each recorded so it can be put back, and deleted 30 days later
 //! with the rest of the trash. Links aren't followed, and nothing moves unless every video is
-//! still as it was scanned. A wanted title stops being monitored, so it isn't downloaded again.
+//! still as it was scanned. A wanted title stops being monitored, so it isn't downloaded again
+//! unless someone asks for it.
 
 use std::path::{Path, PathBuf};
 
@@ -285,10 +286,10 @@ async fn record(
     moved: &[Moved],
 ) -> sqlx::Result<Vec<i64>> {
     let at = unix_now();
-    let (table, column, wanted) = if series {
-        ("series", "series_id", "wanted_series")
+    let (table, column, wanted, one) = if series {
+        ("series", "series_id", "wanted_series", "series")
     } else {
-        ("movies", "movie_id", "wanted_movies")
+        ("movies", "movie_id", "wanted_movies", "movie")
     };
     let mut tx = crate::db::write(pool).await?;
     let mut trashed = Vec::new();
@@ -323,10 +324,30 @@ async fn record(
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    // Set here, so an import from Radarr or Sonarr, where it may still be monitored, keeps it.
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "UPDATE {wanted} SET monitored = 0 WHERE {column} = ?"
+        "UPDATE {wanted} SET monitored = 0, monitored_here = 1 WHERE {column} = ?"
     )))
     .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    // What brought it home no longer stands in the way of fetching it again, should someone want
+    // it back: known by the files it placed too, for one whose title left the wanted list since.
+    let root = Path::new(&title.root);
+    let gone: Vec<String> = moved
+        .iter()
+        .map(|m| root.join(&m.rel_path).to_string_lossy().into_owned())
+        .collect();
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "UPDATE downloads SET removed_at = ?
+         WHERE state = 'imported'
+           AND (wanted_{one}_id IN (SELECT id FROM {wanted} WHERE {column} = ?)
+                OR EXISTS (SELECT 1 FROM json_each(placed) p WHERE p.value IN
+                               (SELECT value FROM json_each(?))))"
+    )))
+    .bind(at)
+    .bind(id)
+    .bind(serde_json::to_string(&gone).unwrap_or_else(|_| "[]".into()))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;

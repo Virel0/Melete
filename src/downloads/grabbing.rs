@@ -102,8 +102,8 @@ async fn grab_with(
         Ok(fetched) => fetched,
         Err(refused) => return Ok(Err(refused)),
     };
-    if let Some(id) = existing(pool, &hash).await? {
-        return Ok(Err(Refused::Already(id)));
+    if let Some(refused) = grabbed_before(pool, &hash).await? {
+        return Ok(Err(refused));
     }
     // The same torrent under another name.
     if crate::blocklist::blocks(pool, &row.title, Some(&hash)).await? {
@@ -121,11 +121,12 @@ async fn grab_with(
         (Some(_), None) => labelled(deluge, &hash).await,
         _ => None,
     };
-    let id = insert_download(pool, &row, &hash, &message, only, labelled).await?;
+    let ours = message.is_none() || removed_and_ours(pool, deluge, &hash).await?;
+    let id = insert_download(pool, &row, &hash, (&message, ours), only, labelled).await?;
     // Another grab of the same torrent got there first.
     let Some(id) = id else {
-        let id = existing(pool, &hash).await?.unwrap_or_default();
-        return Ok(Err(Refused::Already(id)));
+        let refused = grabbed_before(pool, &hash).await?;
+        return Ok(Err(refused.unwrap_or(Refused::Already(0))));
     };
     if deluge.previews
         && message.is_none()
@@ -299,14 +300,14 @@ async fn add_to_deluge(
     Ok(Ok((hash, message)))
 }
 
-/// Records the download, with what it would replace in the library, and whether Melete added it
-/// to Deluge (no `message` saying it was there already); None when another grab of the same
+/// Records the download, with what it would replace in the library, what to say of it, and whether
+/// it's Melete's own in Deluge (`ours`); None when another grab of the same
 /// torrent recorded it first.
 async fn insert_download(
     pool: &SqlitePool,
     row: &ReleaseRow,
     hash: &str,
-    message: &Option<String>,
+    (message, ours): (&Option<String>, bool),
     only: Option<Only<'_>>,
     labelled: Option<&str>,
 ) -> anyhow::Result<Option<i64>> {
@@ -339,6 +340,14 @@ async fn insert_download(
         })
         .transpose()?;
     let now = unix_now();
+    let mut tx = crate::db::write(pool).await?;
+    // Fetched again after its title was removed to make room: this takes the old one's place.
+    sqlx::query(
+        "DELETE FROM downloads WHERE infohash = ? AND state = 'imported' AND removed_at IS NOT NULL",
+    )
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO downloads (infohash, title, wanted_movie_id, wanted_series_id, wanted_album_id,
              wanted_book_id, wanted_comic_id, season, episode, decision, state, message, added_at,
@@ -361,14 +370,64 @@ async fn insert_download(
     .bind(now)
     .bind(now)
     .bind(serde_json::to_string(&replaces)?)
-    .bind(message.is_none())
+    .bind(ours)
     .bind(episodes)
     .bind(seasons)
     .bind(labelled)
     .bind(row.indexer_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+/// Whether a torrent Deluge has already is there because Melete added it for a title removed since
+/// to make room, and still seeds it: its download says so, and in Deluge it carries Melete's
+/// label. Otherwise it's someone else's.
+async fn removed_and_ours(
+    pool: &SqlitePool,
+    deluge: &deluge::Client,
+    hash: &str,
+) -> anyhow::Result<bool> {
+    let ours: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM downloads WHERE infohash = ? AND state = 'imported'
+                          AND removed_at IS NOT NULL AND added_here = 1 AND deluge_removed IS NULL)",
+    )
+    .bind(hash)
+    .fetch_one(pool)
+    .await?;
+    Ok(ours
+        && deluge
+            .labelled()
+            .await
+            .is_ok_and(|all| all.contains_key(hash)))
+}
+
+/// How long a torrent gone from Deluge may still be going on where Melete can't see it (another
+/// daemon connected for a while), before the next best release is grabbed.
+const GONE_FOR: i64 = 24 * 3600;
+
+/// Why a torrent grabbed before isn't grabbed again; None when it may be, never grabbed or what
+/// it brought home removed since. One that failed and has nothing left on the seedbox to bring
+/// home leaves the way to the next best release, a day after it went missing from Deluge; one that
+/// has is there to be tried again.
+async fn grabbed_before(pool: &SqlitePool, hash: &str) -> anyhow::Result<Option<Refused>> {
+    let row: Option<(i64, String, bool, bool)> = sqlx::query_as(
+        "SELECT id, state, state = 'imported' AND removed_at IS NOT NULL,
+             coalesce(missing_since > ?, 0)
+         FROM downloads WHERE infohash = ?",
+    )
+    .bind(unix_now() - GONE_FOR)
+    .bind(hash)
     .fetch_optional(pool)
     .await?;
-    Ok(id)
+    Ok(match row {
+        None | Some((_, _, true, _)) => None,
+        Some((id, state, _, false)) if state == "failed" && retryable(pool, id).await?.is_err() => {
+            Some(Refused::FailedBefore(id))
+        }
+        Some((id, ..)) => Some(Refused::Already(id)),
+    })
 }
 
 pub(super) async fn existing(pool: &SqlitePool, hash: &str) -> anyhow::Result<Option<i64>> {

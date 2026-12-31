@@ -5,7 +5,8 @@
 //! downloading, or when it's an upgrade of exactly the files there with nothing on the way or
 //! unsettled (the files it replaces go to the trash once it's confirmed). A season pack for a
 //! season partly on disk or on its way is taken for the episodes it adds ([`packs`]). Each
-//! release is looked at once.
+//! release is looked at once, unless what stopped its grab may have passed by the next sync
+//! ([`later`]).
 //!
 //! An RSS release arrives unasked, so it's checked harder than a search result: one that fits
 //! more than one wanted title is refused for all of them, and one whose indexer gives an id
@@ -39,6 +40,7 @@ mod deciding;
 mod episodes;
 mod failing;
 mod grabbing;
+mod later;
 mod matching;
 mod packs;
 mod view;
@@ -177,20 +179,13 @@ async fn finish_record(
     fresh: &Fresh<'_>,
     now: i64,
 ) -> anyhow::Result<()> {
+    let again = later::again(pool, sync_id, grabbed, now).await?;
     let mut tx = crate::db::write(pool).await?;
     sqlx::query("UPDATE rss_syncs SET grabbed = ? WHERE id = ?")
         .bind(serde_json::to_string(&grabbed)?)
         .bind(sync_id)
         .execute(&mut *tx)
         .await?;
-    // A release refused because its series changed episode order during the sync is looked at
-    // again next time, in the order it follows now.
-    let reordered = crate::downloads::Refused::Reordered.to_string();
-    let again: Vec<&str> = grabbed
-        .iter()
-        .filter(|g| g.refused.as_deref() == Some(reordered.as_str()))
-        .map(|g| g.title.as_str())
-        .collect();
     for (indexer_id, item, key) in fresh {
         if again.contains(&item.title.as_str()) {
             continue;

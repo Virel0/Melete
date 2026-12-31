@@ -193,6 +193,7 @@ fn refused(refused: Refused) -> ApiError {
         Refused::NotAccepted(_)
         | Refused::NoLink
         | Refused::Already(_)
+        | Refused::FailedBefore(_)
         | Refused::Soulseek
         | Refused::Blocklisted
         | Refused::Reordered
@@ -316,12 +317,14 @@ async fn retry(
             .statuses(&hashes)
             .await
             .map_err(|err| ApiError::new(StatusCode::BAD_GATEWAY, format!("Deluge: {err}")))?;
-        if !found.contains_key(&retryable.infohash) {
+        let Some(status) = found.get(&retryable.infohash) else {
             return Err(ApiError::new(
                 StatusCode::CONFLICT,
                 "Deluge no longer has it, so what it downloaded may be gone from the download server; search again instead",
             ));
-        }
+        };
+        // Moved in Deluge since it failed, say: it's fetched from where it is now.
+        downloads::found_again(&state.pool, id, status).await?;
     }
     if !downloads::retry(&state.pool, id).await? {
         return Err(ApiError::new(
