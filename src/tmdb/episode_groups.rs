@@ -24,6 +24,24 @@ pub struct EpisodeGroup {
     pub kind: Option<i64>,
     /// Its seasons: (season, its episodes' TMDB ids in order, the first being episode 1).
     pub seasons: Vec<(i64, Vec<i64>)>,
+    /// What its parts are called, by season: an arc's name, say. One called what its number
+    /// says already isn't here.
+    pub names: Vec<(i64, String)>,
+}
+
+/// The most characters of a part's name that are kept.
+const LONGEST_NAME: usize = 200;
+
+/// A part's name when it says more than its number does: none for "Season 2", "Specials" or
+/// nothing at all.
+fn telling(name: &str) -> Option<String> {
+    let name = name.trim();
+    let plain = name.to_lowercase();
+    let number = plain.strip_prefix("season").unwrap_or(&plain).trim();
+    if number.chars().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    Some(name.chars().take(LONGEST_NAME).collect())
 }
 
 #[derive(Deserialize)]
@@ -97,6 +115,7 @@ fn as_seasons(details: GroupDetails) -> EpisodeGroup {
     parts.sort_by_key(|p| p.order);
     let mut seen = std::collections::HashSet::new();
     let mut seasons: Vec<(i64, Vec<i64>)> = Vec::new();
+    let mut names = Vec::new();
     let mut next = 1;
     for mut part in parts {
         let name = part.name.trim().to_lowercase();
@@ -104,6 +123,7 @@ fn as_seasons(details: GroupDetails) -> EpisodeGroup {
         let season = if special {
             0
         } else {
+            names.extend(telling(&part.name).map(|name| (next, name)));
             next += 1;
             next - 1
         };
@@ -125,11 +145,13 @@ fn as_seasons(details: GroupDetails) -> EpisodeGroup {
         name: details.name,
         kind: details.kind,
         seasons,
+        names,
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::telling;
     use super::testing::*;
     use serde_json::json;
 
@@ -181,5 +203,18 @@ mod tests {
                 "/tv/8/episode_groups"
             ]
         );
+    }
+
+    #[test]
+    fn a_part_is_named_only_when_its_name_says_more_than_its_number() {
+        for plain in ["", "  ", "Season 2", "season 02", "Season", "3"] {
+            assert_eq!(telling(plain), None, "{plain:?}");
+        }
+        assert_eq!(telling(" Harbour ").as_deref(), Some("Harbour"));
+        assert_eq!(
+            telling("Season 2: The Long Road").as_deref(),
+            Some("Season 2: The Long Road")
+        );
+        assert_eq!(telling(&"é".repeat(300)).unwrap().chars().count(), 200);
     }
 }
