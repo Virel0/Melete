@@ -126,7 +126,7 @@ async fn reference(
         .and_then(Stream::held_back)
         .unwrap_or(0.0);
 
-    let intervals: Vec<String> = (0..segment_count(duration))
+    let intervals: Vec<String> = (0..boundaries(duration))
         .map(|n| format!("{:.6}%+#1", start_time + n as f64 * SEGMENT_SECONDS))
         .collect();
     let mut args: Vec<OsString> = ["-v", "error", "-select_streams"]
@@ -188,7 +188,14 @@ const SLIVER: f64 = 0.1;
 
 /// How many fixed segments a video `duration` seconds long has; at least one.
 pub fn segment_count(duration: f64) -> i64 {
-    (((duration - SLIVER) / SEGMENT_SECONDS).ceil() as i64).max(1)
+    boundaries(duration - SLIVER)
+}
+
+/// How many times a cut could fall on in `duration` seconds, the start included: where copied
+/// video's keyframes are looked for. Each is a picture, so none is left out for being close to
+/// the end.
+fn boundaries(duration: f64) -> i64 {
+    ((duration / SEGMENT_SECONDS).ceil() as i64).max(1)
 }
 
 /// The whole file as a VOD playlist of fixed segments named `{n}.ts`.

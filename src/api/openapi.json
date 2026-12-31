@@ -14026,7 +14026,7 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "What Melete sent outside itself lately",
-        "description": "Every request Melete's own HTTP clients made, and each connection to the download server (SFTP), to the mail server for alerts, and to a nameserver during a certificate's DNS challenge, newest first: the last 2,000 of the last day. Kept in memory only, so a restart forgets them. Whatever could be a secret is left out before it's kept: a parameter's or a header's value is null unless its name is known to hold none, `…` stands for what was left out of a path, for a parameter's name that isn't known and for the webhook's host, and a body's text is given only for translation, MangaUpdates, IMDb's lists and the alerts' webhook. What's asked of an AI or of ListenBrainz isn't shown, since it can say what someone watched or listened to. A request and the redirects it follows are one: `redirected_to` names the hosts they led to. The headers every request of a client has (User-Agent, Host) aren't listed. Answered with Cache-Control: no-store. Not among them: names looked up, the WireGuard tunnel's own traffic with the devices that joined it, and what other programs send (Deluge, slskd, Gluetun, FlareSolverr).",
+        "description": "Every request Melete's own HTTP clients made, and each connection to the download server (SFTP), to the mail server for alerts, and to a nameserver during a certificate's DNS challenge, newest first: the last 2,000 of the last day. Kept in memory only, so a restart forgets them. Whatever could be a secret is left out before it's kept: a parameter's or a header's value is null unless its name is known to hold none, `…` stands for what was left out of a path, for a parameter's name that isn't known and for the webhook's host, and a body's text is given only for translation, MangaUpdates, IMDb's lists and the alerts' webhook. What's asked of an AI or of ListenBrainz isn't shown, since it can say what someone watched or listened to. A request and the redirects it follows are one: `redirected_to` names the hosts they led to. The headers every request of a client has (User-Agent, Host) aren't listed. Answered with Cache-Control: no-store. Not among them: names looked up, what commands run in the container send (`melete import`), the WireGuard tunnel's own traffic with the devices that joined it, and what other programs send (Deluge, slskd, Gluetun, FlareSolverr).",
         "parameters": [
           {"name": "purpose", "in": "query", "required": false, "description": "Only this purpose's: a key from GET /api/v1/admin/outgoing/hours.", "schema": {"type": "string"}},
           {"name": "before", "in": "query", "required": false, "description": "Only those before this id, for the next page.", "schema": {"type": "integer", "minimum": 0}},
@@ -20020,7 +20020,8 @@
           "frame_rate",
           "hdr",
           "dolby_vision",
-          "parameter_sets_in_stream_only"
+          "parameter_sets_in_stream_only",
+          "interlaced"
         ],
         "properties": {
           "index": {"type": "integer", "description": "Stream index in the file."},
@@ -20051,6 +20052,10 @@
           "parameter_sets_in_stream_only": {
             "type": "boolean",
             "description": "HEVC in an MP4 whose sample entry lists no parameter sets (VPS, SPS, PPS): they're only in the stream. Copied, it would reach the player with an empty hvcC, which Apple's players may refuse, so a transcode with video_codec copy is refused (422): ask for hevc or h264."
+          },
+          "interlaced": {
+            "type": "boolean",
+            "description": "Each frame is two half-pictures taken one after the other (old television, broadcasts). A player that doesn't put them together shows comb-like edges on whatever moves: ask for video_codec h264, hevc or av1, which does, rather than playing the file or copying it."
           }
         },
         "additionalProperties": false

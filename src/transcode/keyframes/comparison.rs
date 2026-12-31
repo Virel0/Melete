@@ -92,7 +92,7 @@ pub(super) fn select(list: KeyframeList, stream: i64, duration: f64) -> Result<K
     };
     // Walk the sorted index once. A tiny or repeated interval belongs to its predecessor.
     let mut next = 0;
-    for n in 0..segment_count(duration) {
+    for n in 0..boundaries(duration) {
         let target = origin + i128::from(n) * (SEGMENT_SECONDS * 1e9) as i128;
         while next < frames.len() && i128::from(frames[next].pts_ns) <= target {
             next += 1;
