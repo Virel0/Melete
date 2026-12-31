@@ -24,7 +24,7 @@ def question(packet):
 
 def dns():
     server = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    server.bind(("0.0.0.0", 53))
+    server.bind((ME, 53))
     while True:
         packet, sender = server.recvfrom(4096)
         try:
@@ -54,7 +54,7 @@ def server_name(hello):
 
 
 def web(port):
-    server = socket.create_server(("0.0.0.0", port))
+    server = socket.create_server((ME, port))
     while True:
         connection, _ = server.accept()
         with connection:
