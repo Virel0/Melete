@@ -105,6 +105,30 @@ pub async fn retryable(
     })
 }
 
+/// Records where Deluge has a failed download's files now, before it's tried again: moved or
+/// renamed there since it failed, they'd be looked for where they were. Nothing changes while
+/// Deluge has less than all of it, is still moving it, or doesn't name its files.
+pub async fn found_again(
+    pool: &SqlitePool,
+    id: i64,
+    status: &deluge::Status,
+) -> anyhow::Result<()> {
+    if !status.is_finished || status.state == "Moving" || status.files.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE downloads SET save_path = ?, name = ?, files = ?
+         WHERE id = ? AND state = 'failed' AND source = 'torrent'",
+    )
+    .bind(&status.save_path)
+    .bind(&status.name)
+    .bind(serde_json::to_string(&status.files)?)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// What a download tried again says until its copy home starts.
 pub const TRYING_AGAIN: &str = "trying again: waiting to be copied home";
 
@@ -122,4 +146,42 @@ pub async fn retry(pool: &SqlitePool, id: i64) -> anyhow::Result<bool> {
     .execute(pool)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_torrent_moved_in_deluge_is_fetched_from_where_it_is_now() {
+        let pool = crate::db::open_in_memory().await;
+        sqlx::query(
+            "INSERT INTO downloads (id, infohash, title, decision, state, save_path, name, files,
+                 added_at, updated_at, completed_at)
+             VALUES (1, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', 'X', '{}', 'failed', '/old',
+                 'X', '[]', 0, 0, 5)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let status = |state: &str, finished: bool| -> deluge::Status {
+            let mut status = deluge::testing::status("X", state, 100.0, finished);
+            status["save_path"] = "/new".into();
+            serde_json::from_value(status).unwrap()
+        };
+        for (state, finished, path) in [
+            ("Downloading", false, "/old"),
+            ("Moving", true, "/old"),
+            ("Seeding", true, "/new"),
+        ] {
+            found_again(&pool, 1, &status(state, finished))
+                .await
+                .unwrap();
+            let now: String = sqlx::query_scalar("SELECT save_path FROM downloads")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(now, path, "{state}");
+        }
+    }
 }

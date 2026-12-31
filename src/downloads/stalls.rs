@@ -2,7 +2,8 @@
 //! [`STALLED_AFTER`] (since it was added, or last moved) is set aside and its title searched for
 //! again, passing over its release. When another release is grabbed, the stalled torrent is
 //! removed from Deluge with what it downloaded on the seedbox, and its release stays
-//! blocklisted. Otherwise it goes back to downloading, so a rare title keeps its only copy, says
+//! blocklisted. One Deluge had before Melete asked for it isn't Melete's to remove: it's left in
+//! Deluge with its data. Otherwise it goes back to downloading, so a rare title keeps its only copy, says
 //! so, and is looked at again after as long, unless it's dead: no seeder seen by Deluge and no
 //! progress for [`DEAD_AFTER`]. A dead torrent is removed from Deluge with what it downloaded on
 //! the seedbox, its release stays blocklisted, and its download says no one is sharing it
@@ -36,6 +37,8 @@ struct Stalled {
     wanted_comic_id: Option<i64>,
     /// No seeder seen and no progress for [`DEAD_AFTER`].
     dead: bool,
+    /// Whether Melete added it to Deluge, rather than finding it there.
+    added_here: bool,
 }
 
 /// Looks for stalled torrents every few minutes, for as long as the server runs.
@@ -59,7 +62,7 @@ pub async fn replace_stalled(
     let since = unix_now() - STALLED_AFTER;
     let stalled: Vec<Stalled> = sqlx::query_as(
         "SELECT id, infohash, wanted_movie_id, wanted_series_id, season, episode, wanted_album_id,
-             wanted_book_id, wanted_comic_id,
+             wanted_book_id, wanted_comic_id, added_here,
              coalesce(seedless_since <= ?2, 0) AS dead
          FROM downloads
          WHERE state = 'downloading' AND source = 'torrent' AND infohash IS NOT NULL
@@ -158,6 +161,22 @@ pub(crate) async fn set_aside_in(
     .await
 }
 
+/// Removes a stalled torrent from Deluge with what it downloaded, when Melete added it; what was
+/// done, in words. One that was there before Melete asked for it is someone else's (another
+/// program's, or added by hand), so it stays, its data too.
+async fn take_out(sources: &crate::fulfil::Sources, download: &Stalled, with: &str) -> String {
+    if !download.added_here {
+        return "it was in Deluge before Melete asked for it, so it's left there".to_owned();
+    }
+    match &sources.pipeline {
+        Some(pipeline) => match pipeline.deluge.remove(&download.infohash, true).await {
+            Ok(_) => format!("it was removed from Deluge with {with}"),
+            Err(err) => format!("Deluge couldn't remove it ({err}), so remove it there"),
+        },
+        None => "downloads are off, so it's still in Deluge".to_owned(),
+    }
+}
+
 /// Another release was grabbed: the stalled torrent goes from Deluge with its data, and stays
 /// failed, its release blocklisted.
 async fn drop_stalled(
@@ -166,13 +185,7 @@ async fn drop_stalled(
     download: &Stalled,
     other: &str,
 ) -> sqlx::Result<()> {
-    let removed = match &sources.pipeline {
-        Some(pipeline) => match pipeline.deluge.remove(&download.infohash, true).await {
-            Ok(_) => "it was removed from Deluge with its data".to_owned(),
-            Err(err) => format!("Deluge couldn't remove it ({err}), so remove it there"),
-        },
-        None => "downloads are off, so it's still in Deluge".to_owned(),
-    };
+    let removed = take_out(sources, download, "its data").await;
     let hours = STALLED_AFTER / 3600;
     sqlx::query("UPDATE downloads SET message = ?, updated_at = ? WHERE id = ?")
         .bind(format!(
@@ -193,13 +206,7 @@ async fn bury(
     download: &Stalled,
     why: &str,
 ) -> sqlx::Result<()> {
-    let removed = match &sources.pipeline {
-        Some(pipeline) => match pipeline.deluge.remove(&download.infohash, true).await {
-            Ok(_) => "it was removed from Deluge with what it had".to_owned(),
-            Err(err) => format!("Deluge couldn't remove it ({err}), so remove it there"),
-        },
-        None => "downloads are off, so it's still in Deluge".to_owned(),
-    };
+    let removed = take_out(sources, download, "what it had").await;
     let hours = DEAD_AFTER / 3600;
     let now = unix_now();
     sqlx::query(
@@ -591,6 +598,32 @@ mod tests {
             .unwrap();
         assert_eq!(replace_stalled(&pool, &sources).await.unwrap(), 0);
         assert_eq!(row(&pool, id).await.0, "downloading");
+    }
+
+    /// One Deluge had before Melete asked for it (another program's, or added by hand) is never
+    /// removed there, whether something else is grabbed or it's dead.
+    #[tokio::test]
+    async fn a_stalled_torrent_that_was_in_deluge_already_stays_there() {
+        for (listed, state) in [(&[NEXT, BEST][..], "replaced"), (&[BEST][..], "dead")] {
+            let (pool, sources, fake, id) = stuck(listed, 30).await;
+            sqlx::query("UPDATE downloads SET added_here = 0, seedless_since = ? WHERE id = ?")
+                .bind(unix_now() - DEAD_AFTER - 60)
+                .bind(id)
+                .execute(&pool)
+                .await
+                .unwrap();
+            let before = fake.lock().unwrap().torrents.len();
+
+            let replaced = replace_stalled(&pool, &sources).await.unwrap();
+
+            assert_eq!(replaced, listed.len() - 1, "{state}");
+            let (failed, message) = row(&pool, id).await;
+            assert_eq!(failed, "failed", "{state}");
+            assert!(message.contains("so it's left there"), "{message}");
+            let fake = fake.lock().unwrap();
+            assert!(fake.data_removed.is_empty(), "{state}");
+            assert_eq!(fake.torrents.len(), before + replaced, "{state}");
+        }
     }
 
     #[tokio::test]

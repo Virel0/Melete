@@ -414,6 +414,7 @@ pub async fn grab_best(
                 refused @ (GrabRefused::Fetch(_)
                 | GrabRefused::Deluge(_)
                 | GrabRefused::NoLink
+                | GrabRefused::FailedBefore(_)
                 | GrabRefused::Blocklisted
                 | GrabRefused::NotAccepted(_)
                 | GrabRefused::Slskd(_)
