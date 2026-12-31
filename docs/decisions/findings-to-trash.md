@@ -1,5 +1,0 @@
-Decision: Amends the report of files that don't look right, which acted on nothing. An admin can pick files in it and move them to their library's trash, by the same path as a title removed on Make room: `.melete-trash/found-<when>-<id>/` at the top of the library, recorded, restorable, and deleted after 30 days. A file is moved only when it's a regular file really inside its library and still the size and age it was noted with, and never over anything. One that fails any of this is left with the reason, and the rest go on. Empty folders are listed but never moved. A file the library used then counts as missing, and the title keeps being monitored if it was. Nothing is moved without being picked and confirmed.
-
-Why: The report otherwise ends with a person deleting files by hand on the server, where a wrong path can't be undone. Picking each file keeps the choice with a person, since a file Melete doesn't know may be another program's, and the trash gives 30 days to change one's mind. The trash records files, and an empty folder frees nothing.
-
-Date: 2026-12-27
