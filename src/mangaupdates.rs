@@ -201,7 +201,7 @@ impl Client {
 
     async fn send<T: serde::de::DeserializeOwned>(
         &self,
-        request: reqwest::RequestBuilder,
+        request: crate::proxy::Request,
     ) -> anyhow::Result<T> {
         self.wait_turn().await;
         let mut response = request

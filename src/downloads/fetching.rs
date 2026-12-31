@@ -24,7 +24,7 @@ impl Fetcher {
     /// A fetcher whose requests give up after 60 seconds and don't follow redirects by themselves.
     pub fn new() -> anyhow::Result<Self> {
         let build = |through| {
-            crate::proxy::Http::through(through, |b| {
+            crate::proxy::Http::through(crate::outgoing::Purpose::TorrentFiles, through, |b| {
                 b.timeout(Duration::from_secs(60))
                     // Followed by hand: a redirect may point at a magnet link.
                     .redirect(reqwest::redirect::Policy::none())

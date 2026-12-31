@@ -295,6 +295,7 @@ pub(super) fn watching_routes(
             pool.clone(),
             Some(transcoder.clone()),
         ))
+        .merge(outgoing::routes(pool.clone()))
         .merge(segments::routes(pool.clone()))
         .merge(discover::routes(pool.clone(), tmdb))
         .merge(subtitles::routes(

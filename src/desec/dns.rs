@@ -7,6 +7,8 @@ use std::time::Duration;
 
 use tokio::net::UdpSocket;
 
+use crate::outgoing::{self, Purpose};
+
 /// How long one answer may take.
 const WAIT: Duration = Duration::from_secs(3);
 const TXT: u16 = 16;
@@ -80,6 +82,13 @@ pub async fn txt(server: SocketAddr, name: &str) -> anyhow::Result<Vec<String>> 
     } else {
         "[::]:0".parse()?
     };
+    let leaving = outgoing::connection(
+        Purpose::Nameserver,
+        false,
+        "DNS",
+        &server.ip().to_string(),
+        server.port(),
+    );
     let socket = UdpSocket::bind(local).await?;
     socket.connect(server).await?;
     let mut id = [0u8; 2];
@@ -96,6 +105,7 @@ pub async fn txt(server: SocketAddr, name: &str) -> anyhow::Result<Vec<String>> 
         }
     })
     .await;
+    leaving.connected(matches!(waited, Ok(Ok(_))));
     waited.map_err(|_| anyhow::anyhow!("{server} didn't answer in time"))?
 }
 

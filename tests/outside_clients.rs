@@ -18,6 +18,10 @@ const FORBIDDEN: &[&str] = &[
     ".no_proxy(",
     "Proxy::all(",
     "Proxy::custom(",
+    // proxy::redirects notes where each leads.
+    "Policy::custom(",
+    "Policy::limited(",
+    "Policy::default(",
 ];
 
 /// Where they may be: the proxy module itself.
@@ -85,6 +89,7 @@ fn finds_a_client_built_on_its_own() {
     assert_eq!(found("use reqwest::Client;\nlet c = Client::new();"), [1]);
     assert_eq!(found("let c = reqwest::Client::new();"), [1]);
     assert_eq!(found("builder\n    .no_proxy()\n"), [2]);
+    assert_eq!(found("b.redirect(redirect::Policy::limited(3))"), [1]);
     assert_eq!(
         found("// reqwest::Client::builder() is not used here"),
         Vec::<usize>::new()

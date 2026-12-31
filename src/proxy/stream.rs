@@ -13,6 +13,7 @@ use tokio::net::TcpStream;
 use tower::{Service as _, ServiceExt as _};
 
 use super::*;
+use crate::outgoing;
 
 /// A connection, direct or through the proxy.
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
@@ -29,8 +30,21 @@ const HANDSHAKE: Duration = Duration::from_secs(20);
 /// [`Unreachable`] inside the error, named in its words, and noted for admin health.
 /// `host` may be a name or an IP address, an IPv6 one with or without brackets.
 pub async fn connect(service: Service, host: &str, port: u16) -> io::Result<Connection> {
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
     let applied = current();
+    let proxied = applied.setup.uses(service);
+    let leaving = outgoing::connection(Purpose::Service(service), proxied, "SFTP", host, port);
+    let connection = connect_noted(&applied, service, host, port).await;
+    leaving.connected(connection.is_ok());
+    connection
+}
+
+async fn connect_noted(
+    applied: &Applied,
+    service: Service,
+    host: &str,
+    port: u16,
+) -> io::Result<Connection> {
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
     if !applied.setup.uses(service) {
         return Ok(Box::new(socket(bare, port).await?));
     }

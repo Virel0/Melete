@@ -212,7 +212,7 @@ impl Client {
     /// When the HTTP client can't be built (no TLS backend).
     pub fn new() -> anyhow::Result<Self> {
         let build = |through| {
-            crate::proxy::Http::through(through, |b| {
+            crate::proxy::Http::through(crate::outgoing::Purpose::Indexers, through, |b| {
                 b.timeout(Duration::from_secs(30))
                     // The key is in the URL; a redirect would hand it to wherever it points.
                     .redirect(reqwest::redirect::Policy::none())

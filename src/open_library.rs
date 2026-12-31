@@ -124,16 +124,11 @@ impl Client {
         let covers = crate::proxy::Http::new(crate::proxy::Service::OpenLibrary, move |b| {
             let origin = origin.clone();
             b.timeout(Duration::from_secs(20))
-                .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-                    if attempt.previous().len() >= 3 {
-                        attempt.error("too many redirects")
-                    } else if covers::may_follow(attempt.url(), &origin) {
-                        attempt.follow()
-                    } else {
-                        attempt
-                            .error("redirected off Open Library's and the Internet Archive's hosts")
-                    }
-                }))
+                .redirect(crate::proxy::redirects(
+                    2,
+                    "redirected off Open Library's and the Internet Archive's hosts",
+                    move |url| covers::may_follow(url, &origin),
+                ))
                 .user_agent(concat!("Melete/", env!("CARGO_PKG_VERSION")))
         })?;
         let http = crate::proxy::Http::new(crate::proxy::Service::OpenLibrary, |b| {

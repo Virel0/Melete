@@ -105,14 +105,14 @@ impl Client {
         })
     }
 
-    fn get(&self, path: &str) -> reqwest::RequestBuilder {
+    fn get(&self, path: &str) -> crate::proxy::Request {
         self.http
             .get(format!("{}{path}", self.api))
             .header("Api-Key", self.settings.key.expose())
             .header("Accept", "application/json")
     }
 
-    fn post(&self, path: &str) -> reqwest::RequestBuilder {
+    fn post(&self, path: &str) -> crate::proxy::Request {
         self.http
             .post(format!("{}{path}", self.api))
             .header("Api-Key", self.settings.key.expose())

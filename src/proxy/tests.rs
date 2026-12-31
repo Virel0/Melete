@@ -18,7 +18,10 @@ fn service(service: Service, site: SocketAddr) -> Http {
 
 /// The same for a client with a choice of its own, `through` the proxy or not.
 fn its_own(through: bool, site: SocketAddr) -> Http {
-    Http::through(through, move |b| b.resolve("outside.example", site)).unwrap()
+    Http::through(crate::outgoing::Purpose::Indexers, through, move |b| {
+        b.resolve("outside.example", site)
+    })
+    .unwrap()
 }
 
 /// Asks `http://outside.example:<port>/hello` with `http`; what came back, or the whole error.

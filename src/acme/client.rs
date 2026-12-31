@@ -17,11 +17,12 @@ pub struct Client(crate::proxy::Http);
 
 impl Client {
     pub fn boxed() -> anyhow::Result<Box<dyn HttpClient>> {
-        let http = crate::proxy::Http::through(false, |b| {
-            b.timeout(Duration::from_secs(30))
-                .redirect(reqwest::redirect::Policy::none())
-                .user_agent(concat!("melete/", env!("CARGO_PKG_VERSION")))
-        })?;
+        let http =
+            crate::proxy::Http::through(crate::outgoing::Purpose::Certificates, false, |b| {
+                b.timeout(Duration::from_secs(30))
+                    .redirect(reqwest::redirect::Policy::none())
+                    .user_agent(concat!("melete/", env!("CARGO_PKG_VERSION")))
+            })?;
         Ok(Box::new(Client(http)))
     }
 }

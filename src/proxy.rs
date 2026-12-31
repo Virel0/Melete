@@ -14,16 +14,21 @@
 use std::sync::{Arc, LazyLock, RwLock};
 
 use crate::config::Secret;
+use crate::outgoing::Purpose;
 
 pub mod addresses;
 mod check;
 mod http;
+mod redirects;
+mod request;
 mod setup;
 pub mod stream;
 mod watch;
 
 pub use check::{ECHO, test};
 pub use http::Http;
+pub use redirects::redirects;
+pub use request::Request;
 pub use watch::{Status, Unreachable, finding, mark, said, trouble_since};
 
 /// How the proxy is spoken to.
@@ -89,7 +94,7 @@ impl std::fmt::Debug for Proxy {
 
 /// A service that can be sent through the proxy, each with its own switch. Indexers aren't
 /// here: each has a choice of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Service {
     /// TMDB's API and its image server.
     Tmdb,
@@ -161,6 +166,62 @@ impl Service {
         Service::FlareSolverr,
         Service::Models,
     ];
+
+    /// Its name in the API.
+    pub const fn key(self) -> &'static str {
+        match self {
+            Service::Tmdb => "tmdb",
+            Service::MusicBrainz => "musicbrainz",
+            Service::CoverArt => "coverart",
+            Service::Wikimedia => "wikimedia",
+            Service::Deezer => "deezer",
+            Service::Itunes => "itunes",
+            Service::OpenLibrary => "open_library",
+            Service::MangaUpdates => "mangaupdates",
+            Service::ListenBrainz => "listenbrainz",
+            Service::Lyrics => "lyrics",
+            Service::OpenSubtitles => "opensubtitles",
+            Service::StyledSubtitles => "styled_subtitles",
+            Service::OpenRouter => "openrouter",
+            Service::Lists => "lists",
+            Service::Translation => "translation",
+            Service::Oidc => "oidc",
+            Service::Deluge => "deluge",
+            Service::Seedbox => "seedbox",
+            Service::Arr => "arr",
+            Service::Slskd => "slskd",
+            Service::FlareSolverr => "flaresolverr",
+            Service::Models => "models",
+        }
+    }
+
+    /// Its name for people.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Service::Tmdb => "TMDB",
+            Service::MusicBrainz => "MusicBrainz",
+            Service::CoverArt => "Cover Art Archive",
+            Service::Wikimedia => "Wikidata and Wikimedia Commons",
+            Service::Deezer => "Deezer",
+            Service::Itunes => "iTunes",
+            Service::OpenLibrary => "Open Library",
+            Service::MangaUpdates => "MangaUpdates",
+            Service::ListenBrainz => "ListenBrainz",
+            Service::Lyrics => "LRCLIB",
+            Service::OpenSubtitles => "OpenSubtitles",
+            Service::StyledSubtitles => "Styled subtitles",
+            Service::OpenRouter => "OpenRouter",
+            Service::Lists => "Import lists",
+            Service::Translation => "LibreTranslate",
+            Service::Oidc => "Sign-in provider",
+            Service::Deluge => "Deluge",
+            Service::Seedbox => "Download server",
+            Service::Arr => "Sonarr, Radarr, Lidarr and Prowlarr",
+            Service::Slskd => "slskd",
+            Service::FlareSolverr => "FlareSolverr",
+            Service::Models => "Model downloads",
+        }
+    }
 
     /// The setting that sends it through the proxy, on or off.
     pub const fn setting(self) -> &'static str {
@@ -257,7 +318,8 @@ pub fn restore(previous: Arc<Applied>) {
 /// make one (clippy's `disallowed-methods` and `tests/outside_clients.rs` hold every other file
 /// to that).
 fn bare() -> reqwest::ClientBuilder {
-    reqwest::Client::builder()
+    // Followed as reqwest does by itself, but noted; a service's own rule replaces it.
+    reqwest::Client::builder().redirect(redirects(10, "", |_| true))
 }
 
 /// `configured` (a bare builder with a service's own settings) set to go the way `applied`

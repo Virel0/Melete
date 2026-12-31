@@ -72,7 +72,7 @@ impl Client {
     ///
     /// When the HTTP client can't be built.
     pub fn new(base: &str, key: Secret) -> anyhow::Result<Self> {
-        let http = crate::proxy::Http::through(false, |b| {
+        let http = crate::proxy::Http::through(crate::outgoing::Purpose::Vpn, false, |b| {
             b.timeout(Duration::from_secs(15))
                 .redirect(reqwest::redirect::Policy::none())
                 .user_agent(concat!("melete/", env!("CARGO_PKG_VERSION")))

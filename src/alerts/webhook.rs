@@ -10,7 +10,7 @@ const USER_AGENT: &str = "Melete";
 /// Posts `alert` to the webhook. An error never shows the address, which is often its key.
 pub(super) async fn send(hook: &Webhook, alert: &Alert) -> Result<(), String> {
     // Direct, never through the proxy: an alert has no switch of its own there.
-    let client = crate::proxy::Http::through(false, |b| {
+    let client = crate::proxy::Http::through(crate::outgoing::Purpose::Webhook, false, |b| {
         b.user_agent(USER_AGENT)
             .timeout(super::LIMIT)
             .redirect(reqwest::redirect::Policy::none())

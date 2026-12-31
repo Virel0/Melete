@@ -124,7 +124,7 @@ impl Client {
         self
     }
 
-    fn request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+    fn request(&self, method: reqwest::Method, path: &str) -> crate::proxy::Request {
         self.http
             .request(method, format!("{}/api/v0{path}", self.base))
             .header("X-API-Key", self.key.expose())
