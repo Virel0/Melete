@@ -442,6 +442,7 @@ with what leaves the server.
 | Open Library | Finding books and audiobooks to request | The title and author typed in a search, to openlibrary.org; the works found are kept with their editions' ISBNs. Off unless `MELETE_OPEN_LIBRARY` is on |
 | MangaUpdates | Finding manga to request; a series' volume count, whether it's complete, and its coloured edition | The words typed in a search, and the id of a series asked for (its page read once a week at most), to api.mangaupdates.com. Off unless `MELETE_MANGAUPDATES` is on |
 | Wikidata and Wikimedia Commons | Artists' portraits in music searches and for the library's artists (looked up in the background), with their author and licence | An artist's Wikidata item id (found through its MusicBrainz id, sent to MusicBrainz) and its image's file name, once per artist; the portrait is fetched once and cached |
+| ListenBrainz | Songs for each person from what they've played (For You) | MusicBrainz ids only: the recordings and artists each person played most in the last 90 days, and those found from them; no name, account or play count. Off unless `MELETE_LISTENBRAINZ` is on |
 | LRCLIB | Synced lyrics | Each track's title, artist, album and length, once per track |
 | LibreTranslate | Translating lyrics, and music titles and names into English | The lines of each song translated, and, with title translation on (`MELETE_TITLE_TRANSLATION`), each title or name in a script other than Latin, once, to the server you set (you can run your own) |
 | OpenSubtitles | Missing subtitles | A video's OpenSubtitles hash (from its size and first and last 64 KB), its TMDB or IMDb id, season and episode, and the language; nothing about who asked |
@@ -456,10 +457,16 @@ with what leaves the server.
 | slskd (Soulseek) | Music searches and downloads | Search words (artist and album, or a song), sent by slskd to the Soulseek network under its account. Melete never connects to peers |
 | Import lists (TMDB, IMDb, Rotten Tomatoes) | Adding titles to the wanted list | Which chart or list to read |
 | ipify and Mullvad's DNS check, for **Check for leaks** on the VPN page | Whether what goes through the proxy leaves by the VPN | Only when an admin presses it: requests to api.ipify.org and api6.ipify.org, through the proxy and directly, and to a made-up name under dnsleak.am.i.mullvad.net through the proxy. Each sees the address it's asked from |
+| Let's Encrypt, and deSEC for the DNS challenge | Melete's own HTTPS certificate | The domain's names, to both; the challenge's values and the deSEC token, to deSEC; an email address, to Let's Encrypt, only when you set one. The domain ends up in public certificate logs, as every certificate's does. Off until a domain is set |
 | Your webhook and mail server, for alerts | Telling admins about a library, the VPN, an indexer or the download server in trouble | The alert's words, with the names of the library or indexer concerned; no address or key. Off until one is set |
 | Radarr, Sonarr, Lidarr, Prowlarr imports | Bringing over lists, profiles and indexers | Run by an admin; the API key given is used for that import (Prowlarr's is kept for its feeds) |
 | The old Jellyfin server, during `melete import aoide --jellyfin` | Playlists' artwork chosen from Jellyfin items | Run by an admin; each artwork item's id, with the API key given for that run in Jellyfin's `Authorization` header. Direct, never through the proxy; nothing is kept |
 | The old Jellyfin server, during `melete import jellyfin` | Each person's watched marks, positions and favourites | Run by an admin; a request for the server's users and, for each user mapped, their movies, series and episodes, with the API key given for that run in Jellyfin's `Authorization` header. Direct, never through the proxy; nothing is kept |
+
+Every address in Melete's code, and what turns each on, is in
+[`docs/OUTSIDE-ADDRESSES.md`](docs/OUTSIDE-ADDRESSES.md), which a test keeps complete. What Melete
+promises, what holds it to that, and how to check it yourself is in
+[`docs/PROMISES.md`](docs/PROMISES.md).
 
 Peer-to-peer traffic happens only on the download server or in slskd. The web UI loads nothing from
 outside Melete.
