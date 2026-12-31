@@ -170,6 +170,8 @@ pub(crate) fn best_read<'a>(
         let candidate = Existing {
             quality: facts.quality.name.to_owned(),
             proper: file.release.proper,
+            repacks: file.release.repacks,
+            group: file.release.group.clone(),
             score,
             languages: file.languages.clone(),
         };

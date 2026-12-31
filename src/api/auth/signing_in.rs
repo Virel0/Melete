@@ -83,7 +83,8 @@ pub(in super::super) fn address(
 /// Checks a password and issues a session, or a challenge for a user with a second factor
 /// on. Lockouts count per username *and* address, so
 /// someone elsewhere can't lock a user out; behind a trusted reverse proxy, the address is
-/// the client's as the proxy says.
+/// the client's as the proxy says. An IPv6 /64 counts as one address, being what one
+/// client gets, except on a private network.
 pub(super) async fn sign_in(
     state: &AppState,
     address: String,
@@ -96,7 +97,8 @@ pub(super) async fn sign_in(
     if auth::validate_username(&body.username).is_err() {
         return Err(wrong());
     }
-    let key = format!("login|{}|{address}", body.username.to_ascii_lowercase());
+    let from = crate::quick_connect::lockout_group(&address);
+    let key = format!("login|{}|{from}", body.username.to_ascii_lowercase());
     if !state.limiter.begin(&key) {
         return Err(ApiError::new(
             StatusCode::TOO_MANY_REQUESTS,

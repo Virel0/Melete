@@ -96,7 +96,7 @@ fn waiting() -> Response {
 ///
 /// # Errors
 ///
-/// 404 for an unknown secret, a code that ran out, or an approver deleted since.
+/// 404 for an unknown secret, a code that ran out, or an approver deleted or signed out since.
 async fn collect(state: &QuickState, secret: &str) -> Result<Option<(User, String)>, ApiError> {
     let gone = || {
         ApiError::new(
@@ -104,26 +104,22 @@ async fn collect(state: &QuickState, secret: &str) -> Result<Option<(User, Strin
             "no such code, or it ran out; start again",
         )
     };
-    match state.quick.poll(secret) {
+    let (found, approved_with) = state.quick.collect(secret);
+    match found {
         Poll::Waiting => Ok(None),
         Poll::Unknown => Err(gone()),
         Poll::Approved {
             user_id,
             device_name,
         } => {
-            // Whoever approved it may have been deleted since.
-            let user: Option<User> =
-                sqlx::query_as("SELECT id, username, is_admin FROM users WHERE id = ?")
-                    .bind(user_id)
-                    .fetch_optional(&state.auth.pool)
-                    .await?;
-            let Some(user) = user else {
-                return Err(gone());
-            };
-            let (_, token) =
-                auth::issue_token(&state.auth.pool, user.id, TokenKind::Session, &device_name)
-                    .await?;
-            Ok(Some((user, token)))
+            // Whoever approved it may have been deleted since, or their session ended, as by a
+            // new password: what it approved ends with it.
+            let approver = approved_with.unwrap_or_default();
+            let pool = &state.auth.pool;
+            match auth::issue_for(pool, user_id, &approver, &device_name).await? {
+                Some(signed_in) => Ok(Some(signed_in)),
+                None => Err(gone()),
+            }
         }
     }
 }
@@ -166,7 +162,11 @@ pub(super) async fn quick_approve(
     Extension(current): Extension<CurrentUser>,
     Json(body): Json<QuickCode>,
 ) -> Result<Response, ApiError> {
-    let Some(device_name) = state.quick.approve(&body.code, current.user.id) else {
+    let user = current.user.id;
+    let approved = auth::hash_of(&state.auth.pool, user, current.token_id)
+        .await?
+        .and_then(|session| state.quick.approve_with(&body.code, user, session));
+    let Some(device_name) = approved else {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,
             "no code you've looked up is waiting as that one; look it up again, or start again on the device",
