@@ -164,6 +164,7 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     // A seek loses the old gap. Fresh advice and a failed jump can
     // mark the first check. Only a confirmed wait can mark the second.
     const seekGap = attempts === seekCheck && missing && video.error?.code === 2;
+    const started = performance.now();
     let result = { status: 0, tail };
     try {
       // Reserve the later attempts for ordinary reopens.
@@ -177,7 +178,10 @@ export function previewBuffer(ctx, video, path, signal, revoke, downloading, mim
     const { status, minimum } = result;
     // A seek keeps the normal retry schedule and never earns extra checks.
     if (result.deferred && !seekGap) deferred++;
-    seekCheck = seekGap && result.deferred && attempts === 1 ? 2 : 0;
+    // Two slow probes could spend another full retry interval just
+    // checking. Reserve the next attempt for an ordinary reopen instead.
+    seekCheck = seekGap && result.deferred && attempts === 1 &&
+      performance.now() - started < 1000 ? 2 : 0;
     if ([401, 403, 404, 409, 410].includes(status)) return revoke(status);
     if (status === 200 || status === 206) {
       reopens++;

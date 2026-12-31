@@ -1829,3 +1829,33 @@ test("a late waiting notice cannot hold a buffered or superseding seek", async (
     assert.equal(p.video.currentTime, target);
   }
 });
+
+test("a slow pending seek check leaves the second attempt for an ordinary reopen", async () => {
+  for (const elapsed of [999, 1000, 1780]) {
+    let finish;
+    const p = await failedWatchSeek((_, options) => options.headers["X-Melete-Check-Gap"]
+      ? new Promise(resolve => { finish = resolve; }) : new Response(null));
+    await p.fireAfter(2000);
+    p.elapsed(elapsed);
+    finish(pendingIndex());
+    await tick();
+    assert.match(p.notice.textContent, /Retry 2 of 6 in 4 s/);
+    await p.fireAfter(4000);
+    const slow = elapsed >= 1000;
+    assert.equal(p.checks[1][1].headers["X-Melete-Check-Gap"], slow ? undefined : "1");
+    assert.equal(p.events.includes("load"), slow);
+    if (!slow) {
+      p.stop.fire("click");
+      continue;
+    }
+    p.video.fire("loadedmetadata");
+    assert.equal(p.video.currentTime, 75);
+    p.video.fail();
+    for (const ms of [8000, 16000, 30000, 45000]) {
+      await p.fireAfter(ms);
+      p.video.fail();
+    }
+    assert.equal(p.checks.length, 6);
+    assert.equal(p.retry.hidden, false);
+  }
+});
