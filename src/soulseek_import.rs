@@ -870,6 +870,96 @@ mod tests {
         );
     }
 
+    /// Imports the song on `album` from a FLAC file tagged as `tags`; the message and the tags it
+    /// has in the library, at `placed`.
+    async fn tagged_song(
+        album: Option<&str>,
+        tags: &[&str],
+        placed: &str,
+    ) -> (String, crate::library::tags::Tags) {
+        let made = tempfile::tempdir().unwrap();
+        let clip = made.path().join("clip.flac");
+        let mut args = vec!["-loglevel", "error", "-y", "-f", "lavfi", "-i", "sine=d=4"];
+        for tag in tags {
+            args.extend(["-metadata", tag]);
+        }
+        let status = std::process::Command::new("ffmpeg")
+            .args(args)
+            .arg(&clip)
+            .status()
+            .expect("ffmpeg is installed");
+        assert!(status.success());
+        let audio = std::fs::read(&clip).unwrap();
+        let r = song_rig(album, &[("Paranoid Android.flac", &audio)]).await;
+        let fixes = Fixes {
+            tools: crate::sound::Tools {
+                ffmpeg: "ffmpeg".into(),
+                ffprobe: "ffprobe".into(),
+            },
+            coverart: None,
+            lyrics: None,
+        };
+        import(&r.pool, r.downloads.path(), Some(&fixes), 4)
+            .await
+            .unwrap();
+        let (state, message, _, _) = r.state().await;
+        assert_eq!(state, "imported", "{message:?}");
+        let track = r.local.path().join("music").join(placed);
+        (
+            message.unwrap(),
+            crate::library::tags::read(&track).unwrap(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_song_shared_off_a_compilation_is_filed_as_what_was_asked_for() {
+        let (message, tags) = tagged_song(
+            Some("OK Computer"),
+            &[
+                "title=Track 7",
+                "artist=Unknown Artist",
+                "album=Now 99",
+                "album_artist=Various Artists",
+                "compilation=1",
+                "track=7",
+                "MUSICBRAINZ_ALBUMID=0b6b4ba0-d36f-47bd-b4ea-6a5b91842d29",
+            ],
+            "Radiohead/OK Computer/Paranoid Android.flac",
+        )
+        .await;
+        assert!(
+            message.contains("tagged as the song asked for"),
+            "{message}"
+        );
+        assert_eq!(tags.title.as_deref(), Some("Paranoid Android"));
+        assert_eq!(tags.artist.as_deref(), Some("Radiohead"));
+        assert_eq!(tags.album.as_deref(), Some("OK Computer"));
+        assert_eq!(tags.album_artist.as_deref(), Some("Radiohead"));
+        assert!(!tags.compilation);
+        assert_eq!((tags.track_number, tags.mb_release_id), (None, None));
+    }
+
+    #[tokio::test]
+    async fn a_songs_tags_that_say_the_same_in_their_own_words_stay() {
+        let (message, tags) = tagged_song(
+            Some("OK Computer"),
+            &[
+                "title=Paranoid Android (Remastered)",
+                "artist=Radiohead feat. Alice",
+                "album=OK COMPUTER",
+                "album_artist=Radiohead",
+                "track=2",
+            ],
+            "Radiohead/OK Computer/Paranoid Android.flac",
+        )
+        .await;
+        assert_eq!(message, "in the library; ReplayGain added");
+        assert_eq!(tags.title.as_deref(), Some("Paranoid Android (Remastered)"));
+        assert_eq!(tags.artist.as_deref(), Some("Radiohead feat. Alice"));
+        assert_eq!(tags.album.as_deref(), Some("OK COMPUTER"));
+        assert_eq!(tags.track_number, Some(2));
+    }
+
     #[tokio::test]
     async fn a_song_is_imported_before_an_album_that_finished_first() {
         let pool = db::open_in_memory().await;

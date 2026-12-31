@@ -234,6 +234,7 @@ pub async fn run(pool: SqlitePool, mb: Arc<musicbrainz::Client>) {
             let mb = mb.clone();
             async move { mb.artist_albums(&id).await }
         };
+        crate::song_albums::fill(&pool, &mb, None).await;
         let checked = check_due(&pool, albums, unix_now()).await;
         match crate::single_songs::leave_out_covered(&pool, &mb, None).await {
             Ok(left) if !left.is_empty() => tracing::info!(

@@ -9,6 +9,7 @@ import { privateStreams, waitForVideos } from "/web/watch-only.js";
 import { conversionQuality, playConverted, previewBuffer } from "/web/preview-buffer.js";
 import { watchPieces } from "/web/preview-readiness.js";
 import { checking, copyingBar } from "/web/progress.js";
+import { bySong, standingOf, whereNote } from "/web/songs-here.js";
 
 const STATES = {
   downloading: "Downloading",
@@ -48,16 +49,22 @@ export async function downloads(ctx) {
     found: new Map(),
     current: all,
     preview: previewPanel(ctx),
+    // Where the songs that came in are, by wanted song: read again as more come in.
+    songs: new Map(),
     // Clearing every failed download at once, asked first.
     clearBox: h("div", { class: "form-actions" }),
   };
   page.streams = privateStreams(ctx, page.preview);
   clearFailed(page);
+  await placeSongs(page, all);
+  if (!ctx.current()) return [];
   draw(page, all);
   // While the page is open, the list follows Deluge's progress.
   const timer = setInterval(async () => {
     try {
-      draw(page, mine(await api("/downloads")));
+      const items = mine(await api("/downloads"));
+      await placeSongs(page, items);
+      draw(page, items);
     } catch (err) {
       if (err instanceof SignedOut) {
         clearInterval(timer);
@@ -79,11 +86,23 @@ async function refresh(page) {
   draw(page, page.mine(await api("/downloads")));
 }
 
+// Reads where the songs that came in are, while one of them isn't known to be in the library.
+// The list still shows when that can't be read, only without where each is.
+async function placeSongs(page, items) {
+  const came = items.filter((d) => d.state === "imported" && d.wanted_song_id !== null);
+  if (came.every((d) => page.songs.get(d.wanted_song_id)?.standing === "here")) return;
+  try {
+    page.songs = bySong(await api("/wanted/songs/arrived"));
+  } catch (err) {
+    if (err instanceof SignedOut) throw err;
+  }
+}
+
 // Draws the list: each download, keeping a row's open question and search results.
 function draw(page, items) {
   page.current = items;
   page.preview.refresh(items);
-  page.list.replaceChildren(...items.map((d) => downloadRow(d, page.asking.get(d.id) ?? rowActions(page, d), page.found.get(d.id) ?? null)));
+  page.list.replaceChildren(...items.map((d) => downloadRow(d, page.asking.get(d.id) ?? rowActions(page, d), page.found.get(d.id) ?? null, page.songs.get(d.wanted_song_id) ?? null)));
   page.clearBox.hidden = !items.some((d) => d.state === "failed");
 }
 
@@ -141,7 +160,9 @@ function rowActions(page, d) {
 
 // One download: its title, state, progress and facts, Melete's word on it, and any results of
 // searching again.
-function downloadRow(d, actions, found) {
+function downloadRow(d, actions, found, song) {
+  // A song that came in is only said to be in the library once it is.
+  const placed = d.state === "imported" ? song : null;
   return h(
     "li",
     {},
@@ -150,7 +171,7 @@ function downloadRow(d, actions, found) {
       {},
       h("span", { class: "path" }, d.title),
       " ",
-      h("span", { class: d.superseded_by ? "badge" : `badge state-${d.state}` }, stateName(d)),
+      h("span", { class: d.superseded_by ? "badge" : `badge state-${placed && placed.standing !== "here" ? "completed" : d.state}` }, placed ? standingOf(placed).words : stateName(d)),
       d.source === "soulseek" ? [" ", h("span", { class: "badge" }, "Soulseek")] : null,
       checking(d)
         ? h("p", { class: "note" }, "Checking it's the right title by its running time.")
@@ -174,9 +195,10 @@ function downloadRow(d, actions, found) {
       ),
       d.superseded_by
         ? h("p", { class: "note" }, `Another download brought it into the library.${d.message ? ` This one failed: ${d.message}` : ""}`)
-        : d.message
+        : d.message && !(placed && d.message === "in the library")
           ? h("p", { class: d.state === "failed" ? "error" : "note" }, d.message)
           : null,
+      placed ? whereNote(placed) : null,
       d.state === "imported" && d.audio_cue
         ? h("p", { class: "note" }, h("strong", {}, "Listen to check. "), d.audio_cue, ". Only short samples of the first audio track were checked.")
         : null,

@@ -34,7 +34,7 @@ struct Track {
 
 /// Whether a track's artist is the song's: the same name, or either naming the other (a
 /// track by "Simon & Garfunkel" for a song by "Simon and Garfunkel", "Duo feat. X" for "Duo").
-fn same_artist(track: &str, song: &str) -> bool {
+pub(crate) fn same_artist(track: &str, song: &str) -> bool {
     let (track, song) = (plain(track), plain(song));
     !track.is_empty()
         && !song.is_empty()
@@ -136,15 +136,21 @@ pub(crate) async fn in_library(
     pool: &SqlitePool,
     songs: &[i64],
 ) -> sqlx::Result<std::collections::HashSet<i64>> {
+    Ok(tracks(pool, songs).await?.into_keys().collect())
+}
+
+/// The library's track of each of the wanted songs `songs` it has: the first of its recording,
+/// else the first with its title and artist.
+pub(crate) async fn tracks(pool: &SqlitePool, songs: &[i64]) -> sqlx::Result<HashMap<i64, i64>> {
     if songs.is_empty() {
-        return Ok(Default::default());
+        return Ok(HashMap::new());
     }
     let ids = Value::from(songs.to_vec()).to_string();
-    let mut have: std::collections::HashSet<i64> = sqlx::query_scalar(
-        "SELECT s.id FROM wanted_songs s
-         WHERE s.id IN (SELECT value FROM json_each(?)) AND s.mb_recording_id IS NOT NULL
-           AND EXISTS (SELECT 1 FROM music_tracks t WHERE t.missing_since IS NULL
-                       AND coalesce(t.mb_recording_id, t.match_recording_id) = s.mb_recording_id)",
+    let mut have: HashMap<i64, i64> = sqlx::query_as(
+        "SELECT s.id, min(t.id) FROM wanted_songs s
+         JOIN music_tracks t ON coalesce(t.mb_recording_id, t.match_recording_id) = s.mb_recording_id
+         WHERE s.id IN (SELECT value FROM json_each(?)) AND t.missing_since IS NULL
+         GROUP BY s.id",
     )
     .bind(&ids)
     .fetch_all(pool)
@@ -159,12 +165,11 @@ pub(crate) async fn in_library(
     .fetch_all(pool)
     .await?;
     let index = Index::load(pool).await?;
-    have.extend(
-        asked
-            .iter()
-            .filter(|s| !index.all(s).is_empty())
-            .map(|s| s.id),
-    );
+    for song in &asked {
+        if let Some(track) = index.all(song).first() {
+            have.entry(song.id).or_insert(*track);
+        }
+    }
     Ok(have)
 }
 

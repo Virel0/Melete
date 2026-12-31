@@ -144,7 +144,8 @@ pub async fn run(pool: &SqlitePool, sources: &Sources, request_id: i64) -> anyho
             let Some(id) = approved.wanted_song_id else {
                 return Ok(fetched);
             };
-            fetch_song(pool, &music, id, &mut fetched).await?;
+            let mb = sources.musicbrainz.as_deref();
+            fetch_song(pool, &music, mb, id, &mut fetched).await?;
         }
         "artist" => {
             let Some(id) = approved.wanted_artist_id else {
@@ -247,6 +248,7 @@ async fn on_its_way(pool: &SqlitePool, target: Target) -> anyhow::Result<bool> {
 async fn fetch_song(
     pool: &SqlitePool,
     music: &artist_search::Sources,
+    mb: Option<&crate::musicbrainz::Client>,
     id: i64,
     fetched: &mut Fetched,
 ) -> anyhow::Result<()> {
@@ -274,6 +276,9 @@ async fn fetch_song(
                     .notes
                     .push("not found on its own; fetching its album".into());
                 fetch_album(pool, music, album, fetched).await?;
+                if let Some(mb) = mb {
+                    crate::song_albums::fill(pool, mb, Some(album)).await;
+                }
             }
             None => fetched
                 .notes
@@ -432,6 +437,9 @@ pub async fn albums_after(pool: &SqlitePool, sources: &Sources) -> anyhow::Resul
             continue;
         };
         albums.push(album);
+        if let Some(mb) = &sources.musicbrainz {
+            crate::song_albums::fill(pool, mb, Some(album)).await;
+        }
         let (pool, music) = (pool.clone(), music.clone());
         tokio::spawn(async move {
             let _turn = RUNNING.lock().await;
