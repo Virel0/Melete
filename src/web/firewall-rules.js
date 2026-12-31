@@ -3,7 +3,7 @@
 // ticked to begin with, so turning it on breaks as little as it can.
 
 import { field, form, group } from "/web/forms.js";
-import { announce, api, h, number } from "/web/lib.js";
+import { announce, api, h, number, plural } from "/web/lib.js";
 import { addresses, changed, wouldStop } from "/web/firewall-figures.js";
 import { ago } from "/web/manage-parts.js";
 import { stateLabel } from "/web/page-parts.js";
@@ -16,11 +16,14 @@ function named(a) {
   return a.host.startsWith("*.") ? [a.host, h("div", { class: "note" }, `Any name under ${a.host.slice(2)}`)] : a.host;
 }
 
-function standing(a) {
-  const refused = a.refused && !a.allowed ? h("div", { class: "note" }, `Refused ${number.format(a.refused)} times, last ${ago(a.refused_at)}`) : null;
+function standing(a, on) {
   if (a.added) return stateLabel("coming", "Added, not saved yet");
-  if (a.in_use) return [stateLabel("have", "Used by what’s set up"), refused];
-  return refused ? stateLabel("missing", refused.textContent) : stateLabel("off", "Not used now");
+  const refused = a.refused && !a.allowed ? stateLabel("missing", `Refused ${plural(a.refused, "time", "times")}, last ${ago(a.refused_at)}`) : null;
+  // Whoever can change the settings can change where the webhook leads, so its tick is only good
+  // for the address it was given for.
+  const another = on && a.purpose === "webhook" && !a.allowed ? h("div", { class: "note" }, "Its address isn’t the one you allowed. Tick it only if you set it yourself.") : null;
+  if (a.in_use) return [refused ?? stateLabel("have", "Used by what’s set up"), another];
+  return refused ?? stateLabel("off", "Not used now");
 }
 
 export async function rules(ctx) {
@@ -29,18 +32,20 @@ export async function rules(ctx) {
   const fresh = !on && !list.some((a) => a.allowed);
   const ticks = new Set(list.filter((a) => a.allowed || (fresh && a.in_use)).map(key));
   const ticked = (a) => ticks.has(key(a));
+  const boxes = new Map();
   const warning = h("p", { class: "firewall-warning", role: "status" });
 
   const rowOf = (a) => {
-    const id = `firewall-${key(a).replace(/[^a-z0-9]+/gi, "-")}`;
+    const id = `firewall-address-${boxes.size}`;
     const box = h("input", { type: "checkbox", id });
     box.checked = ticked(a);
+    boxes.set(key(a), box);
     box.addEventListener("change", () => {
       if (box.checked) ticks.add(key(a));
       else ticks.delete(key(a));
       warn();
     });
-    return h("tr", {}, h("td", { class: "tick" }, box), h("th", { scope: "row" }, h("label", { for: id, class: "firewall-to" }, named(a))), h("td", { "data-label": "For" }, a.name), h("td", { "data-label": "Now" }, standing(a)));
+    return h("tr", {}, h("td", { class: "tick" }, box), h("th", { scope: "row" }, h("label", { for: id, class: "firewall-to" }, named(a))), h("td", { "data-label": "For" }, a.name), h("td", { "data-label": "Now" }, h("div", {}, standing(a, on))));
   };
   const table = (caption, rows) => {
     const heads = [h("span", { class: "visually-hidden" }, "Allowed"), "Address", "For", "Now"];
@@ -64,7 +69,7 @@ export async function rules(ctx) {
   }
 
   // An address nothing has asked for yet: a tracker's download host, say.
-  const what = field("firewall-add-purpose", "What for", h("select", {}, purposes.map((p) => h("option", { value: p.key }, p.name))));
+  const what = field("firewall-add-purpose", "What for", h("select", {}, purposes.filter((p) => p.key !== "webhook").map((p) => h("option", { value: p.key }, p.name))));
   const where = field("firewall-add-host", "Address", h("input", { type: "text", autocomplete: "off", spellcheck: "false", autocapitalize: "none" }), "A name or an IP address alone, without http:// or a port. *.example.org allows every name under example.org.");
   const add = form([what, where], "Add to the list", async () => {
     const host = where.input.value.trim().toLowerCase();
@@ -77,8 +82,7 @@ export async function rules(ctx) {
     const one = had ?? { host, purpose: purpose.key, name: purpose.name, allowed: false, in_use: false, refused: 0, added: true };
     ticks.add(key(one));
     if (had) {
-      const box = document.getElementById(`firewall-${key(one).replace(/[^a-z0-9]+/gi, "-")}`);
-      box.checked = true;
+      boxes.get(key(one)).checked = true;
     } else {
       list.push(one);
       shown.body.prepend(rowOf(one));

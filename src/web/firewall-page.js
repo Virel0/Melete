@@ -161,11 +161,11 @@ function requestRow(sent, names) {
   const asked = parameters(sent.query);
   const cells = [
     names.get(sent.purpose) ?? sent.purpose,
-    [h("span", { class: "firewall-to" }, h("b", {}, sent.method), ` ${sent.host === "…" ? "the webhook" : sent.host}`), sent.path && sent.path !== "/" ? h("div", { class: "note firewall-to" }, sent.path) : null],
+    [h("span", { class: "firewall-to" }, h("b", {}, sent.method), ` ${sent.host === "…" ? "the webhook" : sent.host}`), sent.path && !["/", "…"].includes(sent.path) ? h("div", { class: "note firewall-to" }, sent.path) : null],
     [asked ? h("div", { class: "firewall-to" }, asked) : null, sent.path ? whole(sent) : h("span", { class: "note" }, "A connection; what it carried isn’t noted")],
     answer(sent),
   ];
-  return h("tr", {}, h("th", { scope: "row", title: on(sent.at, full) }, on(sent.at, time)), cells.map((cell, i) => h("td", { "data-label": COLUMNS[i + 1] }, cell)));
+  return h("tr", {}, h("th", { scope: "row", title: on(sent.at, full) }, on(sent.at, time)), cells.map((cell, i) => h("td", { "data-label": COLUMNS[i + 1] }, h("div", {}, cell))));
 }
 
 // The list of them, kept up to date in place, so a row that's open stays open.
@@ -308,7 +308,7 @@ async function traffic(ctx) {
   return [
     h("p", { class: "firewall-state" }, firewall.on ? stateLabel("have", "The firewall is on: only what you allowed is contacted") : stateLabel("off", "The firewall is off: Melete contacts whatever is set up"), " ", h("a", { href: `${HERE}/allowed` }, firewall.on ? "See what’s allowed" : "Choose what’s allowed")),
     h("p", { class: "note" }, `Every request Melete sends is noted as it leaves, in memory only: ${kept(hours.since)}. Keys, passwords, and what someone watched or listened to are left out before that.`),
-    h("div", { class: "toolbar" }, h("div", { class: "filters", role: "group", "aria-label": "Period" }, periods), h("div", { class: "field" }, h("label", { for: "firewall-purpose" }, "What for"), choice)),
+    h("div", { class: "toolbar firewall-tools" }, h("div", { class: "filters", role: "group", "aria-label": "Period" }, periods), h("div", { class: "field" }, h("label", { for: "firewall-purpose" }, "What for"), choice)),
     problem,
     group("How much was sent", graph, table),
     group("What for", what),
