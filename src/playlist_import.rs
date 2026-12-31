@@ -121,6 +121,18 @@ mod tests {
             (other[0].length_ms, other[0].artists.len()),
             (Some(238_000), 1)
         );
+        // A length that can't be one is left out: found by fuzzing, which got a number too big
+        // to count with out of it.
+        for (written, length) in [
+            ("3:45", Some(225_000)),
+            ("0:6309187226082275157", None),
+            ("9223372036854775807:59", None),
+            ("3:-5", None),
+            ("-3:05", None),
+        ] {
+            let read = parse(&format!("title,duration\nCreep,{written}\n")).unwrap();
+            assert_eq!(read[0].length_ms, length, "{written}");
+        }
         assert_eq!(parse(""), Err("the file is empty".into()));
         assert_eq!(
             parse("Track Name\n"),
