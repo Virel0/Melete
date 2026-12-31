@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../src/web/book-shelf.js", import.meta.url), "utf8");
-const { alsoBy, bookSeries, byAuthorsRead, countOf, narrowed, nextUp, openAt, readingOf, titlesOf } = await import(
+const { alsoBy, bookSeries, byAuthorsRead, collectionOf, countOf, narrowed, nextUp, openAt, readingOf, titlesOf } = await import(
   `data:text/javascript,${encodeURIComponent(source)}`
 );
 
@@ -77,6 +77,17 @@ test("next in a series is the first unread after the last one read, unless one i
   assert.deepEqual(nextUp(library, places).map((e) => e.id), ["2", "12"]);
   assert.deepEqual(nextUp(library, placesOf({ 11: [1, 5], 12: [0.2, 6] })), []);
   assert.deepEqual(nextUp(library, placesOf({ 2: [1, 5] })), [], "nothing after the last book");
+});
+
+test("a series is a collection in order, its unnumbered books last and never said to be next", () => {
+  const books = [book(1, "Guide", "A. Rowe", "Tides"), book(2, "The Low Tide", "A. Rowe", "Tides", "1"), book(3, "The High Tide", "B. Lund", "Tides", "2")];
+  const [tides] = bookSeries(books);
+  assert.deepEqual(tides.entries.map((e) => e.id), ["2", "3", "1"]);
+  const all = collectionOf(tides, placesOf({ 2: [1, 5] }));
+  assert.deepEqual([all.name, all.read, all.author], ["Tides", 1, "Several authors"]);
+  assert.equal(collectionOf({ name: "Tides", entries: books.slice(0, 2) }, new Map()).author, "A. Rowe");
+  assert.deepEqual(nextUp(books, placesOf({ 2: [1, 5] })).map((e) => e.id), ["3"]);
+  assert.deepEqual(nextUp(books, placesOf({ 2: [1, 5], 3: [1, 6] })), []);
 });
 
 test("suggestions are unread titles by authors you've read, leaving out what's shown already", () => {

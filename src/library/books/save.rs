@@ -263,7 +263,8 @@ async fn save_listening(
 /// The work an edition holds, made or found by its key; returns its id. A work keeps the title
 /// it was first given, and the series any of its editions names, as an edition named only by
 /// its path (a PDF) knows less than one with metadata (its EPUB). An audiobook names no series
-/// (see `named_from_path`), so never changes a work's.
+/// (see `named_from_path`), so never changes a work's. One no edition names may be worked out
+/// ([`crate::books::series`]); an edition that names one takes its place.
 async fn save_work(
     tx: &mut SqliteConnection,
     library: &Library,
@@ -308,7 +309,8 @@ async fn save_work(
              series_number = iif(excluded.series_id IS NULL, book_works.series_number,
                  excluded.series_number),
              series_order = iif(excluded.series_id IS NULL, book_works.series_order,
-                 excluded.series_order)
+                 excluded.series_order),
+             series_from = iif(excluded.series_id IS NULL, book_works.series_from, NULL)
          RETURNING id",
     )
     .bind(&key)

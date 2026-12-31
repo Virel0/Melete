@@ -56,6 +56,9 @@ pub static PORTRAITS: Notify = Notify::const_new();
 /// Wakes the lookup of albums' covers by name (an admin running it from Tasks).
 pub static ALBUM_COVERS: Notify = Notify::const_new();
 
+/// Wakes the working out of books' series (an admin running it from Tasks).
+pub static BOOK_SERIES: Notify = Notify::const_new();
+
 /// Wakes the making of For You lists (someone's is due, or an admin running it from Tasks).
 pub static FOR_YOU: Notify = Notify::const_new();
 

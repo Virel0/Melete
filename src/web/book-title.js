@@ -7,7 +7,7 @@
 // reading, so your stats stay as they are, and the page says so.
 
 import { SignedOut, announce, api, h, languageName, metaRow, number, plural, show } from "/web/lib.js";
-import { alsoBy, bookSeries, countOf, openAt, readingOf, titlesOf } from "/web/book-shelf.js";
+import { alsoBy, bookSeries, collectionOf, countOf, openAt, readingOf, titlesOf } from "/web/book-shelf.js";
 import { comicNumber } from "/web/book-volumes.js";
 import { coverOf, tileShelf, titleTile } from "/web/books.js";
 import { emptyState, failed, hold, placeholders, release, unlessEmpty } from "/web/page-parts.js";
@@ -35,6 +35,41 @@ export async function bookTitle(id, { current, signedOut }) {
     return show("Not found", h("h1", {}, "Not found"), emptyState("This title isn't in a library you may see any more.", { href: "#/books", label: "Go to Books" }));
   }
   draw(v);
+}
+
+// A series of books on its own page (#/books/collection/{edition}, any of its books'): each in
+// order, with where you are in it.
+export async function bookCollection(id, { current }) {
+  show("Books", h("h1", {}, "Books"), placeholders("this collection", { kind: "cards" }));
+  let library, progress;
+  try {
+    [library, progress] = await Promise.all([api("/books/library"), api("/books/progress")]);
+  } catch (err) {
+    if (!current()) return;
+    if (err.status) return show("Books", h("h1", {}, "Books"), failed("this collection", err, () => bookCollection(id, { current })));
+    throw err;
+  }
+  if (!current()) return;
+  const series = bookSeries(library).find((s) => s.entries.some((e) => e.id === id));
+  if (!series) {
+    return show("Not found", h("h1", {}, "Not found"), emptyState("This collection isn't in a library you may see any more.", { href: "#/books", label: "Go to Books" }));
+  }
+  const places = new Map(progress.map((p) => [p.edition, p]));
+  const all = collectionOf(series, places);
+  const titles = titlesOf(library, places);
+  const at = openAt(all, places);
+  show(
+    all.name,
+    h("p", { class: "note" }, h("a", { href: "#/books" }, "All books and comics")),
+    h("h1", {}, all.name),
+    metaRow([all.author ? (all.author === "Several authors" ? all.author : `by ${all.author}`) : null, plural(all.entries.length, "book", "books"), all.read ? `${number.format(all.read)} read` : null]),
+    at.going ? h("div", { class: "row-actions" }, h("a", { class: "button", href: `#/books/${at.entry.id}` }, `Continue ${at.entry.title}, ${percent(places.get(at.entry.id))} read`)) : null,
+    h(
+      "ul",
+      { class: "grid book-collection" },
+      all.entries.map((e) => titleTile(titles.find((t) => t.entries.includes(e)), places, comicNumber(e.number))),
+    ),
+  );
 }
 
 // The page as things stand; `said` is what was just done, `focus` the control that did it.
@@ -114,7 +149,7 @@ function header(v, title, series, status) {
       { class: "facts" },
       h("h1", {}, title.name),
       facts,
-      series ? h("p", {}, position ? `${position} of ${series.name}` : `Part of ${series.name}`) : null,
+      series ? h("p", {}, position ? `${position} of ` : "Part of ", h("a", { href: `#/books/collection/${series.entries[0].id}` }, series.name)) : null,
       h(
         "div",
         { class: "row-actions" },

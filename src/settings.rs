@@ -119,6 +119,15 @@ pub async fn open_library(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_OPEN_LIBRARY").await?.as_deref() == Some("on"))
 }
 
+/// Whether Open Library is asked which series the library's books are in
+/// (`MELETE_OPEN_LIBRARY_SERIES`); off by default, and only with Open Library on.
+pub async fn open_library_series(pool: &SqlitePool) -> sqlx::Result<bool> {
+    Ok(
+        value(pool, "MELETE_OPEN_LIBRARY_SERIES").await?.as_deref() == Some("on")
+            && open_library(pool).await?,
+    )
+}
+
 /// Whether manga to request are found on MangaUpdates (`MELETE_MANGAUPDATES`); off by default.
 pub async fn mangaupdates(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_MANGAUPDATES").await?.as_deref() == Some("on"))

@@ -341,6 +341,7 @@ fn spawn(fixed: &Fixed, built: &Built) -> Vec<JoinHandle<()>> {
             fixed.data_dir.join("artwork").join("music"),
         )));
     }
+    tasks.push(tokio::spawn(crate::books::series::run(pool.clone())));
     built.titles.spawn(pool, &mut tasks);
     if built.song_albums {
         tracing::info!("a requested song's album is wanted once the song is in");

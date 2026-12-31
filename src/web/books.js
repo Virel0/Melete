@@ -1,14 +1,14 @@
 // The Books page (#/books): what the books and comics libraries hold that you may read, in the
 // shape the reader apps get (GET /books/library), with your place in each (GET /books/progress).
-// First what you're reading, what's next in your series, and books by authors you've read; then
-// everything, a comic series as one tile, to search, sort and filter as Movies and Shows are.
+// First what you're reading, what's next in your series, books by authors you've read, and each
+// series of books as a collection; then everything, a comic series as one tile, to search, sort and filter as Movies and Shows are.
 // What's shown is kept in the address, so Back and a reload return to it. book-shelf.js works
 // out what goes where; a title's tile opens its own page (book-title.js), which uses the tiles
 // here, and a volume's the web reader (book-reader.js).
 
 import { api, h, number, plural, show } from "/web/lib.js";
 import { art } from "/web/cards.js";
-import { byAuthorsRead, countOf, narrowed, nextUp, readingOf, titlesOf } from "/web/book-shelf.js";
+import { bookSeries, byAuthorsRead, collectionOf, countOf, narrowed, nextUp, readingOf, titlesOf } from "/web/book-shelf.js";
 import { comicNumber } from "/web/book-volumes.js";
 import { drawnArt } from "/web/drawn-art.js";
 import { emptyState, failed, placeholders, unlessEmpty } from "/web/page-parts.js";
@@ -71,11 +71,21 @@ function tile(href, entry, share, details) {
 }
 
 // A title's tile, which opens its page: a book and its author, a comic series and how many of
-// its volumes are read.
-export function titleTile(title, places) {
+// its volumes are read. In a collection a book has its `place` there instead of its author.
+export function titleTile(title, places, place = null) {
   const [first] = title.entries;
   const share = title.entries.length > 1 ? title.read / title.entries.length : (places.get(first.id)?.totalProgression ?? 0);
-  return tile(`#/books/title/${first.id}`, { ...first, title: title.name }, share, [title.kind === "manga" ? null : title.author, countOf(title, places)]);
+  return tile(`#/books/title/${first.id}`, { ...first, title: title.name }, share, [place ?? (title.kind === "manga" ? null : title.author), countOf(title, places)]);
+}
+
+// A series of books' tile, which opens the page with all of them.
+function collectionTile(series, places) {
+  const all = collectionOf(series, places);
+  const [first] = all.entries;
+  return tile(`#/books/collection/${first.id}`, { ...first, title: all.name }, all.read / all.entries.length, [
+    all.author,
+    `${plural(all.entries.length, "book", "books")}${all.read ? `, ${all.read} read` : ""}`,
+  ]);
 }
 
 // One edition's tile, which opens the reader where you are in it. A comic goes by its series,
@@ -213,6 +223,7 @@ export async function booksPage({ params = new URLSearchParams(), current }) {
   const byId = new Map(library.map((e) => [e.id, e]));
   const started = progress.map((p) => byId.get(p.edition)).filter((e) => e && readingOf(e, places) === "reading");
   const next = nextUp(library, places);
+  const collections = bookSeries(library);
   const suggested = byAuthorsRead(titles, new Set([...started, ...next].map((e) => e.id)));
   show(
     "Books",
@@ -220,6 +231,7 @@ export async function booksPage({ params = new URLSearchParams(), current }) {
     unlessEmpty(started, (list) => tileShelf("Continue reading", list.map((e) => editionTile(e, places)))),
     unlessEmpty(next, (list) => tileShelf("Next in your series", list.map((e) => editionTile(e, places)))),
     unlessEmpty(suggested, (list) => tileShelf("More by authors you've read", list.map((t) => titleTile(t, places)))),
+    unlessEmpty(collections, (list) => tileShelf("Collections", list.map((s) => collectionTile(s, places)))),
     everything(titles, places, params, current),
   );
 }
