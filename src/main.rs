@@ -50,6 +50,7 @@ mod disk;
 mod downloads;
 mod episode_order;
 mod filler;
+mod firewall;
 mod flaresolverr;
 mod follow;
 mod for_you;
@@ -202,6 +203,10 @@ async fn main() -> anyhow::Result<()> {
         None
     };
     let pool = db::open(&data_dir).await?;
+    // What may be contacted, before anything can be, a command included.
+    firewall::load(&pool)
+        .await
+        .context("reading the firewall's rules")?;
     if !args.is_empty() {
         return cli::run_command(&pool, &args).await;
     }

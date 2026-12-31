@@ -197,6 +197,8 @@ pub async fn wait_served(
 ) -> anyhow::Result<()> {
     let deadline = tokio::time::Instant::now() + within.unwrap_or(SERVED_WITHIN);
     for server in servers {
+        let host = server.rsplit_once(':').map_or(server.as_str(), |(h, _)| h);
+        crate::firewall::check(crate::outgoing::Purpose::Nameserver, host)?;
         let address = tokio::net::lookup_host(server.as_str())
             .await?
             .next()

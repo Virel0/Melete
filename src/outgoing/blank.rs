@@ -98,6 +98,7 @@ fn paths(purpose: Purpose) -> Paths {
         | Purpose::Nameserver
         | Purpose::Vpn
         | Purpose::ProxyTest
+        | Purpose::Proxy
         | Purpose::LeakCheck
         | Purpose::Jellyfin => Paths::Words,
         Purpose::TorrentFiles | Purpose::Webhook | Purpose::Email => Paths::None,

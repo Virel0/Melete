@@ -13,6 +13,8 @@ pub(crate) const USAGE: &str = "usage:
                                           set a new generated password and sign the user out everywhere;
                                           asks whether to remove their second factor, when they have one
   melete healthcheck                      whether the running server answers (the image's healthcheck)
+  melete firewall off                     turn Melete's firewall off, for when it shuts you out; what it allows
+                                          is kept, and a running server goes by it once restarted
   melete backup                           copy the database into the data folder's backups
   melete restore [<copy>]                 list the copies, or put one in place of the database, with
                                           Melete stopped (docker compose run --rm melete melete restore <copy>)
@@ -95,6 +97,9 @@ async fn proxy_setup_from(
     pool: &sqlx::SqlitePool,
     env: &(dyn Fn(&str) -> Option<String> + Sync),
 ) -> anyhow::Result<crate::proxy::Setup> {
+    crate::firewall::load_existing(pool)
+        .await
+        .context("reading the firewall's rules")?;
     let stored = crate::settings::stored(pool)
         .await
         .context("reading the proxy's settings")?;
@@ -120,6 +125,14 @@ pub(crate) async fn run_command(pool: &sqlx::SqlitePool, args: &[String]) -> any
             let role = if is_admin { "admin" } else { "user" };
             println!("Created {role} {name}. Password: {password}");
             println!("Sign in and change it with PUT /api/v1/me/password.");
+        }
+        ["firewall", "off"] => {
+            let off = crate::firewall::Change {
+                on: Some(false),
+                ..Default::default()
+            };
+            crate::firewall::change(pool, off).await?;
+            println!("Melete's firewall is off. Restart Melete if it's running.");
         }
         ["user", "reset-password", name, flags @ ..] => {
             let Some(second_factor) = SecondFactor::from_flags(flags) else {

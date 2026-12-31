@@ -333,16 +333,16 @@ fn route(
         return Ok(configured);
     }
     let Some(proxy) = &applied.setup.at else {
-        return Ok(nowhere(configured));
+        return Ok(nowhere(configured, Unreachable::NoProxy));
     };
     via(configured, proxy, Some(applied.status.clone()))
 }
 
-/// `configured` set to go nowhere: every connection is refused, none made direct.
-fn nowhere(configured: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+/// `configured` set to go nowhere: every connection is refused with `why`, none made direct.
+fn nowhere(configured: reqwest::ClientBuilder, why: Unreachable) -> reqwest::ClientBuilder {
     configured
         .no_proxy()
-        .connector_layer(watch::Watch::refusing())
+        .connector_layer(watch::Watch::refusing(why))
 }
 
 /// `builder` sent through `proxy`, every connection watched, and noted in `status` when given.
