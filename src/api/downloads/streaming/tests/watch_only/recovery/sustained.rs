@@ -4,6 +4,7 @@ use super::*;
 use std::io::{Seek, SeekFrom, Write};
 use tokio::time::{Instant as Clock, sleep_until};
 
+mod contention;
 mod link;
 use link::Profile;
 
