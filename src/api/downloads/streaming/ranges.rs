@@ -134,11 +134,28 @@ fn requested(headers: &HeaderMap, size: u64) -> Result<Option<Range<u64>>, ()> {
 /// Choose the SFTP packet size before opening a completed preview. A
 /// short range still gets one HTTP block, so keep its usual SFTP settings.
 pub(super) fn early_prefix(method: &Method, headers: &HeaderMap, size: u64) -> bool {
-    method != Method::HEAD
-        && requested(headers, size).is_ok_and(|range| {
-            let range = range.unwrap_or(0..size);
-            range.end - range.start > MAX_READ as u64
-        })
+    method != Method::HEAD && span(headers, size) > MAX_READ as u64
+}
+
+/// Keep short probes on the regular queue. Use the actual clipped range
+/// even when the caller requested a suffix or an open-ended seek.
+pub(super) fn long_watch(
+    direct_get: bool,
+    origin: &super::Origin,
+    headers: &HeaderMap,
+    size: u64,
+) -> bool {
+    direct_get
+        && matches!(origin, super::Origin::Stream(_))
+        && span(headers, size) >= 8 * 1024 * 1024
+}
+
+fn span(headers: &HeaderMap, size: u64) -> u64 {
+    let Ok(range) = requested(headers, size) else {
+        return 0;
+    };
+    let range = range.unwrap_or(0..size);
+    range.end - range.start
 }
 
 fn number(s: &str) -> Result<u64, ()> {
@@ -290,6 +307,29 @@ mod tests {
 
     mod adaptive;
     mod large;
+
+    #[test]
+    fn long_watch_requires_a_direct_get_and_eight_mib_after_clipping() {
+        use super::super::Origin;
+        let watch = Origin::Stream(String::new());
+        let managed = Origin::Download { id: 1, added: 0 };
+        let size = 80_000_000_000;
+        let full = HeaderMap::new();
+        assert!(long_watch(true, &watch, &full, size));
+        assert!(!long_watch(false, &watch, &full, size));
+        assert!(!long_watch(true, &managed, &full, size));
+        for (range, long) in [
+            ("bytes=-8388608", true),
+            ("bytes=79991611392-", true),
+            ("bytes=79991611393-99999999999", false),
+            ("bytes=0-8388606", false),
+            ("bytes=0-1,4-", false),
+            ("bytes=80000000000-", false),
+        ] {
+            let req = request(Method::GET, Some(range));
+            assert_eq!(long_watch(true, &watch, req.headers(), size), long);
+        }
+    }
 
     struct Sample {
         size: u64,

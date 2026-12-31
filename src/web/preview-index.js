@@ -56,7 +56,7 @@ async function indexRange(response) {
 // A native media error hides the failing request. Check the likely index
 // before spending more reloads on a missing piece. A prediction is never
 // enough to extend retries. Require a pending reply from the range route.
-export async function checkPreview(path, signal, firstByte, inspect, tail, gap) {
+export async function checkPreview(path, signal, firstByte, inspect, tail, gap, advance = 0) {
   const request = range => fetch(`/api/v1${path}`, {
     method: range ? "GET" : "HEAD", headers: range ? { Range: range } : gap ? { "X-Melete-Check-Gap": "1" } : {},
     credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store", signal,
@@ -74,5 +74,18 @@ export async function checkPreview(path, signal, firstByte, inspect, tail, gap) 
   response.body?.cancel().catch(() => {});
   const deferred = gap && !inspect && !tail && !firstByte &&
     response.status === 503 && response.headers.get("Retry-After") === "2";
-  return { status: response.status, minimum: retryDelay(response.headers), tail, deferred };
+  // A generic 503 may come from a proxy. Only the pending response
+  // from the range route can put an early check back on its old timing.
+  const retryMedia = deferred && advance > 0 && response.headers.get("Accept-Ranges") === "bytes";
+  signal.throwIfAborted();
+  return { status: response.status, minimum: retryDelay(response.headers), tail, deferred, retryMedia };
+}
+
+// The HEAD timeout has ended. Wait out the saved time before the usual
+// authenticated media GET. The caller checks for cancellation on wake.
+export function waitForReopen(signal, seconds) {
+  return new Promise(resolve => {
+    const timer = setTimeout(resolve, seconds * 1000);
+    signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+  });
 }
