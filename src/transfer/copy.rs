@@ -31,11 +31,6 @@ pub(super) async fn copy_all(
     anyway: bool,
 ) -> Result<contents::Left, Halted> {
     mounted(&plan.root).await?;
-    let connection = seedbox
-        .connect()
-        .await
-        .map_err(|err| Stop::Retry(err.to_string()))?;
-    make_dirs(pool, id, &plan.root, &plan.dir).await?;
     let db = |err: sqlx::Error| Stop::Retry(format!("the database: {err}"));
     let (placed, _added): (String, i64) =
         sqlx::query_as("SELECT placed, added_at FROM downloads WHERE id = ?")
@@ -44,6 +39,12 @@ pub(super) async fn copy_all(
             .await
             .map_err(db)?;
     let placed: Vec<String> = serde_json::from_str(&placed).unwrap_or_default();
+    room::enough_room(plan, id, &placed).await?;
+    let connection = seedbox
+        .connect()
+        .await
+        .map_err(|err| Stop::Retry(err.to_string()))?;
+    make_dirs(pool, id, &plan.root, &plan.dir).await?;
     let mut tracker = Tracker::new(pool, id, &plan.files);
     let copied = tracker.progress();
     let mut staged = tokio::select! {
@@ -266,14 +267,32 @@ pub(crate) fn create_dirs(dir: &Path) -> Result<(), Stop> {
     Ok(())
 }
 
+/// The longest a file's name may be, in bytes, on the file systems libraries are on.
+const MAX_NAME: usize = 255;
+
+/// The start of `text`, at most `bytes` long, never cutting a letter in two.
+pub(super) fn start_of(text: &str, bytes: usize) -> &str {
+    let mut end = bytes.min(text.len());
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
 /// The hidden name a file is copied under in `dir` before it's put in place: one
 /// per download, so two releases with the same file name never mix. Scans skip it.
 pub(crate) fn partial_path(dir: &Path, name: &str, id: i64) -> Result<PathBuf, Stop> {
-    let partial_name = format!(".{name}.{id}.melete-part");
-    if partial_name.len() > 255 {
+    if name.len() > MAX_NAME {
         return Err(Stop::Fail(format!(
-            "{name} is too long a name to copy under a temporary one"
+            "{name} is too long a name for a file (over {MAX_NAME} bytes)"
         )));
+    }
+    let mut partial_name = format!(".{name}.{id}.melete-part");
+    // Too long with what's added: its start, and enough of its hash to tell it from another's.
+    if partial_name.len() > MAX_NAME {
+        let hash = Sha256::digest(name.as_bytes());
+        let hash: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
+        partial_name = format!(".{}~{hash}.{id}.melete-part", start_of(name, 150));
     }
     Ok(dir.join(partial_name))
 }

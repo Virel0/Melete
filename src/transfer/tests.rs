@@ -1018,6 +1018,7 @@ mod comics;
 mod contents;
 mod extras;
 mod holding;
+mod naming;
 mod verifying;
 
 /// A series download naming no season (its episode left out by the order the series follows) is
