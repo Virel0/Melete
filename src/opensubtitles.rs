@@ -21,6 +21,8 @@ use crate::config::{OpenSubtitles, Secret};
 const USER_AGENT: &str = concat!("Melete v", env!("CARGO_PKG_VERSION"));
 /// Where OpenSubtitles' API is.
 pub const API: &str = "https://api.opensubtitles.com/api/v1";
+/// Where its answers say a subtitle's file is.
+pub const FILES: &str = "www.opensubtitles.com";
 /// Answers bigger than this aren't read; a subtitle file is far smaller.
 const MAX_ANSWER: usize = 5 << 20;
 /// A login is good for a day; it's done again well before.

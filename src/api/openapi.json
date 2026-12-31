@@ -1223,7 +1223,19 @@
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "User id.", "schema": {"type": "integer"}}],
         "requestBody": {
           "required": true,
-          "content": {"application/json": {"schema": {"$ref": "#/components/schemas/UserChange"}}}
+          "content": {"application/json": {"schema": {
+            "type": "object",
+            "required": ["username", "is_admin"],
+            "properties": {
+              "username": {
+                "type": "string",
+                "description": "1-64 letters, digits, dots, dashes or underscores, starting with a letter or digit."
+              },
+              "is_admin": {"type": "boolean"},
+              "your_password": {"type": "string", "format": "password", "description": "Your own, entered again: needed to make someone an admin while Melete's firewall is on (403 with reason `password_needed` without it)."}
+            },
+            "additionalProperties": false
+          }}}
         },
         "responses": {
           "200": {
@@ -1279,6 +1291,13 @@
         "summary": "Give a user a new generated password",
         "description": "Like `melete user reset-password`: the new password is shown only in this reply, and the user is signed out of every session and API key. A sign-in lockout already running still ends on its own (within 15 minutes). Admins change their own password with PUT /api/v1/me/password.",
         "parameters": [{"name": "id", "in": "path", "required": true, "description": "User id.", "schema": {"type": "integer"}}],
+        "requestBody": {"required": false, "content": {"application/json": {"schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "your_password": {"type": "string", "format": "password", "description": "Your own, entered again: needed for another admin's password while Melete's firewall is on (403 with reason `password_needed` without it)."}
+          }
+        }}}},
         "responses": {
           "200": {
             "description": "OK",
@@ -1293,6 +1312,10 @@
           },
           "409": {
             "description": "Your own account",
+            "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
+          },
+          "429": {
+            "description": "Too many wrong passwords of your own",
             "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}
           }
         }
@@ -14020,6 +14043,47 @@
         }
       }
     },
+    "/api/v1/admin/firewall": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "What Melete's firewall allows",
+        "description": "Whether Melete's own firewall is on, and every address known for each purpose: those in the code, those in the settings, those an admin allowed and those refused since the server started. While it's on, Melete connects only to an address allowed for that purpose; any other is refused before its name is looked up. It holds for what Melete itself sends: requests and where redirects lead, the proxy, the download server's SFTP, alerts by email, the nameservers asked during a certificate's DNS challenge, and commands run in the container. A proxy set by the container's environment (`HTTPS_PROXY` and the like) counts as the proxy. An address is allowed at any port. It doesn't hold for other programs (Deluge, slskd, Gluetun, FlareSolverr, though FlareSolverr isn't asked for a page the firewall refuses), names looked up by the system for an address that's allowed, or the WireGuard tunnel's own traffic with the devices that joined it.",
+        "responses": {
+          "200": {"description": "OK", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Firewall"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      },
+      "put": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Change what Melete's firewall allows",
+        "description": "Turns it on or off, and allows addresses or takes them back; what isn't named stays as it is. Every change takes the caller's password again, so a session alone can't open a way out; for the same reason, making someone an admin and resetting another admin's password ask for it while the firewall is on. Used from the next request or connection on; what's under way carries on. Wrong passwords here count with those of a password change: five stop both for 15 minutes. Nothing changes when any address isn't one. `melete firewall off`, run in the container, turns it off without this API.",
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["password"],
+          "properties": {
+            "password": {"type": "string", "format": "password", "description": "The caller's own, entered again."},
+            "on": {"type": "boolean", "description": "Left as it is when it isn't given."},
+            "allow": {"type": "array", "items": {"$ref": "#/components/schemas/FirewallAddress"}},
+            "forbid": {"type": "array", "description": "Addresses no longer allowed, as GET gives them. With `allow`, at most 500.", "items": {"$ref": "#/components/schemas/FirewallAddress"}}
+          }
+        }}}},
+        "responses": {
+          "200": {"description": "The firewall as it now stands", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Firewall"}}}},
+          "400": {"$ref": "#/components/responses/BadRequest"},
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}, "description": "Not an admin, or that isn't your password"},
+          "415": {"$ref": "#/components/responses/UnsupportedMediaType"},
+          "422": {"$ref": "#/components/responses/Unprocessable"},
+          "429": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}, "description": "Too many wrong passwords"}
+        }
+      }
+    },
     "/api/v1/admin/outgoing": {
       "get": {
         "tags": ["Admin"],
@@ -19092,20 +19156,9 @@
         "properties": {
           "username": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"},
           "password": {"type": "string", "minLength": 8, "maxLength": 1024},
-          "is_admin": {"type": "boolean", "default": false}
+          "is_admin": {"type": "boolean", "default": false},
+          "your_password": {"type": "string", "format": "password", "description": "Your own, entered again: needed for an admin while Melete's firewall is on (403 with reason `password_needed` without it)."}
         }
-      },
-      "UserChange": {
-        "type": "object",
-        "required": ["username", "is_admin"],
-        "properties": {
-          "username": {
-            "type": "string",
-            "description": "1-64 letters, digits, dots, dashes or underscores, starting with a letter or digit."
-          },
-          "is_admin": {"type": "boolean"}
-        },
-        "additionalProperties": false
       },
       "ListItem": {
         "type": "object",
@@ -28835,6 +28888,45 @@
         "required": ["areas"],
         "properties": {"areas": {"type": "array", "items": {"$ref": "#/components/schemas/AdminHealthArea"}}}
       },
+      "Firewall": {
+        "type": "object",
+        "required": ["on", "purposes"],
+        "properties": {
+          "on": {"type": "boolean", "description": "Off unless an admin turned it on: everything is let through."},
+          "purposes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["key", "name", "hosts"],
+              "properties": {
+                "key": {"type": "string", "description": "As in GET /api/v1/admin/outgoing/hours."},
+                "name": {"type": "string"},
+                "hosts": {"type": "array", "items": {"$ref": "#/components/schemas/FirewallHost"}}
+              }
+            }
+          }
+        }
+      },
+      "FirewallHost": {
+        "type": "object",
+        "required": ["host", "allowed", "in_use", "refused", "refused_at"],
+        "properties": {
+          "host": {"type": "string", "description": "A name, an IP address, or `*.example.org` for every name under example.org (not itself). For the purpose `webhook` it's always `webhook`: the one set in the settings, whose host isn't shown because it can tell whose it is."},
+          "allowed": {"type": "boolean", "description": "Whether the rules allow it, on or off. One covered only by a `*.` address that's allowed isn't marked itself."},
+          "in_use": {"type": "boolean", "description": "Whether something that's set up uses it now, so refusing it would stop that working."},
+          "refused": {"type": "integer", "description": "How often it was refused since the server started, unless it's been allowed since."},
+          "refused_at": {"type": ["integer", "null"], "description": "When last, in Unix seconds."}
+        }
+      },
+      "FirewallAddress": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["purpose", "host"],
+        "properties": {
+          "purpose": {"type": "string"},
+          "host": {"type": "string", "description": "A name or an IP address alone (no scheme, port or path), or `*.` and a name of at least two parts; `webhook` for the webhook set now, which has to be allowed again once its host changes."}
+        }
+      },
       "Outgoing": {
         "type": "object",
         "required": ["requests"],
@@ -28856,7 +28948,7 @@
           "headers": {"type": "array", "items": {"$ref": "#/components/schemas/OutgoingPart"}},
           "body_bytes": {"type": ["integer", "null"], "description": "Null when it isn't known beforehand, and for a connection that isn't HTTP."},
           "body": {"type": ["string", "null"], "description": "The body as JSON text, at most 4,000 characters; null when it's left out or there is none."},
-          "outcome": {"enum": ["waiting", "answered", "failed"], "description": "failed: it couldn't be sent, or no answer came in time. Any answer counts as answered."},
+          "outcome": {"enum": ["waiting", "answered", "failed", "refused"], "description": "failed: it couldn't be sent, or no answer came in time. refused: the firewall doesn't allow the address, so nothing was sent to it; with `redirected_to`, the last host there is the one refused. Any answer counts as answered."},
           "status": {"type": ["integer", "null"], "description": "The answer's HTTP status."},
           "answer_bytes": {"type": ["integer", "null"], "description": "How large the answer said it is; null when it didn't."},
           "redirected_to": {"type": "array", "items": {"type": "string"}, "description": "The hosts redirects led to, one after the other; empty without any."},
@@ -28888,11 +28980,12 @@
                   "type": "array",
                   "items": {
                     "type": "object",
-                    "required": ["purpose", "requests", "failed", "sent_bytes", "answer_bytes"],
+                    "required": ["purpose", "requests", "failed", "refused", "sent_bytes", "answer_bytes"],
                     "properties": {
                       "purpose": {"type": "string"},
                       "requests": {"type": "integer"},
                       "failed": {"type": "integer"},
+                      "refused": {"type": "integer", "description": "Refused by the firewall before they left; not among requests."},
                       "sent_bytes": {"type": "integer"},
                       "answer_bytes": {"type": "integer"}
                     }

@@ -80,7 +80,7 @@ impl Http {
     fn made(way: Way, configure: Box<Configure>) -> anyhow::Result<Http> {
         let applied = current();
         let client = make(&applied, way, &configure)?;
-        let refusing = nowhere(configure(bare())).build()?;
+        let refusing = nowhere(configure(bare()), Unreachable::NoProxy).build()?;
         Ok(Http(Arc::new(Inner {
             way,
             configure,
@@ -89,25 +89,28 @@ impl Http {
         })))
     }
 
-    /// The client for the setup in use now, made again when it changed; and whether it goes
-    /// through the proxy.
-    fn client(&self) -> (reqwest::Client, bool) {
+    /// The client for the setup in use now, made again when it changed; whether it goes through
+    /// the proxy, and the proxy's host then.
+    fn client(&self) -> (reqwest::Client, bool, Option<String>) {
         let applied = current();
         let proxied = self.0.way.proxied(&applied.setup);
+        let proxy = applied.setup.at.as_ref().filter(|_| proxied);
+        let proxy = proxy.map(|proxy| proxy.host.clone());
         let mut made = self.0.made.lock().unwrap_or_else(|e| e.into_inner());
         if !Arc::ptr_eq(&made.0, &applied) {
             let client = make(&applied, self.0.way, &self.0.configure)
                 .unwrap_or_else(|_| self.0.refusing.clone());
             *made = (applied, client);
         }
-        (made.1.clone(), proxied)
+        (made.1.clone(), proxied, proxy)
     }
 
     pub fn request<U: IntoUrl>(&self, method: Method, url: U) -> Request {
-        let (client, proxied) = self.client();
+        let (client, proxied, proxy) = self.client();
         Request {
             purpose: self.0.way.purpose(),
             proxied,
+            proxy,
             builder: client.request(method, url),
         }
     }

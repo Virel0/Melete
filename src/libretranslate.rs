@@ -57,7 +57,7 @@ impl Client {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|err| anyhow::anyhow!("LibreTranslate: {}", err.without_url()))?
+            .map_err(|err| anyhow::anyhow!("LibreTranslate: {}", crate::proxy::said(err)))?
         {
             anyhow::ensure!(
                 bytes.len() + chunk.len() <= MAX_BYTES,
@@ -83,7 +83,7 @@ impl Client {
             .get(format!("{}/languages", self.base))
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("LibreTranslate: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("LibreTranslate: {}", crate::proxy::said(err)))?;
         let languages: Vec<Language> = serde_json::from_slice(&Self::body(response).await?)
             .map_err(|err| anyhow::anyhow!("LibreTranslate's answer: {err}"))?;
         Ok(languages.into_iter().map(|l| l.code).collect())
@@ -105,7 +105,7 @@ impl Client {
             .json(&body)
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("LibreTranslate: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("LibreTranslate: {}", crate::proxy::said(err)))?;
         let answer: Translated = serde_json::from_slice(&Self::body(response).await?)
             .map_err(|err| anyhow::anyhow!("LibreTranslate's answer: {err}"))?;
         anyhow::ensure!(

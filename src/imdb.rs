@@ -86,13 +86,13 @@ impl Client {
             .json(&json!({ "query": query }))
             .send()
             .await
-            .map_err(|err| anyhow::anyhow!("IMDb: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("IMDb: {}", crate::proxy::said(err)))?;
         let status = response.status();
         anyhow::ensure!(status.is_success(), "IMDb answered {status}");
         let body: Value = response
             .json()
             .await
-            .map_err(|err| anyhow::anyhow!("IMDb's answer: {}", err.without_url()))?;
+            .map_err(|err| anyhow::anyhow!("IMDb's answer: {}", crate::proxy::said(err)))?;
         if let Some(error) = body["errors"][0]["message"].as_str() {
             let not_found = error.contains("NOT_FOUND");
             anyhow::bail!(if not_found {

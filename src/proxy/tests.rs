@@ -718,3 +718,33 @@ async fn a_failed_request_says_why_underneath_without_its_address() {
     held.abort();
     answering.abort();
 }
+
+#[test]
+fn the_environments_proxy_is_known_by_its_host() {
+    let https = reqwest::Url::parse("https://lrclib.net/api").unwrap();
+    let http = reqwest::Url::parse("http://lrclib.net/api").unwrap();
+    let with = |set: &'static [(&str, &str)], url| {
+        environments(url, |name| {
+            let found = set.iter().find(|(n, _)| *n == name)?;
+            Some(found.1.to_owned())
+        })
+    };
+    assert_eq!(with(&[], &https), None);
+    assert_eq!(with(&[("HTTPS_PROXY", " ")], &https), None);
+    let gateway = Some("gateway".to_owned());
+    assert_eq!(
+        with(&[("HTTPS_PROXY", "http://me:pw@gateway:3128")], &https),
+        gateway
+    );
+    assert_eq!(with(&[("https_proxy", "gateway:3128")], &https), gateway);
+    assert_eq!(with(&[("HTTPS_PROXY", "http://gateway:3128")], &http), None);
+    assert_eq!(
+        with(&[("ALL_PROXY", "socks5://gateway:1080")], &http),
+        gateway
+    );
+    // One that can't be read is a host nothing allows.
+    assert_eq!(
+        with(&[("ALL_PROXY", "http://:x")], &http),
+        Some(String::new())
+    );
+}

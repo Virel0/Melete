@@ -30,6 +30,7 @@ mod episode_orders;
 mod events;
 pub(crate) mod favourites;
 mod filler_skip;
+mod firewall;
 mod high_frame_rate;
 mod import;
 mod indexers;

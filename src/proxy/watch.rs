@@ -15,7 +15,7 @@ use crate::admin_health::{Finding, Level};
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
-/// Why a connection through the proxy wasn't made. Nothing was sent direct instead.
+/// Why a connection wasn't made, through the proxy or at all. Nothing was sent direct instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Unreachable {
     /// The proxy itself didn't answer, at its address.
@@ -25,6 +25,8 @@ pub enum Unreachable {
     Through(String),
     /// Set to go through the proxy, but none is set.
     NoProxy,
+    /// The firewall is on and doesn't allow the address, or the proxy's.
+    NotAllowed,
 }
 
 impl std::fmt::Display for Unreachable {
@@ -40,6 +42,9 @@ impl std::fmt::Display for Unreachable {
             ),
             Unreachable::NoProxy => f.write_str(
                 "This is set to go through the proxy, but no proxy is set, so nothing was sent",
+            ),
+            Unreachable::NotAllowed => f.write_str(
+                "Melete's firewall doesn't allow this address, so nothing was sent to it; an admin can allow it under Firewall",
             ),
         }
     }
@@ -193,8 +198,9 @@ pub fn finding() -> Option<Finding> {
 /// The connector layer every proxied client gets.
 #[derive(Clone)]
 pub(super) struct Watch {
-    /// The proxy's address and where to knock to see whether it answers; None refuses all.
-    proxy: Option<(String, String, u16)>,
+    /// The proxy's address and where to knock to see whether it answers, or why every connection
+    /// is refused.
+    proxy: Result<(String, String, u16), Unreachable>,
     status: Option<Arc<Status>>,
 }
 
@@ -202,14 +208,14 @@ impl Watch {
     pub(super) fn through(proxy: &Proxy, status: Option<Arc<Status>>) -> Watch {
         let host = proxy.host.trim_start_matches('[').trim_end_matches(']');
         Watch {
-            proxy: Some((proxy.address(), host.to_owned(), proxy.port)),
+            proxy: Ok((proxy.address(), host.to_owned(), proxy.port)),
             status,
         }
     }
 
-    pub(super) fn refusing() -> Watch {
+    pub(super) fn refusing(why: Unreachable) -> Watch {
         Watch {
-            proxy: None,
+            proxy: Err(why),
             status: None,
         }
     }
@@ -244,14 +250,15 @@ where
 
     fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), BoxError>> {
         match self.watch.proxy {
-            Some(_) => self.inner.poll_ready(cx),
-            None => Poll::Ready(Ok(())),
+            Ok(_) => self.inner.poll_ready(cx),
+            Err(_) => Poll::Ready(Ok(())),
         }
     }
 
     fn call(&mut self, request: R) -> Self::Future {
-        let Some((address, host, port)) = self.watch.proxy.clone() else {
-            return Box::pin(async { Err(Box::new(Unreachable::NoProxy) as BoxError) });
+        let (address, host, port) = match self.watch.proxy.clone() {
+            Ok(proxy) => proxy,
+            Err(why) => return Box::pin(async { Err(Box::new(why) as BoxError) }),
         };
         let status = self.watch.status.clone();
         let connecting = self.inner.call(request);

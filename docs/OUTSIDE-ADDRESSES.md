@@ -22,7 +22,7 @@ table, or one in the table is no longer in the code. What each service is sent i
 | `openlibrary.org`, `covers.openlibrary.org` | Open Library | `MELETE_OPEN_LIBRARY` is on |
 | `api.mangaupdates.com` | MangaUpdates | `MELETE_MANGAUPDATES` is on |
 | `lrclib.net` | LRCLIB | `MELETE_LYRICS` is `lrclib` |
-| `api.opensubtitles.com` | OpenSubtitles | `MELETE_OPENSUBTITLES_KEY` is set |
+| `api.opensubtitles.com`, `www.opensubtitles.com` | OpenSubtitles, and its files | `MELETE_OPENSUBTITLES_KEY` is set |
 | `openrouter.ai` | OpenRouter | `MELETE_OPENROUTER_KEY` is set and `MELETE_OPENROUTER` isn't off |
 | `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com` | GitHub, for the local AI's model files | `MELETE_LOCAL_AI_DOWNLOAD` is on and an admin presses Download |
 | `caching.graphql.imdb.com` | IMDb | An admin adds an IMDb import list |
@@ -41,6 +41,9 @@ while importing from them, a styled subtitles feed, an OpenID Connect provider, 
 server for alerts, a proxy, and the VPN's control address. Some lead to others: a tracker's download
 link, or a subtitles feed's attachments, may be on another host, never one on the local network
 unless the service itself is.
+
+An admin can turn on Melete's own firewall, which lets it connect only to the addresses they allow.
+Those another address leads to are listed there once they've been refused.
 
 ## Not Melete itself
 

@@ -1,5 +1,5 @@
 //! Following redirects: up to a number of them, only to where a service says it may be sent on
-//! to, each noted with its request.
+//! to and the firewall allows, each noted with its request.
 
 use reqwest::Url;
 use reqwest::redirect::Policy;
@@ -18,8 +18,10 @@ pub fn redirects(
         if attempt.previous().len() > most {
             attempt.error("too many redirects")
         } else if may(attempt.url()) {
-            outgoing::sent_on(attempt.url());
-            attempt.follow()
+            match outgoing::sent_on(attempt.url()) {
+                Ok(()) => attempt.follow(),
+                Err(refused) => attempt.error(refused),
+            }
         } else {
             attempt.error(elsewhere)
         }
