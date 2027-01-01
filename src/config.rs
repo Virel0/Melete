@@ -339,6 +339,7 @@ pub struct Lookups {
 
 fn lookups(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Lookups> {
     switch(get, "MELETE_DEEZER_PICTURES")?;
+    switch(get, "MELETE_OPEN_LIBRARY_SERIES")?;
     Ok(Lookups {
         open_library: switch(get, "MELETE_OPEN_LIBRARY")?,
         mangaupdates: switch(get, "MELETE_MANGAUPDATES")?,

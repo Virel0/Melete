@@ -27,6 +27,7 @@ const TASKS = {
   "stem-splitting": "Splitting tracks into parts (Auto DJ)",
   following: "Followed artists",
   "album-covers": "Album covers by name",
+  "book-series": "Book series",
   "rss-sync": "RSS sync",
   "import-lists": "Import lists",
   "offline-copies": "Offline copies",

@@ -84,28 +84,80 @@ export function narrowed(titles, { q = "", kind = "", show = "", sort = "title" 
     .sort(SORTS[sort] ?? SORTS.title);
 }
 
-// Every book series with more than one book here, by name: [{ name, entries }].
+// Every book series with more than one book here (copies of one book are one), by name:
+// [{ name, entries, placed }], in order, the first `placed` of them known to be. The books it gives
+// no number come last, but for one the series is named after, which is number 1 while no other is.
 export function bookSeries(library) {
   const series = new Map();
+  const named = [];
   for (const e of library) {
-    // A book in no series carries its own title as one.
-    if (e.kind !== "book" || (e.series === e.title && e.number === null)) continue;
+    if (e.kind !== "book") continue;
     const key = `${e.library_id} ${e.series}`;
+    // A book in no series carries its own title as one; so does one its series is named after.
+    if (e.series === e.title && e.number === null) {
+      named.push([key, e]);
+      continue;
+    }
     if (!series.has(key)) series.set(key, { name: e.series, entries: [] });
     series.get(key).entries.push(e);
   }
-  return [...series.values()].filter((s) => s.entries.length > 1);
+  // It's in the series of that name when another book there is by its author.
+  for (const [key, e] of named) {
+    const entries = series.get(key)?.entries;
+    const by = new Set(e.authors.map(authorKey));
+    if (entries?.some((o) => o.authors.some((a) => by.has(authorKey(a))))) entries.push(e);
+  }
+  return [...series.values()]
+    .filter((s) => differentBooks(s.entries) > 1)
+    .map((s) => {
+      const first = s.entries.some((e) => e.number !== null && Number(e.number) === 1);
+      const LAST = 3;
+      const place = (e) => (e.number === null ? (!first && e.title === s.name ? 1 : LAST) : Number(e.number) < 1 ? 0 : 2);
+      return { ...s, entries: s.entries.sort((a, b) => place(a) - place(b)), placed: s.entries.filter((e) => place(e) < LAST).length };
+    });
+}
+
+// Which book of its series each of these is, the same for copies of one: its title and number. One
+// without a number is the only book called that, or null when several are and it could be any.
+function whichBook(entries) {
+  const numbers = new Map(entries.map((e) => [e.title, new Set()]));
+  for (const e of entries) if (e.number !== null) numbers.get(e.title).add(e.number);
+  return (e) => {
+    const of = [...numbers.get(e.title)];
+    return e.number === null && of.length > 1 ? null : JSON.stringify([e.title, e.number ?? of[0] ?? null]);
+  };
+}
+
+// How many books these are, copies of one being one.
+const differentBooks = (entries) => new Set(entries.map(whichBook(entries)).filter((b) => b !== null)).size;
+
+// An author's name as compared, whichever way round and spaced it's written: "Rowling, J.K." is
+// "J. K. Rowling".
+const authorKey = (name) => (name.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [name]).sort().join(" ");
+
+// A series of books as a title to show and open, by its first book's cover and page.
+export function collectionOf({ name, entries }, places) {
+  const read = entries.filter((e) => readingOf(e, places) === "read").length;
+  // The first spelling the right way round is the one shown.
+  const names = entries.map((e) => e.author).filter(Boolean);
+  const several = new Set(names.map(authorKey)).size > 1;
+  return { name, entries, read, author: several ? "Several authors" : names.find((n) => !n.includes(",")) ?? names[0] ?? null };
 }
 
 // Next in the series you've read some of: the first not read after the last one read, for a
-// series with nothing being read now; the series read last first.
+// series with nothing being read now; the series read last first. A book without a number isn't
+// known to come next, nor where having read it leaves you, unless it's the first.
 export function nextUp(library, places) {
   const comics = titlesOf(library, places).filter((t) => t.kind === "manga" && t.entries.length > 1);
   const next = [];
-  for (const { entries } of [...comics, ...bookSeries(library)]) {
-    const states = entries.map((e) => readingOf(e, places));
-    if (states.includes("reading") || !states.includes("read")) continue;
-    const entry = entries.slice(states.lastIndexOf("read") + 1).find((e) => readingOf(e, places) === "unread");
+  for (const { entries, placed = entries.length } of [...comics, ...bookSeries(library)]) {
+    if (entries.some((e) => readingOf(e, places) === "reading")) continue;
+    // Having read one copy of a book is having read it.
+    const which = entries[0].kind === "book" ? whichBook(entries) : (e) => e.id;
+    const read = new Set(entries.filter((e) => readingOf(e, places) === "read").map(which));
+    const unread = entries.slice(0, placed).map((e) => !read.has(which(e)));
+    const last = unread.lastIndexOf(false);
+    const entry = last < 0 ? null : entries[unread.indexOf(true, last)];
     if (entry) next.push({ entry, at: Math.max(...entries.map((e) => readAt(e, places))) });
   }
   return next.sort((a, b) => b.at - a.at).slice(0, MOST).map((n) => n.entry);

@@ -264,14 +264,18 @@ async fn scan_noting(
         )
         .await??
     };
-    store(
+    let report = store(
         pool,
         library,
         &found,
         read,
         (walked.skipped, &walked.ignored),
     )
-    .await
+    .await?;
+    if kind != LibraryKind::Comics {
+        crate::books::series::regroup_noting(pool).await;
+    }
+    Ok(report)
 }
 
 /// The editions among the files a walk found: each book or comic file, and each folder holding
