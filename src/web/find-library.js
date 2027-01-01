@@ -87,9 +87,9 @@ export function librarySearch() {
       api(`/series?${query}&sort=match`),
       quiet(`/people?${query}`, []),
       kept("/collections"),
-      quiet(`/music/artists?${query}`, none),
+      quiet(`/music/artists?${query}&sort=match`, none),
       quiet(`/music/albums?${query}&sort=match`, none),
-      quiet(`/music/tracks?${query}&q_in=track&sort=title`, none),
+      quiet(`/music/tracks?${query}&q_in=track&sort=match`, none),
       kept("/playlists"),
       kept("/books/library"),
     ]);

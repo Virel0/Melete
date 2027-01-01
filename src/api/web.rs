@@ -748,8 +748,8 @@ mod tests {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
         assert!(module("palette.js").contains("librarySearch()"));
         let found = module("find-library.js");
-        assert!(found.contains("quiet(`/music/artists?${query}`, none)"));
-        assert!(found.contains("quiet(`/music/tracks?${query}&q_in=track&sort=title`, none)"));
+        assert!(found.contains("quiet(`/music/artists?${query}&sort=match`, none)"));
+        assert!(found.contains("quiet(`/music/tracks?${query}&q_in=track&sort=match`, none)"));
         assert!(found.contains("#/music/albums/${t.album_id}?track=${t.id}"));
         assert!(module("music.js").contains(r#"albumPage(id, ctx, params.get("track"))"#));
         assert!(module("music-album.js").contains(r#"row.classList.add("found")"#));

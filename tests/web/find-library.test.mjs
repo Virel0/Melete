@@ -78,7 +78,7 @@ test("the server is asked for what fits closest, and no kind is listed past the 
   assert.deepEqual([books.items.length, books.total, books.more], [3, 6, [["Every book and comic", "#/books?q=tide"]]]);
   assert.equal(books.items[0].name, "Tide");
   assert.deepEqual([collections.items.length, collections.total, collections.more, collections.unsearched], [3, 4, [["Every collection", "#/collections"]], true]);
-  for (const list of ["/movies?", "/series?", "/music/albums?"]) {
+  for (const list of ["/movies?", "/series?", "/music/artists?", "/music/albums?", "/music/tracks?"]) {
     assert.ok(globalThis.asked.find((p) => p.startsWith(list)).includes("&sort=match"), list);
   }
 });
