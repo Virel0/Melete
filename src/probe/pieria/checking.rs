@@ -8,6 +8,7 @@
 use super::*;
 use crate::jobs::pace::Pace;
 use std::collections::HashSet;
+use std::time::SystemTime;
 
 /// The task's name on the Tasks page.
 pub(crate) const TASK: &str = "pieria-check";
@@ -56,6 +57,9 @@ struct File {
     modified_at: i64,
 }
 
+/// A file's size and when it was last changed.
+type Stamp = (u64, SystemTime);
+
 /// What comparing one file came to, as stored.
 #[derive(Debug, PartialEq, Eq)]
 struct Found {
@@ -92,11 +96,13 @@ pub(crate) async fn run(
         }
         let _item = pace.item();
         let path = Path::new(&file.root).join(&file.rel_path);
-        if crate::library::health::opens(&path).await.is_err() {
+        let Some(before) = stamp(&path).await else {
             report.later += 1;
             continue;
-        }
-        let Some(found) = compare_one(ffprobe, program, &path).await? else {
+        };
+        let found = compare_one(ffprobe, program, &path, before).await?;
+        // Changed or not answering by now: what was read may not be of this file as it is.
+        let (Some(found), true) = (found, stamp(&path).await == Some(before)) else {
             report.later += 1;
             continue;
         };
@@ -172,8 +178,25 @@ async fn pending(pool: &SqlitePool, version: &str) -> sqlx::Result<Vec<File>> {
     .await
 }
 
+/// The file's size and time as they are now; None when it doesn't open, or its library doesn't
+/// answer.
+async fn stamp(path: &Path) -> Option<Stamp> {
+    use crate::library::health::{LIMIT, within};
+    let at = path.to_path_buf();
+    let read = move || {
+        let now = std::fs::File::open(at)?.metadata()?;
+        std::io::Result::Ok((now.len(), now.modified()?))
+    };
+    within(path, LIMIT, read).await.ok()?.ok()
+}
+
 /// Reads one file with both; None when it can't be read now.
-async fn compare_one(ffprobe: &Path, program: &Path, path: &Path) -> anyhow::Result<Option<Found>> {
+async fn compare_one(
+    ffprobe: &Path,
+    program: &Path,
+    path: &Path,
+    before: Stamp,
+) -> anyhow::Result<Option<Found>> {
     let reference = match crate::probe::chapters::reference(ffprobe, path).await {
         Ok(reference) => reference,
         Err(ProbeError::Failed(_)) => {
@@ -188,7 +211,7 @@ async fn compare_one(ffprobe: &Path, program: &Path, path: &Path) -> anyhow::Res
         Err(err @ ProbeError::Unavailable(_)) => bail!("{err}"),
     };
     let media = media(&reference.info);
-    let answer = match patient(program, path, PROBE_TIMEOUT).await {
+    let answer = match patient(program, path, before, PROBE_TIMEOUT).await {
         // Pieria leaves a file's overall bit rate to Melete, which works it out from the size.
         Ok(mut other) => {
             if other.info.bit_rate.is_none() {
@@ -221,11 +244,20 @@ async fn compare_one(ffprobe: &Path, program: &Path, path: &Path) -> anyhow::Res
 }
 
 /// Pieria's answer, asked for twice when the first takes too long: a busy disk isn't Pieria's
-/// doing, and what's kept isn't asked again.
-async fn patient(program: &Path, path: &Path, budget: Duration) -> Result<Probed, Failure> {
+/// doing, and what's kept isn't asked again. The wait in between can be long, so the file has to
+/// open and be as it was `before`.
+async fn patient(
+    program: &Path,
+    path: &Path,
+    before: Stamp,
+    budget: Duration,
+) -> Result<Probed, Failure> {
     match candidate(program, path, budget).await {
         Err(Failure::TimedOut) => {
             crate::transcode::after_viewers().await;
+            if stamp(path).await != Some(before) {
+                return Err(Failure::Read);
+            }
             candidate(program, path, budget).await
         }
         answer => answer,

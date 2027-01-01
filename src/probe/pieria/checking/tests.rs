@@ -41,15 +41,21 @@ async fn turn_on(pool: &SqlitePool) {
 /// A stand-in that says its version, and answers every file with `exit`.
 fn stand_in(dir: &Path, version: &str, exit: i32) -> PathBuf {
     let path = dir.join(format!("pieria-{version}-{exit}"));
-    std::fs::write(
-        &path,
-        format!(
-            "#!/bin/sh\n[ \"$1\" = --version ] && echo 'pieria {version}' && exit 0\nexit {exit}\n"
-        ),
-    )
-    .unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let said = format!("[ \"$1\" = --version ] && echo 'pieria {version}' && exit 0");
+    script(&path, &format!("#!/bin/sh\n{said}\nexit {exit}\n"));
     path
+}
+
+/// Writes a program to start at once. `cp` writes it, so that no program another test starts
+/// meanwhile holds it open for writing, which would keep it from starting.
+fn script(path: &Path, text: &str) {
+    let draft = path.with_extension("draft");
+    std::fs::write(&draft, text).unwrap();
+    let copied = std::process::Command::new("cp")
+        .args([&draft, path])
+        .status();
+    assert!(copied.unwrap().success());
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
 async fn stored(pool: &SqlitePool) -> Vec<(String, String, String, String)> {
@@ -158,14 +164,54 @@ async fn a_slow_first_answer_is_asked_for_once_more() {
     let clip = testing::make_clip(dir.path());
     let program = dir.path().join("slow-once");
     let asked = dir.path().join("asked");
-    let script = format!(
+    let text = format!(
         "#!/bin/sh\n[ -e '{0}' ] && exit 4\n: > '{0}'\nexec /bin/sleep 30\n",
         asked.display()
     );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let answer = patient(&program, &clip, Duration::from_secs(3)).await;
+    script(&program, &text);
+    let before = stamp(&clip).await.unwrap();
+    let answer = patient(&program, &clip, before, Duration::from_secs(3)).await;
     assert!(matches!(answer, Err(Failure::Unsupported)), "{answer:?}");
+}
+
+#[tokio::test]
+async fn a_file_changed_while_waiting_is_not_asked_for_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = testing::make_clip(dir.path());
+    let before = stamp(&clip).await.unwrap();
+    let program = dir.path().join("slow");
+    let text = format!(
+        "#!/bin/sh\necho more >> '{}'\nexec /bin/sleep 30\n",
+        clip.display()
+    );
+    script(&program, &text);
+    let answer = patient(&program, &clip, before, Duration::from_secs(3)).await;
+    assert!(matches!(answer, Err(Failure::Read)), "{answer:?}");
+    let once = std::fs::metadata(&clip).unwrap().len();
+    assert_eq!(once, before.0 + 5, "asked a second time");
+}
+
+#[tokio::test]
+async fn a_file_changed_while_it_was_read_waits_for_the_next_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pool, clip) = library(dir.path()).await;
+    turn_on(&pool).await;
+    let tools = tempfile::tempdir().unwrap();
+    let program = tools.path().join("changes-it");
+    let text = format!(
+        "#!/bin/sh\n[ \"$1\" = --version ] && echo 'pieria 1.0.0' && exit 0\necho more >> '{}'\nexit 4\n",
+        clip.display()
+    );
+    script(&program, &text);
+    let report = run(&pool, Path::new("ffprobe"), &program).await.unwrap();
+    assert_eq!(
+        report.unwrap(),
+        Report {
+            later: 1,
+            ..Report::default()
+        }
+    );
+    assert!(stored(&pool).await.is_empty());
 }
 
 #[tokio::test]
