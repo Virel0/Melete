@@ -54,11 +54,18 @@ impl Client {
                 return Ok(doc.series());
             }
         }
-        let docs = self.docs(&[("title", title), ("author", author)]).await?;
-        Ok(docs
-            .iter()
-            .filter(|d| d.is_by(author) && same(&d.title, title))
-            .find_map(Doc::series))
+        let mut docs = self.docs(&[("title", title), ("author", author)]).await?;
+        docs.retain(|d| d.is_by(author) && same(&d.title, title));
+        // Called exactly that, it's the book. What's called that with more behind it may be its
+        // subtitle or another book ("Mistborn: The Well of Ascension"): believed only when no
+        // book is called exactly that, and when all of them are in one place.
+        let exact = |d: &&Doc| comparable(&d.title) == comparable(title);
+        if docs.iter().any(|d| exact(&d)) {
+            return Ok(docs.iter().filter(exact).find_map(Doc::series));
+        }
+        let mut places = docs.iter().map(Doc::series);
+        let first = places.next().flatten();
+        Ok(first.filter(|first| places.all(|p| p.as_ref() == Some(first))))
     }
 
     async fn docs(&self, asked: &[(&str, &str)]) -> anyhow::Result<Vec<Doc>> {
@@ -148,6 +155,16 @@ mod tests {
         assert_eq!(sent.len(), 1);
         assert_eq!(sent[0]["q"], "isbn:9780441172719");
         assert!(!sent[0].contains_key("title"));
+    }
+
+    #[tokio::test]
+    async fn another_book_beginning_the_same_lends_no_series() {
+        let (client, _) = testing::start().await;
+        let of = async |title| client.series_of(title, "B. Sanderson", None).await.unwrap();
+        assert_eq!(of("Mistborn").await, None, "the book itself has none");
+        assert_eq!(of("Legion").await, None, "two books, each in its own place");
+        let only = of("Skyward").await.unwrap();
+        assert_eq!(only.number.map(|n| n.text).as_deref(), Some("1"));
     }
 
     #[test]

@@ -84,19 +84,30 @@ export function narrowed(titles, { q = "", kind = "", show = "", sort = "title" 
     .sort(SORTS[sort] ?? SORTS.title);
 }
 
-// Every book series with more than one book here, by name: [{ name, entries }], in order: the
-// books it gives no number come last.
+// Every book series with more than one book here (copies of one book are one), by name:
+// [{ name, entries }], in order: the books it gives no number come last.
 export function bookSeries(library) {
   const series = new Map();
+  const named = [];
   for (const e of library) {
-    // A book in no series carries its own title as one.
-    if (e.kind !== "book" || (e.series === e.title && e.number === null)) continue;
+    if (e.kind !== "book") continue;
     const key = `${e.library_id} ${e.series}`;
+    // A book in no series carries its own title as one; so does one its series is named after.
+    if (e.series === e.title && e.number === null) {
+      named.push([key, e]);
+      continue;
+    }
     if (!series.has(key)) series.set(key, { name: e.series, entries: [] });
     series.get(key).entries.push(e);
   }
+  // It's in the series of that name when another book there is by its author.
+  for (const [key, e] of named) {
+    const entries = series.get(key)?.entries;
+    const by = new Set(e.authors.map(authorKey));
+    if (entries?.some((o) => o.authors.some((a) => by.has(authorKey(a))))) entries.push(e);
+  }
   return [...series.values()]
-    .filter((s) => s.entries.length > 1)
+    .filter((s) => new Set(s.entries.map((e) => e.title)).size > 1)
     .map((s) => ({ ...s, entries: s.entries.sort((a, b) => (a.number === null) - (b.number === null)) }));
 }
 

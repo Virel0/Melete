@@ -91,26 +91,26 @@ pub async fn regroup(pool: &SqlitePool) -> sqlx::Result<usize> {
     )))
     .fetch_all(pool)
     .await?;
+    let names = names(&works);
+    let as_named = |work: &Work, name: &str| {
+        let key = (titles::author_key(&work.author), titles::plain(name));
+        names.get(&key).cloned().unwrap_or_else(|| name.to_owned())
+    };
     let known: Vec<Book> = works
         .iter()
         .map(|w| Book {
             id: w.id,
             title: w.title.clone(),
             author: w.author.clone(),
-            series: w.own().or(w.found.as_deref()).map(str::to_owned),
+            series: w.own().or(w.found.as_deref()).map(|name| as_named(w, name)),
         })
         .collect();
     let mut by_title = titles::places(&known);
-    let names = own_names(&works);
     let mut changes = Vec::new();
     for work in works.iter().filter(|w| w.own().is_none()) {
-        let found = work.found.as_ref().map(|name| {
-            // As the author's own files write it, when they do.
-            let key = (titles::author_key(&work.author), titles::plain(name));
-            Place {
-                series: names.get(&key).unwrap_or(name).clone(),
-                number: work.found_number.as_deref().and_then(Number::parse),
-            }
+        let found = work.found.as_ref().map(|name| Place {
+            series: as_named(work, name),
+            number: work.found_number.as_deref().and_then(Number::parse),
         });
         let from = if found.is_some() {
             "open_library"
@@ -142,15 +142,16 @@ pub async fn regroup(pool: &SqlitePool) -> sqlx::Result<usize> {
     Ok(changed)
 }
 
-/// The series the works' own files name, by author and plain name.
-fn own_names(works: &[Work]) -> HashMap<(String, String), String> {
+/// The one name each series goes by, by author and plain name ("The Mistborn Trilogy" is
+/// "Mistborn"): as the author's own files write it, when they do, else as Open Library first does.
+fn names(works: &[Work]) -> HashMap<(String, String), String> {
+    let own = works.iter().filter_map(|w| Some((w, w.own()?)));
+    let found = works.iter().filter_map(|w| Some((w, w.found.as_deref()?)));
     let mut names = HashMap::new();
-    for work in works {
-        if let Some(name) = work.own() {
-            names
-                .entry((titles::author_key(&work.author), titles::plain(name)))
-                .or_insert_with(|| name.to_owned());
-        }
+    for (work, name) in own.chain(found) {
+        names
+            .entry((titles::author_key(&work.author), titles::plain(name)))
+            .or_insert_with(|| name.to_owned());
     }
     names
 }

@@ -350,7 +350,8 @@ pub mod testing {
     /// A PNG's first bytes, as the fake's cover 1234.
     pub const COVER: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
 
-    /// A fake Open Library, with "Dune Messiah" second in a series ([`super::series`]): a search
+    /// A fake Open Library, with "Dune Messiah" second in a series, and titles that begin as
+    /// other books' do ([`super::series`]): a search
     /// for "Dune" finds the novel (twice over, an ISBN-10 and
     /// its ISBN-13 among its editions', with cover 1234), one with no author, and one with no
     /// id; any other finds nothing. Its covers server has cover 1234 ([`COVER`]), sends
@@ -384,6 +385,21 @@ pub mod testing {
                                  "series_name": ["Omnibuses"], "series_position": ["9"]},
                                 {"title": "Dune Messiah", "author_name": ["Frank Herbert"],
                                  "series_name": ["Dune", "Best of"], "series_position": ["2", "7"]},
+                            ]),
+                            "Mistborn" => serde_json::json!([
+                                {"title": "Mistborn: The Well", "author_name": ["B. Sanderson"],
+                                 "series_name": ["Mistborn"], "series_position": ["2"]},
+                                {"title": "Mistborn", "author_name": ["B. Sanderson"]},
+                            ]),
+                            "Legion" => serde_json::json!([
+                                {"title": "Legion: One", "author_name": ["B. Sanderson"],
+                                 "series_name": ["Legion"], "series_position": ["1"]},
+                                {"title": "Legion: Two", "author_name": ["B. Sanderson"],
+                                 "series_name": ["Legion"], "series_position": ["2"]},
+                            ]),
+                            "Skyward" => serde_json::json!([
+                                {"title": "Skyward: A Novel", "author_name": ["B. Sanderson"],
+                                 "series_name": ["Skyward"], "series_position": ["1"]},
                             ]),
                             "isbn:9780441172719" => serde_json::json!([
                                 {"title": "Dune", "author_name": ["Frank Herbert"],
