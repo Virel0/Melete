@@ -132,6 +132,32 @@ async fn a_series_a_file_names_is_never_changed_and_gathers_the_others() {
 }
 
 #[tokio::test]
+async fn two_names_for_one_series_dont_split_it() {
+    let pool = library().await;
+    for (id, title) in [
+        (1, "The Final Empire"),
+        (2, "The Hero of Ages"),
+        (3, "The Well of Ascension (Mistborn 2)"),
+    ] {
+        book(&pool, id, 1, title, "Brandon Sanderson").await;
+    }
+    run(
+        &pool,
+        "INSERT INTO book_series_lookups (work_id, title, author, series, number, fetched_at)
+             VALUES (1, 'x', 'x', 'The Mistborn Trilogy', '1', 0), (2, 'x', 'x', 'Mistborn', '3', 0);",
+    )
+    .await;
+    regroup(&pool).await.unwrap();
+    let expected = [
+        (1, "The Mistborn Trilogy 1 open_library".to_owned()),
+        (2, "The Mistborn Trilogy 3 open_library".to_owned()),
+        (3, "The Mistborn Trilogy 2 titles".to_owned()),
+    ];
+    assert_eq!(series(&pool).await, expected);
+    assert_eq!(regroup(&pool).await.unwrap(), 0, "settled");
+}
+
+#[tokio::test]
 async fn open_library_is_asked_once_about_each_book_and_only_when_its_on() {
     let pool = library().await;
     let (client, log) = testing::start().await;

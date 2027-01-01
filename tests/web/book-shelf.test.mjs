@@ -90,6 +90,13 @@ test("a series is a collection in order, its unnumbered books last and never sai
   assert.deepEqual(nextUp(books, placesOf({ 2: [1, 5], 3: [1, 6] })), []);
 });
 
+test("a book its series is named after is in it, and another author's of that name isn't", () => {
+  const books = [book(1, "Mistborn", "Sanderson, B."), book(2, "The Well", "B. Sanderson", "Mistborn", "2"), book(3, "Mistborn", "C. Other"), book(4, "Salt Roads", "A. Rowe")];
+  assert.deepEqual(bookSeries(books).map((s) => s.entries.map((e) => e.id)), [["2", "1"]]);
+  assert.deepEqual(bookSeries([books[0], books[2], books[3]]), [], "books called the same are no series");
+  assert.deepEqual(bookSeries([book(5, "Low", "A. Rowe", "Tides", "1"), book(6, "Low", "A. Rowe", "Tides", "1")]), [], "nor two copies of one");
+});
+
 test("one author spelled several ways is still one author of a collection", () => {
   const by = (...names) => collectionOf({ name: "Tides", entries: names.map((n, i) => book(i, `Tide ${i}`, n, "Tides")) }, new Map()).author;
   assert.equal(by("Rowe, A. B.", "A.B. Rowe", "A. B. Rowe"), "A.B. Rowe");
