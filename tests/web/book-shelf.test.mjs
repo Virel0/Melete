@@ -118,6 +118,14 @@ test("another copy of a book that's read isn't next", () => {
   assert.deepEqual(nextUp(books, placesOf({ 1: [1, 5] })).map((e) => e.id), ["3"]);
   const named = [book(4, "Tides", "A. Rowe"), book(5, "Tides", "A. Rowe"), book(3, "High", "A. Rowe", "Tides", "2")];
   assert.deepEqual(nextUp(named, placesOf({ 4: [1, 5] })).map((e) => e.id), ["3"]);
+  const loose = [book(6, "Low", "A. Rowe", "Tides"), book(1, "Low", "A. Rowe", "Tides", "1"), book(3, "High", "A. Rowe", "Tides", "2")];
+  assert.deepEqual(nextUp(loose, placesOf({ 6: [1, 5] })).map((e) => e.id), ["3"], "the only book called that, number or not");
+});
+
+test("a copy without a number of volumes called the same could be any of them", () => {
+  const books = [book(1, "Tales", "A. Rowe", "Tides", "1"), book(2, "Tales", "A. Rowe", "Tides", "2"), book(3, "Tales", "A. Rowe", "Tides", "3"), book(4, "Tales", "A. Rowe", "Tides")];
+  assert.deepEqual(nextUp(books, placesOf({ 1: [1, 5], 4: [1, 9] })).map((e) => e.id), ["2"], "so it hides none");
+  assert.deepEqual(nextUp(books, placesOf({ 4: [1, 9] })), [], "nor says where you are");
 });
 
 test("one author spelled several ways is still one author of a collection", () => {
