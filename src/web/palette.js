@@ -201,9 +201,9 @@ async function notHere(pal, q) {
       name: d.year ? `${d.title} (${d.year})` : d.title,
       href: `#/search?${new URLSearchParams({ q: d.title })}`,
       kind: d.kind === "movie" ? "Movie, not here yet" : "Series, not here yet",
-      score: closeness(d.title, q),
+      // TMDB finds titles by their other names too: those fit loosest, but they do.
+      score: Math.max(1, closeness(d.title, q)),
     }))
-    .filter((d) => d.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, EACH);
 }

@@ -16,7 +16,7 @@ use super::auth::{AppState, CurrentUser, require_user};
 use super::media::artwork_url;
 use crate::access::Access;
 use crate::collection::{Title, Which};
-use crate::search_keys::fold;
+use crate::search_keys::{closeness, compared, fold};
 
 /// The size people's pictures are given at.
 pub(super) const PROFILE_SIZE: &str = "w185";
@@ -163,8 +163,8 @@ struct PeopleQuery {
     limit: Option<i64>,
 }
 
-/// The people called `q` with a title in the library that the user may see: whose name starts
-/// with it first, then who has the most titles here. Accents and punctuation don't count.
+/// The people called `q` with a title in the library that the user may see: whose name fits it
+/// closest first, then who has the most titles here. Accents and punctuation don't count.
 async fn people(
     State(pool): State<SqlitePool>,
     Extension(current): Extension<CurrentUser>,
@@ -184,39 +184,34 @@ async fn people(
     let names: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM tmdb_people")
         .fetch_all(&pool)
         .await?;
-    let mut called: Vec<i64> = Vec::new();
-    let mut first: Vec<i64> = Vec::new();
-    for (id, name) in names {
-        let name = fold(&name);
-        if name.starts_with(&wanted) {
-            first.push(id);
-        }
-        if name.contains(&wanted) {
-            called.push(id);
-        }
-    }
+    let compared = compared(&query.q);
+    // Each one called so, with how closely.
+    let called: serde_json::Map<String, Value> = names
+        .into_iter()
+        .filter(|(_, name)| fold(name).contains(&wanted))
+        .map(|(id, name)| (id.to_string(), json!(closeness(&name, &compared))))
+        .collect();
     let rows: Vec<(i64, String, Option<String>, i64)> =
         sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT p.id, p.name, p.profile_path, count(*) AS titles
              FROM (SELECT c.person_id, 'movie' AS kind, x.id
                    FROM tmdb_credits c JOIN movies x ON x.match_tmdb_id = c.movie_tmdb_id
                        AND x.missing_since IS NULL
-                   WHERE c.person_id IN (SELECT value FROM json_each(?1)) AND {}
+                   WHERE c.person_id IN (SELECT CAST(key AS INTEGER) FROM json_each(?1)) AND {}
                    UNION
                    SELECT c.person_id, 'series', x.id
                    FROM tmdb_credits c JOIN series x ON x.match_tmdb_id = c.series_tmdb_id
                        AND x.missing_since IS NULL
-                   WHERE c.person_id IN (SELECT value FROM json_each(?1)) AND {}) t
+                   WHERE c.person_id IN (SELECT CAST(key AS INTEGER) FROM json_each(?1)) AND {}) t
              JOIN tmdb_people p ON p.id = t.person_id
              GROUP BY p.id
-             ORDER BY p.id IN (SELECT value FROM json_each(?2)) DESC, titles DESC,
-                 p.name COLLATE NOCASE, p.id
-             LIMIT ?3",
+             ORDER BY (SELECT value FROM json_each(?1) WHERE key = CAST(p.id AS TEXT)),
+                 titles DESC, p.name COLLATE NOCASE, p.id
+             LIMIT ?2",
             current.access.movie_sql("x"),
             current.access.series_sql("x"),
         )))
         .bind(Value::from(called).to_string())
-        .bind(Value::from(first).to_string())
         .bind(limit)
         .fetch_all(&pool)
         .await?;
@@ -500,6 +495,15 @@ mod tests {
         );
         let (_, one) = get(&app, &token, "/api/v1/people?q=zoe&limit=1").await;
         assert_eq!(names(one).len(), 1);
+        // Someone called just that comes first, however few titles they have.
+        let (_, exact) = get(&app, &token, "/api/v1/people?q=zoe%20brook&limit=1").await;
+        assert_eq!(names(exact), [("Zoe Brook".into(), 1)]);
+        sqlx::raw_sql("UPDATE tmdb_people SET name = 'Zoe' WHERE id = 13")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, one) = get(&app, &token, "/api/v1/people?q=zoe&limit=1").await;
+        assert_eq!(names(one), [("Zoe".into(), 1)]);
         let (_, none) = get(&app, &token, "/api/v1/people?q=%20-").await;
         assert_eq!(none, json!([]));
         assert_eq!(

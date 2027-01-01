@@ -148,6 +148,30 @@ pub(super) struct AlbumQuery {
     pub(super) offset: Option<i64>,
 }
 
+/// The ORDER BY a list of albums' `sort` asks for, empty for `random`; `match` compares what's
+/// bound at ?12 and ?13.
+fn album_order(sort: Option<&str>) -> Result<String, ApiError> {
+    let title = "coalesce(a.sort_key, a.title) COLLATE NOCASE, a.id";
+    Ok(match sort.unwrap_or("artist") {
+        "artist" => {
+            format!("coalesce(a.artist_sort_key, a.artist_name) COLLATE NOCASE, a.year, {title}")
+        }
+        "title" => title.to_owned(),
+        "year" => format!("a.year IS NULL, a.year DESC, {title}"),
+        "recent" => "a.id DESC".to_owned(),
+        "random" => String::new(),
+        "match" => format!(
+            "{}, {title}",
+            closeness_sql("a.search_key", "a.sort_key", 12)
+        ),
+        _ => {
+            return Err(bad_request(
+                "sort is artist, title, year, recent, random or match",
+            ));
+        }
+    })
+}
+
 pub(super) async fn list_albums(
     State(state): State<MusicState>,
     Extension(current): Extension<CurrentUser>,
@@ -169,17 +193,8 @@ pub(super) async fn list_albums(
     } else {
         (None, None)
     };
-    let order = match query.sort.as_deref().unwrap_or("artist") {
-        "artist" => {
-            "coalesce(a.artist_sort_key, a.artist_name) COLLATE NOCASE, a.year,
-             coalesce(a.sort_key, a.title) COLLATE NOCASE, a.id"
-        }
-        "title" => "coalesce(a.sort_key, a.title) COLLATE NOCASE, a.id",
-        "year" => "a.year IS NULL, a.year DESC, coalesce(a.sort_key, a.title) COLLATE NOCASE, a.id",
-        "recent" => "a.id DESC",
-        "random" => "",
-        _ => return Err(bad_request("sort is artist, title, year, recent or random")),
-    };
+    let order = album_order(query.sort.as_deref())?;
+    let closest = compared(query.q.as_deref().unwrap_or_default());
     let from = format!(
         "FROM music_albums a LEFT JOIN mb_releases r ON r.id = a.match_release_id
          WHERE a.missing_since IS NULL AND {}
@@ -245,6 +260,8 @@ pub(super) async fn list_albums(
     ))))
     .bind(limit)
     .bind(offset)
+    .bind(&closest.0)
+    .bind(&closest.1)
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(json!({

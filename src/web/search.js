@@ -128,7 +128,7 @@ function groupOf(group) {
     group.key === "titles"
       ? h("ul", { class: "grid" }, group.items.map((t) => titleCard(t.kind === "Movie" ? "movies" : "series", t.item)))
       : h("ul", { class: "found" }, group.items.map(line)),
-    group.more.length ? h("p", { class: "note" }, group.more.map(([words, href], i) => [i ? " " : null, h("a", { href }, words)]), ` called that (${group.total} in all).`) : null,
+    group.more.length ? h("p", { class: "note" }, group.more.map(([words, href], i) => [i ? " " : null, h("a", { href }, words)]), group.unsearched ? ` (${group.total} are called that).` : ` called that (${group.total} in all).`) : null,
   );
 }
 

@@ -265,6 +265,58 @@ async fn search_ignores_accents_and_punctuation_and_sorting_a_leading_article() 
 }
 
 #[tokio::test]
+async fn a_search_can_put_what_fits_closest_first() {
+    let f = fixture().await;
+    let titles = [
+        "Close-Up",
+        "Cupid",
+        "Grown Ups",
+        "The Up Side",
+        "Up",
+        "Up in the Air",
+    ];
+    for (id, title) in (20..).zip(titles) {
+        for (table, library) in [("movies", 1), ("series", 2)] {
+            exec(
+                &f.pool,
+                &format!(
+                    "INSERT INTO {table} (id, library_id, rel_path, parsed_title, seen_generation)
+                         VALUES ({id}, {library}, '{title}', '{title}', 1)"
+                ),
+            )
+            .await;
+        }
+    }
+    crate::search_keys::fill(&f.pool).await.unwrap();
+    for list in ["movies", "series"] {
+        let (status, one) = get(&f, &format!("/api/v1/{list}?q=up&sort=match&limit=1")).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(one["total"], 6);
+        assert_eq!(one["items"][0]["title"], "Up", "{list}");
+        let (_, all) = get(&f, &format!("/api/v1/{list}?q=up&sort=match")).await;
+        let found: Vec<&str> = all["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            found,
+            [
+                "Up",
+                "Up in the Air",
+                "The Up Side",
+                "Close-Up",
+                "Grown Ups",
+                "Cupid"
+            ]
+        );
+    }
+    let (status, _) = get(&f, "/api/v1/movies?sort=match").await;
+    assert_eq!(status, StatusCode::OK, "without a search it's by title");
+}
+
+#[tokio::test]
 async fn libraries_and_lists_carry_categories() {
     let f = fixture().await;
     exec(

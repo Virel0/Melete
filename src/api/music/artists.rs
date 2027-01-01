@@ -168,11 +168,17 @@ pub(super) async fn list_artists(
 ) -> Result<Json<Value>, ApiError> {
     let from = artist_from(&current.access);
     let (limit, offset) = paging(query.limit, query.offset)?;
+    let by_name = "coalesce(ar.sort_key, ar.name) COLLATE NOCASE, ar.id";
     let order = match query.sort.as_deref().unwrap_or("name") {
-        "name" => "coalesce(ar.sort_key, ar.name) COLLATE NOCASE, ar.id",
-        "recent" => "max(a.id) DESC",
-        _ => return Err(bad_request("sort is name or recent")),
+        "name" => by_name.to_owned(),
+        "recent" => "max(a.id) DESC".to_owned(),
+        "match" => format!(
+            "{}, {by_name}",
+            closeness_sql("ar.search_key", "ar.sort_key", 5)
+        ),
+        _ => return Err(bad_request("sort is name, recent or match")),
     };
+    let closest = compared(query.q.as_deref().unwrap_or_default());
     let q = pattern(query.q.as_deref());
     let folded = crate::search_keys::pattern(query.q.as_deref());
     let filter = "AND (?1 IS NULL OR ar.name LIKE ?1 ESCAPE '\\' OR ar.search_key LIKE ?2
@@ -193,6 +199,8 @@ pub(super) async fn list_artists(
     .bind(&folded)
     .bind(limit)
     .bind(offset)
+    .bind(&closest.0)
+    .bind(&closest.1)
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(json!({

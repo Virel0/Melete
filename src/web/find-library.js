@@ -35,21 +35,30 @@ function shaped(kind, items, q) {
 
 const best = (items) => items.sort((a, b) => b.score - a.score);
 
-// Books by what they're called, their series or who wrote them. A series' books come by it.
+// What a volume of a comic is called beyond its series and number ("Some Comic Vol. 3: The Low
+// Tide"), or "" when it's called nothing more.
+function volumeName(entry) {
+  const own = entry.title.toLowerCase().replace((entry.series ?? "").toLowerCase(), " ");
+  return own.replace(/\b(?:volume|vol|v|chapter|ch|c|tome|t)[.\s]*(?=\d)/g, " ").replace(/[\d\s\p{P}\p{S}]+/gu, "") ? entry.title : "";
+}
+
+// Books by what they're called, their series or who wrote them, and comics by their volumes'
+// names too. A series' books come by it.
 export function booksFor(titles, q) {
   return titles
     .map((t) => {
-      const by = Math.max(closeness(t.author ?? "", q), closeness(t.entries[0].series ?? "", q));
-      // Under a book by that name, when only its writer or series is.
+      const volumes = t.kind === "manga" ? t.entries.map(volumeName) : [];
+      const by = Math.max(...[t.author ?? "", t.entries[0].series ?? "", ...volumes].map((name) => closeness(name, q)));
+      // Under a book by that name, when only its writer, series or a volume is.
       return { ...SHAPES.book(t), score: Math.max(closeness(t.name, q), by ? Math.min(by, 4) : 0) };
     })
     .filter((b) => b.score > 0);
 }
 
 // A search of the library, keeping what's few (playlists, collections, the books) between
-// searches. Answers groups in a set order, each { key, name, items, total, all }, its items
-// closest first; `all` is the list with every one of them, when there's one. A group nothing
-// fits is left out.
+// searches. Answers groups in a set order, each { key, name, items, total, more }, its items
+// closest first and at most `limit` of a kind; `more` is where the rest are, when there are more
+// (`unsearched` when that isn't a list of these alone). A group nothing fits is left out.
 export function librarySearch() {
   const once = {};
   // Something a user may be kept from (music, books) is left out quietly.
@@ -58,25 +67,38 @@ export function librarySearch() {
       if (err instanceof SignedOut) throw err;
       return empty;
     });
-  const kept = (path) => (once[path] ??= quiet(path, []).then((all) => (Array.isArray(all) ? all : [])));
+  const kept = (path) =>
+    (once[path] ??= api(path).then(
+      (all) => (Array.isArray(all) ? all : []),
+      (err) => {
+        // Kept from it, they still are next time; anything else may have passed by then.
+        if (err.status !== 403) delete once[path];
+        if (err instanceof SignedOut) throw err;
+        return [];
+      },
+    ));
 
   return async function find(q, limit) {
     const query = new URLSearchParams({ q, limit: String(limit) });
     const none = { items: [], total: 0 };
+    // Closest first, so what's cut off is what fits least.
     const [movies, series, people, collections, artists, albums, songs, playlists, books] = await Promise.all([
-      api(`/movies?${query}`),
-      api(`/series?${query}`),
+      api(`/movies?${query}&sort=match`),
+      api(`/series?${query}&sort=match`),
       quiet(`/people?${query}`, []),
       kept("/collections"),
       quiet(`/music/artists?${query}`, none),
-      quiet(`/music/albums?${query}`, none),
+      quiet(`/music/albums?${query}&sort=match`, none),
       quiet(`/music/tracks?${query}&q_in=track&sort=title`, none),
       kept("/playlists"),
       kept("/books/library"),
     ]);
     const named = (all) => all.filter((x) => closeness(x.name, q) > 0);
     const words = new URLSearchParams({ q });
-    const bookCollections = bookSeries(books).map((s) => collectionOf(s, new Map()));
+    const bookCollections = named(bookSeries(books).map((s) => collectionOf(s, new Map())));
+    const sets = named(collections);
+    // Those matched here, cut as the server's are.
+    const cut = (items) => ({ items: best(items).slice(0, limit), total: items.length });
     const groups = [
       {
         key: "titles",
@@ -85,13 +107,19 @@ export function librarySearch() {
         total: movies.total + series.total,
         more: [movies.total > limit ? ["Every film", `#/movies?${words}`] : null, series.total > limit ? ["Every show", `#/shows?${words}`] : null],
       },
-      { key: "collections", name: "Collections", items: best([...shaped("collection", named(collections), q), ...shaped("series_of_books", named(bookCollections), q)]) },
+      {
+        key: "collections",
+        name: "Collections",
+        ...cut([...shaped("collection", sets, q), ...shaped("series_of_books", bookCollections, q)]),
+        more: [sets.length ? ["Every collection", "#/collections"] : null, bookCollections.length ? ["Every book", "#/books"] : null],
+        unsearched: true,
+      },
       { key: "people", name: "People", items: best(shaped("person", people, q)) },
       { key: "artists", name: "Artists", items: best(shaped("artist", artists.items, q)), total: artists.total, more: [["Every artist", `#/music/artists?${words}`]] },
       { key: "albums", name: "Albums", items: best(shaped("album", albums.items, q)), total: albums.total, more: [["Every album", `#/music/albums?${words}`]] },
       { key: "songs", name: "Songs", items: best(shaped("song", songs.items, q)), total: songs.total, more: [["Every song", `#/music/songs?${words}`]] },
-      { key: "playlists", name: "Playlists", items: best(shaped("playlist", named(playlists), q)) },
-      { key: "books", name: "Books and comics", items: best(booksFor(titlesOf(books, new Map()), q)) },
+      { key: "playlists", name: "Playlists", ...cut(shaped("playlist", named(playlists), q)), more: [["Every playlist", "#/music/playlists"]], unsearched: true },
+      { key: "books", name: "Books and comics", ...cut(booksFor(titlesOf(books, new Map()), q)), more: [["Every book and comic", `#/books?${words}`]] },
     ];
     return groups
       .filter((g) => g.items.length)

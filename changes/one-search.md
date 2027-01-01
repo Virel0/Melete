@@ -6,6 +6,8 @@
 - The Search page also finds what isn't in the library, to ask for: films and shows, and now music,
   books and manga. It looks by itself while discovery is on, else when asked to.
 - `GET /api/v1/people`: finding people by name among the titles in the library.
+- `sort=match` on the lists of movies, series, artists, albums and tracks: what fits `q` closest
+  first, so a short list holds the film called "Up" before those with "up" in their names.
 
 ### Changed
 

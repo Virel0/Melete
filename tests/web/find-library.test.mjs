@@ -58,6 +58,39 @@ test("the few things that are read whole are read once", async () => {
   assert.equal(globalThis.asked.filter((p) => p.startsWith("/movies?")).length, 2);
 });
 
+test("a list that couldn't be read is asked for again, one that's kept from them isn't", async () => {
+  const find = rig({ "/books/library": new Error("busy"), "/playlists": Object.assign(new Error("not for you"), { status: 403 }) });
+  assert.deepEqual(await find("dune", 4), []);
+  globalThis.answers["/books/library"] = [book(4, "Dune", "Frank Herbert")];
+  assert.deepEqual((await find("dune", 4)).map((g) => g.key), ["books"]);
+  await find("dune", 4);
+  const times = (path) => globalThis.asked.filter((p) => p === path).length;
+  assert.deepEqual([times("/books/library"), times("/playlists")], [2, 1]);
+});
+
+test("the server is asked for what fits closest, and no kind is listed past the limit", async () => {
+  const many = (n, make) => Array.from({ length: n }, (_, i) => make(i));
+  const find = rig({
+    "/books/library": [...many(5, (i) => book(i, `Low Tide ${i}`, "A. Rowe")), book(9, "Tide", "A. Rowe")],
+    "/collections": many(4, (i) => ({ id: i, made: true, name: `Tide ${i}` })),
+  });
+  const [books, collections] = (await find("tide", 3)).sort((a, b) => a.key.localeCompare(b.key));
+  assert.deepEqual([books.items.length, books.total, books.more], [3, 6, [["Every book and comic", "#/books?q=tide"]]]);
+  assert.equal(books.items[0].name, "Tide");
+  assert.deepEqual([collections.items.length, collections.total, collections.more, collections.unsearched], [3, 4, [["Every collection", "#/collections"]], true]);
+  for (const list of ["/movies?", "/series?", "/music/albums?"]) {
+    assert.ok(globalThis.asked.find((p) => p.startsWith(list)).includes("&sort=match"), list);
+  }
+});
+
+test("a comic is found by what a volume is called, but not by its number", async () => {
+  const volume = (id, title) => book(id, title, "K. Mori", "Lantern Row", "manga");
+  const find = rig({ "/books/library": [volume(1, "Lantern Row Vol. 1"), volume(2, "Lantern Row v02: The Salt Roads"), volume(3, "Volume 3")] });
+  assert.deepEqual((await find("salt roads", 4)).map((g) => [g.key, g.items[0].name]), [["books", "Lantern Row"]]);
+  assert.deepEqual(await find("volume", 4), []);
+  assert.deepEqual(await find("vol", 4), []);
+});
+
 test("someone kept from music still finds the rest", async () => {
   const find = rig({ "/music/": new Error("not for you"), "/people?": [{ id: 7, name: "Ann Example", profile: null, titles: 2 }] });
   const groups = await find("ann", 4);

@@ -136,6 +136,49 @@ pub fn pattern(query: Option<&str>) -> Option<String> {
     (!folded.is_empty()).then(|| format!("%{folded}%"))
 }
 
+/// What a search's words are compared as by [`closeness`] and [`closeness_sql`]: folded, and
+/// as a sort key.
+pub fn compared(query: &str) -> (String, String) {
+    (fold(query), sort_key(query))
+}
+
+/// How closely a name fits what's searched for ([`compared`]), closest first: 0 is called
+/// that, 1 starts with it, 2 has a word that does, 3 has it anywhere, 4 was found by something
+/// else, such as its artist or its title in another language. A leading article doesn't count.
+pub fn closeness(name: &str, (folded, words): &(String, String)) -> i64 {
+    let (own, sorted) = (fold(name), sort_key(name));
+    let bare = sorted.replace(' ', "");
+    if own == *folded || bare == *folded {
+        0
+    } else if own.starts_with(folded.as_str()) || bare.starts_with(folded.as_str()) {
+        1
+    } else if format!(" {sorted}").contains(&format!(" {words}")) {
+        2
+    } else if own.contains(folded.as_str()) {
+        3
+    } else {
+        4
+    }
+}
+
+/// [`closeness`] as SQL, of a row with a search key and a sort key (column names or
+/// expressions, never user input); the two things compared are bound at `at` and after it.
+/// A row whose keys aren't worked out yet counts as the loosest fit meanwhile.
+pub fn closeness_sql(search_key: &str, sort_key: &str, at: usize) -> String {
+    let (folded, words) = (format!("?{at}"), format!("?{}", at + 1));
+    // Folded text has letters and digits only, so it holds none of LIKE's wildcards.
+    format!(
+        "CASE WHEN {search_key} || '{SEPARATOR}' LIKE {folded} || '{SEPARATOR}%'
+                 OR replace({sort_key}, ' ', '') = {folded} THEN 0
+             WHEN {search_key} LIKE {folded} || '%'
+                 OR replace({sort_key}, ' ', '') LIKE {folded} || '%' THEN 1
+             WHEN ' ' || {sort_key} LIKE '% ' || {words} || '%' THEN 2
+             WHEN instr(substr({search_key}, 1,
+                 instr({search_key} || '{SEPARATOR}', '{SEPARATOR}') - 1), {folded}) > 0 THEN 3
+             ELSE 4 END"
+    )
+}
+
 /// A table with keys: its id column, the columns its search key is made of (the first also
 /// gives its sort key), whether the second gives a sort key of its own, and the column saying
 /// what language its titles are in.
@@ -337,6 +380,40 @@ mod tests {
         );
         assert_eq!(sort_key_in("Die Hard", None), "die hard");
         assert_eq!(sort_key_in("L'", Some("fr-FR")), "l");
+    }
+
+    #[tokio::test]
+    async fn what_fits_closest_is_the_same_worked_out_either_way() {
+        let pool = crate::db::open_in_memory().await;
+        let fits = [
+            ("Up", "up", 0),
+            ("The Matrix", "matrix", 0),
+            ("The Matrix", "the matrix", 0),
+            ("Spider-Man", "spider man", 0),
+            ("Amélie", "amelie", 0),
+            ("Up in the Air", "up", 1),
+            ("The Matrix Reloaded", "the mat", 1),
+            ("Grown Ups", "up", 2),
+            ("Spider-Man: Far from Home", "far from", 2),
+            ("Cupid", "up", 3),
+            ("千と千尋の神隠し", "千尋", 3),
+            ("Elsewhere", "up", 4),
+            ("100% Wolf", "%", 1),
+        ];
+        for (name, query, fit) in fits {
+            let compared = compared(query);
+            assert_eq!(closeness(name, &compared), fit, "{name} for {query}");
+            let sql = format!("SELECT {}", closeness_sql("?1", "?2", 3));
+            let of: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+                .bind(search_key(&[Some(name), Some("Up by another name")]))
+                .bind(sort_key(name))
+                .bind(&compared.0)
+                .bind(&compared.1)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            assert_eq!(of, fit, "{name} for {query} in SQL");
+        }
     }
 
     #[test]
