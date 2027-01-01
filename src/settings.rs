@@ -172,6 +172,14 @@ pub async fn trickplay(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_TRICKPLAY").await?.as_deref() == Some("on"))
 }
 
+/// Whether Pieria's reading of the library's files is compared with ffprobe's
+/// (`MELETE_PIERIA_CHECK`); off by default.
+#[cfg(feature = "pieria")]
+pub async fn pieria_check(pool: &SqlitePool) -> sqlx::Result<bool> {
+    let set = value(pool, crate::probe::pieria::checking::SETTING).await?;
+    Ok(set.as_deref() == Some("on"))
+}
+
 /// Whether titles' trailers are downloaded (`MELETE_TRAILER_DOWNLOADS`); off by default.
 pub async fn trailer_downloads(pool: &SqlitePool) -> sqlx::Result<bool> {
     Ok(value(pool, "MELETE_TRAILER_DOWNLOADS").await?.as_deref() == Some("on"))

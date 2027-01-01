@@ -36,6 +36,14 @@ pub(super) const SCANS: Service = Service {
             "Scans a title's folder about 30 seconds after something in it changes, without waiting for the schedule. Best effort: network and pooled filesystems often don't report changes, and a large library may need fs.inotify.max_user_watches raised, so the schedule still runs. Turning it on lists every folder once.",
             Input::Toggle { on: "on" },
         ),
+        // Only in a build with the `pieria` feature, as the releases are.
+        #[cfg(feature = "pieria")]
+        field(
+            crate::probe::pieria::checking::SETTING,
+            "Compare Pieria with ffprobe",
+            "A trial. Pieria is a media reader that may take over some of FFmpeg's jobs; it comes with Melete's image and isn't used for anything by itself. With this on, each film and episode is read by both, one file at a time and never while a video is converted, and the log says where they differ, naming kinds of media and fields, never files or titles. Melete goes on using ffprobe's answer, and no file is changed. Starts within ten minutes, or at once from Tasks. The first run opens every film and episode, which wakes sleeping disks; after that only what's new or changed.",
+            Input::Toggle { on: "on" },
+        ),
     ],
 };
 

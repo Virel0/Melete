@@ -132,6 +132,7 @@ pub(super) fn wake_after_probing() {
     jobs::SEGMENTS.notify_one();
     jobs::TRICKPLAY.notify_one();
     jobs::SAME_FILES.notify_one();
+    jobs::PIERIA_CHECK.notify_one();
     jobs::IMPORT_SUBTITLES.notify_one();
 }
 

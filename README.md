@@ -523,7 +523,8 @@ key: `gpg --verify SHA256SUMS.asc SHA256SUMS`.
 
 ## Contributing and security
 
-For optional media helper builds, see [Checking Pieria with Melete](docs/PIERIA.md).
+The image also holds Pieria, a media reader that is off by default: see
+[Checking Pieria with Melete](docs/PIERIA.md).
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the layout, the checks and the rules. Report
 security problems privately, as [`SECURITY.md`](SECURITY.md) explains.

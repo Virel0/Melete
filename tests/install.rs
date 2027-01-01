@@ -93,7 +93,7 @@ fn the_local_ai_image_runs_this_versions_release_in_meletes_place_unless_env_nam
 }
 
 #[test]
-fn meletes_own_image_is_built_with_no_features_and_the_ai_image_with_the_local_ai() {
+fn meletes_own_image_is_built_with_no_extra_features_and_the_ai_image_with_the_local_ai() {
     let dockerfile = read("Dockerfile");
     assert!(
         dockerfile.lines().any(|l| l == "ARG MELETE_FEATURES="),
@@ -113,6 +113,41 @@ fn meletes_own_image_is_built_with_no_features_and_the_ai_image_with_the_local_a
     let workflow = read(".github/workflows/release.yml");
     assert!(workflow.contains("features: local-ai"));
     assert!(workflow.contains(r#"features=(--build-arg "MELETE_FEATURES=$FEATURES")"#));
+}
+
+#[test]
+fn the_image_holds_the_pieria_release_melete_is_built_against() {
+    let dockerfile = read("Dockerfile");
+    for build in lines_holding(&dockerfile, "cargo build") {
+        assert!(build.contains("--features pieria "), "{build}");
+    }
+    let manifest = read("Cargo.toml");
+    let pinned = lines_holding(&manifest, "pieria-probe = ");
+    let [pinned] = pinned.as_slice() else {
+        panic!("one pin: {pinned:?}");
+    };
+    let version = pinned
+        .split("version = \"=")
+        .nth(1)
+        .and_then(|rest| rest.split('"').next())
+        .expect("an exact version");
+    let release = format!(
+        "https://github.com/Virel0/Pieria/releases/download/v{version}/pieria-v{version}-linux-x86_64.tar.gz"
+    );
+    assert!(dockerfile.contains(&release), "{release}");
+    let sum = dockerfile
+        .split("ADD --checksum=sha256:")
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .expect("a checksum");
+    assert!(sum.len() == 64 && sum.chars().all(|c| c.is_ascii_hexdigit()));
+    // In the image, nothing is turned on.
+    assert!(!dockerfile.contains("MELETE_PIERIA"));
+}
+
+/// The lines with `text` in them.
+fn lines_holding<'a>(file: &'a str, text: &str) -> Vec<&'a str> {
+    file.lines().filter(|l| l.contains(text)).collect()
 }
 
 /// The `.rs` files under `dir`, at any depth.

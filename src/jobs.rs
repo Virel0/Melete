@@ -41,6 +41,8 @@ pub static TRICKPLAY: Notify = Notify::const_new();
 pub static SAME_FILES: Notify = Notify::const_new();
 /// Wakes the fuller check when an admin turns it on.
 pub static FULL_CHECK: Notify = Notify::const_new();
+/// Wakes the comparison of Pieria's reading of files with ffprobe's (after a scan and probe).
+pub static PIERIA_CHECK: Notify = Notify::const_new();
 /// Wakes the fetching of subtitles new imports lack (after a scan and probe).
 pub static IMPORT_SUBTITLES: Notify = Notify::const_new();
 

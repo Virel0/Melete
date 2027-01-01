@@ -479,7 +479,7 @@ fn spawn_background_jobs(
         pool.clone(),
         config.data_dir.join("subtitles"),
     ));
-    background::read_whole_files(pool.clone(), config.ffmpeg.clone());
+    background::read_whole_files(pool.clone(), config);
     tokio::spawn(background::make_trickplay(
         pool.clone(),
         config.ffmpeg.clone(),
