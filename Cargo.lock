@@ -1913,7 +1913,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 3.0.9",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -6735,8 +6735,8 @@ dependencies = [
 
 [[package]]
 name = "pieria-aac"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
  "pieria-headers",
@@ -6745,16 +6745,35 @@ dependencies = [
 
 [[package]]
 name = "pieria-alac"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
 ]
 
 [[package]]
+name = "pieria-ape"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
+dependencies = [
+ "pieria-bits",
+ "pieria-core",
+]
+
+[[package]]
+name = "pieria-asf"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
+dependencies = [
+ "pieria-avi",
+ "pieria-core",
+ "pieria-headers",
+]
+
+[[package]]
 name = "pieria-avi"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
  "pieria-headers",
@@ -6762,21 +6781,21 @@ dependencies = [
 
 [[package]]
 name = "pieria-bits"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
 ]
 
 [[package]]
 name = "pieria-core"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 
 [[package]]
 name = "pieria-headers"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-bits",
  "pieria-core",
@@ -6784,16 +6803,16 @@ dependencies = [
 
 [[package]]
 name = "pieria-inflate"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
 ]
 
 [[package]]
 name = "pieria-mkv"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
  "pieria-inflate",
@@ -6801,24 +6820,34 @@ dependencies = [
 
 [[package]]
 name = "pieria-mp3"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
 ]
 
 [[package]]
 name = "pieria-mp4"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
 ]
 
 [[package]]
+name = "pieria-mpc"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
+dependencies = [
+ "pieria-bits",
+ "pieria-core",
+ "pieria-mp3",
+]
+
+[[package]]
 name = "pieria-ogg"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-bits",
  "pieria-core",
@@ -6826,8 +6855,8 @@ dependencies = [
 
 [[package]]
 name = "pieria-pcm"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
  "pieria-headers",
@@ -6835,29 +6864,33 @@ dependencies = [
 
 [[package]]
 name = "pieria-probe"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-aac",
  "pieria-alac",
+ "pieria-ape",
+ "pieria-asf",
  "pieria-avi",
  "pieria-core",
  "pieria-headers",
  "pieria-mkv",
  "pieria-mp3",
  "pieria-mp4",
+ "pieria-mpc",
  "pieria-ogg",
  "pieria-pcm",
  "pieria-truehd",
  "pieria-ts",
+ "pieria-vorbis",
  "pieria-wavpack",
  "serde",
 ]
 
 [[package]]
 name = "pieria-truehd"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-bits",
  "pieria-core",
@@ -6866,8 +6899,8 @@ dependencies = [
 
 [[package]]
 name = "pieria-ts"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-bits",
  "pieria-core",
@@ -6876,8 +6909,8 @@ dependencies = [
 
 [[package]]
 name = "pieria-vorbis"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
  "pieria-headers",
@@ -6886,8 +6919,8 @@ dependencies = [
 
 [[package]]
 name = "pieria-wavpack"
-version = "0.0.0"
-source = "git+https://github.com/Virel0/Pieria?rev=f31b8cc2c8db40980188f3dfba92e973b2979f74#f31b8cc2c8db40980188f3dfba92e973b2979f74"
+version = "0.1.0"
+source = "git+https://github.com/Virel0/Pieria?rev=c8faff50206ba56cd6c291e1229ffe4f321a5723#c8faff50206ba56cd6c291e1229ffe4f321a5723"
 dependencies = [
  "pieria-core",
 ]

@@ -13,10 +13,13 @@ pub(super) fn container_name(c: Container) -> &'static str {
         Container::MpegPs => "mpeg",
         Container::Ogg => "ogg",
         Container::Avi => "avi",
+        Container::Asf => "asf",
         Container::Flac => "flac",
         Container::Wave => "wav",
         Container::Aiff => "aiff",
         Container::WavPack => "wv",
+        Container::Ape => "ape",
+        Container::Musepack => "mpc",
         Container::Mp3 => "mp3",
         Container::Adts => "aac",
         Container::Ac3 => "ac3",
@@ -47,7 +50,10 @@ fn codec_name(codec: &Codec) -> anyhow::Result<String> {
         Codec::DvbSub => "dvb_subtitle",
         // ffprobe names both of SubStation Alpha's versions so.
         Codec::Ssa => "ass",
-        Codec::Other(_) | Codec::Pcm | Codec::DtsUhd => return Err(Unmapped.into()),
+        // Musepack's two versions are one here and two to ffprobe.
+        Codec::Other(_) | Codec::Pcm | Codec::DtsUhd | Codec::Musepack => {
+            return Err(Unmapped.into());
+        }
         _ => {
             return Ok(serde_json::to_value(codec)?
                 .as_str()
