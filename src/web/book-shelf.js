@@ -117,15 +117,19 @@ export function bookSeries(library) {
     });
 }
 
-// Whether two books of a series are copies of one: called the same, with no numbers that differ.
-const copies = (a, b) => a.kind === "book" && a.title === b.title && (a.number === b.number || a.number === null || b.number === null);
-
-// How many books these are: those called the same are one, unless their numbers differ.
-function differentBooks(entries) {
+// Which book of its series each of these is, the same for copies of one: its title and number. One
+// without a number is the only book called that, or null when several are and it could be any.
+function whichBook(entries) {
   const numbers = new Map(entries.map((e) => [e.title, new Set()]));
   for (const e of entries) if (e.number !== null) numbers.get(e.title).add(e.number);
-  return [...numbers.values()].reduce((n, of) => n + Math.max(1, of.size), 0);
+  return (e) => {
+    const of = [...numbers.get(e.title)];
+    return e.number === null && of.length > 1 ? null : JSON.stringify([e.title, e.number ?? of[0] ?? null]);
+  };
 }
+
+// How many books these are, copies of one being one.
+const differentBooks = (entries) => new Set(entries.map(whichBook(entries)).filter((b) => b !== null)).size;
 
 // An author's name as compared, whichever way round and spaced it's written: "Rowling, J.K." is
 // "J. K. Rowling".
@@ -148,11 +152,12 @@ export function nextUp(library, places) {
   const next = [];
   for (const { entries, placed = entries.length } of [...comics, ...bookSeries(library)]) {
     if (entries.some((e) => readingOf(e, places) === "reading")) continue;
-    const states = entries.slice(0, placed).map((e) => readingOf(e, places));
-    const last = states.lastIndexOf("read");
-    // Another copy of a book that's read isn't what comes next.
-    const read = entries.filter((e) => readingOf(e, places) === "read");
-    const entry = last < 0 ? null : entries.slice(last, placed).find((e) => readingOf(e, places) === "unread" && !read.some((r) => copies(r, e)));
+    // Having read one copy of a book is having read it.
+    const which = entries[0].kind === "book" ? whichBook(entries) : (e) => e.id;
+    const read = new Set(entries.filter((e) => readingOf(e, places) === "read").map(which));
+    const unread = entries.slice(0, placed).map((e) => !read.has(which(e)));
+    const last = unread.lastIndexOf(false);
+    const entry = last < 0 ? null : entries[unread.indexOf(true, last)];
     if (entry) next.push({ entry, at: Math.max(...entries.map((e) => readAt(e, places))) });
   }
   return next.sort((a, b) => b.at - a.at).slice(0, MOST).map((n) => n.entry);
