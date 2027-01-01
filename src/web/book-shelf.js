@@ -85,7 +85,8 @@ export function narrowed(titles, { q = "", kind = "", show = "", sort = "title" 
 }
 
 // Every book series with more than one book here (copies of one book are one), by name:
-// [{ name, entries }], in order: the books it gives no number come last.
+// [{ name, entries }], in order: the books it gives no number come last, but for one the series is
+// named after, which is its first while no other is.
 export function bookSeries(library) {
   const series = new Map();
   const named = [];
@@ -107,8 +108,12 @@ export function bookSeries(library) {
     if (entries?.some((o) => o.authors.some((a) => by.has(authorKey(a))))) entries.push(e);
   }
   return [...series.values()]
-    .filter((s) => new Set(s.entries.map((e) => e.title)).size > 1)
-    .map((s) => ({ ...s, entries: s.entries.sort((a, b) => (a.number === null) - (b.number === null)) }));
+    .filter((s) => new Set(s.entries.map((e) => `${e.number} ${e.title}`)).size > 1)
+    .map((s) => {
+      const first = s.entries.some((e) => Number(e.number) === 1 && e.number !== null);
+      const place = (e) => (e.number !== null ? 1 : !first && e.title === s.name ? 0 : 2);
+      return { ...s, entries: s.entries.sort((a, b) => place(a) - place(b)) };
+    });
 }
 
 // An author's name as compared, whichever way round and spaced it's written: "Rowling, J.K." is
@@ -126,14 +131,16 @@ export function collectionOf({ name, entries }, places) {
 
 // Next in the series you've read some of: the first not read after the last one read, for a
 // series with nothing being read now; the series read last first. A book without a number isn't
-// known to come next.
+// known to come next, nor, but for the first, where having read it leaves you.
 export function nextUp(library, places) {
   const comics = titlesOf(library, places).filter((t) => t.kind === "manga" && t.entries.length > 1);
   const next = [];
   for (const { entries } of [...comics, ...bookSeries(library)]) {
-    const states = entries.map((e) => readingOf(e, places));
-    if (states.includes("reading") || !states.includes("read")) continue;
-    const entry = entries.slice(states.lastIndexOf("read") + 1).find((e) => readingOf(e, places) === "unread" && (e.kind !== "book" || e.number !== null));
+    if (entries.some((e) => readingOf(e, places) === "reading")) continue;
+    const placed = entries.filter((e, i) => e.kind !== "book" || e.number !== null || i === 0);
+    const last = placed.map((e) => readingOf(e, places)).lastIndexOf("read");
+    if (last < 0) continue;
+    const entry = placed.slice(last + 1).find((e) => readingOf(e, places) === "unread" && (e.kind !== "book" || e.number !== null));
     if (entry) next.push({ entry, at: Math.max(...entries.map((e) => readAt(e, places))) });
   }
   return next.sort((a, b) => b.at - a.at).slice(0, MOST).map((n) => n.entry);

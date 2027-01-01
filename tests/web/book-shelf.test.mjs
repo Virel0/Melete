@@ -92,9 +92,20 @@ test("a series is a collection in order, its unnumbered books last and never sai
 
 test("a book its series is named after is in it, and another author's of that name isn't", () => {
   const books = [book(1, "Mistborn", "Sanderson, B."), book(2, "The Well", "B. Sanderson", "Mistborn", "2"), book(3, "Mistborn", "C. Other"), book(4, "Salt Roads", "A. Rowe")];
-  assert.deepEqual(bookSeries(books).map((s) => s.entries.map((e) => e.id)), [["2", "1"]]);
+  assert.deepEqual(bookSeries(books).map((s) => s.entries.map((e) => e.id)), [["1", "2"]], "it's the first");
+  assert.deepEqual(nextUp(books, placesOf({ 1: [1, 5] })).map((e) => e.id), ["2"]);
+  const numbered = [...books, book(7, "The Empire", "B. Sanderson", "Mistborn", "1")];
+  assert.deepEqual(bookSeries(numbered).map((s) => s.entries.map((e) => e.id)), [["2", "7", "1"]], "unless another is");
   assert.deepEqual(bookSeries([books[0], books[2], books[3]]), [], "books called the same are no series");
   assert.deepEqual(bookSeries([book(5, "Low", "A. Rowe", "Tides", "1"), book(6, "Low", "A. Rowe", "Tides", "1")]), [], "nor two copies of one");
+  assert.equal(bookSeries([book(5, "Tales", "A. Rowe", "Tides", "1"), book(6, "Tales", "A. Rowe", "Tides", "2")]).length, 1, "two volumes called the same are");
+});
+
+test("having read a book without a number doesn't hide what comes next", () => {
+  const books = [book(1, "Guide", "A. Rowe", "Tides"), book(2, "Low", "A. Rowe", "Tides", "1"), book(3, "High", "A. Rowe", "Tides", "2")];
+  assert.deepEqual(nextUp(books, placesOf({ 1: [1, 9], 2: [1, 5] })).map((e) => e.id), ["3"]);
+  assert.deepEqual(nextUp(books, placesOf({ 1: [1, 9] })), [], "nor does it say where you are");
+  assert.deepEqual(nextUp(books, placesOf({ 1: [0.5, 9], 2: [1, 5] })), [], "one being read is next itself");
 });
 
 test("one author spelled several ways is still one author of a collection", () => {

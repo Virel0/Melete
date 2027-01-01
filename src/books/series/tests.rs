@@ -155,6 +155,17 @@ async fn two_names_for_one_series_dont_split_it() {
     ];
     assert_eq!(series(&pool).await, expected);
     assert_eq!(regroup(&pool).await.unwrap(), 0, "settled");
+
+    // What was found for a book whose own file names a series says nothing of another's name.
+    run(
+        &pool,
+        "INSERT INTO book_series (id, key, name) VALUES (90, 'cosmere', 'Cosmere');
+         UPDATE book_works SET series_id = 90, series_number = NULL, series_from = NULL
+             WHERE id = 1;",
+    )
+    .await;
+    regroup(&pool).await.unwrap();
+    assert_eq!(series(&pool).await[1].1, "Mistborn 3 open_library");
 }
 
 #[tokio::test]
