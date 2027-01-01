@@ -115,8 +115,8 @@
 .palette-open kbd { display: none; }
 .palette-open .label, .account summary .clip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Where there's room, a bar that looks like what it is: a box to type in. */
-@media (min-width: 72rem) {
-  .palette-open {
+@media (min-width: 92rem) {
+  button.palette-open.quiet {
     grid-template-columns: auto minmax(0, 1fr) auto;
     justify-items: start;
     gap: var(--space-2);
