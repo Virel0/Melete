@@ -85,8 +85,8 @@ export function narrowed(titles, { q = "", kind = "", show = "", sort = "title" 
 }
 
 // Every book series with more than one book here (copies of one book are one), by name:
-// [{ name, entries }], in order: the books it gives no number come last, but for one the series is
-// named after, which is its first while no other is.
+// [{ name, entries, placed }], in order, the first `placed` of them known to be. The books it gives
+// no number come last, but for one the series is named after, which is number 1 while no other is.
 export function bookSeries(library) {
   const series = new Map();
   const named = [];
@@ -108,12 +108,20 @@ export function bookSeries(library) {
     if (entries?.some((o) => o.authors.some((a) => by.has(authorKey(a))))) entries.push(e);
   }
   return [...series.values()]
-    .filter((s) => new Set(s.entries.map((e) => `${e.number} ${e.title}`)).size > 1)
+    .filter((s) => differentBooks(s.entries) > 1)
     .map((s) => {
-      const first = s.entries.some((e) => Number(e.number) === 1 && e.number !== null);
-      const place = (e) => (e.number !== null ? 1 : !first && e.title === s.name ? 0 : 2);
-      return { ...s, entries: s.entries.sort((a, b) => place(a) - place(b)) };
+      const first = s.entries.some((e) => e.number !== null && Number(e.number) === 1);
+      const LAST = 3;
+      const place = (e) => (e.number === null ? (!first && e.title === s.name ? 1 : LAST) : Number(e.number) < 1 ? 0 : 2);
+      return { ...s, entries: s.entries.sort((a, b) => place(a) - place(b)), placed: s.entries.filter((e) => place(e) < LAST).length };
     });
+}
+
+// How many books these are: those called the same are one, unless their numbers differ.
+function differentBooks(entries) {
+  const numbers = new Map(entries.map((e) => [e.title, new Set()]));
+  for (const e of entries) if (e.number !== null) numbers.get(e.title).add(e.number);
+  return [...numbers.values()].reduce((n, of) => n + Math.max(1, of.size), 0);
 }
 
 // An author's name as compared, whichever way round and spaced it's written: "Rowling, J.K." is
@@ -131,16 +139,15 @@ export function collectionOf({ name, entries }, places) {
 
 // Next in the series you've read some of: the first not read after the last one read, for a
 // series with nothing being read now; the series read last first. A book without a number isn't
-// known to come next, nor, but for the first, where having read it leaves you.
+// known to come next, nor where having read it leaves you, unless it's the first.
 export function nextUp(library, places) {
   const comics = titlesOf(library, places).filter((t) => t.kind === "manga" && t.entries.length > 1);
   const next = [];
-  for (const { entries } of [...comics, ...bookSeries(library)]) {
+  for (const { entries, placed = entries.length } of [...comics, ...bookSeries(library)]) {
     if (entries.some((e) => readingOf(e, places) === "reading")) continue;
-    const placed = entries.filter((e, i) => e.kind !== "book" || e.number !== null || i === 0);
-    const last = placed.map((e) => readingOf(e, places)).lastIndexOf("read");
-    if (last < 0) continue;
-    const entry = placed.slice(last + 1).find((e) => readingOf(e, places) === "unread" && (e.kind !== "book" || e.number !== null));
+    const states = entries.slice(0, placed).map((e) => readingOf(e, places));
+    const last = states.lastIndexOf("read");
+    const entry = last < 0 ? null : entries[states.indexOf("unread", last)];
     if (entry) next.push({ entry, at: Math.max(...entries.map((e) => readAt(e, places))) });
   }
   return next.sort((a, b) => b.at - a.at).slice(0, MOST).map((n) => n.entry);
