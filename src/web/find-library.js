@@ -3,7 +3,7 @@
 // Nothing here leaves the server.
 
 import { SignedOut, api, plural } from "/web/lib.js";
-import { titlesOf } from "/web/book-shelf.js";
+import { bookSeries, collectionOf, titlesOf } from "/web/book-shelf.js";
 import { closeness } from "/web/places.js";
 
 const withYear = (name, year) => (year ? `${name} (${year})` : name);
@@ -14,6 +14,8 @@ const SHAPES = {
   series: (s) => ({ name: withYear(s.title, s.year), called: s.title, href: `#/series/${s.id}`, kind: "Series", picture: s.poster, item: s }),
   person: (p) => ({ name: p.name, href: `#/people/${p.id}`, kind: "Person", picture: p.profile, detail: plural(p.titles, "title", "titles") }),
   collection: (c) => ({ name: c.name, href: `#/collections/${c.made ? "made/" : ""}${c.id}`, kind: "Collection", picture: c.poster }),
+  // A series of books, by its first book's page and cover.
+  series_of_books: (s) => ({ name: s.name, href: `#/books/collection/${s.entries[0].id}`, kind: "Collection", picture: null, detail: [plural(s.entries.length, "book", "books"), s.author ? `by ${s.author === "Several authors" ? "several authors" : s.author}` : null].filter(Boolean).join(" "), title: s }),
   artist: (a) => ({ name: a.name, href: `#/music/artists/${a.id}`, kind: "Artist", picture: a.portrait }),
   album: (a) => ({ name: a.title, href: `#/music/albums/${a.id}`, kind: "Album", picture: a.cover, detail: `by ${a.artist}` }),
   // A song opens its album with the song picked out, ready to play.
@@ -74,6 +76,7 @@ export function librarySearch() {
     ]);
     const named = (all) => all.filter((x) => closeness(x.name, q) > 0);
     const words = new URLSearchParams({ q });
+    const bookCollections = bookSeries(books).map((s) => collectionOf(s, new Map()));
     const groups = [
       {
         key: "titles",
@@ -82,7 +85,7 @@ export function librarySearch() {
         total: movies.total + series.total,
         more: [movies.total > limit ? ["Every film", `#/movies?${words}`] : null, series.total > limit ? ["Every show", `#/shows?${words}`] : null],
       },
-      { key: "collections", name: "Collections", items: best(shaped("collection", named(collections), q)) },
+      { key: "collections", name: "Collections", items: best([...shaped("collection", named(collections), q), ...shaped("series_of_books", named(bookCollections), q)]) },
       { key: "people", name: "People", items: best(shaped("person", people, q)) },
       { key: "artists", name: "Artists", items: best(shaped("artist", artists.items, q)), total: artists.total, more: [["Every artist", `#/music/artists?${words}`]] },
       { key: "albums", name: "Albums", items: best(shaped("album", albums.items, q)), total: albums.total, more: [["Every album", `#/music/albums?${words}`]] },

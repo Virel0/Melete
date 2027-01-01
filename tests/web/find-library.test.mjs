@@ -40,6 +40,16 @@ test("what's typed is looked for among everything, and empty groups are left out
   assert.ok(groups[2].items[0].score < groups[0].items[0].score, "found by its album, so under what's called that");
 });
 
+test("a series of books is found as a collection, by its name alone", async () => {
+  const find = rig({ "/books/library": [book(2, "The Low Tide", "A. Rowe", "Tides"), book(3, "The High Tide", "Rowe, A.", "Tides"), book(4, "Dune", "Frank Herbert")] });
+  const groups = await find("tides", 4);
+  assert.deepEqual(groups.map((g) => [g.key, g.items.length]), [["collections", 1], ["books", 2]]);
+  const { name, href, detail } = groups[0].items[0];
+  assert.deepEqual([name, href, detail], ["Tides", "#/books/collection/2", "2 books by A. Rowe"]);
+  assert.deepEqual((await find("rowe", 4)).map((g) => g.key), ["books"]);
+  assert.deepEqual((await find("dune", 4)).map((g) => g.key), ["books"], "one book is no collection");
+});
+
 test("the few things that are read whole are read once", async () => {
   const find = rig({});
   await find("a", 4);
