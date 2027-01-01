@@ -188,7 +188,7 @@ async fn compare_one(ffprobe: &Path, program: &Path, path: &Path) -> anyhow::Res
         Err(err @ ProbeError::Unavailable(_)) => bail!("{err}"),
     };
     let media = media(&reference.info);
-    let answer = match candidate(program, path, PROBE_TIMEOUT).await {
+    let answer = match patient(program, path, PROBE_TIMEOUT).await {
         // Pieria leaves a file's overall bit rate to Melete, which works it out from the size.
         Ok(mut other) => {
             if other.info.bit_rate.is_none() {
@@ -218,6 +218,15 @@ async fn compare_one(ffprobe: &Path, program: &Path, path: &Path) -> anyhow::Res
             values: String::new(),
         },
     }))
+}
+
+/// Pieria's answer, asked for twice when the first takes too long: a busy disk isn't Pieria's
+/// doing, and what's kept isn't asked again.
+async fn patient(program: &Path, path: &Path, budget: Duration) -> Result<Probed, Failure> {
+    match candidate(program, path, budget).await {
+        Err(Failure::TimedOut) => candidate(program, path, budget).await,
+        answer => answer,
+    }
 }
 
 /// The container and the codecs, each once: "matroska hevc eac3 subrip".
@@ -300,16 +309,18 @@ async fn keep(pool: &SqlitePool, file: &File, version: &str, found: &Found) -> s
     Ok(())
 }
 
-/// Logs what every file compared with this Pieria came to, whichever run compared it.
+/// The files compared with this Pieria (`?1`) that are still here in the version compared.
+macro_rules! compared {
+    () => {
+        "FROM pieria_checks c JOIN media_files f ON f.id = c.file_id AND f.size = c.size
+             AND f.modified_at = c.modified_at AND f.missing_since IS NULL
+         WHERE c.pieria = ?1"
+    };
+}
+
+/// Logs what every file here compared with this Pieria came to, whichever run compared it.
 async fn say_totals(pool: &SqlitePool, version: &str) -> sqlx::Result<()> {
-    let (files, matched, differed, refused): (i64, i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*), coalesce(sum(outcome = 'matched'), 0),
-             coalesce(sum(outcome = 'differed'), 0), coalesce(sum(outcome = 'refused'), 0)
-         FROM pieria_checks WHERE pieria = ? AND outcome <> 'unread'",
-    )
-    .bind(version)
-    .fetch_one(pool)
-    .await?;
+    let (files, matched, differed, refused) = totals_of(pool, version).await?;
     tracing::info!(
         pieria = version,
         files,
@@ -318,11 +329,13 @@ async fn say_totals(pool: &SqlitePool, version: &str) -> sqlx::Result<()> {
         refused,
         "Pieria compared with ffprobe on the films and episodes here"
     );
-    let kinds: Vec<(String, String, String, i64)> = sqlx::query_as(
-        "SELECT outcome, media, found, count(*) AS files FROM pieria_checks
-         WHERE pieria = ? AND outcome IN ('differed', 'refused')
-         GROUP BY outcome, media, found ORDER BY files DESC, outcome, media, found LIMIT ?",
-    )
+    let kinds: Vec<(String, String, String, i64)> = sqlx::query_as(concat!(
+        "SELECT c.outcome, c.media, c.found, count(*) AS files ",
+        compared!(),
+        " AND c.outcome IN ('differed', 'refused')
+         GROUP BY c.outcome, c.media, c.found
+         ORDER BY files DESC, c.outcome, c.media, c.found LIMIT ?2"
+    ))
     .bind(version)
     .bind(LISTED)
     .fetch_all(pool)
@@ -331,6 +344,19 @@ async fn say_totals(pool: &SqlitePool, version: &str) -> sqlx::Result<()> {
         tracing::info!(files, outcome, media, what, "Pieria and ffprobe disagree");
     }
     Ok(())
+}
+
+/// How many files were compared, and how many matched, differed and were refused.
+async fn totals_of(pool: &SqlitePool, version: &str) -> sqlx::Result<(i64, i64, i64, i64)> {
+    sqlx::query_as(concat!(
+        "SELECT count(*), coalesce(sum(c.outcome = 'matched'), 0),
+             coalesce(sum(c.outcome = 'differed'), 0), coalesce(sum(c.outcome = 'refused'), 0) ",
+        compared!(),
+        " AND c.outcome <> 'unread'"
+    ))
+    .bind(version)
+    .fetch_one(pool)
+    .await
 }
 
 #[cfg(test)]

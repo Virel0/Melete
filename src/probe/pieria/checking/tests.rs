@@ -153,6 +153,41 @@ async fn a_file_that_is_gone_or_was_not_read_waits_for_the_next_run() {
 }
 
 #[tokio::test]
+async fn a_slow_first_answer_is_asked_for_once_more() {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = testing::make_clip(dir.path());
+    let program = dir.path().join("slow-once");
+    let asked = dir.path().join("asked");
+    let script = format!(
+        "#!/bin/sh\n[ -e '{0}' ] && exit 4\n: > '{0}'\nexec /bin/sleep 30\n",
+        asked.display()
+    );
+    std::fs::write(&program, script).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let answer = patient(&program, &clip, Duration::from_secs(3)).await;
+    assert!(matches!(answer, Err(Failure::Unsupported)), "{answer:?}");
+}
+
+#[tokio::test]
+async fn the_totals_leave_out_files_gone_or_changed_since() {
+    let dir = tempfile::tempdir().unwrap();
+    let (pool, _) = library(dir.path()).await;
+    turn_on(&pool).await;
+    let tools = tempfile::tempdir().unwrap();
+    let pieria = stand_in(tools.path(), "1.0.0", 4);
+    run(&pool, Path::new("ffprobe"), &pieria).await.unwrap();
+    let totals = async || totals_of(&pool, "pieria 1.0.0").await.unwrap();
+    assert_eq!(totals().await, (1, 0, 0, 1));
+    for change in [
+        "UPDATE media_files SET modified_at = 8",
+        "UPDATE media_files SET modified_at = 7, missing_since = 1",
+    ] {
+        sqlx::query(change).execute(&pool).await.unwrap();
+        assert_eq!(totals().await, (0, 0, 0, 0), "{change}");
+    }
+}
+
+#[tokio::test]
 async fn a_file_ffprobe_cannot_read_has_nothing_to_compare() {
     let dir = tempfile::tempdir().unwrap();
     let (pool, clip) = library(dir.path()).await;
