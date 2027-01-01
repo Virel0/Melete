@@ -261,6 +261,25 @@ async fn random_tracks(
     })))
 }
 
+/// The ORDER BY a list of tracks' `sort` asks for, empty for `random`; `match` compares what's
+/// bound at ?13 and ?14.
+fn track_order(sort: Option<&str>) -> Result<String, ApiError> {
+    let title = "coalesce(t.sort_key, t.title) COLLATE NOCASE, t.id";
+    Ok(match sort.unwrap_or("album") {
+        "album" => TRACK_ORDER.to_owned(),
+        "title" => title.to_owned(),
+        "recent" => "t.first_seen_generation DESC, t.id DESC".to_owned(),
+        "random" => String::new(),
+        "match" => format!(
+            "{}, {title}",
+            closeness_sql("t.search_key", "t.sort_key", 13)
+        ),
+        _ => {
+            return Err(bad_request("sort is album, title, recent, random or match"));
+        }
+    })
+}
+
 pub(super) async fn list_tracks(
     State(state): State<MusicState>,
     Extension(current): Extension<CurrentUser>,
@@ -289,13 +308,8 @@ pub(super) async fn list_tracks(
         }
         _ => return Err(bad_request("q_in is all or track")),
     };
-    let order = match query.sort.as_deref().unwrap_or("album") {
-        "album" => TRACK_ORDER,
-        "title" => "coalesce(t.sort_key, t.title) COLLATE NOCASE, t.id",
-        "recent" => "t.first_seen_generation DESC, t.id DESC",
-        "random" => "",
-        _ => return Err(bad_request("sort is album, title, recent or random")),
-    };
+    let order = track_order(query.sort.as_deref())?;
+    let closest = compared(query.q.as_deref().unwrap_or_default());
     let from = format!(
         "FROM music_tracks t JOIN music_albums a ON a.id = t.album_id
          WHERE t.missing_since IS NULL AND a.missing_since IS NULL AND {}
@@ -351,6 +365,8 @@ pub(super) async fn list_tracks(
     ))))
     .bind(limit)
     .bind(offset)
+    .bind(&closest.0)
+    .bind(&closest.1)
     .fetch_all(&state.pool)
     .await?;
     Ok(Json(json!({

@@ -1050,3 +1050,58 @@ mod named_covers;
 mod portraits;
 mod readings;
 mod search_covers;
+
+#[tokio::test]
+async fn a_search_of_the_music_can_put_what_fits_closest_first() {
+    let f = fixture(None).await;
+    for (id, name) in (20..).zip(["At Home", "Chome", "Home", "Homework"]) {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO music_artists (id, key, name) VALUES ({id}, 'name:{id}', '{name}');
+             INSERT INTO music_albums (id, library_id, key, title, artist_id, artist_name, folder,
+                 seen_generation) VALUES ({id}, 1, 'k{id}', '{name}', {id}, '{name}', 'h/{id}', 1);
+             INSERT INTO music_tracks (id, library_id, rel_path, size, modified_at,
+                 first_seen_generation, seen_generation, album_id, tagged, title, artist, genres,
+                 has_picture) VALUES
+                 ({id}, 1, 'h/{id}/1.flac', 1, 1, 1, 1, {id}, 1, '{name}', '{name}', '[]', 0);"
+        )))
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    }
+    // Found by its artist, so under every song called that.
+    sqlx::raw_sql("UPDATE music_tracks SET title = 'Arrival' WHERE id = 23")
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    crate::search_keys::fill(&f.pool).await.unwrap();
+    for (list, name, found) in [
+        (
+            "artists?q=home",
+            "name",
+            ["Home", "Homework", "At Home", "Chome"],
+        ),
+        (
+            "albums?q=home",
+            "title",
+            ["Home", "Homework", "At Home", "Chome"],
+        ),
+        (
+            "tracks?q_in=track&q=home",
+            "title",
+            ["Home", "At Home", "Chome", "Arrival"],
+        ),
+    ] {
+        let uri = format!("/api/v1/music/{list}&sort=match");
+        let (status, all) = json_of(&f, &uri).await;
+        assert_eq!(status, StatusCode::OK);
+        let names: Vec<&str> = all["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t[name].as_str().unwrap())
+            .collect();
+        assert_eq!(names, found, "{list}");
+        let (_, one) = json_of(&f, &format!("{uri}&limit=1")).await;
+        assert_eq!(one["items"][0][name], "Home", "{list}");
+    }
+}

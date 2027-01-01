@@ -400,7 +400,7 @@ pub const SERVICES: &[Service] = &[
         name: "Trending and similar titles",
         group: Group::Metadata,
         purpose: "Trending rows and titles like one",
-        about: "Rows of what's trending on TMDB and of titles like one being looked at, and the films of a franchise that aren't in the library, each marked playable, requested or available to request. Only which chart (today's or this week's), a title's TMDB id or a collection's TMDB id leaves the server, never anything about the household.",
+        about: "Rows of what's trending on TMDB and of titles like one being looked at, and the films of a franchise that aren't in the library, each marked playable, requested or available to request. Only which chart (today's or this week's), a title's TMDB id or a collection's TMDB id leaves the server, never anything about the household. With it on, searching also looks outside the library by itself: the words typed go to TMDB and, from the Search page, to MusicBrainz or Deezer, Open Library and MangaUpdates, whichever are on.",
         fields: &[
             field(
                 "MELETE_DISCOVERY",

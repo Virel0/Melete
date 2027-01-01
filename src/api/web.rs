@@ -325,7 +325,7 @@ mod tests {
     fn your_stats_are_a_page_for_each_kind_with_titles_left_out_there() {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
         assert!(INDEX.contains(r##"<a href="#/stats">Your stats</a>"##));
-        assert!(module("palette.js").contains(r##"name: "Your stats", href: "#/stats""##));
+        assert!(module("places.js").contains(r##"name: "Your stats", href: "#/stats""##));
         assert!(module("app.js").contains("return statsPage(id, params, {"));
         let stats = module("stats.js");
         for kind in ["movies", "shows", "anime", "books", "music"] {
@@ -553,7 +553,7 @@ mod tests {
         let palette = module("palette.js");
         assert!(palette.contains("[...pal.places, ...musicCommands()]"));
         assert!(palette.contains("if (item.run) {"));
-        assert!(palette.contains(r#"music("/playlists")"#));
+        assert!(module("find-library.js").contains(r#"kept("/playlists")"#));
     }
 
     /// Asking for music by description shows only once `GET /ai` says AI is on, above the Songs
@@ -746,10 +746,11 @@ mod tests {
     #[test]
     fn the_palette_finds_artists_and_songs_and_a_song_opens_its_album() {
         let module = |name: &str| MODULES.iter().find(|(n, _)| *n == name).unwrap().1;
-        let palette = module("palette.js");
-        assert!(palette.contains("music(`/music/artists?${query}`)"));
-        assert!(palette.contains("music(`/music/tracks?${query}&q_in=track&sort=title`)"));
-        assert!(palette.contains("#/music/albums/${t.album_id}?track=${t.id}"));
+        assert!(module("palette.js").contains("librarySearch()"));
+        let found = module("find-library.js");
+        assert!(found.contains("quiet(`/music/artists?${query}&sort=match`, none)"));
+        assert!(found.contains("quiet(`/music/tracks?${query}&q_in=track&sort=match`, none)"));
+        assert!(found.contains("#/music/albums/${t.album_id}?track=${t.id}"));
         assert!(module("music.js").contains(r#"albumPage(id, ctx, params.get("track"))"#));
         assert!(module("music-album.js").contains(r#"row.classList.add("found")"#));
         assert!(module("music-album.js").contains(r#"row.querySelector(".track-play")?.focus("#));
@@ -1275,16 +1276,24 @@ mod tests {
         let search = module("search.js");
         let status = search.find("api(\"/discover/status\")").unwrap();
         let gate = search
-            .find("v.discovery && q.length >= 2 ? findOutside")
+            .find("v.outside.look(q, { now: v.discovery })")
             .unwrap();
-        let tmdb = search.find("/discover/search?").unwrap();
         assert!(status < gate && search.contains("discovery: false,"));
-        assert!(tmdb > search.find("async function findOutside").unwrap());
-        assert_eq!(search.matches("/discover/search").count(), 1);
-        assert!(search.contains("candidateRow(ctx, candidate(d))"));
+        assert!(!search.contains("/discover/search"));
+        // Asked once what's typed is two letters, and by itself only then: else a button asks.
+        let outside = module("search-outside.js");
+        assert_eq!(outside.matches("/discover/search").count(), 1);
+        assert_eq!(outside.matches("start(q)").count(), 2);
+        let by_itself = outside
+            .find("timer = setTimeout(() => ctx.current() && start(q), PAUSE);")
+            .unwrap();
+        assert!(outside.find("box.hidden = q.length < 2;").unwrap() < by_itself);
+        assert!(outside.find("    if (now) {").unwrap() < by_itself);
+        assert!(outside.contains("onclick: () => start(q) }"));
+        assert!(outside.contains("candidateRow(ctx, candidate(d))"));
         assert!(module("requests.js").contains("export function candidateRow"));
         assert!(module("palette.js").contains("#/search?${new URLSearchParams({ q: typed })}"));
-        assert!(module("app.js").contains("searchPage(params, gen)"));
+        assert!(module("app.js").contains("searchPage(params, gen, {"));
     }
 
     /// Trending is asked for only once discovery says it's on (the page's own answer, or
@@ -1420,8 +1429,8 @@ mod tests {
                 "/web/health.js",
                 r##"tmdb_off: () => "#/admin/system/services/tmdb""##,
             ),
-            ("/web/palette.js", "href: serviceHref(s)"),
-            ("/web/palette.js", r##"href: "#/admin/system/features""##),
+            ("/web/places.js", "const href = serviceHref(s)"),
+            ("/web/places.js", r##"href: "#/admin/system/features""##),
             ("/web/tools.css", ".service-row"),
             (
                 "/web/services.js",
@@ -1848,7 +1857,7 @@ mod tests {
         assert!(services.contains(r##"openrouter: { href: "#/admin/system/ai", name: "AI" }"##));
         assert!(module("manage-services.js").contains(r#"{ key: "ai", name: "AI" }"#));
         assert!(module("admin.js").contains("ai: aiPage,"));
-        assert!(module("palette.js").contains(r##"href: "#/admin/system/ai""##));
+        assert!(module("places.js").contains(r##"href: "#/admin/system/ai""##));
     }
 
     #[test]

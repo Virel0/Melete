@@ -144,8 +144,8 @@ async function findWork(ctx, { kind, title, author, language }, found) {
 }
 
 // A row found by a search, with what it is and a button to ask for it with `body`, or why
-// there's no need.
-function foundRow(ctx, { title, facts, asked, here, body }) {
+// there's no need. The search page uses it too.
+export function foundRow(ctx, { title, facts, asked, here, body }) {
   const result = h("span", { class: "note", role: "status" });
   const actions = h("div", { class: "row-actions" });
   if (asked) actions.append(h("a", { class: "badge", href: "#/requests/mine" }, "You asked for this"));

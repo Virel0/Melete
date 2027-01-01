@@ -1,6 +1,7 @@
 //! The movie and series lists: searched, sorted, filtered and paged.
 
 use super::*;
+use crate::search_keys::{closeness_sql, compared};
 
 /// Table and column names for the two kinds of title. Constants only, never user input.
 pub(super) struct Kind {
@@ -41,7 +42,8 @@ pub(super) struct ListQuery {
     pub(super) exclude_category: Option<String>,
     /// `only` for anime alone, `exclude` to leave anime out; series lists only.
     pub(super) anime: Option<String>,
-    /// `title` (default), `year` (newest first) or `recent` (newest file first).
+    /// `title` (default), `year` (newest first), `recent` (newest file first) or `match` (what
+    /// fits `q` closest first).
     pub(super) sort: Option<String>,
     pub(super) limit: Option<i64>,
     pub(super) offset: Option<i64>,
@@ -80,7 +82,7 @@ pub(super) async fn list_series(
 /// A title's year, its own or else the one its folder name gives.
 const YEAR: &str = "COALESCE(t.year, x.parsed_year)";
 
-/// The ORDER BY a list's `sort` asks for.
+/// The ORDER BY a list's `sort` asks for; `match` compares what's bound at ?12 and ?13.
 fn order(kind: &Kind, sort: Option<&str>) -> Result<String, ApiError> {
     let Kind {
         metadata_title,
@@ -97,10 +99,18 @@ fn order(kind: &Kind, sort: Option<&str>) -> Result<String, ApiError> {
             "(SELECT max(coalesce(f.added_at, f.modified_at)) FROM media_files f
               WHERE f.{file_column} = x.id AND f.missing_since IS NULL) DESC, x.id DESC"
         ),
+        "match" => format!(
+            "{}, {sorted} COLLATE NOCASE, x.id",
+            closeness_sql(
+                "COALESCE(t.search_key, x.search_key)",
+                "COALESCE(t.sort_key, x.sort_key)",
+                12
+            )
+        ),
         _ => {
             return Err(ApiError::new(
                 StatusCode::BAD_REQUEST,
-                "sort is title, year or recent",
+                "sort is title, year, recent or match",
             ));
         }
     })
@@ -135,6 +145,7 @@ pub(super) async fn list(
     let from = from_sql(kind, access);
     let pattern = query.q.as_deref().map(|q| format!("%{}%", escape_like(q)));
     let folded = crate::search_keys::pattern(query.q.as_deref());
+    let closest = compared(query.q.as_deref().unwrap_or_default());
 
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {from}")))
         .bind(&query.library)
@@ -164,6 +175,8 @@ pub(super) async fn list(
     .bind(anime)
     .bind(limit)
     .bind(offset)
+    .bind(&closest.0)
+    .bind(&closest.1)
     .fetch_all(pool)
     .await?;
     let mut items: Vec<Value> = rows

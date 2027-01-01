@@ -285,7 +285,7 @@ async function render() {
       const ctx = { me, current: () => gen === generation, signedOut: () => signIn("Your session ended. Sign in again.") };
       return id ? partyPage(id, ctx, show) : partiesPage(ctx, show);
     }
-    if (kind === "search" && !id) return searchPage(params, gen);
+    if (kind === "search" && !id) return searchPage(params, gen, { admin: me.is_admin });
     if (kind === "books" && !id) return booksPage({ params, current: () => gen === generation });
     if (kind === "books" && id === "title" && /^\d+$/.test(under)) {
       return bookTitle(under, { current: () => gen === generation, signedOut: () => signIn("Your session ended. Sign in again.") });

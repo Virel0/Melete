@@ -3,10 +3,11 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::get;
 use axum::{Extension, Json, Router, middleware};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
@@ -15,6 +16,7 @@ use super::auth::{AppState, CurrentUser, require_user};
 use super::media::artwork_url;
 use crate::access::Access;
 use crate::collection::{Title, Which};
+use crate::search_keys::{closeness, compared, fold};
 
 /// The size people's pictures are given at.
 pub(super) const PROFILE_SIZE: &str = "w185";
@@ -30,6 +32,7 @@ pub fn routes(pool: SqlitePool) -> Router {
     Router::new()
         .route("/api/v1/movies/{id}/credits", get(movie_credits))
         .route("/api/v1/series/{id}/credits", get(series_credits))
+        .route("/api/v1/people", get(people))
         .route("/api/v1/people/{id}", get(person))
         .route_layer(middleware::from_fn_with_state(auth, require_user))
         .with_state(pool)
@@ -151,6 +154,71 @@ async fn credits(
     Ok(Json(
         json!({ "cast": cast, "crew": crew, "collection": collection, "collections": collections }),
     ))
+}
+
+/// `GET /api/v1/people`'s options.
+#[derive(Deserialize)]
+struct PeopleQuery {
+    q: String,
+    limit: Option<i64>,
+}
+
+/// The people called `q` with a title in the library that the user may see: whose name fits it
+/// closest first, then who has the most titles here. Accents and punctuation don't count.
+async fn people(
+    State(pool): State<SqlitePool>,
+    Extension(current): Extension<CurrentUser>,
+    Query(query): Query<PeopleQuery>,
+) -> Result<Json<Vec<Value>>, ApiError> {
+    let limit = query.limit.unwrap_or(10);
+    if !(1..=50).contains(&limit) || query.q.chars().count() > 200 {
+        return Err(ApiError::new(
+            StatusCode::BAD_REQUEST,
+            "limit is 1 to 50, and q up to 200 characters",
+        ));
+    }
+    let wanted = fold(&query.q);
+    if wanted.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+    let names: Vec<(i64, String)> = sqlx::query_as("SELECT id, name FROM tmdb_people")
+        .fetch_all(&pool)
+        .await?;
+    let compared = compared(&query.q);
+    // Each one called so, with how closely.
+    let called: serde_json::Map<String, Value> = names
+        .into_iter()
+        .filter(|(_, name)| fold(name).contains(&wanted))
+        .map(|(id, name)| (id.to_string(), json!(closeness(&name, &compared))))
+        .collect();
+    let rows: Vec<(i64, String, Option<String>, i64)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT p.id, p.name, p.profile_path, count(*) AS titles
+             FROM (SELECT c.person_id, 'movie' AS kind, x.id
+                   FROM tmdb_credits c JOIN movies x ON x.match_tmdb_id = c.movie_tmdb_id
+                       AND x.missing_since IS NULL
+                   WHERE c.person_id IN (SELECT CAST(key AS INTEGER) FROM json_each(?1)) AND {}
+                   UNION
+                   SELECT c.person_id, 'series', x.id
+                   FROM tmdb_credits c JOIN series x ON x.match_tmdb_id = c.series_tmdb_id
+                       AND x.missing_since IS NULL
+                   WHERE c.person_id IN (SELECT CAST(key AS INTEGER) FROM json_each(?1)) AND {}) t
+             JOIN tmdb_people p ON p.id = t.person_id
+             GROUP BY p.id
+             ORDER BY (SELECT value FROM json_each(?1) WHERE key = CAST(p.id AS TEXT)),
+                 titles DESC, p.name COLLATE NOCASE, p.id
+             LIMIT ?2",
+            current.access.movie_sql("x"),
+            current.access.series_sql("x"),
+        )))
+        .bind(Value::from(called).to_string())
+        .bind(limit)
+        .fetch_all(&pool)
+        .await?;
+    let found = rows.into_iter().map(|(id, name, profile, titles)| {
+        json!({ "id": id, "name": name, "profile": artwork_url(PROFILE_SIZE, profile), "titles": titles })
+    });
+    Ok(Json(found.collect()))
 }
 
 /// A person and their titles in the library that the user may see, newest first, with what they
@@ -364,5 +432,96 @@ mod tests {
                 "{missing}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn people_are_found_by_name_among_the_titles_one_may_see() {
+        let pool = crate::db::open_in_memory().await;
+        sqlx::raw_sql(
+            "INSERT INTO libraries (id, name, kind, path) VALUES (1, 'm', 'movies', '/m'),
+                 (2, 's', 'shows', '/s');
+             INSERT INTO tmdb_movies (tmdb_id, title, year, fetched_at)
+                 VALUES (1, 'One', 2001, 0), (2, 'Two', 2002, 0), (3, 'Not here', 2003, 0);
+             INSERT INTO tmdb_series (tmdb_id, name, year, fetched_at) VALUES (9, 'A Show', 2008, 0);
+             INSERT INTO movies (id, library_id, rel_path, parsed_title, seen_generation,
+                 match_status, match_tmdb_id) VALUES
+                 (1, 1, 'One', 'One', 1, 'matched', 1), (2, 1, 'Two', 'Two', 1, 'matched', 2);
+             INSERT INTO series (id, library_id, rel_path, parsed_title, seen_generation,
+                 match_status, match_tmdb_id) VALUES (1, 2, 'A Show', 'A Show', 1, 'matched', 9);
+             INSERT INTO tmdb_people (id, name, profile_path) VALUES
+                 (10, 'Zoé Alder', '/zoe.jpg'), (11, 'Maria Zoe', NULL), (12, 'Zoe Elsewhere', NULL),
+                 (13, 'Zoe Brook', NULL);
+             INSERT INTO tmdb_credits (movie_tmdb_id, series_tmdb_id, person_id, role, character,
+                 job, position) VALUES
+                 (1, NULL, 13, 'cast', 'A', NULL, 0),
+                 (1, NULL, 10, 'cast', 'B', NULL, 1), (1, NULL, 10, 'crew', NULL, 'Director', 0),
+                 (2, NULL, 10, 'cast', 'B', NULL, 0), (NULL, 9, 10, 'cast', 'B', NULL, 0),
+                 (1, NULL, 11, 'cast', 'C', NULL, 2), (2, NULL, 11, 'cast', 'C', NULL, 1),
+                 (3, NULL, 12, 'cast', 'D', NULL, 0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let user = crate::auth::testing::user(&pool, "u", false).await;
+        let (_, token) =
+            crate::auth::issue_token(&pool, user.id, crate::auth::TokenKind::Session, "t")
+                .await
+                .unwrap();
+        let app = routes(pool.clone());
+        let names = |found: Value| -> Vec<(String, i64)> {
+            found
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    (
+                        p["name"].as_str().unwrap().into(),
+                        p["titles"].as_i64().unwrap(),
+                    )
+                })
+                .collect()
+        };
+        let (status, found) = get(&app, &token, "/api/v1/people?q=zoe").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(found[0]["profile"], "/api/v1/artwork/w185/zoe.jpg");
+        assert_eq!(
+            names(found),
+            [
+                ("Zoé Alder".into(), 3),
+                ("Zoe Brook".into(), 1),
+                ("Maria Zoe".into(), 2)
+            ],
+            "whose name starts so first, each title once, no one whose titles aren't here"
+        );
+        let (_, one) = get(&app, &token, "/api/v1/people?q=zoe&limit=1").await;
+        assert_eq!(names(one).len(), 1);
+        // Someone called just that comes first, however few titles they have.
+        let (_, exact) = get(&app, &token, "/api/v1/people?q=zoe%20brook&limit=1").await;
+        assert_eq!(names(exact), [("Zoe Brook".into(), 1)]);
+        sqlx::raw_sql("UPDATE tmdb_people SET name = 'Zoe' WHERE id = 13")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (_, one) = get(&app, &token, "/api/v1/people?q=zoe&limit=1").await;
+        assert_eq!(names(one), [("Zoe".into(), 1)]);
+        let (_, none) = get(&app, &token, "/api/v1/people?q=%20-").await;
+        assert_eq!(none, json!([]));
+        assert_eq!(
+            get(&app, &token, "/api/v1/people?q=zoe&limit=0").await.0,
+            StatusCode::BAD_REQUEST
+        );
+
+        // Someone kept from the shows sees the people of the movies, counted by those alone.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "INSERT INTO user_access (user_id, all_libraries, max_age, updated_at)
+                 VALUES ({0}, 0, NULL, 0);
+             INSERT INTO user_libraries (user_id, library_id) VALUES ({0}, 1);",
+            user.id
+        )))
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (_, fewer) = get(&app, &token, "/api/v1/people?q=alder").await;
+        assert_eq!(names(fewer), [("Zoé Alder".into(), 2)]);
     }
 }

@@ -33,6 +33,7 @@ use super::media::escape_like;
 use super::playback::resolve;
 use crate::access::Access;
 use crate::coverart;
+use crate::search_keys::{closeness_sql, compared};
 
 mod albums;
 mod artists;

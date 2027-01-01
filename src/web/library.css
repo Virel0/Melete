@@ -455,3 +455,22 @@ section + section { margin-block-start: var(--space-7); }
 
 /* The button sits among the title's actions as they are. */
 .trailer-box { display: contents; }
+
+/* What the search page found, a line each in columns: a small picture, the name, what it is. */
+.search-everything > div:first-child { flex: 0 1 44rem; }
+.search-everything input[type="search"] { width: min(44rem, 100%); }
+.search-group, .search-outside { margin-block-start: var(--space-6); }
+.search-group h2, .search-outside h2 { margin-block-end: var(--space-3); }
+.found { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18rem, 100%), 1fr)); gap: var(--space-1) var(--space-4); }
+.found a { display: grid; grid-template-columns: 3rem minmax(0, 1fr); align-items: center; gap: var(--space-3); min-height: 3.5rem; padding: var(--space-2); border-radius: var(--radius-m); color: var(--text); text-decoration: none; }
+.found a.plain { grid-template-columns: minmax(0, 1fr); }
+.found a:hover { background: var(--surface-raised); }
+.found .art { aspect-ratio: 2 / 3; border-radius: var(--radius-s); overflow: hidden; background: var(--surface-raised); }
+.found .art.square { aspect-ratio: 1 / 1; }
+.found .art.round { aspect-ratio: 1 / 1; border-radius: 50%; }
+.found .art > * { width: 100%; height: 100%; object-fit: cover; }
+.found .drawn-name { display: none; }
+.found-words { display: grid; }
+.found-name { overflow-wrap: anywhere; }
+.found .note { margin: 0; }
+.search-outside h3 { margin-block: var(--space-5) var(--space-2); }
