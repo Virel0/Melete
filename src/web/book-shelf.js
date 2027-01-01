@@ -75,12 +75,20 @@ const SORTS = {
 
 // The titles matching `q` (words in a title, its series or an author), `kind` ("book", "manga"
 // or "" for both) and `show` ("unread", "reading", "read" or ""), sorted; ties keep their order.
-export function narrowed(titles, { q = "", kind = "", show = "", sort = "title" } = {}) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const about = (t) => [t.name, ...t.entries.flatMap((e) => [e.series, e.title, ...e.authors])].join(" ").toLowerCase();
+// `fold` is how words are compared (places.js's `folded`, as the search everywhere does).
+export function narrowed(titles, { q = "", kind = "", show = "", sort = "title", fold = (text) => text.toLowerCase() } = {}) {
+  const typed = fold(q) ? fold : (text) => text.toLowerCase();
+  const words = typed(q).split(/\s+/).filter(Boolean);
+  const joined = words.join("");
+  // Each word in one or another of its names, or all of them run together in one ("Spider-Man").
+  const fits = (t) => {
+    const about = [t.name, ...t.entries.flatMap((e) => [e.series, e.title, ...e.authors])].filter(Boolean).map(typed);
+    const all = about.join(" ");
+    return words.every((w) => all.includes(w)) || about.some((name) => name.replaceAll(" ", "").includes(joined));
+  };
   return titles
     .filter((t) => (!kind || t.kind === kind) && (!show || t.state === show))
-    .filter((t) => !words.length || words.every((w) => about(t).includes(w)))
+    .filter((t) => !words.length || fits(t))
     .sort(SORTS[sort] ?? SORTS.title);
 }
 

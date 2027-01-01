@@ -12,6 +12,7 @@ import { bookSeries, byAuthorsRead, collectionOf, countOf, narrowed, nextUp, rea
 import { comicNumber } from "/web/book-volumes.js";
 import { drawnArt } from "/web/drawn-art.js";
 import { emptyState, failed, placeholders, unlessEmpty } from "/web/page-parts.js";
+import { folded } from "/web/places.js";
 
 // Titles drawn at a time.
 const PAGE_SIZE = 100;
@@ -171,7 +172,7 @@ function everything(titles, places, params, current) {
     if (v.sort !== "title") next.set("sort", v.sort);
     if (v.shown > PAGE_SIZE) next.set("shown", v.shown);
     history.replaceState(history.state, "", `#/books${next.toString() ? `?${next}` : ""}`);
-    const found = narrowed(titles, v);
+    const found = narrowed(titles, { ...v, fold: folded });
     const drawn = found.slice(0, v.shown);
     grid.replaceChildren(...drawn.map((t) => titleTile(t, places)));
     const asked = Boolean(v.q || v.kind || v.show);

@@ -14,8 +14,8 @@ const api = async (path) => {
   return answer ?? [];
 };`;
 const shelf = web("book-shelf.js");
-const source = `${stubs}\n{ }\n${web("places.js")}\n${shelf.replaceAll("const MOST ", "const SHELF_MOST ").replaceAll("slice(0, MOST)", "slice(0, SHELF_MOST)")}\n${web("find-library.js")}\nexport { librarySearch, booksFor, titlesOf };`;
-const { librarySearch } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+const source = `${stubs}\n{ }\n${web("places.js")}\n${shelf.replaceAll("const MOST ", "const SHELF_MOST ").replaceAll("slice(0, MOST)", "slice(0, SHELF_MOST)")}\n${web("find-library.js")}\nexport { librarySearch, booksFor, folded, narrowed, titlesOf };`;
+const { booksFor, folded, librarySearch, narrowed, titlesOf } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
 
 const none = { items: [], total: 0 };
 const book = (id, title, author, series = title, kind = "book") => ({ id: String(id), title, author, series, kind, library_id: 1, path: `api/v1/books/editions/${id}/` });
@@ -81,6 +81,18 @@ test("the server is asked for what fits closest, and no kind is listed past the 
   for (const list of ["/movies?", "/series?", "/music/artists?", "/music/albums?", "/music/tracks?"]) {
     assert.ok(globalThis.asked.find((p) => p.startsWith(list)).includes("&sort=match"), list);
   }
+});
+
+test("the Books page lists every book the search found, however it's spelled", () => {
+  const books = ["Amélie's War", "Spider-Man: Blue", "Smoke, and Mirrors", "¿Qué?"].map((title, i) => ({ ...book(i, title, "J. K. Rowe"), authors: ["J. K. Rowe"] }));
+  const titles = titlesOf(books, new Map());
+  for (const q of ["amelie", "amelies war", "spiderman", "spider man", "smoke and mirrors", "que", "j k rowe", "jk rowe", "SPIDER-MAN: BLUE"]) {
+    const found = booksFor(titles, q).map((b) => b.name);
+    const listed = narrowed(titles, { q, fold: folded }).map((t) => t.name);
+    assert.ok(found.length, q);
+    assert.deepEqual(found.filter((name) => !listed.includes(name)), [], q);
+  }
+  assert.deepEqual(narrowed(titles, { q: "¿", fold: folded }).map((t) => t.name), ["¿Qué?"], "marks alone are looked for as they are");
 });
 
 test("a comic is found by what a volume is called, but not by its number", async () => {
