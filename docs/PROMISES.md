@@ -91,7 +91,8 @@ them.
 system and no access to Docker (`compose.yaml`). As shipped, the only programs it starts are
 ffmpeg, ffprobe, bsdtar (for comics packed as RAR or 7z) and itself, and the only port it opens is
 8100. HTTPS and the WireGuard tunnel, both off, open one more each; a Tailscale client is asked for
-its state only when you give its path.
+its state only when you give its path. Pieria, a media reader the image also holds, is started only
+once an admin turns on something that uses it ([`docs/PIERIA.md`](PIERIA.md)).
 
 - What holds it: the watched run above fails on any other program or port.
 - Check it: `docker inspect melete`.

@@ -1,17 +1,43 @@
 # Checking a Pieria build with Melete
 
-Melete still needs FFmpeg and ffprobe. The standard and local AI release
-images install Jellyfin FFmpeg. Neither selects the optional Cargo feature
-`pieria` or installs a Pieria executable. The separate [CI job](../.github/workflows/ci.yml)
-compiles the feature. Passing that job alone does not test a particular CLI.
+Melete still needs FFmpeg and ffprobe. The standard and local AI images
+install Jellyfin FFmpeg, and do everything with it. They are also built with
+the Cargo feature `pieria` and hold the Pieria release that
+[Cargo.toml](../Cargo.toml) pins, at `/usr/local/bin/pieria`, with its
+licences in `/usr/local/share/doc/pieria`. Nothing starts it until an admin
+turns on one of the settings below, and a build with the feature behaves as
+one without it until then. The [CI job](../.github/workflows/ci.yml) tests
+the feature with that same release.
+
+## Comparing it with ffprobe on your own library
+
+Turn on "Compare Pieria with ffprobe" under Features, Library scans
+(`MELETE_PIERIA_CHECK=on`, off by default). Every film and episode is then opened once by both, one at a
+time and never while video is converted, and again only when the file or
+Pieria changes. ffprobe's answer stays the one Melete uses. Nothing is written
+to the library, no stored probe changes, and nothing leaves the server.
+Music and books aren't compared.
+
+The Tasks page shows how far it has got, and can start it at once. The log
+has a line for the first file of each kind of disagreement, and the totals at
+the end:
+
+```sh
+docker compose logs melete | grep Pieria
+```
+
+These lines name containers, codecs, fields, numbers and the file's number in
+Melete's database, never a file, a title or a language, so they can be pasted
+into a bug report. Turning the setting off stops it after the file it's on.
 
 ## Before trying a helper
 
-Build Melete with `cargo build --release --locked --features pieria`.
-For a custom Docker build the corresponding build argument is
-`MELETE_FEATURES=pieria`. Provide the trusted executable separately. Use an
-absolute path inside the server's filesystem, executable by the server and
-outside media folders or directories writable by download clients.
+Melete's own images are ready. From source, build with
+`cargo build --release --locked --features pieria` and provide the trusted
+executable separately. Use an absolute path inside the server's filesystem,
+executable by the server and outside media folders or directories writable by
+download clients. `MELETE_PIERIA_COMPARE` also says which executable the
+comparison above uses, when that isn't the image's.
 
 There are two components to check. [Cargo.toml](../Cargo.toml) pins the
 Rust library that reads reports. The operator chooses the CLI that produces
@@ -29,7 +55,7 @@ enabled. [Intro and credit analysis](../src/segments/mod.rs) checks
 
 Start with a disposable library and generated media. Leave settings unset
 until testing the matching row. Every entry in the first column below
-takes an absolute path to the CLI. A single executable can serve several
+takes an absolute path to the CLI (the image's is `/usr/local/bin/pieria`). A single executable can serve several
 roles. Restart the server after changing the environment.
 
 | Setting | Where Melete tries Pieria | What stays with the existing tools |

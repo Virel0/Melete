@@ -165,7 +165,7 @@ jobs:
               done
 
   pieria:
-    # The code behind the pieria feature is in no released build, so nothing else compiles it.
+    # The released images are built with the pieria feature; the check job builds without it.
     name: pieria
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -215,8 +215,20 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --all-targets --features pieria -- -D warnings
 
+      - name: The Pieria release the image holds
+        # The same file and checksum as the Dockerfile's, read from it.
+        run: |
+          url=$(grep -o 'https://github.com/Virel0/Pieria/releases/download/[^ ]*' Dockerfile)
+          sum=$(sed -n 's/^ADD --checksum=sha256:\([0-9a-f]\{64\}\) .*/\1/p' Dockerfile)
+          curl -fsSL "$url" -o "$RUNNER_TEMP/pieria.tar.gz"
+          echo "$sum  $RUNNER_TEMP/pieria.tar.gz" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/pieria"
+          tar -xzf "$RUNNER_TEMP/pieria.tar.gz" -C "$RUNNER_TEMP/pieria"
+          echo "MELETE_TEST_PIERIA=$RUNNER_TEMP/pieria/pieria" >> "$GITHUB_ENV"
+
       - name: Tests
-        run: cargo test --locked --features pieria --bin melete -- probe subtitles transcode media_source
+        # Every unit test, as the released images are built: nothing may change while it's off.
+        run: cargo test --locked --features pieria --bin melete
 
   proofs:
     # What proofs/README.md says is proved, proved again from the code as it is now.

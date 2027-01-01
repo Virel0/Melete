@@ -1,6 +1,7 @@
 //! Share copy eligibility between link creation and every authenticated request.
 use super::*;
 
+// While no helper is set, a build with the pieria feature answers as one without it.
 // The second result forbids all fallback paths, including ordinary
 // segment names requested directly without first opening a playlist.
 pub(super) fn plan(
@@ -15,14 +16,13 @@ pub(super) fn plan(
         && let Some(mode) = settings.dolby_vision_fallback
     {
         #[cfg(feature = "pieria")]
-        return transcode::vision_copy(path, media, settings, hw, mode)
-            .map(|p| (p, true))
-            .map_err(unprocessable);
-        #[cfg(not(feature = "pieria"))]
-        {
-            let _ = mode;
-            return Err(unprocessable("Dolby Vision fallback requires native remux"));
+        if state.remux.is_on() {
+            return transcode::vision_copy(path, media, settings, hw, mode)
+                .map(|p| (p, true))
+                .map_err(unprocessable);
         }
+        let _ = mode;
+        return Err(unprocessable("Dolby Vision fallback requires native remux"));
     }
     if settings.video_codec == Some(VideoCodec::Copy)
         && settings.dolby_vision_profile_7 == Some(true)
@@ -33,16 +33,18 @@ pub(super) fn plan(
             == Some(7)
     {
         #[cfg(feature = "pieria")]
-        return transcode::dual_layer_copy(path, media, settings, hw)
-            .map(|p| (p, true))
-            .map_err(unprocessable);
-        #[cfg(not(feature = "pieria"))]
+        if state.remux.is_on() {
+            return transcode::dual_layer_copy(path, media, settings, hw)
+                .map(|p| (p, true))
+                .map_err(unprocessable);
+        }
         return Err(unprocessable(
             "dual-layer Dolby Vision requires native remux",
         ));
     }
     #[cfg(feature = "pieria")]
-    if settings.video_codec == Some(VideoCodec::Copy)
+    if state.remux.is_on()
+        && settings.video_codec == Some(VideoCodec::Copy)
         && media.container.as_deref() == Some("mpegts")
     {
         return transcode::transport_copy(path, media, settings, hw)
@@ -50,7 +52,8 @@ pub(super) fn plan(
             .map_err(unprocessable);
     }
     #[cfg(feature = "pieria")]
-    if settings.video_codec == Some(VideoCodec::Copy)
+    if state.remux.is_on()
+        && settings.video_codec == Some(VideoCodec::Copy)
         && settings.dolby_vision == Some(true)
         && settings.burn_subtitle.is_none()
         && media

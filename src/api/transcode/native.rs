@@ -159,6 +159,11 @@ impl Library {
             || !hls::eligible(copy, file.media.as_ref()))
     }
 
+    /// Whether a helper is set (`MELETE_PIERIA_REMUX`).
+    pub(super) fn is_on(&self) -> bool {
+        self.program.is_some()
+    }
+
     pub(super) async fn check_required_copy(
         &self,
         file: &LoadedFile,

@@ -240,10 +240,7 @@ impl Config {
         switch(&get, crate::search::frame_rate::ALLOW_SETTING)?;
         check_ratings_country(&get)?;
         check_discovery_posters(&get)?;
-        // Covers of music not in the library: read where they're offered (`settings`).
-        switch(&get, "MELETE_SEARCH_COVERS")?;
-        // Artists' portraits: read where they're offered (`settings`).
-        switch(&get, "MELETE_ARTIST_PORTRAITS")?;
+        check_read_later(&get)?;
         let trickplay = switch(&get, "MELETE_TRICKPLAY")?;
         check_trickplay_width(&get)?;
         let offline_copies = switch(&get, "MELETE_OFFLINE_COPIES")?;
@@ -372,6 +369,15 @@ fn switch(get: &impl Fn(&str) -> Option<String>, key: &str) -> anyhow::Result<bo
         Some("on") => true,
         Some(other) => anyhow::bail!("{key}={other:?} should be on or off"),
     })
+}
+
+/// Switches read where they're used (`settings`), as they can change while running: covers of
+/// music not in the library, artists' portraits, and comparing Pieria with ffprobe.
+fn check_read_later(get: &impl Fn(&str) -> Option<String>) -> anyhow::Result<()> {
+    switch(get, "MELETE_SEARCH_COVERS")?;
+    switch(get, "MELETE_ARTIST_PORTRAITS")?;
+    switch(get, "MELETE_PIERIA_CHECK")?;
+    Ok(())
 }
 
 /// The ways in (`MELETE_WAYS_IN`) and the proxies trusted to name their clients.

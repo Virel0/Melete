@@ -23,7 +23,7 @@ pub struct Task {
 }
 
 /// Every background task, in the order the System page lists them.
-pub const TASKS: [Task; 31] = [
+pub const TASKS: [Task; 32] = [
     Task {
         name: "library",
         what: "scans the libraries on their schedule and imported folders at once, probes files, deals with replaced files and the trash, and runs TMDB matching (run now: a whole scan)",
@@ -63,6 +63,11 @@ pub const TASKS: [Task; 31] = [
         name: "full-check",
         what: "reads every file of the libraries from start to end to find damaged ones, while an admin has it on (Libraries); waits while someone watches",
         wake: Some(|| jobs::FULL_CHECK.notify_one()),
+    },
+    Task {
+        name: "pieria-check",
+        what: "compares how Pieria reads each film and episode with how ffprobe does, one file at a time and never while video is converted, while that's on (needs a build with it); nothing it reads is kept as the file's own",
+        wake: Some(|| jobs::PIERIA_CHECK.notify_one()),
     },
     Task {
         name: "import-subtitles",
