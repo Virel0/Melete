@@ -117,6 +117,9 @@ export function bookSeries(library) {
     });
 }
 
+// Whether two books of a series are copies of one: called the same, with no numbers that differ.
+const copies = (a, b) => a.kind === "book" && a.title === b.title && (a.number === b.number || a.number === null || b.number === null);
+
 // How many books these are: those called the same are one, unless their numbers differ.
 function differentBooks(entries) {
   const numbers = new Map(entries.map((e) => [e.title, new Set()]));
@@ -147,7 +150,9 @@ export function nextUp(library, places) {
     if (entries.some((e) => readingOf(e, places) === "reading")) continue;
     const states = entries.slice(0, placed).map((e) => readingOf(e, places));
     const last = states.lastIndexOf("read");
-    const entry = last < 0 ? null : entries[states.indexOf("unread", last)];
+    // Another copy of a book that's read isn't what comes next.
+    const read = entries.filter((e) => readingOf(e, places) === "read");
+    const entry = last < 0 ? null : entries.slice(last, placed).find((e) => readingOf(e, places) === "unread" && !read.some((r) => copies(r, e)));
     if (entry) next.push({ entry, at: Math.max(...entries.map((e) => readAt(e, places))) });
   }
   return next.sort((a, b) => b.at - a.at).slice(0, MOST).map((n) => n.entry);

@@ -113,6 +113,13 @@ test("having read a book without a number doesn't hide what comes next", () => {
   assert.deepEqual(nextUp(books, placesOf({ 1: [0.5, 9], 2: [1, 5] })), [], "one being read is next itself");
 });
 
+test("another copy of a book that's read isn't next", () => {
+  const books = [book(1, "Low", "A. Rowe", "Tides", "1"), book(2, "Low", "A. Rowe", "Tides", "1"), book(3, "High", "A. Rowe", "Tides", "2")];
+  assert.deepEqual(nextUp(books, placesOf({ 1: [1, 5] })).map((e) => e.id), ["3"]);
+  const named = [book(4, "Tides", "A. Rowe"), book(5, "Tides", "A. Rowe"), book(3, "High", "A. Rowe", "Tides", "2")];
+  assert.deepEqual(nextUp(named, placesOf({ 4: [1, 5] })).map((e) => e.id), ["3"]);
+});
+
 test("one author spelled several ways is still one author of a collection", () => {
   const by = (...names) => collectionOf({ name: "Tides", entries: names.map((n, i) => book(i, `Tide ${i}`, n, "Tides")) }, new Map()).author;
   assert.equal(by("Rowe, A. B.", "A.B. Rowe", "A. B. Rowe"), "A.B. Rowe");
