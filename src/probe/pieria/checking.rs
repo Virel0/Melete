@@ -224,7 +224,10 @@ async fn compare_one(ffprobe: &Path, program: &Path, path: &Path) -> anyhow::Res
 /// doing, and what's kept isn't asked again.
 async fn patient(program: &Path, path: &Path, budget: Duration) -> Result<Probed, Failure> {
     match candidate(program, path, budget).await {
-        Err(Failure::TimedOut) => candidate(program, path, budget).await,
+        Err(Failure::TimedOut) => {
+            crate::transcode::after_viewers().await;
+            candidate(program, path, budget).await
+        }
         answer => answer,
     }
 }
