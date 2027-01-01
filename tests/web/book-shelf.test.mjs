@@ -96,9 +96,14 @@ test("a book its series is named after is in it, and another author's of that na
   assert.deepEqual(nextUp(books, placesOf({ 1: [1, 5] })).map((e) => e.id), ["2"]);
   const numbered = [...books, book(7, "The Empire", "B. Sanderson", "Mistborn", "1")];
   assert.deepEqual(bookSeries(numbered).map((s) => s.entries.map((e) => e.id)), [["2", "7", "1"]], "unless another is");
+  const before = [book(8, "The Eve", "B. Sanderson", "Mistborn", "0.5"), ...books];
+  assert.deepEqual(bookSeries(before).map((s) => s.entries.map((e) => e.id)), [["8", "1", "2"]], "after what's before the first");
+  assert.deepEqual(nextUp(before, placesOf({ 8: [1, 5] })).map((e) => e.id), ["1"]);
+  assert.deepEqual(nextUp(before, placesOf({ 1: [1, 5] })).map((e) => e.id), ["2"]);
   assert.deepEqual(bookSeries([books[0], books[2], books[3]]), [], "books called the same are no series");
   assert.deepEqual(bookSeries([book(5, "Low", "A. Rowe", "Tides", "1"), book(6, "Low", "A. Rowe", "Tides", "1")]), [], "nor two copies of one");
   assert.equal(bookSeries([book(5, "Tales", "A. Rowe", "Tides", "1"), book(6, "Tales", "A. Rowe", "Tides", "2")]).length, 1, "two volumes called the same are");
+  assert.deepEqual(bookSeries([book(5, "Low", "A. Rowe", "Tides"), book(6, "Low", "A. Rowe", "Tides", "1")]), [], "a copy without its number is a copy");
 });
 
 test("having read a book without a number doesn't hide what comes next", () => {
