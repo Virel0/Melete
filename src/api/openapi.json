@@ -2149,7 +2149,7 @@
         "x-melete-access": "user",
         "x-melete-scope": "read",
         "summary": "Whether discovery is on",
-        "description": "On when an admin turned trending and similar titles on (`MELETE_DISCOVERY`, off by default) and TMDB is set up. Nothing is asked of TMDB. The web UI's search looks up titles not in the library (`GET /api/v1/discover/search`) only while it's on, so a search of the library sends nothing out while it's off; it asks for trending titles only while it's on, too.",
+        "description": "On when an admin turned trending and similar titles on (`MELETE_DISCOVERY`, off by default) and TMDB is set up. Nothing is asked of TMDB. The web UI's search looks by itself for what isn't in the library (`GET /api/v1/discover/search`, and the searches for music, books and manga to ask for) only while it's on, so a search of the library sends nothing out while it's off unless someone presses the button for it; it asks for trending titles only while it's on, too.",
         "responses": {
           "200": {
             "description": "OK",
@@ -16198,6 +16198,27 @@
         }
       }
     },
+    "/api/v1/people": {
+      "get": {
+        "tags": ["Browse"],
+        "x-melete-access": "user",
+        "x-melete-scope": "read",
+        "summary": "Find people by name among the library's titles",
+        "description": "Actors, directors and others TMDB credits on films and series in the library that the caller may see, whose name has `q` in it (accents and punctuation don't count): those whose name starts with it first, then who has the most titles here. Read from Melete's own database; nothing is asked of TMDB.",
+        "parameters": [
+          {"name": "q", "in": "query", "required": true, "description": "The name, or part of it.", "schema": {"type": "string", "maxLength": 200}},
+          {"name": "limit", "in": "query", "required": false, "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 10}}
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/PersonFound"}}}}
+          },
+          "400": {"description": "q too long, or limit out of range", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "401": {"$ref": "#/components/responses/Unauthorized"}
+        }
+      }
+    },
     "/api/v1/people/{id}": {
       "get": {
         "tags": ["Browse"],
@@ -30156,6 +30177,17 @@
               "additionalProperties": false
             }
           }
+        },
+        "additionalProperties": false
+      },
+      "PersonFound": {
+        "type": "object",
+        "required": ["id", "name", "profile", "titles"],
+        "properties": {
+          "id": {"type": "integer", "description": "Their page is `/api/v1/people/{id}`."},
+          "name": {"type": "string"},
+          "profile": {"type": ["string", "null"], "description": "Their picture's address on this server."},
+          "titles": {"type": "integer", "description": "How many of their films and series are here for the caller to see."}
         },
         "additionalProperties": false
       },

@@ -114,6 +114,21 @@
 .palette-open svg { width: 1.25rem; height: 1.25rem; fill: currentColor; }
 .palette-open kbd { display: none; }
 .palette-open .label, .account summary .clip { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Where there's room, a bar that looks like what it is: a box to type in. */
+@media (min-width: 72rem) {
+  .palette-open {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    justify-items: start;
+    gap: var(--space-2);
+    width: 17rem;
+    padding-inline: var(--space-3);
+    border-radius: var(--radius-pill);
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .palette-open .label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
+  .palette-open kbd { display: inline; }
+}
 .account { position: relative; }
 .account summary { cursor: pointer; list-style: none; overflow: hidden; }
 .account summary::-webkit-details-marker { display: none; }

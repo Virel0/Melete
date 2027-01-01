@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+const web = (name) => readFileSync(new URL(`../../src/web/${name}`, import.meta.url), "utf8").replace(/^import .*$/gm, "").replace(/^export /gm, "");
+const stubs = `
+class SignedOut extends Error {}
+const plural = (n, one, many) => \`\${n} \${n === 1 ? one : many}\`;
+const serviceHref = () => "";
+const api = async (path) => {
+  globalThis.asked.push(path);
+  const [, answer] = Object.entries(globalThis.answers).find(([start]) => path.startsWith(start)) ?? [];
+  if (answer instanceof Error) throw answer;
+  return answer ?? [];
+};`;
+const shelf = web("book-shelf.js");
+const source = `${stubs}\n{ }\n${web("places.js")}\n${shelf.replaceAll("const MOST ", "const SHELF_MOST ").replaceAll("slice(0, MOST)", "slice(0, SHELF_MOST)")}\n${web("find-library.js")}\nexport { librarySearch, booksFor, titlesOf };`;
+const { librarySearch } = await import(`data:text/javascript,${encodeURIComponent(source)}`);
+
+const none = { items: [], total: 0 };
+const book = (id, title, author, series = title, kind = "book") => ({ id: String(id), title, author, series, kind, library_id: 1, path: `api/v1/books/editions/${id}/` });
+const rig = (over) => {
+  globalThis.asked = [];
+  globalThis.answers = { "/movies?": none, "/series?": none, "/people?": [], "/collections": [], "/music/artists?": none, "/music/albums?": none, "/music/tracks?": none, "/playlists": [], "/books/library": [], ...over };
+  return librarySearch();
+};
+
+test("what's typed is looked for among everything, and empty groups are left out", async () => {
+  const find = rig({
+    "/movies?": { items: [{ id: 1, title: "Harry Potter and the Goblet of Fire", year: 2005, poster: null }], total: 1 },
+    "/music/tracks?": { items: [{ id: 9, title: "Hedwig's Theme", artist: "John Williams", album: "Harry Potter", album_id: 4 }], total: 1 },
+    "/books/library": [book(2, "The Goblet of Fire", "J. K. Rowling", "Harry Potter"), book(3, "Dune", "Frank Herbert")],
+    "/collections": [{ id: 5, made: false, name: "Harry Potter Collection", poster: null }, { id: 6, made: true, name: "Heists" }],
+  });
+  const groups = await find("harry potter", 4);
+  assert.deepEqual(groups.map((g) => g.key), ["titles", "collections", "songs", "books"]);
+  assert.equal(groups[3].items.length, 1, "the book by its series");
+  assert.equal(groups[1].items[0].href, "#/collections/5");
+  assert.equal(groups[2].items[0].href, "#/music/albums/4?track=9");
+  assert.ok(groups[2].items[0].score < groups[0].items[0].score, "found by its album, so under what's called that");
+});
+
+test("the few things that are read whole are read once", async () => {
+  const find = rig({});
+  await find("a", 4);
+  await find("ab", 4);
+  assert.equal(globalThis.asked.filter((p) => p === "/books/library").length, 1);
+  assert.equal(globalThis.asked.filter((p) => p.startsWith("/movies?")).length, 2);
+});
+
+test("someone kept from music still finds the rest", async () => {
+  const find = rig({ "/music/": new Error("not for you"), "/people?": [{ id: 7, name: "Ann Example", profile: null, titles: 2 }] });
+  const groups = await find("ann", 4);
+  assert.deepEqual(groups.map((g) => [g.key, g.items[0].detail]), [["people", "2 titles"]]);
+});
+
+test("a list with more than is shown links to all of it", async () => {
+  const film = (id) => ({ id, title: `Alien ${id}`, year: null, poster: null });
+  const find = rig({ "/movies?": { items: [film(1), film(2)], total: 9 } });
+  const [titles] = await find("alien", 2);
+  assert.deepEqual(titles.more, [["Every film", "#/movies?q=alien"]]);
+});
