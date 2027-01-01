@@ -8,6 +8,7 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 
 use crate::db::unix_now;
+use crate::songs_here::{self, Standing};
 
 mod books;
 mod seasons;
@@ -306,6 +307,14 @@ pub async fn of(
         "song" => youtube(pool, id).await?,
         _ => None,
     };
+    // Whether a song that came in is really to be found: its file may wait for the scan, and
+    // its album may have come without it.
+    let standing = match kind {
+        "song" => songs_here::standing(pool, id).await?,
+        _ => None,
+    };
+    let left_off = standing == Some(Standing::NotOnAlbum);
+    let word = standing.and_then(Standing::message);
     let progress = match latest {
         // On disk is where a request ends, even while an upgrade of it downloads.
         Some(d) if under_way(&d) && !wanted.on_disk => from_download(d),
@@ -313,17 +322,25 @@ pub async fn of(
         Some(d) if d.settling => from_download(d),
         // Fetched from YouTube when Soulseek couldn't give it.
         _ if youtube.as_ref().is_some_and(|y| y.state == "imported") => {
-            from_youtube(kind, id, wanted.title, youtube.expect("checked above"))
+            let mut progress =
+                from_youtube(kind, id, wanted.title, youtube.expect("checked above"));
+            if let Some(word) = word {
+                progress.message = Some(format!("from YouTube; {word}"));
+            }
+            progress
         }
         // On disk, or imported and waiting for the next scan to see it.
-        latest if wanted.on_disk || latest.as_ref().is_some_and(|d| d.state == "imported") => {
+        latest
+            if !left_off
+                && (wanted.on_disk || latest.as_ref().is_some_and(|d| d.state == "imported")) =>
+        {
             Progress {
                 kind,
                 wanted_id: Some(id),
                 title: wanted.title,
                 step: Step::InLibrary,
                 percent: None,
-                message: None,
+                message: word.map(str::to_owned),
                 download_id: latest.as_ref().map(|d| d.id),
                 source: latest.map(|d| d.source),
                 updated_at: None,
@@ -335,47 +352,63 @@ pub async fn of(
             from_youtube(kind, id, wanted.title, youtube.expect("checked above"))
         }
         latest => {
-            let failed = latest.filter(|d| d.state == "failed");
-            let dead = failed.as_ref().is_some_and(|d| d.dead);
-            let why = failed.as_ref().and_then(|d| d.message.clone());
-            // A song's word says what's been tried: Soulseek, and YouTube after it.
-            let why = match (kind, youtube) {
-                ("song", Some(y)) => Some(y.standing().1),
-                ("song", None) if why.is_none() && searched(pool, id).await? => {
-                    Some("Soulseek was searched and had nothing that fits".into())
-                }
-                _ => why,
-            };
-            let (step, message) = match (wanted.looked_for, &why) {
-                // Still looked out for: a failed try is behind it, not the end.
-                (true, Some(why)) => (Step::Searching, Some(format!("the last try failed: {why}"))),
-                (true, None) => (Step::Searching, Some("looking out for a release".into())),
-                (false, Some(why)) => (Step::Failed, Some(why.clone())),
-                (false, None) => (
-                    Step::Wanted,
-                    Some(if kind == "song" {
-                        "waiting for a search".into()
-                    } else {
-                        "not monitored".into()
-                    }),
-                ),
-            };
-            Progress {
-                kind,
-                wanted_id: Some(id),
-                title: wanted.title,
-                step,
-                percent: None,
-                message,
-                download_id: failed.as_ref().map(|d| d.id),
-                source: failed.map(|d| d.source),
-                updated_at: None,
-                copied: None,
-                dead,
-            }
+            let left_off = left_off.then(|| word.unwrap_or_default());
+            not_here(pool, kind, id, wanted, latest, youtube, left_off).await?
         }
     };
     Ok(Some(progress))
+}
+
+/// A wanted item that's neither in the library nor on its way: looked out for, waiting for a
+/// search, or failed, and why. `left_off` is what's said of a song its album came in without.
+async fn not_here(
+    pool: &SqlitePool,
+    kind: &'static str,
+    id: i64,
+    wanted: Wanted,
+    latest: Option<DownloadRow>,
+    youtube: Option<YoutubeRow>,
+    left_off: Option<&str>,
+) -> anyhow::Result<Progress> {
+    let failed = latest.filter(|d| d.state == "failed");
+    let dead = failed.as_ref().is_some_and(|d| d.dead);
+    let why = failed.as_ref().and_then(|d| d.message.clone());
+    let why = why.or_else(|| left_off.map(str::to_owned));
+    // A song's word says what's been tried: Soulseek, and YouTube after it.
+    let why = match (kind, youtube) {
+        ("song", Some(y)) => Some(y.standing().1),
+        ("song", None) if why.is_none() && searched(pool, id).await? => {
+            Some("Soulseek was searched and had nothing that fits".into())
+        }
+        _ => why,
+    };
+    let (step, message) = match (wanted.looked_for, &why) {
+        // Still looked out for: a failed try is behind it, not the end.
+        (true, Some(why)) => (Step::Searching, Some(format!("the last try failed: {why}"))),
+        (true, None) => (Step::Searching, Some("looking out for a release".into())),
+        (false, Some(why)) => (Step::Failed, Some(why.clone())),
+        (false, None) => (
+            Step::Wanted,
+            Some(if kind == "song" {
+                "waiting for a search".into()
+            } else {
+                "not monitored".into()
+            }),
+        ),
+    };
+    Ok(Progress {
+        kind,
+        wanted_id: Some(id),
+        title: wanted.title,
+        step,
+        percent: None,
+        message,
+        download_id: failed.as_ref().map(|d| d.id),
+        source: failed.map(|d| d.source),
+        updated_at: None,
+        copied: None,
+        dead,
+    })
 }
 
 #[cfg(test)]

@@ -5,6 +5,9 @@ use super::*;
 /// How an outcome that says an indexer wasn't asked starts: it has nothing that's wanted.
 const NOTHING_TO_ASK: &str = "it has no ";
 
+/// What an indexer has none of when it's only searched.
+const NO_LIST: &str = "list of its newest releases: it's only searched";
+
 /// Whether an indexer was asked and gave nothing back but a failure. One not asked, or that
 /// failed for some categories only, hasn't stopped answering.
 pub(super) fn stopped_answering(outcome: &IndexerOutcome) -> bool {
@@ -47,6 +50,10 @@ pub(super) async fn ask_indexers(
         tasks.spawn(async move {
             if video.is_empty() && music.is_empty() && book_categories.is_empty() {
                 return (position, Err(format!("{NOTHING_TO_ASK}{none}")));
+            }
+            // Nothing that could be grabbed: their newest are only names.
+            if !kind.lists_newest() {
+                return (position, Err(format!("{NOTHING_TO_ASK}{NO_LIST}")));
             }
             let endpoint = torznab::Endpoint {
                 url: &url,

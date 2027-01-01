@@ -38,7 +38,7 @@ import { collectionPage, collectionsPage, personPage } from "/web/people.js";
 import { wantedPage } from "/web/wanted-page.js";
 import { retrier } from "/web/party-intent.js";
 import { booksPage } from "/web/books.js";
-import { bookTitle } from "/web/book-title.js";
+import { bookCollection, bookTitle } from "/web/book-title.js";
 import { bookMoods } from "/web/book-moods.js";
 import { bookAddPage } from "/web/book-adding.js";
 import { bookReader } from "/web/book-reader.js";
@@ -290,6 +290,7 @@ async function render() {
     if (kind === "books" && id === "title" && /^\d+$/.test(under)) {
       return bookTitle(under, { current: () => gen === generation, signedOut: () => signIn("Your session ended. Sign in again.") });
     }
+    if (kind === "books" && id === "collection" && /^\d+$/.test(under)) return bookCollection(under, { current: () => gen === generation });
     if (kind === "books" && id === "add" && !under) {
       return bookAddPage({
         me,

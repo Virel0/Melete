@@ -59,7 +59,8 @@ or share material you don't have the rights to.
 - Wanted lists for movies, series, artists, albums and songs, imported from Radarr, Sonarr and
   Lidarr or added by hand, with quality profiles and custom formats imported from them and
   editable in Melete.
-- Indexers imported from Prowlarr, any Torznab indexer added by hand, and some public trackers.
+- Indexers imported from Prowlarr, any Torznab indexer added by hand, and some public trackers, with EBookBay and the
+  Internet Archive for books.
   Every release decision is stored with its scoring breakdown, so "why did it grab this?" has an
   answer.
 - Downloads through Deluge on a download server (a seedbox, say), copied home over SFTP with
@@ -440,6 +441,7 @@ with what leaves the server.
 | Deezer's image server | Covers and artists' pictures of music found on Deezer that isn't in the library, fetched once by the server and cached | Which picture, to dzcdn.net; through the proxy only, with Deezer switched on under Proxy. Off unless `MELETE_DEEZER_PICTURES` is on |
 | Deezer, then Apple's iTunes search | Covers for albums in the library that have none of their own and none from the Cover Art Archive (looked up in the background) | The album's artist and title, once per album (again after 90 days when neither had one), to api.deezer.com, and to itunes.apple.com only when Deezer has none; the cover is fetched once from that service's image server and kept. Off unless `MELETE_COVERS_BY_NAME` is on; turned off, nothing more is asked and covers already found stay |
 | Open Library | Finding books and audiobooks to request | The title and author typed in a search, to openlibrary.org; the works found are kept with their editions' ISBNs. Off unless `MELETE_OPEN_LIBRARY` is on |
+| Open Library | Which series the library's books are in (looked up in the background) | The title, first author and ISBN of each book whose own file names no series, once per book (again after 90 days when it had none), to openlibrary.org. Off unless `MELETE_OPEN_LIBRARY` and `MELETE_OPEN_LIBRARY_SERIES` are on; turned off, nothing more is asked and series already found stay |
 | MangaUpdates | Finding manga to request; a series' volume count, whether it's complete, and its coloured edition | The words typed in a search, and the id of a series asked for (its page read once a week at most), to api.mangaupdates.com. Off unless `MELETE_MANGAUPDATES` is on |
 | Wikidata and Wikimedia Commons | Artists' portraits in music searches and for the library's artists (looked up in the background), with their author and licence | An artist's Wikidata item id (found through its MusicBrainz id, sent to MusicBrainz) and its image's file name, once per artist; the portrait is fetched once and cached |
 | ListenBrainz | Songs for each person from what they've played (For You) | MusicBrainz ids only: the recordings and artists each person played most in the last 90 days, and those found from them; no name, account or play count. Off unless `MELETE_LISTENBRAINZ` is on |
@@ -450,7 +452,7 @@ with what leaves the server.
 | GitHub (Helicon's releases) | The local AI's model files, downloaded when an admin presses Download on the Local AI page | A request for each file's public name in the one Helicon release this version names; GitHub sees the server's address and which files. Off unless `MELETE_LOCAL_AI_DOWNLOAD` is on; can go through the proxy |
 | OpenRouter (AI) | Finding titles by describing them | The words typed for that search, with the request that providers not keep or train on it |
 | OpenID Connect | Signing in through your own identity provider | Melete's client id and secret and the sign-in code; only the `openid` scope is asked for |
-| Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, and periodic RSS requests |
+| Indexers (Prowlarr feeds, Torznab, built-in public-tracker presets) | Searching for releases | The title, ids, season and episode searched for, or a book's author and title, and periodic RSS requests; EBookBay and the Internet Archive are also asked for the pages of the few closest results |
 | FlareSolverr | Trackers behind Cloudflare's browser check | The tracker page to fetch, to your FlareSolverr |
 | Deluge on a download server, and its SFTP | Downloading and copying home | Torrents to grab; SFTP signs in with a pinned host key, so the password goes to no other server |
 | YouTube, through the VPN (trailer downloads) | A title's trailer, downloaded once | The trailer's YouTube video id, chosen from TMDB's list of the title's videos (which TMDB is asked for by its TMDB id), sent only through the VPN |

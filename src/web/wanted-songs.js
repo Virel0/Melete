@@ -6,6 +6,8 @@ import { SignedOut, announce, api, h } from "/web/lib.js";
 import { searchMissing } from "/web/wanted-missing.js";
 import { filteredList, runSearch } from "/web/wanted-music.js";
 import { hourly } from "/web/songs-searching.js";
+import { bySong, standingOf, whereNote } from "/web/songs-here.js";
+import { stateLabel } from "/web/page-parts.js";
 
 // "4:23" or "263" to seconds; null when empty; NaN when it's neither.
 function seconds(text) {
@@ -16,7 +18,7 @@ function seconds(text) {
   return /^\d{1,5}$/.test(t) ? Number(t) : Number.NaN;
 }
 
-function songRow(ctx, song, libraries) {
+function songRow(ctx, song, libraries, arrived) {
   const results = h("div");
   const search = h("button", { type: "button", class: "quiet" }, "Search Soulseek");
   search.addEventListener("click", () =>
@@ -45,7 +47,7 @@ function songRow(ctx, song, libraries) {
   return h(
     "li",
     {},
-    h("div", {}, h("strong", {}, song.title), " by ", song.artist, h("p", { class: "note" }, `${facts.join(", ")}.`), results),
+    h("div", {}, h("strong", {}, song.title), " by ", song.artist, h("p", { class: "note" }, `${facts.join(", ")}.`), arrived ? [h("p", {}, stateLabel(standingOf(arrived).mark, standingOf(arrived).words)), whereNote(arrived)] : null, results),
     actions,
   );
 }
@@ -100,9 +102,10 @@ function youtubeButton(song, results) {
 }
 
 export async function wantedSongs(ctx) {
-  const [songs, profiles, libraries, searching, runs] = await Promise.all([api("/wanted/songs"), api("/music/profiles"), api("/libraries"), api("/wanted/songs/searching"), api("/missing-searches")]);
+  const [songs, profiles, libraries, searching, runs, arrived] = await Promise.all([api("/wanted/songs"), api("/music/profiles"), api("/libraries"), api("/wanted/songs/searching"), api("/missing-searches"), api("/wanted/songs/arrived")]);
   if (!ctx.current()) return [];
   const music = libraries.filter((l) => l.kind === "music");
+  const here = bySong(arrived);
 
   const title = field("song-title", "Title", h("input", { autocomplete: "off" }));
   const artist = field("song-artist", "Artist", h("input", { autocomplete: "off" }));
@@ -168,7 +171,7 @@ export async function wantedSongs(ctx) {
         id: "song-filter",
         label: "Find a song",
         matches: (s, q) => `${s.title} ${s.artist} ${s.album ?? ""}`.toLowerCase().includes(q),
-        row: (s) => songRow(ctx, s, libraries),
+        row: (s) => songRow(ctx, s, libraries, here.get(s.id) ?? null),
         noun: ["song", "songs"],
       }),
     ),

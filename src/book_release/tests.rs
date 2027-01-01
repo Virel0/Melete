@@ -368,3 +368,27 @@ fn a_chapter_that_says_its_volume_isnt_the_volume() {
     let read = parse("Berserk v03 (c012-020) (Digital)");
     assert!(!read.chapters && read.volumes.is_some());
 }
+
+#[test]
+fn a_light_novel_is_taken_by_title_and_volume_and_other_books_still_need_their_author() {
+    let rules = Rules::default();
+    let wanted = book("book", "Salt Kingdom, Vol. 5 (light novel)", "Rin Asakura");
+    let name = "[Group] Salt Kingdom Volume 05 (Light Novel) [EPUB]";
+    assert!(decide(name, &wanted, &rules).accepted);
+    assert!(names(name, &wanted), "an RSS release too");
+    for refused in [
+        "[Group] Salt Kingdom Vol. 6 (Light Novel) [EPUB]",
+        "[Group] Salt Kingdom Vol. 5 [EPUB]",
+        "[Group] Salt Kingdom Vol. 5 (Light Novel) [MOBI]",
+        "[Group] Salt Kingdom Vol. 5 (Light Novel)",
+    ] {
+        assert!(!decide(refused, &wanted, &rules).accepted, "{refused}");
+    }
+    // An audiobook isn't read as one.
+    let heard = book(
+        "audiobook",
+        "Salt Kingdom, Vol. 5 (light novel)",
+        "Rin Asakura",
+    );
+    assert!(!decide("Salt Kingdom Vol. 5 (Light Novel) [M4B]", &heard, &rules).accepted);
+}

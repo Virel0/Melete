@@ -235,6 +235,14 @@ pub(crate) async fn check(
         };
         durations.push((video.name, seconds));
     }
+    fits(check, &durations)
+}
+
+/// Compares how long each video runs with the title, as [`check`] does once it has read them.
+pub(super) fn fits(
+    check: &Check,
+    durations: &[(&str, f64)],
+) -> Result<Vec<(String, String)>, Stop> {
     if let Ok(mut measured) = check.measured.lock() {
         *measured = durations.iter().map(|d| d.1).reduce(f64::max);
     }
@@ -245,7 +253,7 @@ pub(crate) async fn check(
         Expected::Movie {
             seconds: film,
             longer_cut,
-        } => movie_matches(&durations, *film, *longer_cut).map(|()| Vec::new()),
+        } => movie_matches(durations, *film, *longer_cut).map(|()| Vec::new()),
         Expected::Episodes {
             season,
             runtimes,

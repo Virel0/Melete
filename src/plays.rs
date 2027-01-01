@@ -73,7 +73,8 @@ pub fn activity(tag: Option<&str>) -> Option<String> {
 
 /// A play event's payload as a listen; none when it can't be one (not an object, or without
 /// a track or a start). Fields in either naming convention: `trackId`, `startedAt`,
-/// `endedAt`, `positionMs`, `completed`, `skipped`, `activity`.
+/// `endedAt`, `positionMs`, `completed`, `skipped`, `activity`. Aoide's apps say how far a listen
+/// got as `msPlayed`, which is 0 until it ends, so it counts only once it has.
 pub fn from_payload(event_id: &str, device: &str, payload: &str) -> Option<Listen> {
     let row = serde_json::from_str::<Value>(payload).ok()?;
     if !row.is_object() {
@@ -81,13 +82,17 @@ pub fn from_payload(event_id: &str, device: &str, payload: &str) -> Option<Liste
     }
     let track = text(&row, TRACK, TRACK_SNAKE)?;
     let started_at = number(&row, "startedAt", "started_at")?;
+    let ended_at = number(&row, "endedAt", "ended_at");
+    let played = ended_at.and_then(|_| number(&row, "msPlayed", "ms_played"));
     Some(Listen {
         event_id: event_id.to_owned(),
         track_key: normalise(&track),
         device: device.to_owned(),
         started_at,
-        ended_at: number(&row, "endedAt", "ended_at"),
-        position_ms: number(&row, "positionMs", "position_ms").filter(|p| *p >= 0),
+        ended_at,
+        position_ms: number(&row, "positionMs", "position_ms")
+            .or(played)
+            .filter(|p| *p >= 0),
         completed: flag(&row, "completed", "completed"),
         skipped: flag(&row, "skipped", "skipped"),
         activity: activity(text(&row, "activity", "activity").as_deref()),
@@ -401,6 +406,81 @@ mod tests {
         assert_eq!(
             activity(Some(&"x".repeat(100))).unwrap().len(),
             MAX_ACTIVITY
+        );
+    }
+
+    /// A listen as Aoide's apps push it: `msPlayed` for how far it got, 0 until it ends.
+    const APP_LISTEN: &str = r#"{"id":"e1","trackId":"7","contentKey":"a|b|c|200",
+        "startedAt":1000,"endedAt":181000,"msPlayed":180000,"completed":true,"skipped":false,
+        "source":"album","originDevice":"phone"}"#;
+
+    #[test]
+    fn reads_how_long_a_listen_from_the_apps_ran() {
+        let position = |payload: &str| from_payload("e", "d", payload).unwrap().position_ms;
+        assert_eq!(position(APP_LISTEN), Some(180_000));
+        assert_eq!(
+            position(r#"{"trackId":"7","startedAt":1000,"msPlayed":0}"#),
+            None,
+            "still playing: not known yet"
+        );
+        assert_eq!(
+            position(r#"{"trackId":"7","startedAt":1,"endedAt":9,"msPlayed":5,"positionMs":4}"#),
+            Some(4),
+            "a position said outright is the one"
+        );
+        assert_eq!(
+            position(r#"{"trackId":"7","startedAt":1,"endedAt":9,"msPlayed":-5}"#),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn listens_read_before_get_how_long_they_ran_from_the_log() {
+        let pool = crate::db::open_in_memory().await;
+        let user = crate::auth::testing::user(&pool, "u", false).await;
+        let bob = crate::auth::testing::user(&pool, "bob", false).await;
+        let begun = r#"{"trackId":"7","startedAt":1000,"msPlayed":0,"completed":false}"#;
+        let odd = r#"{"trackId":"7","startedAt":1000,"endedAt":2000,"msPlayed":"long"}"#;
+        let said = r#"{"trackId":"7","startedAt":1000,"endedAt":2000,"positionMs":31000}"#;
+        log(
+            &pool,
+            user.id,
+            &[
+                ("e1", "upsert", begun),
+                ("e1", "upsert", APP_LISTEN),
+                ("open", "upsert", begun),
+                ("odd", "upsert", odd),
+                ("said", "upsert", said),
+            ],
+        )
+        .await;
+        // The same id is another listen when it's someone else's.
+        log(&pool, bob.id, &[("e1", "upsert", begun)]).await;
+        catch_up(&pool).await.unwrap();
+        // As the history was read before `msPlayed` was.
+        sqlx::query("UPDATE music_plays SET position_ms = NULL WHERE event_id <> 'said'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::raw_sql(include_str!("../migrations/0510_listened_time.sql"))
+            .execute(&pool)
+            .await
+            .unwrap();
+        let kept: Vec<(i64, String, Option<i64>)> = sqlx::query_as(
+            "SELECT user_id, event_id, position_ms FROM music_plays ORDER BY user_id, event_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            kept,
+            [
+                (user.id, "e1".into(), Some(180_000)),
+                (user.id, "odd".into(), None),
+                (user.id, "open".into(), None),
+                (user.id, "said".into(), Some(31_000)),
+                (bob.id, "e1".into(), None),
+            ]
         );
     }
 

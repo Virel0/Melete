@@ -13,6 +13,7 @@ import { historyPart } from "/web/manage-history.js";
 import { searchEveryAlbum } from "/web/wanted-music.js";
 import { wantPanel } from "/web/manage-want.js";
 import { art } from "/web/cards.js";
+import { bySong, standingOf, whereNote } from "/web/songs-here.js";
 
 const NEW = [
   ["all", "Every album they release from now on, and older ones MusicBrainz adds"],
@@ -43,17 +44,19 @@ export async function artistPage(ctx) {
   const t = page.items[0];
   if (!ctx.current()) return [];
   if (!t) return [h("h1", {}, "Not found"), emptyState("Music has no such artist. They may have been taken off the list.", { href: "#/admin/music/library", label: "Go to Music" })];
-  const [albums, here, profiles, loads] = await Promise.all([
+  const [albums, here, profiles, loads, songs, arrived] = await Promise.all([
     t.wanted ? api(`/wanted/artists/${t.wanted_id}/albums`) : [],
     t.artist_id ? api(`/music/artists/${t.artist_id}`).catch(() => null) : null,
     profilesFor(kind).catch(() => []),
     t.wanted ? api("/downloads") : [],
+    api("/wanted/songs"),
+    api("/wanted/songs/arrived"),
   ]);
   if (!ctx.current()) return [];
   const ids = new Set(albums.map((a) => a.id));
-  const v = { ctx, kind, t, albums, here, profiles, downloads: loads.filter((d) => ids.has(d.wanted_album_id) && d.state !== "imported") };
+  const v = { ctx, kind, t, albums, here, profiles, songs: songs.filter((s) => theirs(t, s)), arrived: bySong(arrived), downloads: loads.filter((d) => ids.has(d.wanted_album_id) && d.state !== "imported") };
   ctx.setTitle(t.title);
-  return [header(v), albumsPart(v), unwanted(v), t.wanted ? historyPart(ctx, "artists", t.wanted_id) : null];
+  return [header(v), songsPart(v), albumsPart(v), unwanted(v), t.wanted ? historyPart(ctx, "artists", t.wanted_id) : null];
 }
 
 function header(v) {
@@ -182,6 +185,26 @@ function editPanel(v, said) {
   return form;
 }
 
+// ---------- Songs ----------
+
+// Whether a wanted song is this artist's: by MusicBrainz's id when both have one, else by name.
+const theirs = (t, s) => (t.mb_artist_id && s.mb_artist_id ? t.mb_artist_id === s.mb_artist_id : s.artist.toLowerCase() === t.title.toLowerCase());
+
+// Songs of theirs asked for on their own, and where each is: their album may not be here.
+function songsPart(v) {
+  if (!v.songs.length) return null;
+  const row = (s) => {
+    const arrived = v.arrived.get(s.id);
+    const { mark, words } = arrived ? standingOf(arrived) : { mark: "missing", words: "Wanted" };
+    return h("li", {}, h("div", {}, h("strong", {}, s.title), " ", stateLabel(mark, words), arrived ? whereNote(arrived) : null));
+  };
+  return [
+    h("h2", { class: "part" }, "Songs"),
+    h("p", { class: "note" }, "Asked for on their own. ", h("a", { href: "#/admin/music/songs" }, "Every wanted song")),
+    h("ul", { class: "rows" }, v.songs.map(row)),
+  ];
+}
+
 // ---------- Albums ----------
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -190,7 +213,9 @@ const today = () => new Date().toISOString().slice(0, 10);
 export function albumState(v, a) {
   if (a.album_id) return ["have", "In the library"];
   if (v.downloads.some((d) => d.wanted_album_id === a.id && d.state !== "failed")) return ["coming", "On its way"];
-  if (!a.release_date || a.release_date > today()) return ["notyet", a.release_date ? `Out ${airDate(a.release_date.padEnd(10, "-01").slice(0, 10))}` : "Not out yet"];
+  // An album with no date may be out or only announced: nothing says which.
+  if (!a.release_date) return ["notyet", "Release date not known"];
+  if (a.release_date > today()) return ["notyet", `Out ${airDate(a.release_date.padEnd(10, "-01").slice(0, 10))}`];
   if (!a.monitored || !v.t.monitored) return ["off", "Not monitored"];
   return ["missing", "Missing"];
 }

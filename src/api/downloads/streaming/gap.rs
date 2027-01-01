@@ -61,6 +61,12 @@ impl Gap {
         Some(window.pieces.clone())
     }
 
+    /// A verified read can stall before it records a gap. Only the latest
+    /// direct GET on this selector may request deadlines for its position.
+    pub(super) fn latest_read(&self) -> bool {
+        self.state.lock().expect("preview gap").generation == self.generation
+    }
+
     pub(super) fn current(&self) -> bool {
         let state = self.state.lock().expect("preview gap");
         state.generation == self.generation
@@ -85,10 +91,13 @@ mod tests {
         let mut old = Gap::default();
         let mut new = old.clone();
         old.begin();
+        assert!(old.latest_read());
         old.record(5..7);
         assert_eq!(old.probe(&request), Some(5..7));
         new.begin();
         assert!(!old.current());
+        assert!(!old.latest_read());
+        assert!(new.latest_read());
         old.record(5..7);
         assert!(new.probe(&request).is_none());
         new.record(9..10);

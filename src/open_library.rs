@@ -19,8 +19,10 @@ use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
 mod covers;
+mod series;
 
 pub use covers::{content_type, cover};
+pub use series::InSeries;
 
 const BASE: &str = "https://openlibrary.org";
 const COVERS: &str = "https://covers.openlibrary.org";
@@ -176,12 +178,27 @@ impl Client {
         if let Some(author) = author {
             query.push(("author", author));
         }
+        let bytes = self.ask(&query).await?;
+        let answer: Answer = serde_json::from_slice(&bytes)
+            .map_err(|err| anyhow::anyhow!("Open Library's answer: {err}"))?;
+        Ok(answer
+            .docs
+            .into_iter()
+            .filter_map(|doc| {
+                let cover = doc.cover_i.filter(|id| *id > 0);
+                work(doc).map(|work| (work, cover))
+            })
+            .collect())
+    }
+
+    /// The answer to a search with `query`.
+    async fn ask(&self, query: &[(&str, &str)]) -> anyhow::Result<Vec<u8>> {
         self.wait_turn().await;
         let mut response = self
             .http
             .get(format!("{}/search.json", self.base))
             .header("Accept", "application/json")
-            .query(&query)
+            .query(query)
             .send()
             .await
             .map_err(|err| anyhow::anyhow!("Open Library: {}", crate::proxy::said(err)))?;
@@ -202,16 +219,7 @@ impl Client {
             );
             bytes.extend_from_slice(&chunk);
         }
-        let answer: Answer = serde_json::from_slice(&bytes)
-            .map_err(|err| anyhow::anyhow!("Open Library's answer: {err}"))?;
-        Ok(answer
-            .docs
-            .into_iter()
-            .filter_map(|doc| {
-                let cover = doc.cover_i.filter(|id| *id > 0);
-                work(doc).map(|work| (work, cover))
-            })
-            .collect())
+        Ok(bytes)
     }
 
     async fn wait_turn(&self) {
@@ -342,7 +350,8 @@ pub mod testing {
     /// A PNG's first bytes, as the fake's cover 1234.
     pub const COVER: &[u8] = b"\x89PNG\r\n\x1a\nnot really a png";
 
-    /// A fake Open Library: a search for "Dune" finds the novel (twice over, an ISBN-10 and
+    /// A fake Open Library, with "Dune Messiah" second in a series ([`super::series`]): a search
+    /// for "Dune" finds the novel (twice over, an ISBN-10 and
     /// its ISBN-13 among its editions', with cover 1234), one with no author, and one with no
     /// id; any other finds nothing. Its covers server has cover 1234 ([`COVER`]), sends
     /// cover 666 off to another host, and has no other. Each request's query is logged.
@@ -354,7 +363,11 @@ pub mod testing {
                 axum::routing::get(
                     |State(log): State<Log>,
                      Query(query): Query<HashMap<String, String>>| async move {
-                        let title = query.get("title").cloned().unwrap_or_default();
+                        let title = query
+                            .get("title")
+                            .or(query.get("q"))
+                            .cloned()
+                            .unwrap_or_default();
                         log.lock().unwrap().push(query);
                         let docs = match title.as_str() {
                             "Dune" => serde_json::json!([
@@ -365,6 +378,16 @@ pub mod testing {
                                 {"key": "/works/OL1W", "title": "Dune", "author_name": []},
                                 {"key": "/authors/OL2A", "title": "Dune",
                                  "author_name": ["Someone"]},
+                            ]),
+                            "Dune Messiah" | "Dune Messiah: A Novel" => serde_json::json!([
+                                {"title": "Dune Omnibus", "author_name": ["Frank Herbert"],
+                                 "series_name": ["Omnibuses"], "series_position": ["9"]},
+                                {"title": "Dune Messiah", "author_name": ["Frank Herbert"],
+                                 "series_name": ["Dune", "Best of"], "series_position": ["2", "7"]},
+                            ]),
+                            "isbn:9780441172719" => serde_json::json!([
+                                {"title": "Dune", "author_name": ["Frank Herbert"],
+                                 "series_name": ["Dune"], "series_position": ["1-3"]},
                             ]),
                             _ => serde_json::json!([]),
                         };

@@ -15,12 +15,19 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 use reqwest::StatusCode;
 
+mod archive;
+mod ebookbay;
+mod nyaa;
 mod other_kinds;
 mod page;
 mod resting;
 mod solver;
 mod xml;
 
+#[cfg(any(test, feature = "fuzzing"))]
+pub use archive::parse_archive;
+#[cfg(any(test, feature = "fuzzing"))]
+pub use ebookbay::parse_ebookbay;
 pub use other_kinds::*;
 pub use solver::{has_flaresolverr, use_flaresolverr};
 pub use xml::*;
@@ -297,34 +304,9 @@ impl Client {
                 };
                 search_uindex(&flaresolverr, endpoint.url, param("q"), &wanted).await
             }
-            Kind::Nyaa => {
-                // Without its season and episode, which fansubs write as "- 05"; a series' number
-                // from the first episode stays.
-                let films = wanted.iter().any(|w| w / 1000 == 2);
-                // Manga in its English-translated Literature, when comics are all that's asked for.
-                let manga = !wanted.is_empty() && wanted.iter().all(|w| *w == 7030);
-                let title = param("q").map(|q| {
-                    if manga {
-                        q.to_owned()
-                    } else {
-                        nyaa_words(q, films).to_owned()
-                    }
-                });
-                let category = if manga { "3_1" } else { "1_2" };
-                let mut query = vec![("page", "rss"), ("c", category), ("f", "0")];
-                if let Some(title) = title.as_deref() {
-                    query.push(("q", title));
-                }
-                let xml = self
-                    .fetch(endpoint.url.trim_end_matches('/'), &query)
-                    .await?;
-                let mut items = parse_items(&xml)?;
-                // English-translated anime (series, and its films), or manga.
-                for item in &mut items {
-                    item.categories = if manga { vec![7030] } else { vec![5070, 2000] };
-                }
-                Ok(items)
-            }
+            Kind::Nyaa => nyaa::search(self, endpoint.url, param("q"), &wanted).await,
+            Kind::Ebookbay => ebookbay::search(self, endpoint.url, param("q"), &wanted).await,
+            Kind::Archive => archive::search(self, endpoint.url, param("q"), &wanted).await,
         }
     }
 
@@ -377,18 +359,23 @@ impl Client {
         params: &[(&str, &str)],
         key_sent: bool,
     ) -> Result<String, Error> {
-        let unreachable = |err: reqwest::Error| Error::Unreachable(crate::proxy::said(err));
-        let http = if self.through {
+        self.read(self.http().get(url).query(params), key_sent)
+            .await
+    }
+
+    /// The HTTP client this one uses: the proxied one, or the direct one.
+    fn http(&self) -> &crate::proxy::Http {
+        if self.through {
             &self.proxied
         } else {
             &self.direct
-        };
-        let mut response = http
-            .get(url)
-            .query(params)
-            .send()
-            .await
-            .map_err(unreachable)?;
+        }
+    }
+
+    /// Sends a request and reads its answer, as [`Client::fetch`] says.
+    async fn read(&self, request: crate::proxy::Request, key_sent: bool) -> Result<String, Error> {
+        let unreachable = |err: reqwest::Error| Error::Unreachable(crate::proxy::said(err));
+        let mut response = request.send().await.map_err(unreachable)?;
         match response.status() {
             status @ (StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => {
                 let body = read_body(&mut response).await.unwrap_or_default();
@@ -482,17 +469,29 @@ pub enum Kind {
     Nyaa,
     /// Uindex's search page, through FlareSolverr (it's behind Cloudflare's check).
     Uindex,
+    /// EBookBay's pages (ebb.la): ebooks, comics and audiobooks.
+    Ebookbay,
+    /// The Internet Archive's search and its items' file lists: ebooks and comics.
+    Archive,
 }
 
 impl Kind {
-    /// The kind stored as `kind` ("torznab", "apibay", "nyaa" or "uindex"); `None` for any
-    /// other text.
+    /// Whether it lists its newest releases, for RSS syncs. The others are only searched: asked
+    /// without a query, they answer names alone.
+    pub fn lists_newest(self) -> bool {
+        !matches!(self, Kind::Ebookbay | Kind::Archive)
+    }
+
+    /// The kind stored as `kind` ("torznab", "apibay", "nyaa", "uindex", "ebookbay" or
+    /// "archive"); `None` for any other text.
     pub fn parse(kind: &str) -> Option<Self> {
         match kind {
             "torznab" => Some(Kind::Torznab),
             "apibay" => Some(Kind::Apibay),
             "nyaa" => Some(Kind::Nyaa),
             "uindex" => Some(Kind::Uindex),
+            "ebookbay" => Some(Kind::Ebookbay),
+            "archive" => Some(Kind::Archive),
             _ => None,
         }
     }

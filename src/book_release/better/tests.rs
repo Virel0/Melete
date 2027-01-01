@@ -110,6 +110,20 @@ async fn an_ebook_here_as_a_pdf_is_looked_for_as_an_epub_only() {
     assert!(!still_missing(&pool, Target::Book(4)).await.unwrap());
     let all = formats_taken(&pool, 4, 2, "book").await.unwrap();
     assert_eq!(all, ["EPUB", "PDF"]);
+
+    // From the Internet Archive, only what its result said it is.
+    download(&pool, 2, "wanted_book_id", 4, r#"{"format": "PDF"}"#).await;
+    sqlx::raw_sql(
+        r#"INSERT INTO indexers (id, name, url, api_key, enabled, categories, movie_search_params,
+               tv_search_params, source, kind, added_at)
+           VALUES (9, 'Archive', 'https://archive.example', '', 1, '[]', '[]', '[]', 'melete',
+               'archive', 0);
+           UPDATE downloads SET indexer_id = 9 WHERE id = 2;"#,
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(formats_taken(&pool, 4, 2, "book").await.unwrap(), ["PDF"]);
 }
 
 #[tokio::test]

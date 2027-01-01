@@ -18,6 +18,7 @@ pub mod pdf;
     allow(dead_code, reason = "audiobooks are heard only by the local AI")
 )]
 pub mod read_along;
+pub mod series;
 pub mod shown;
 pub mod unpacked;
 pub mod uploads;

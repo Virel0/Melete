@@ -6735,13 +6735,13 @@
         "x-melete-access": "admin",
         "x-melete-scope": "full",
         "summary": "Add a public tracker Melete reaches itself",
-        "description": "thepiratebay (its JSON API at apibay.org: films by IMDb id or name, shows by name; RSS sync reads its last two days' busiest video releases), nyaa (its RSS feed, English-translated anime, searched by title) or uindex (its search page, through the FlareSolverr in MELETE_FLARESOLVERR_URL, since it's behind Cloudflare's browser check). Added turned on; Prowlarr imports leave it alone.",
+        "description": "thepiratebay (its JSON API at apibay.org: films by IMDb id or name, shows by name; RSS sync reads its last two days' busiest video releases), nyaa (its RSS feed: English-translated anime, manga and light novels, searched by title), uindex (its search page, through the FlareSolverr in MELETE_FLARESOLVERR_URL, since it's behind Cloudflare's browser check), ebookbay (its web pages at ebb.la: ebooks, comics and audiobooks) or internetarchive (archive.org's search: ebooks and comics anyone may download, not those it lends). The last two are searched only, never asked for their newest by RSS sync. Added turned on; Prowlarr imports leave it alone.",
         "parameters": [
           {
             "name": "key",
             "in": "path",
             "required": true,
-            "schema": {"enum": ["thepiratebay", "nyaa", "uindex"]}
+            "schema": {"enum": ["thepiratebay", "nyaa", "uindex", "ebookbay", "internetarchive"]}
           }
         ],
         "responses": {
@@ -13065,6 +13065,23 @@
         }
       }
     },
+    "/api/v1/wanted/songs/arrived": {
+      "get": {
+        "tags": ["Admin"],
+        "x-melete-access": "admin",
+        "x-melete-scope": "full",
+        "summary": "Where the wanted songs that came in are",
+        "description": "Every wanted song with a file of its own put in the library, a track there whatever brought it, or an album that came in without it, by artist and title. `track` names it as its own tags do, which is what it's found under in the library; songs nothing has come in for are left out.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/ArrivedSong"}}}}
+          },
+          "401": {"$ref": "#/components/responses/Unauthorized"},
+          "403": {"$ref": "#/components/responses/Forbidden"}
+        }
+      }
+    },
     "/api/v1/wanted/songs/{id}/youtube": {
       "post": {
         "tags": ["Admin"],
@@ -14314,6 +14331,7 @@
                 "following",
                 "artist-portraits",
                 "album-covers",
+                "book-series",
                 "title-vectors",
                 "machine-subtitles",
                 "read-along",
@@ -22572,8 +22590,8 @@
           },
           "source": {"enum": ["prowlarr", "melete"]},
           "kind": {
-            "enum": ["torznab", "apibay", "nyaa", "uindex"],
-            "description": "How it's reached: a Torznab feed (Prowlarr's, or one added by hand), The Pirate Bay's JSON API, Nyaa's RSS feed, or Uindex's search page through FlareSolverr."
+            "enum": ["torznab", "apibay", "nyaa", "uindex", "ebookbay", "archive"],
+            "description": "How it's reached: a Torznab feed (Prowlarr's, or one added by hand), The Pirate Bay's JSON API, Nyaa's RSS feed, Uindex's search page through FlareSolverr, EBookBay's web pages, or the Internet Archive's search."
           },
           "added_at": {"type": "integer", "description": "Unix seconds."},
           "proxy": {"type": "boolean", "description": "Whether it, and the torrents its results link to, go through the proxy set under Outside services; off until an admin switches it on."}
@@ -27759,6 +27777,40 @@
         },
         "additionalProperties": false
       },
+      "ArrivedSong": {
+        "type": "object",
+        "required": ["wanted_song_id", "title", "artist", "wanted_album_id", "standing", "track", "file"],
+        "properties": {
+          "wanted_song_id": {"type": "integer"},
+          "title": {"type": "string", "description": "As wanted; the library may have it under another."},
+          "artist": {"type": "string"},
+          "wanted_album_id": {"type": ["integer", "null"], "description": "The wanted album it's linked to, when its album is wanted for it."},
+          "standing": {
+            "type": "string",
+            "enum": ["here", "waiting", "unseen", "not_on_album"],
+            "description": "here: the library has a track of it. waiting: its file is in place and the library hasn't been scanned since. unseen: the scan since then found no such track. not_on_album: its album came in without it, and it has no file of its own."
+          },
+          "track": {
+            "description": "The library's track of it; null unless `standing` is here.",
+            "oneOf": [{"$ref": "#/components/schemas/ArrivedTrack"}, {"type": "null"}]
+          },
+          "file": {"type": ["string", "null"], "description": "The file put in place for it, from the library's folder; null when none of its own was."}
+        },
+        "additionalProperties": false
+      },
+      "ArrivedTrack": {
+        "type": "object",
+        "required": ["track_id", "title", "artist", "album_id", "album", "album_artist"],
+        "properties": {
+          "track_id": {"type": "integer"},
+          "title": {"type": "string"},
+          "artist": {"type": ["string", "null"]},
+          "album_id": {"type": "integer"},
+          "album": {"type": "string"},
+          "album_artist": {"type": "string", "description": "The album artist, or Various Artists."}
+        },
+        "additionalProperties": false
+      },
       "NewWantedSong": {
         "type": "object",
         "required": ["title", "artist"],
@@ -29341,6 +29393,7 @@
               "following",
               "artist-portraits",
               "album-covers",
+              "book-series",
               "title-vectors",
               "machine-subtitles",
               "read-along",

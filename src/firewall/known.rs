@@ -54,7 +54,16 @@ pub const fn built_in(purpose: Purpose) -> &'static [&'static str] {
             | Service::Slskd
             | Service::FlareSolverr => &[],
         },
-        Purpose::Indexers => &["apibay.org", "nyaa.si", "uindex.org", "animetosho.org"],
+        Purpose::Indexers => &[
+            "apibay.org",
+            "nyaa.si",
+            "uindex.org",
+            "animetosho.org",
+            "ebb.la",
+            // Whose certificate EBookBay's server shows: it's asked under this name.
+            "audiobookbay.lu",
+            "archive.org",
+        ],
         Purpose::Certificates => &[
             "acme-v02.api.letsencrypt.org",
             "acme-staging-v02.api.letsencrypt.org",
@@ -67,12 +76,11 @@ pub const fn built_in(purpose: Purpose) -> &'static [&'static str] {
             "*.dnsleak.am.i.mullvad.net",
         ],
         Purpose::ProxyTest => &["api.ipify.org"],
-        Purpose::TorrentFiles
-        | Purpose::Webhook
-        | Purpose::Email
-        | Purpose::Vpn
-        | Purpose::Proxy
-        | Purpose::Jellyfin => &[],
+        // Where the Internet Archive's torrents are kept.
+        Purpose::TorrentFiles => &["archive.org", "*.archive.org"],
+        Purpose::Webhook | Purpose::Email | Purpose::Vpn | Purpose::Proxy | Purpose::Jellyfin => {
+            &[]
+        }
     }
 }
 
@@ -221,6 +229,19 @@ async fn used(pool: &SqlitePool, config: &Config) -> anyhow::Result<Vec<(Purpose
         .filter(|(provider, _)| lists.iter().any(|l| l == provider))
     {
         used.push((Purpose::Service(Service::Lists), host));
+    }
+    let kinds: Vec<String> =
+        sqlx::query_scalar("SELECT DISTINCT kind FROM indexers WHERE turned_off = 0")
+            .fetch_all(pool)
+            .await?;
+    // Where an indexer leads beside its own address.
+    for (kind, purpose, host) in [
+        ("ebookbay", Purpose::Indexers, "audiobookbay.lu"),
+        ("archive", Purpose::TorrentFiles, "*.archive.org"),
+    ] {
+        if kinds.iter().any(|k| k == kind) {
+            used.push((purpose, host));
+        }
     }
     if let Some(acme) = &config.acme {
         let ca = built_in(Purpose::Certificates)
