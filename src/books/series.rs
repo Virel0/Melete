@@ -146,7 +146,8 @@ pub async fn regroup(pool: &SqlitePool) -> sqlx::Result<usize> {
 /// "Mistborn"): as the author's own files write it, when they do, else as Open Library first does.
 fn names(works: &[Work]) -> HashMap<(String, String), String> {
     let own = works.iter().filter_map(|w| Some((w, w.own()?)));
-    let found = works.iter().filter_map(|w| Some((w, w.found.as_deref()?)));
+    let placed = works.iter().filter(|w| w.own().is_none());
+    let found = placed.filter_map(|w| Some((w, w.found.as_deref()?)));
     let mut names = HashMap::new();
     for (work, name) in own.chain(found) {
         names
