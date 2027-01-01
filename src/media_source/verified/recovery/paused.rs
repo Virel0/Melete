@@ -24,6 +24,10 @@ impl MediaSource for Primary {
 
 struct Other;
 impl Recovery for Other {
+    fn prioritize(&self, _piece: Missing) -> BoxFuture<'_, ()> {
+        panic!("a stale map or corrupt donor cannot schedule an available primary piece")
+    }
+
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>> {
         Box::pin(async move {
             assert_eq!(pieces.len(), 1);

@@ -11,6 +11,9 @@ pub(crate) struct Missing {
     expected: [u8; 20],
 }
 
+/// A deadline request must fit within the same budget as a repair.
+const RESCUE: Duration = Duration::from_secs(8);
+
 /// How long a finished copy preferred over the primary has for one batch of pieces.
 pub(crate) const ALTERNATE: Duration = Duration::from_secs(3);
 
@@ -38,6 +41,10 @@ pub(crate) trait Recovery: Send + Sync {
     fn report(&self, _recovered: bool) {}
     /// A direct read failed even after any permitted retry.
     fn blocked(&self, _pieces: std::ops::Range<usize>) {}
+    /// Both sources failed to provide a whole piece for the current read.
+    fn prioritize(&self, _piece: Missing) -> BoxFuture<'_, ()> {
+        Box::pin(async {})
+    }
     fn read(&self, pieces: Vec<Missing>) -> BoxFuture<'_, Option<Recovered>>;
 
     fn alternate<'a>(&'a self, _pieces: &'a [Missing]) -> Option<BoxFuture<'a, Option<Recovered>>> {
@@ -201,17 +208,27 @@ impl Verified {
         served: Option<u64>,
         retry: &mut Retry,
     ) -> io::Result<Recovered> {
+        let deadline = Instant::now() + RESCUE;
         let result = self.read_available(piece, gaps, end).await;
         if let Err(error) = &result
             && error.kind() == ErrorKind::WouldBlock
             && let Some(recovery) = &self.recovery
         {
+            // A donor can be tried first based on stale advice. Let the
+            // primary prove the gap before spending any remaining time on
+            // a deadline request for this exact piece.
+            let missing = Missing::whole(&self.manifest, self.index, piece);
+            if let Some(missing) = missing
+                && Instant::now() < deadline
+            {
+                let _ = tokio::time::timeout_at(deadline, recovery.prioritize(missing)).await;
+            }
             recovery.report(false);
             // No second attempt on a single piece. Recheck the login,
             // torrent and file for every reread on the same handle.
             let m = &self.manifest;
             if let Some(delivered) = served
-                && let Some(missing) = Missing::whole(m, self.index, piece)
+                && let Some(missing) = missing
                 && let Some((until, delay)) = retry.claim(piece, missing.length as u64, delivered)
             {
                 let next = (retry.left > 0
@@ -315,7 +332,7 @@ impl Verified {
         // If a later piece is unavailable or corrupt, give the first one
         // its usual chance within the same deadline. Verify every digest
         // here regardless of what the supporting reader already checked.
-        tokio::time::timeout(Duration::from_secs(8), async {
+        tokio::time::timeout(RESCUE, async {
             loop {
                 if let Some(data) = recovery.read(pieces.clone()).await
                     && Missing::valid(&pieces, &data.bytes)

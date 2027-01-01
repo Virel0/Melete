@@ -62,3 +62,55 @@ test("a pause in delivery discards the previous burst's goal", () => {
   assert.equal(progress(4000, 3), false);
   assert.equal(progress(6000, 4.5), false);
 });
+
+test("two slow windows can protect twenty seconds of play at the current speed", () => {
+  const { refillPlan } = runInNewContext(source + "\n({ refillPlan })", { performance: { now: () => 0 } });
+  for (const speed of [0.5, 1, 2]) {
+    for (const [pace, seconds] of [[0.25, 9], [0.625, 8], [0.75, 5]]) {
+      const plan = refillPlan();
+      for (const t of [0, 2, 4]) plan.observe(t * speed, (4 - t) * (1 - pace) * speed, t * speed, speed);
+      const target = plan.target(0);
+      assert.equal(target.seconds, seconds);
+      assert.ok(target.growth);
+    }
+  }
+});
+
+test("a gap, isolated slowdown or different player cannot extend the first refill", () => {
+  const { refillPlan } = runInNewContext(source + "\n({ refillPlan })", { performance: { now: () => 0 } });
+  for (const pace of [0, 0.95, 1.5]) {
+    const plan = refillPlan();
+    plan.observe(0, 3, 0, 1);
+    plan.observe(2, 1 + pace * 2, 2, 1);
+    plan.observe(4, pace * 2, 4, 1);
+    assert.equal(plan.target(0).growth, null);
+  }
+  const slow = refillPlan(), other = refillPlan();
+  for (const t of [0, 2, 4]) slow.observe(t, (4 - t) * 0.5, t, 1);
+  other.observe(0, 2, 0, 1);
+  assert.equal(other.target(0).seconds, 3);
+  slow.clear();
+  slow.observe(8, 2, 0, 1);
+  slow.observe(10, 1, 2, 1);
+  assert.equal(slow.target(0).growth, null);
+});
+
+test("a first extended refill can end after two seconds above playback speed", () => {
+  for (const speed of [0.5, 1, 2]) {
+    let now = 0;
+    const plan = runInNewContext(source + "\nrefillPlan()", { performance: { now: () => now } });
+    for (const t of [0, 2, 4]) plan.observe(t * speed, (4 - t) * 0.375 * speed, t * speed, speed);
+    const { seconds, growth } = plan.target(0);
+    assert.equal(seconds, 8);
+    const advance = (ms, reserve) => {
+      now = ms;
+      return growth.recovered(reserve * speed, speed);
+    };
+    assert.equal(advance(3000, 1.5), false);
+    assert.equal(advance(4000, 2.6), false);
+    // A dip breaks the streak, even after reaching the ordinary goal.
+    assert.equal(advance(5000, 3), false);
+    assert.equal(advance(6000, 4.1), false);
+    assert.equal(advance(7000, 5.2), true);
+  }
+});
